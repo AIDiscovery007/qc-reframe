@@ -4,7 +4,7 @@ import { LIMITS } from "../../lib/creation-modes.mjs";
 import { chainTargetSize } from "../../lib/generation-size";
 import GenerationSizeFields from "./GenerationSizeFields";
 import GenerationModelField from "./GenerationModelField";
-import { validGenerationRatio } from "../../lib/generation-session";
+import { validAspectRatio } from "../../lib/generation-request.mjs";
 import { creationContext, emptyCreationState, createInputWriter, resolveCreation, viewScope } from "../../lib/creation-context";
 import RecoveryAction, { RecoveryContext } from "./RecoveryAction";
 import type { RecoverySection } from "../../lib/codex-status";
@@ -451,7 +451,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const reverseAction = deriveReverseAction({ mode: preferences.mode, context: contextFor(preferences.mode),
     hasSelection: !!selection, referenceError, subjectUnavailable: !!subjectUnavailable[subjectKey(preferences.mode)],
     blocked, generationBlocked, promptEditing: !!promptDraft,
-    sizeValid: magpie ? validImageSizeRequest(targetSize) : validGenerationRatio(targetSize) });
+    sizeValid: magpie ? validImageSizeRequest(targetSize) : validAspectRatio(targetSize) });
   const { instructionStale, genericPrompt, needsPrompt, subjectError, genericHint, reverseHint, reverseDisabled, chainDisabled } = reverseAction;
   const reverse = (generate = false) => {
     const submission = reverseSubmission(reverseAction, generate);

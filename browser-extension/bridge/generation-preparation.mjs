@@ -1,17 +1,12 @@
-import { validImageSizeRequest, requestedImageSize, normalizeMagpieSize } from "../lib/image-size.mjs";
+import { requestedImageSize, normalizeMagpieSize } from "../lib/image-size.mjs";
+import { admitGenerationRequest } from "../lib/generation-request.mjs";
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 
+// The generation request rules are shared with the extension (lib/generation-request.mjs); the submitted size is the service's own.
 export function validateGenerationOptions(body) {
-  if (!["zh", "en"].includes(body.language)) throw bad("无效提示词语言");
-  const { aspectRatio } = body;
-  if (!validImageSizeRequest(body.imageSize)) throw bad("像素尺寸须为宽高数字或自动");
+  admitGenerationRequest(body);
   if (body.submittedImageSize !== undefined || body.sizeRule !== undefined) throw bad("提交尺寸和规则由本机服务计算");
-  if (aspectRatio !== undefined && (!aspectRatio || typeof aspectRatio !== "object" || Array.isArray(aspectRatio)
-    || Object.keys(aspectRatio).some(key => !["width", "height"].includes(key))
-    || ![aspectRatio.width, aspectRatio.height].every(value => Number.isInteger(value) && value >= 1 && value <= 10000)
-    || aspectRatio.width / aspectRatio.height < 1 / 20 || aspectRatio.width / aspectRatio.height > 20))
-    throw bad("宽高须为 1–10000 的整数，比例须在 1:20 至 20:1 之间");
 }
 
 function validateGenerationSize(body, settings) {

@@ -284,6 +284,9 @@ test("generation ratios validate before execution and become immutable bilingual
     { width: 16, height: 9, prompt: "override" }]) {
     assert.equal((await generate(ratio)).status, 400, JSON.stringify(ratio));
   }
+  // Both a ratio and a pixel size is refused in the words the extension uses, whatever the channel.
+  const both = await request(path, { method: "POST", body: JSON.stringify({ language: "zh", aspectRatio: { width: 3, height: 2 }, imageSize: { width: 1536, height: 1024 } }) });
+  assert.deepEqual([both.status, (await both.json()).error], [400, "不能同时填写比例和像素尺寸"]);
   assert.equal(calls.length, 0);
   for (const [index, [aspectRatio, language]] of [[{ width: 16, height: 9 }, "zh"], [{ width: 10000, height: 1000 }, "en"], [{ width: 1, height: 20 }, "zh"], [{ width: 20, height: 1 }, "en"]].entries()) {
     assert.equal((await generate(aspectRatio, language)).status, 202);
@@ -936,6 +939,10 @@ test("user's 多图重演 reverse names the broken rule before any agent runs", 
   await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: padded(2 * 1024 * 1024) }], basePrompt: "融合" } }, "主体图最多 2 MB，请压缩后重试");
   await refuse({ image: padded(4 * 1024 * 1024), reenact: { subjects, basePrompt: "融合" } }, "参考图最多 4 MB，请压缩后重试");
   await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: "not-an-image" }], basePrompt: "融合" } }, "仅支持 PNG、JPEG、WebP 图片");
+  // A PNG whose base64 lost its padding is refused for its encoding, not its format.
+  const raw = decodeImage(image).bytes;
+  const unpadded = "data:image/png;base64," + Buffer.concat([raw, Buffer.alloc(raw.length % 3 ? 0 : 1)]).toString("base64").replace(/=+$/, "");
+  await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: unpadded }], basePrompt: "融合" } }, "图片编码无效，请重新上传");
   assert.equal(calls, 0);
   // When six subjects use every role, Then the reverse is admitted and runs once.
   const six = ["自动", "人物", "物品", "服饰", "场景", "细节"].map((role, index) => ({ ...subjects[0], id: String(index), role }));

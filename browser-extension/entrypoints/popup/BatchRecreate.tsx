@@ -6,7 +6,7 @@ import SelectField from "./SelectField";
 import GenerationSizeFields from "./GenerationSizeFields";
 import { inheritedGenerationSize } from "../../lib/generation-size";
 import { requestedImageSize, validImageSizeRequest } from "../../lib/image-size.mjs";
-import { validGenerationRatio } from "../../lib/generation-session";
+import { validAspectRatio } from "../../lib/generation-request.mjs";
 
 type Submission = { generationModel?: string; requestId: string; projects: BatchProject[]; language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: AspectRatio; pixelSize?: boolean };
 
@@ -28,7 +28,7 @@ export default function BatchRecreate({ generationModel, pixelSize = false, proj
   const [sizeDraft, setSizeDraft] = useState(() => ({ pixelSize: usePixels, size: inheritedGenerationSize(usePixels, submission) }));
   const size = sizeDraft.pixelSize === usePixels ? sizeDraft.size : undefined;
   const setSize = (size?: AspectRatio) => setSizeDraft({ pixelSize: usePixels, size });
-  const validSize = usePixels ? validImageSizeRequest(size) : validGenerationRatio(size);
+  const validSize = usePixels ? validImageSizeRequest(size) : validAspectRatio(size);
   const [preview, setPreview] = useState<BatchPreview>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

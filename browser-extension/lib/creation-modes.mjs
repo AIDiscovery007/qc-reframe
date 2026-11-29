@@ -1,6 +1,6 @@
 // 创作路径 Creation Mode：五条路径各自接受哪些输入、上限、图序，以及旧记录缺字段时的解释。
 // UI、扩展后台、本机服务与合成预览共用这一份规则；本文件只做纯计算，不依赖 Node 或浏览器 API，也不导入其他文件（预览把它整份嵌入脚本）。
-// 图片格式与文件头由解码方（bridge/http.mjs decodeImage）检查；此处只按 base64 长度计算字节数。
+// 图片的 data URL 格式在此识别、按 base64 长度计算字节数；文件头由解码方（bridge/http.mjs decodeImage）检查。
 
 export const CREATION_MODES = Object.freeze(["style", "recreate", "reenact", "multi-reenact", "session"]);
 
@@ -26,13 +26,31 @@ const SUBJECTS = { style: "optional", recreate: "none", reenact: "one", "multi-r
 
 const fail = message => Object.assign(new Error(message), { status: 400 });
 const sent = value => value !== undefined;
-const DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+const IMAGE_HEADER = /^data:image\/(png|jpeg|webp);base64,/;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const SUBJECT_ID = /^[\w-]{1,100}$/;
-// Decoded size from the base64 length; malformed data is left for the decoder to reject.
-const imageBytes = value => {
-  const data = typeof value === "string" && DATA_URL.exec(value)?.[1];
-  return data ? Math.floor(data.length * 3 / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) : 0;
-};
+
+/** The format a data URL declares in its header (PNG, JPEG or WebP), without looking at its data; undefined otherwise. */
+export function imageFormat(value) {
+  return typeof value === "string" ? IMAGE_HEADER.exec(value)?.[1] : undefined;
+}
+
+/**
+ * Decoded size from the length of a padded base64 data URL, without scanning or decoding the data,
+ * so callers can refuse an oversized image before parsing it; 0 when the header or the length is not an image's.
+ */
+export function imageBytes(value) {
+  const format = imageFormat(value);
+  const length = format ? value.length - `data:image/${format};base64,`.length : 0;
+  return length > 0 && length % 4 === 0 ? length / 4 * 3 - (value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0) : 0;
+}
+
+/** A PNG, JPEG or WebP image as a padded base64 data URL: its format and base64 text, or undefined for anything else. */
+export function parseImageDataUrl(value) {
+  if (!imageBytes(value)) return undefined;
+  const format = imageFormat(value), data = value.slice(`data:image/${format};base64,`.length);
+  return BASE64.test(data) ? { format, data } : undefined;
+}
 
 /** Records of a mode this version does not know (left by a rollback or a newer version) stay on disk untouched; callers skip them. */
 export const isCreationMode = value => typeof value === "string" && Object.hasOwn(SUBJECTS, value);
@@ -46,6 +64,11 @@ export function subjectShape(mode, hasSubject) {
 /** A reference entering storage (new project, replaced reference, start without a project) is at most 4 MB; stored ones are never rechecked. */
 export function admitReference(bytes) {
   if (bytes > LIMITS.referenceBytes) throw fail("参考图最多 4 MB，请压缩后重试");
+}
+
+/** Every subject image is at most 2 MB, alone or in a list. */
+export function admitSubject(bytes) {
+  if (bytes > LIMITS.subjectBytes) throw fail("主体图最多 2 MB，请压缩后重试");
 }
 
 /** 参考图的称呼：主体进入其画面的路径称参考模板，其余称参考图。 */
@@ -128,7 +151,7 @@ export function admitInput(mode, body, { stage, reference = { bytes: 0, entering
 
   if (reference.entering) admitReference(reference.bytes);
   const sizes = images.map(imageBytes);
-  if (sizes.some(bytes => bytes > LIMITS.subjectBytes)) throw fail("主体图最多 2 MB，请压缩后重试");
+  sizes.forEach(admitSubject);
   if (sizes.reduce((total, bytes) => total + bytes, reference.bytes) > LIMITS.totalBytes) throw fail("全部图片合计最多 16 MB，请压缩后重试");
 
   const subjectCount = images.length;

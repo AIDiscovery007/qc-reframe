@@ -52,6 +52,7 @@ try {
   await waitFor(() => find('[aria-label="比例宽"]'), '应显示自定义比例');
   setValue(find('[aria-label="比例宽"]'), '0');
   await waitFor(() => generate().disabled, '无效比例必须阻止生成');
+  assert(find('.ratio-hint').textContent === '宽高须为 1–10000 的整数，比例须在 1:20 至 20:1 之间。', '比例提示应与扩展和本机服务的提示同一措辞');
   setValue(find('[aria-label="比例宽"]'), '7');
   setValue(find('[aria-label="比例高"]'), '5');
   await waitFor(() => !generate().disabled, '合法比例应可生成');

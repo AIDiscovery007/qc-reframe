@@ -162,7 +162,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 网页端分两段加载：`entrypoints/content.ts` 只含选图、悬浮菜单、液态表面与收集反馈，注入每个 http(s) 页面；React 面板是独立 unlisted script `entrypoints/page-panel.ts`。用户首次打开面板时，content 发送 `alchemy:panel-load`，后台仅对发起请求的标签页顶层 frame 调用 `scripting.executeScript` 注入 `/page-panel.js`，脚本运行在同一 isolated world，通过 `lib/page-panel.ts` 的 realm 共享 symbol 登记挂载函数。注入失败时面板关闭并提示刷新网页；页面无法自行加载该文件（不列入 web_accessible_resources）。
 
-扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯格式校验（主体图编码、编号、草稿大小等）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。完整复刻与会话创作的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留消息路由、选图与任务编排。
+扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯格式校验（主体列表、原图编辑、草稿大小等）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。生图要求（`lib/generation-request.mjs` 的 `admitGenerationRequest`、自动生图的 `admitAutoGeneration`）、图片 data URL 与字节上限（`creation-modes.mjs` 的 `parseImageDataUrl`、`imageBytes`、`admitReference`、`admitSubject`）以及项目、任务、批量请求编号（`lib/ids.mjs`）同样由后台与 bridge 共用，提示逐字相同；渠道尺寸规则与图片文件头仍只在 bridge（`generation-preparation.mjs`、`http.mjs`）检查。完整复刻与会话创作的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留消息路由、选图与任务编排。
 
 `lib/operation-policy.ts` 是 UI 请求来源和 transport 的共同目录，供 client、background、bridge 超时与 preview 使用。慢输入请求和会话请求使用 port，后台仍验证扩展 ID、URL、frame 及具体消息参数；会话读取仅允许扩展页面。为了旧页面兼容，保留允许操作的单次消息处理及 callback 响应。
 
@@ -183,6 +183,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 任务受理（手动与批次条目） | `job-admission.test.mjs` 直接调用 `fromRequest`/`fromBatchItem`，使用真实项目、图片与设置 store；`bridge.test.mjs`、`batches.test.mjs` 验证 HTTP 接线与启动 |
 | 批次预检、受理、同键恢复与响应丢失 | `batch-admission.test.mjs`、`batches.test.mjs` 的真实 HTTP 与临时磁盘集成测试 |
 | 创作路径的输入、上限、图序与旧记录解释 | `creation-modes.test.mjs` 按表逐条断言提示与边界；`project-inputs.test.mjs`、`bridge.test.mjs` 每类规则在各路由保留一个 HTTP 接线用例 |
+| 生图要求、图片大小与编号 | `generation-request.test.mjs`、`ids.test.mjs`、`creation-modes.test.mjs` 断言规则、提示与边界；`project-hidden-messages.test.mjs` 验证后台在访问 bridge 前给出同样的提示，`bridge.test.mjs` 保留 HTTP 接线 |
 | CAS、空输入、旧记录 | `project-inputs.test.mjs` 与项目恢复测试 |
 | 发送方及慢请求 | `operation-policy.test.mjs` 与构建后的 `extension.test.mjs` |
 | 插件指令内置/覆盖/清空、冻结与注入边界 | `plugin-instructions.test.mjs`（store 与 `runAgent`）；`bridge.test.mjs`、`batches.test.mjs` 验证任务与批次冻结；`plugin-instructions.browser.js` 验证设置界面 |
