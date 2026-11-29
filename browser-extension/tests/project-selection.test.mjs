@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { creationContext, emptyCreationState, resolveCreation, restoredQuickDraft } from '../lib/creation-context.ts';
-import { hydrateProjectInput, hydrationDependencies, inputConflict, openProject, restoreJobReference } from '../lib/project-inputs.ts';
+import { hydrateProjectInput, hydrationDependencies, inputConflict, restoreJobReference } from '../lib/project-inputs.ts';
+import { createSurfaceSync } from '../lib/surface-sync.ts';
 
 test('project, mode and version choices resolve through the public context interface', () => {
   let state = creationContext(emptyCreationState, { type: 'views', views: {
@@ -166,7 +167,7 @@ test('input hydration cannot replace a selection after cleanup or a newer user a
 
 for (const entry of ['project list', 'sidebar', 'sidebar during hydration']) test(`reopening the same project from ${entry} reloads durable inputs without changing history`, async () => {
   const durable = { id: 'input-8', projectId: 'A', inputRevision: 8, inputVersions: { style: 'new' }, inputs: { style: { subjectImage: 'saved subject' } } };
-  const state = { selection: durable, inputReload: 0, versions: { 'A:style': 'v1' }, inputRevisions: { A: 8 }, historyOpen: entry === 'project list', requests: [] };
+  const state = { selection: durable, inputReload: 0, versions: { 'A:style': 'v1' }, inputRevisions: { A: 8 }, view: entry === 'project list' ? 'history' : 'editor', requests: [] };
   const selectionRevision = { current: 0 };
   let finishPending;
   const env = {
@@ -179,11 +180,12 @@ for (const entry of ['project list', 'sidebar', 'sidebar during hydration']) tes
     },
     setSelection: value => { state.selection = value; }, setInputReload: fn => { state.inputReload = fn(state.inputReload); },
     dispatchCreation: action => Object.assign(state, creationContext({ ...emptyCreationState, ...state }, action)),
-    setHistoryOpen: value => { state.historyOpen = value; }, setGalleryOpen() {}, setBusy() {}, setError: value => { assert.equal(value, ''); },
+    setView: value => { state.view = value; }, setBusy() {}, setError: value => { assert.equal(value, ''); },
   };
+  const sync = createSurfaceSync({ ...env, workspace: true });
   const render = () => {
     const view = { project: { id: 'A', inputRevision: 8 }, selection: state.selection, viewsReady: true, inputRevisions: state.inputRevisions, reload: state.inputReload };
-    return { hydrateInput: () => hydrateProjectInput(env, view), hydrateInputDependencies: hydrationDependencies(view), openProject: item => openProject(env, item.id) };
+    return { hydrateInput: () => hydrateProjectInput(env, view), hydrateInputDependencies: hydrationDependencies(view), openProject: item => sync.openProject(item.id) };
   };
   let previous = render();
   previous.hydrateInput();
@@ -191,7 +193,7 @@ for (const entry of ['project list', 'sidebar', 'sidebar during hydration']) tes
   for (let attempt = 0; attempt < 2; attempt++) {
     await previous.openProject({ id: 'A' });
     const next = render();
-    assert.equal(state.historyOpen, false);
+    assert.equal(state.view, 'editor');
     assert.ok(next.hydrateInputDependencies.some((value, index) => !Object.is(value, previous.hydrateInputDependencies[index])), 'same id and revision still schedule hydration on every explicit open');
     const cleanup = next.hydrateInput();
     if (entry === 'sidebar during hydration' && attempt === 0) {

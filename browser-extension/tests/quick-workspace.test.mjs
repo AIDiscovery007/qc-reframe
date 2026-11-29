@@ -30,7 +30,7 @@ function evaluate(source, globals, names) {
 // setters, and any setter a scenario does not expect fails the test.
 const quietSetters = ['setNewProjectOpen', 'setTasksOpen', 'setViewsReady', 'setProjectModes'];
 const strictSetters = ['setPreferences', 'setSelection', 'setProject', 'setPromptDrafts', 'setLang', 'setDraftReady', 'setDraftError', 'setError',
-  'setSettings', 'setSettingsSection', 'setHistoryOpen', 'setGalleryOpen', 'setTargetGeneration', 'setTargetPrompt', 'dispatchDrawer'];
+  'setSettings', 'setSettingsSection', 'setView', 'setBusy', 'setInputReload', 'setTargetGeneration', 'setTargetPrompt', 'dispatchDrawer'];
 function surface(globals) {
   let creation = { ...emptyCreationState, ...Object.fromEntries(Object.keys(emptyCreationState).filter(key => globals[key]).map(key => [key, globals[key]])) };
   const dispatchCreation = action => {
@@ -46,7 +46,7 @@ function surface(globals) {
     query: async () => assert.fail('Unexpected query in this fixture'), readState: async () => assert.fail('Unexpected poll in this fixture'),
     pollWhileVisible: () => () => {}, location: { search: '', hash: '', pathname: '/' }, history: { replaceState() {} },
     window: { addEventListener() {}, removeEventListener() {} },
-    modeRevision: { current: 0 }, visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
+    visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
     ...Object.fromEntries(quietSetters.map(name => [name, () => {}])),
     ...Object.fromEntries(strictSetters.map(name => [name, () => assert.fail(`unexpected ${name}`)])),
     ...globals, dispatchCreation,
@@ -110,14 +110,14 @@ test('quick reopen keeps durable project choices while restoring inputs; explici
       window: { addEventListener() {}, removeEventListener() {} },
       location: { search: scenario === 'explicit-handoff' ? '?handoff=test' : '', hash: '', pathname: '/popup.html' },
       history: { replaceState() {} },
-      modeRevision: { current: 0 }, visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
+      visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
       request: async message => message.type === 'alchemy:project-reference' ? { ...source, image: 'reference' } : saved,
       readState: async () => ({ preferences: { paired: true, mode: 'reenact' }, selection: source }),
       pollWhileVisible: callback => { refresh = callback; return () => {}; },
       setProjectModes: setter('modes'), setProjectMode: (id, mode) => { state.modes[id] = mode; },
       setVersions: setter('versions'), setPreferences: setter('preferences'), setSelection: setter('selection'),
       setInstructions: setter('instructions'), setSubjectDrafts: setter('subjects'),
-      setMultiSubjectDrafts() {}, setPromptDrafts() {}, setLang() {}, setSettings() {}, setDraftReady() {}, setProject() {}, setHistoryOpen() {}, setGalleryOpen() {},
+      setMultiSubjectDrafts() {}, setPromptDrafts() {}, setLang() {}, setSettings() {}, setDraftReady() {}, setProject() {}, setView() {},
       setError: value => { if (value) assert.fail(value); }, setDraftError: value => assert.fail(value),
     };
     surface(context).start();
@@ -139,13 +139,13 @@ test('workspace handoff restores its own source and mode without polling back to
   const source = { id: 'A', projectId: 'A-project', sourceUrl: '', inputRevision: 8 };
   const context = {
     workspace: true, window: { addEventListener() {}, removeEventListener() {} }, location: { search: '?handoff=test', hash: '', pathname: '/workspace.html' }, history: { replaceState() {} },
-    modeRevision: { current: 0 }, visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
+    visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
     request: async message => message.type === 'alchemy:workspace-handoff' ? { selection: source, mode: 'reenact', draft: { instructions: { key: 'unsaved' }, versions: { key: 'new' } } } : { ...source, id: 'A-current', inputRevision: 8, image: 'A-image' },
     readState: async () => ({ preferences: { paired: true, mode: 'recreate' }, selection: { id: 'B', image: 'B-image' } }),
     pollWhileVisible: callback => { refresh = callback; return () => {}; },
     setPreferences: update => { state.preferences = update(state.preferences); },
     setSelection: value => state.selections.push(value), setInstructions: value => { state.drafts = value; },
-    setSubjectDrafts() {}, setMultiSubjectDrafts() {}, setPromptDrafts() {}, setVersions() {}, setLang() {}, setSettings() {}, setNewProjectOpen() {}, setTasksOpen() {}, setDraftReady() {}, setProject() {}, setHistoryOpen() {}, setGalleryOpen() {}, setError: value => { if (value) assert.fail(value); },
+    setSubjectDrafts() {}, setMultiSubjectDrafts() {}, setPromptDrafts() {}, setVersions() {}, setLang() {}, setSettings() {}, setNewProjectOpen() {}, setTasksOpen() {}, setDraftReady() {}, setProject() {}, setView() {}, setError: value => { if (value) assert.fail(value); },
   };
   surface(context).start();
   await new Promise(resolve => setImmediate(resolve));
@@ -159,7 +159,7 @@ test('workspace handoff restores its own source and mode without polling back to
 });
 
 test('live reminder navigation switches versions without reinitializing and ignores stale results', async () => {
-  const state = { preferences: {}, versions: {}, selections: [], drawers: [], tasks: false, history: true, gallery: true };
+  const state = { preferences: {}, versions: {}, selections: [], drawers: [], tasks: false, view: 'gallery' };
   const revision = { current: 0 }, location = { hash: '', pathname: '/workspace.html', search: '?preview=yes' };
   let resolveSlow;
   const jobId = '11111111-1111-4111-8111-111111111111', imageId = '22222222-2222-4222-8222-222222222222';
@@ -171,7 +171,7 @@ test('live reminder navigation switches versions without reinitializing and igno
     request: async () => ({ id: 'reference', projectId: 'project', image: 'image' }),
     setSelection: value => state.selections.push(value), setPreferences: fn => { state.preferences = fn(state.preferences); },
     setVersions: fn => { state.versions = fn(state.versions); }, setTasksOpen: value => { state.tasks = value; },
-    setHistoryOpen: value => { state.history = value; }, setGalleryOpen: value => { state.gallery = value; },
+    setView: value => { state.view = value; },
     setSettings() {}, setNewProjectOpen() {}, setError: value => { if (value) assert.fail(value); },
     setTargetGeneration: value => { state.generation = value; }, setTargetPrompt: value => { state.prompt = value; },
     dispatchDrawer: value => state.drawers.push(value),
@@ -181,7 +181,7 @@ test('live reminder navigation switches versions without reinitializing and igno
   assert.equal(state.url, '/workspace.html?preview=yes');
   assert.equal(state.selections.length, 1); assert.equal(state.preferences.mode, 'reenact');
   assert.equal(state.versions['project:reenact'], jobId); assert.equal(state.generation.id, imageId);
-  assert.equal(state.drawers.at(-1).open, true); assert.equal(state.history, false); assert.equal(state.gallery, false);
+  assert.equal(state.drawers.at(-1).open, true); assert.equal(state.view, 'editor');
   await ui.navigateReminder(new URLSearchParams({ task: jobId }));
   assert.equal(state.prompt.jobId, jobId); assert.equal(state.drawers.at(-1).open, false);
   const slow = ui.navigateReminder(new URLSearchParams({ task: '33333333-3333-4333-8333-333333333333' }));
@@ -205,7 +205,7 @@ for (const delayed of ['handoff', 'reference']) for (const kind of ['single', 'b
       workspace: true, location,
       window: { addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
       history: { replaceState(_state, _title, url) { location.href = new URL(url, location).href; } },
-      modeRevision: { current: 0 }, visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
+      visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
       request: async message => {
         if (message.type === 'alchemy:workspace-handoff') { if (delayed === 'handoff') await gate; return handoff; }
         if (message.id === source.projectId) { if (delayed === 'reference') await gate; return { ...source, image: 'source-image' }; }
@@ -220,7 +220,7 @@ for (const delayed of ['handoff', 'reference']) for (const kind of ['single', 'b
       setTasksOpen: value => { state.tasks = value; }, setTargetGeneration: value => { state.generation = value; },
       setTargetPrompt: value => { state.prompt = value; }, dispatchDrawer: value => { state.drawer = value; },
       setMultiSubjectDrafts() {}, setPromptDrafts() {}, setLang() {}, setSettings() {}, setNewProjectOpen() {},
-      setDraftReady() {}, setProject() {}, setHistoryOpen() {}, setGalleryOpen() {}, setError: value => { if (value) assert.fail(value); },
+      setDraftReady() {}, setProject() {}, setView() {}, setError: value => { if (value) assert.fail(value); },
     });
     sync.start();
     await tick();
@@ -259,7 +259,7 @@ test('live workspace handoff merges drafts, routes settings/tasks, and ignores s
     },
     setSelection: value => state.selections.push(value), setProject() {}, setProjectMode: (_id, mode) => { state.mode = mode; },
     setInputRevisions: setter('inputRevisions'), setInstructions: setter('instructions'), setVersions: setter('versions'), setSubjectDrafts: setter('subjects'), setMultiSubjectDrafts: setter('multi'), setPromptDrafts: setter('prompts'), setLang() {},
-    setSettings: setter('settings'), setSettingsSection: setter('section'), setTasksOpen: setter('tasks'), setNewProjectOpen() {}, setHistoryOpen() {}, setGalleryOpen() {},
+    setSettings: setter('settings'), setSettingsSection: setter('section'), setTasksOpen: setter('tasks'), setNewProjectOpen() {}, setView() {},
     setError: value => { if (value) assert.fail(value); },
   });
   await ui.navigateHandoff(new URLSearchParams({ handoff: 'one', view: 'settings', section: 'models' }));
@@ -297,7 +297,7 @@ test('stale handoff opens the latest reference without restoring outdated drafts
     setSelection: value => state.selections.push(value), setProject() {}, setProjectMode() {},
     setInputRevisions: setter('inputRevisions'), setInstructions: setter('instructions'), setVersions: setter('versions'), setSubjectDrafts: setter('subjects'),
     setMultiSubjectDrafts: () => assert.fail('stale multi drafts must not restore'), setPromptDrafts: () => assert.fail('stale prompt drafts must not restore'), setLang() {},
-    setSettings() {}, setTasksOpen() {}, setNewProjectOpen() {}, setHistoryOpen() {}, setGalleryOpen() {}, setError: value => state.errors.push(value),
+    setSettings() {}, setTasksOpen() {}, setNewProjectOpen() {}, setView() {}, setError: value => state.errors.push(value),
   });
   await ui.navigateHandoff(new URLSearchParams({ handoff: 'stale' }));
   const selected = state.selections.at(-1);
@@ -328,13 +328,13 @@ for (const draftRevision of [7, 8]) test(`ordinary quick initialization validate
     workspace: false, projectViews: { A: { mode: 'style', versions: { style: 'new' }, inputRevision: 8 } },
     window: { addEventListener() {}, removeEventListener() {} }, location: { search: '', hash: '', pathname: '/popup.html' },
     history: { replaceState() {} },
-    modeRevision: { current: 0 }, visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
+    visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, deletingProjects: { current: false },
     request: async message => message.type === 'alchemy:project-reference' ? { ...selection, inputs: { style: { instruction: 'workspace instruction' } } } : saved,
     readState: async () => ({ preferences: { paired: true, mode: 'style' }, selection }),
     pollWhileVisible: callback => { refresh = callback; return () => {}; },
     setProjectModes: setter('modes'), setProjectMode() {}, setVersions: setter('versions'), setPreferences: setter('preferences'), setSelection: setter('selection'),
     setInstructions: setter('instructions'), setSubjectDrafts: setter('subjects'), setMultiSubjectDrafts: setter('multi'), setPromptDrafts: setter('prompts'),
-    setLang() {}, setSettings() {}, setDraftReady() {}, setProject() {}, setHistoryOpen() {}, setGalleryOpen() {},
+    setLang() {}, setSettings() {}, setDraftReady() {}, setProject() {}, setView() {},
     setError: value => { if (value) assert.fail(value); }, setDraftError: value => assert.fail(value),
   });
   sync.start();
@@ -368,7 +368,7 @@ test('toast and unread entries route inside every Reframe surface without callin
       history: { replaceState() { assert.fail('must not change host URL'); } },
       setError: error => { if (error) errors.push(error); }, setTasksOpen: value => { state.tasks = value; },
       setTargetGeneration: value => { state.generation = value; }, setTargetPrompt: value => { state.prompt = value; },
-      setSelection() {}, setPreferences() {}, setSettings() {}, setHistoryOpen() {}, setGalleryOpen() {}, dispatchDrawer() {},
+      setSelection() {}, setPreferences() {}, setSettings() {}, setView() {}, dispatchDrawer() {},
     });
     await sync.openNotice();
     assert.match(errors[0], /正在恢复界面/, 'a notice before restoration reports instead of navigating');
@@ -399,7 +399,7 @@ test('lightweight reminder navigation keeps its local version through polling, p
     location: { search: '?website=yes', hash: '#pinterest-section', pathname: '/pin/123' },
     history: { replaceState() { assert.fail('must not rewrite the website URL'); } },
     window: { addEventListener() { assert.fail('must not listen to the website hash'); }, removeEventListener() {} },
-    modeRevision: { current: 0 }, visibilityRevision: { current: 0 }, selectionRevision: revision, deletingProjects: { current: false },
+    visibilityRevision: { current: 0 }, selectionRevision: revision, deletingProjects: { current: false },
     request: async message => {
       if (message.type === 'alchemy:quick-draft') return { draft: { instructions: { 'A:style:new': 'keep A', 'B:recreate:new': 'keep B' }, promptDrafts: { edited: { promptZh: 'unsaved' } } } };
       if (message.type === 'alchemy:project-reference') return { id: 'B', projectId: 'B', image: 'B-image', inputRevision: 3 };
@@ -414,7 +414,7 @@ test('lightweight reminder navigation keeps its local version through polling, p
     setVersions: setter('versions'), setPreferences: setter('preferences'), setSelection: setter('selection'),
     setInstructions: setter('instructions'), setSubjectDrafts: setter('subjects'), setMultiSubjectDrafts: setter('multi'), setPromptDrafts: setter('prompts'),
     setTargetGeneration: setter('generation'), setTargetPrompt: setter('prompt'), setTasksOpen: setter('tasks'),
-    setLang() {}, setSettings() {}, setDraftReady() {}, setProject() {}, setHistoryOpen() {}, setGalleryOpen() {}, dispatchDrawer() {},
+    setLang() {}, setSettings() {}, setDraftReady() {}, setProject() {}, setView() {}, dispatchDrawer() {},
     setError: value => { if (value) state.errors.push(value); }, setDraftError: value => assert.fail(value),
   });
   sync.start();
@@ -442,6 +442,94 @@ test('lightweight reminder navigation keeps its local version through polling, p
   assert.equal(state.selection.projectId, 'C', 'a new image collection must still reach the panel');
   assert.deepEqual(state.errors, []); sync.dispose();
   await sync.openNotice(); assert.match(state.errors.at(-1), /正在恢复界面/);
+});
+
+const work = { projectId: 'A', mode: 'recreate', jobId: '11111111-1111-4111-8111-111111111111', generationId: '22222222-2222-4222-8222-222222222222' };
+function navigationSurface(workspace, open) {
+  const state = { versions: {}, modes: {}, preferences: {}, busy: [], errors: [], inputReload: 0, view: 'gallery', tasks: true };
+  const setter = key => value => { state[key] = typeof value === 'function' ? value(state[key]) : value; };
+  const reads = [];
+  const control = { state, reads, global: { id: 'X', projectId: 'X', image: 'X-image' }, delayRead: false };
+  control.sync = surface({ workspace,
+    request: async message => {
+      if (message.type === 'alchemy:quick-draft') return undefined;
+      assert.equal(message.type, 'alchemy:open-project');
+      return open(message.id);
+    },
+    readState: async () => {
+      const global = control.global;
+      if (control.delayRead) await new Promise(resolve => reads.push(resolve));
+      return { preferences: { paired: true, mode: 'style' }, selection: global };
+    },
+    pollWhileVisible: callback => { control.refresh = callback; return () => {}; },
+    setSelection: setter('selection'), setVersions: setter('versions'), setPreferences: setter('preferences'),
+    setProjectMode: (id, mode) => { state.modes[id] = mode; }, setView: setter('view'), setTasksOpen: setter('tasks'),
+    setBusy: value => state.busy.push(value), setInputReload: setter('inputReload'), setDraftReady() {},
+    setTargetGeneration: setter('generation'), setTargetPrompt: setter('prompt'), dispatchDrawer: setter('drawer'),
+    setError: value => { if (value) state.errors.push(value); },
+  });
+  return control;
+}
+
+for (const [where, entry] of [['workspace', 'project list'], ['workspace', 'gallery'], ['quick panel', 'project list']]) {
+  test(`user opening ${entry === 'gallery' ? 'a gallery work' : 'a project'} in the ${where} keeps it when an older poll lands afterwards`, async () => {
+    // Given a poll that started after the open began but read the old global selection X,
+    // When the open commits project A and that poll returns X, Then A stays open with its view, mode and version;
+    // only a newly collected image moves the quick panel again, and the workspace keeps its own project.
+    let finishOpen;
+    const ui = navigationSurface(where === 'workspace', () => new Promise(resolve => { finishOpen = resolve; }));
+    const { state } = ui;
+    ui.sync.start(); await new Promise(resolve => setImmediate(resolve));
+    const opening = entry === 'gallery' ? ui.sync.openWork(work) : ui.sync.openProject('A');
+    ui.delayRead = true;
+    const stalePoll = ui.refresh();
+    ui.global = { id: 'A', projectId: 'A', image: 'A-image', inputRevision: 4 };
+    finishOpen({ id: 'A', projectId: 'A', image: 'A-image', inputRevision: 4, inputs: { recreate: { instruction: 'saved' } } });
+    await opening;
+    ui.reads.shift()(); await stalePoll;
+    assert.equal(state.selection.projectId, 'A', 'an older poll must not replace the project the user opened');
+    assert.equal(state.view, 'editor'); assert.deepEqual(state.busy, [true, false]); assert.deepEqual(state.errors, []);
+    if (entry === 'gallery') {
+      assert.equal(state.modes.A, 'recreate'); assert.equal(state.versions['A:recreate'], work.jobId);
+      assert.deepEqual(state.generation, { jobId: work.jobId, id: work.generationId }); assert.equal(state.prompt, undefined);
+      assert.deepEqual(state.drawer, { type: 'toggle', key: `A:recreate:${work.jobId}`, open: true, seen: '' });
+      assert.equal(state.tasks, false); assert.equal(state.selection.inputs.recreate.instruction, 'saved');
+    } else {
+      assert.equal(state.selection.inputs, undefined, 'reopening drops loaded inputs so they rehydrate');
+      assert.equal(state.inputReload, 1);
+    }
+    ui.delayRead = false; await ui.refresh();
+    assert.equal(state.selection.projectId, 'A');
+    ui.global = { id: 'C', projectId: 'C', image: 'C-image' }; await ui.refresh();
+    assert.equal(state.selection.projectId, where === 'workspace' ? 'A' : 'C');
+  });
+}
+
+test('user sees gallery open failures in the gallery, and a superseded open never replaces the newer project or reports its error', async () => {
+  // Given the gallery and project list share one navigation round,
+  // When opening a work fails, Then the gallery receives the error and nothing else changes;
+  // When a project-list open starts while an earlier open is pending, Then the earlier response or error is discarded.
+  const pending = {};
+  const ui = navigationSurface(true, id => {
+    if (id === 'hidden') return Promise.reject(new Error('项目已隐藏'));
+    return new Promise((resolve, reject) => { pending[id] = { resolve, reject }; });
+  });
+  const { state } = ui;
+  await assert.rejects(ui.sync.openWork({ ...work, projectId: 'hidden' }), /项目已隐藏/);
+  assert.equal(state.selection, undefined); assert.equal(state.view, 'gallery'); assert.deepEqual(state.errors, []);
+  assert.deepEqual(state.busy, [true, false]);
+
+  const gallery = ui.sync.openWork(work);
+  const projectList = ui.sync.openProject('B');
+  pending.B.resolve({ id: 'B', projectId: 'B', image: 'B-image' }); await projectList;
+  pending.A.resolve({ id: 'A', projectId: 'A', image: 'A-image' }); await gallery;
+  assert.equal(state.selection.projectId, 'B'); assert.equal(state.versions['A:recreate'], undefined); assert.equal(state.generation, undefined);
+
+  const stale = ui.sync.openProject('A');
+  const current = ui.sync.openProject('C');
+  pending.C.reject(new Error('项目不存在')); await current;
+  pending.A.reject(new Error('旧项目失败')); await stale;
+  assert.deepEqual(state.errors, ['项目不存在']); assert.equal(state.selection.projectId, 'B');
 });
 
 test('quick result honors a reminded historical generation before running/latest fallbacks', () => {

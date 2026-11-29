@@ -16,8 +16,8 @@ import { resultDrawers, resultDrawerView } from "../../lib/result-drawer";
 import { createGenerationSettings, initialGenerationChannel } from "../../lib/generation-settings";
 import { initialServiceStatus, pollServiceHealth } from "../../lib/service-health";
 import StartCommand from "./StartCommand";
-import { createSurfaceSync, type SurfaceSync } from "../../lib/surface-sync";
-import { hydrateProjectInput, hydrationDependencies, inputConflict, openProject as openProjectInputs, restoreJobReference } from "../../lib/project-inputs";
+import { createSurfaceSync, type SurfaceSync, type SurfaceView } from "../../lib/surface-sync";
+import { hydrateProjectInput, hydrationDependencies, inputConflict, restoreJobReference } from "../../lib/project-inputs";
 import { projectVisibilityActions, type VisibilityNotice } from "../../lib/project-visibility";
 import { downloadPromptMarkdown } from "../../lib/prompt-export";
 import useProjectLibrary from "./useProjectLibrary";
@@ -117,14 +117,13 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const [promptDrafts, setPromptDrafts] = useState<Record<string, PromptDraft>>({});
   const [savingPrompt, setSavingPrompt] = useState("");
   const [referenceErrors, setReferenceErrors] = useState<Record<string, string>>({});
-  const modeRevision = useRef(0);
   const projectRevision = useRef(0);
   const selectionRevision = useRef(0);
   const deletingProjects = useRef(false);
   const [settings, setSettings] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>();
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [view, setView] = useState<SurfaceView>("editor");
+  const historyOpen = view === "history", galleryOpen = view === "gallery";
   const library = useProjectLibrary(preferences.paired, historyOpen, workspace, dataRevision, showHidden);
   const refreshLibrary = () => { library.refresh(); setRefreshNonce(value => value + 1); };
   const visibleProject = (item: ProjectSummary) => showHidden || (!item.hidden && !hiddenProjectIds.includes(item.id));
@@ -154,10 +153,10 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const env = {
     workspace, request, query, readState, pollWhileVisible, location, history, window, document,
     requestAnimationFrame: (callback: FrameRequestCallback) => requestAnimationFrame(callback),
-    modeRevision, visibilityRevision, selectionRevision, projectRevision, deletingProjects, visibilityPending, visibilityFeedback,
+    visibilityRevision, selectionRevision, projectRevision, deletingProjects, visibilityPending, visibilityFeedback,
     dispatchCreation, dispatchDrawer, setPreferences, setProjectModes, setProjectMode, setViewsReady, setSelection, setProject,
     setPromptDrafts, setLang, setDraftReady, setDraftError, setError, setBusy, setSettings, setSettingsSection, setNewProjectOpen,
-    setHistoryOpen, setGalleryOpen, setTasksOpen, setTargetGeneration, setTargetPrompt, setInputReload, setReferences,
+    setView, setTasksOpen, setTargetGeneration, setTargetPrompt, setInputReload, setReferences,
     setReferenceErrors, setVisibilityError, setVisibilityNotice, setHiddenProjectIds, refresh: refreshLibrary,
   };
   const activeProject = project?.id === selection?.projectId ? project : undefined;
@@ -289,7 +288,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
       }
       selectionRevision.current++;
       setProjectMode(next.projectId, preferences.mode);
-      setSelection(next); setHistoryOpen(false); setGalleryOpen(false); setNewProjectOpen(false);
+      setSelection(next); setView("editor"); setNewProjectOpen(false);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
@@ -309,7 +308,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
         selectionRevision.current++;
         dispatchCreation({ type: "adopt", selection: next, savedMode: mode });
         setSelection(next); setError(""); setRefreshNonce(value => value + 1);
-        setHistoryOpen(false); setGalleryOpen(false);
+        setView("editor");
         onSaved?.();
       });
     } catch (error) {
@@ -388,11 +387,10 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     finally { startPending.current = false; setBusy(false); }
   };
   const showHistory = () => {
-    setGalleryOpen(false);
-    setHistoryOpen(value => !value);
+    setView(value => value === "history" ? "editor" : "history");
     setError("");
   };
-  const openProject = (item: ProjectSummary) => openProjectInputs(env, item.id);
+  const openProject = (item: ProjectSummary) => void sync.current?.openProject(item.id);
   const deleteProjects = async (ids: string[]) => {
     setBusy(true);
     setError("");
@@ -521,11 +519,11 @@ export default function App({ embedded = false, workspace = false }: { embedded?
         <div className="logo-row"><img src={logo} alt="QC-Reframe" /><div><strong>QC-Reframe</strong></div><button className="quiet-button sidebar-toggle" aria-label={sidebarCollapsed ? "展开项目栏" : "收起项目栏"} title={sidebarCollapsed ? "展开项目栏" : "收起项目栏"} aria-expanded={!sidebarCollapsed} aria-controls="workspace-sidebar" onClick={() => setSidebarExpanded(sidebarCollapsed)}><Icon name="sidebar" /></button></div>
         <button className="new-project" aria-label="新建项目" disabled={busy || !connected} onClick={() => { setError(""); setNewProjectOpen(true); }}><Icon name="plus" /><span>新建项目</span></button>
         <input ref={referenceInput} hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传参考图新建项目" onChange={(e) => { void uploadReference(e.target.files?.[0]); e.target.value = ""; }} />
-        <button className={`nav-action ${galleryOpen ? "active" : ""}`} aria-label="作品画廊" onClick={() => { setGalleryOpen(true); setHistoryOpen(false); setError(""); }}><Icon name="image" /><span>作品画廊</span></button>
+        <button className={`nav-action ${galleryOpen ? "active" : ""}`} aria-label="作品画廊" onClick={() => { setView("gallery"); setError(""); }}><Icon name="image" /><span>作品画廊</span></button>
         <button className={`nav-action ${historyOpen ? "active" : ""}`} aria-label="全部项目" disabled={busy || !connected} onClick={showHistory}><Icon name="grid" /><span>全部项目</span><span className="count">{library.recent.total}</span></button>
         <button className="nav-action" aria-label="任务中心" disabled={!connected} onClick={() => setTasksOpen(true)}><Icon name="clock" /><span>任务中心</span>{reminders.unread.length > 0 && <span className="reminder-dot" data-failed={reminders.unread.some(item => item.status === "failed")} role="img" aria-label={`${reminders.unread.length} 项结果未查看`} />}{activeCount > 0 && <span className="count">{activeCount}</span>}</button>
         <div className="sidebar-label">最近项目</div>
-        <div className="project-nav">{recentProjects.map(item => <RecentProject key={item.id} project={item} currentMode={preferences.mode} active={!historyOpen && !galleryOpen && activeProject?.id === item.id} disabled={busy} onOpen={() => void openProject(item)} />)}</div>
+        <div className="project-nav">{recentProjects.map(item => <RecentProject key={item.id} project={item} currentMode={preferences.mode} active={!historyOpen && !galleryOpen && activeProject?.id === item.id} disabled={busy} onOpen={() => openProject(item)} />)}</div>
         <div className="sidebar-bottom"><button className="nav-action" aria-label="设置中心" onClick={() => setSettings(true)}><Icon name="settings" /><span>设置中心</span></button><div className="connection-state"><i className={`online-dot ${connected ? "" : "offline"}`} />{connected ? "本机服务已连接" : "本机未连接"}{connected && upgrade.hint ? <button className="text-button" onClick={() => openRecovery("connection")}>{upgrade.hint === "reload" ? "需重新加载" : "新版本"}</button>
           : connected && cliStatus?.updateAvailable && <button className="text-button" onClick={() => openRecovery("cli")}>{cliStatus.comparisonReference ? "版本参考" : "可更新"}</button>}</div></div>
       </aside>}
@@ -597,21 +595,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
       }} />}
       {workspace && galleryOpen ? <ResultGallery connected={connected} revision={dataRevision} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds}
         visibilityToggle={<HiddenProjectsToggle shown={showHidden} disabled={busy || !connected} onToggle={() => void toggleHiddenProjects()} />}
-        onOpen={async work => {
-          const revision = ++selectionRevision.current;
-          setBusy(true); modeRevision.current++;
-          try {
-            const next = await request<Selection>({ type: "alchemy:open-project", id: work.projectId });
-            if (revision !== selectionRevision.current) return;
-            dispatchCreation({ type: "revision", projectId: work.projectId, revision: next.inputRevision || 0 });
-            setSelection(next); setHistoryOpen(false);
-            setProjectMode(work.projectId, work.mode);
-            dispatchCreation({ type: "select", key: `${work.projectId}:${work.mode}`, version: work.jobId });
-            setTargetGeneration({ jobId: work.jobId, id: work.generationId });
-            dispatchDrawer({ type: "toggle", key: `${work.projectId}:${work.mode}:${work.jobId}`, open: true, seen: "" });
-            setGalleryOpen(false);
-          } finally { modeRevision.current++; setBusy(false); }
-        }} /> : <div className={workspace ? "workspace-body" : undefined} data-results-open={drawerOpen} data-history={historyOpen}>
+        onOpen={async work => { await sync.current?.openWork(work); }} /> : <div className={workspace ? "workspace-body" : undefined} data-results-open={drawerOpen} data-history={historyOpen}>
       <div ref={editor} className={workspace ? "workspace-editor" : undefined} inert={workspace && narrow && drawerOpen}>
       {!workspace && draftError && <p className="error" role="alert">{draftError}</p>}
       {generationSettingsError && <p className="error" role="alert">{generationSettingsError}</p>}
