@@ -65,7 +65,7 @@ node agent-tool/ui.mjs gate --tier browser             # 全部登记场景 + �
 **bridge（`bridge/*.mjs`）**
 - `server.mjs`：鉴权、Host/Origin、mutation lock 与装配；路由在 `routes/{service,projects,jobs}.mjs`（`(request, app) → handled`），请求体/图片解码在 `http.mjs`，批次泵在 `batch-scheduler.mjs`。无 Origin 的本机客户端（如未来 CLI）凭 `.local/config/token` 的 Bearer 访问同一接口。
 - `task-runtime.mjs`（占用/取消，最终保存后才释放）+ `task-records.mjs`（冻结快照、串行原子写入；任务 feed 只发布已提交快照；重启时把中断任务标记失败）。
-- `batch-admission.mjs` / `generation-preparation.mjs`：受理时冻结素材、图序、Agent/模型、渠道配置与尺寸；之后的设置变化不影响已受理任务。
+- `job-admission.mjs`（手动逆向与批次条目的任务受理，`server.mjs` 的 `launchJob` 只读受理记录执行）/ `batch-admission.mjs` / `generation-preparation.mjs`：受理时冻结素材、图序、Agent/模型、渠道配置与尺寸；之后的设置变化不影响已受理任务。
 - `images.mjs`：按 SHA256 内容寻址的不可变图片；`image-collection.mjs` 在门禁满足（无未提交记录、无占用、迁移完成）时才回收。
 - `agents.mjs` 是逆向 Agent 注册表：`builtinAgents()` 登记 adapter `{ id, label, models, cli?, run, compatibility? }`，`frozen(snapshot)` 按任务快照解析（缺字段为 Codex，未登记明确失败）。`agent.mjs` 与 Agent 无关，只调用 adapter 的 `run`；Codex adapter 在 `codex-agent.mjs`（`codex-rpc.mjs` app-server JSON-RPC，默认 `ephemeral` 线程），Pi 在 `pi-agent.mjs`，Claude Code 在 `claude-agent.mjs`（`claude -p` stream-json，工具由 `claude-mcp.mjs` 提供）；`inspection.mjs` 提供逆向专用的只读图像取证工具。
 - `storage.mjs` 管理 `.local/`（`config/ records/ images/ logs/ runtime/`）及旧布局迁移。

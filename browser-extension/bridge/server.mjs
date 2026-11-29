@@ -1,4 +1,3 @@
-import { requestedImageSize } from "../lib/image-size.mjs";
 import { editPrompt, normalizeEditRequest } from "../lib/recreate-edit.mjs";
 import { referenceRatio } from "./reference-ratio.mjs";
 import { createGenerationPreparation, validateGenerationOptions } from "./generation-preparation.mjs";
@@ -6,8 +5,9 @@ import { createImageCollection } from "./image-collection.mjs";
 import { createBatchStore } from "./batches.mjs";
 import { createBatchScheduler } from "./batch-scheduler.mjs";
 import { createBatchAdmission } from "./batch-admission.mjs";
+import { createJobAdmission } from "./job-admission.mjs";
 import { admitInput, readSnapshot, subjectShape } from "../lib/creation-modes.mjs";
-import { createSessionStore, sessionIds } from "./sessions.mjs";
+import { createSessionStore } from "./sessions.mjs";
 import { prepareRestart } from "./restart.mjs";
 import { createTaskFeed } from "./task-feed.mjs";
 import { createTaskRecords } from "./task-records.mjs";
@@ -39,7 +39,7 @@ import { createUpgradeService } from "./upgrade.mjs";
 import { serviceRoutes } from "./routes/service.mjs";
 import { projectRoutes } from "./routes/projects.mjs";
 import { jobRoutes } from "./routes/jobs.mjs";
-import { bad, readBody, decodeImage, decodeSubjects, sourceUrlFor } from "./http.mjs";
+import { bad, readBody, decodeImage, decodeSubjects } from "./http.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -118,25 +118,7 @@ export async function createBridge({
     taskFeed.update(committed);
   } });
   const { jobs, save } = records;
-  const storedImage = async (record, subject = false, asPath = false) => {
-    const asset = record[subject ? "subjectAsset" : "imageAsset"];
-    if (asset !== undefined) {
-      try {
-        const bytes = await images.read(asset);
-        const image = `data:image/${asset.split(".")[1]};base64,${bytes.toString("base64")}`;
-        decodeImage(image);
-        return asPath ? images.path(asset) : image;
-      } catch (error) { if (error.code !== "ENOENT") throw error; }
-    } else {
-      const old = await images.legacy(`${record.id}${subject ? "-subject" : ""}`);
-      if (old) {
-        const image = `data:image/${old.extension};base64,${old.bytes.toString("base64")}`;
-        decodeImage(image);
-        return asPath ? old.file : image;
-      }
-    }
-    throw bad(subject ? "这条记录的主体图已不存在，请重新上传主体图。" : "这条历史记录的原图已不存在，请回到网页重新选择图片。", 404);
-  };
+  const storedImage = images.stored;
   const restoreSubjects = async (subjects) => {
     if (!Array.isArray(subjects) || subjects.length < 2) throw bad("此记录没有保存多图主体快照", 404);
     return Promise.all(subjects.map(async ({ id, subjectAsset, role, detail }) => ({
@@ -241,87 +223,27 @@ export async function createBridge({
     });
     return job;
   };
-  const startJob = async (body, { readSessions, assertSessionRequestActive, frozen, signal } = {}) => {
-    let generationModelSettings, sizeSnapshot;
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
-    if (agents.busy) throw bad("正在验证模型，请稍候", 409);
-    if (body.generation !== undefined) {
-      if (!body.generation || typeof body.generation !== "object" || Array.isArray(body.generation) || Object.keys(body.generation).some(key => !["language", "aspectRatio", "imageSize"].includes(key))) throw bad("无效自动生图参数");
-      validateGenerationOptions(body.generation);
-      if (body.mode === "style" && !body.reenact) throw bad("通用风格需要先补充主体图并重新逆向，才能生成图片");
-      ({ modelSettings: generationModelSettings, sizeSnapshot } = await generation.prepare(body.generation, {
-        frozen: frozen ? { modelSettings: frozen.generationModelSettings, sizeSnapshot: frozen.sizeSnapshot } : undefined, signal,
-      }));
-      body = { ...body, generation: { ...structuredClone(body.generation), imageSize: requestedImageSize(body.generation.imageSize) } };
-      await generation.check(generationModelSettings, signal);
-    }
-    const { bytes, extension } = decodeImage(body.image);
-    // A reverse without a project brings its reference in; one with a project reuses the stored reference.
-    const admitted = admitInput(body.mode, body, { stage: "reverse", reference: { bytes: bytes.length, entering: body.projectId === undefined } });
-    const { instruction, referenceIndex } = admitted;
-    let selectedSessions;
-    if (body.mode === "session") {
-      const ids = sessionIds(body.sessionIds, true);
-      try { selectedSessions = await readSessions(signal => sessions.metadata(ids, signal)); }
-      catch (error) { throw error.status ? error : bad("无法读取所选会话，请刷新后重试", 503); }
-      if (agents.busy) throw bad("正在验证模型，请稍候", 409);
-    }
-    let project;
-    if (body.projectId !== undefined) {
-      if (typeof body.projectId !== "string" || !/^[a-f0-9]{64}$/.test(body.projectId)) throw bad("项目编号无效");
-      project = projects.summary(body.projectId);
-      if (!project) throw bad("项目不存在", 404);
-      if (body.inputRevision !== undefined && (!Number.isSafeInteger(body.inputRevision) || body.inputRevision < 0)) throw bad("项目输入版本无效");
-      if (body.inputRevision !== undefined && body.inputRevision !== project.inputRevision && !frozen) throw bad("项目输入已在其他窗口更新，请重新打开项目", 409);
-      const source = body.referenceJobId === undefined ? project : jobs.get(body.referenceJobId);
-      if (!source || (body.referenceJobId !== undefined && source.projectId !== project.id)) throw bad("历史参考图不属于当前项目");
-      const sourceBytes = frozen ? bytes : body.referenceJobId === undefined ? await images.read(source.imageAsset) : decodeImage(await storedImage(source)).bytes;
-      if (!frozen && !bytes.equals(sourceBytes)) throw bad("参考图与项目不一致，请重新选择项目");
-    } else if (body.referenceJobId !== undefined || body.inputRevision !== undefined) throw bad("请提供项目编号");
-    let subject, reenact, decodedSubjects;
-    if (admitted.shape === "many") {
-      decodedSubjects = decodeSubjects(admitted.subjects);
-      reenact = { basePrompt: instruction };
-    } else if (admitted.shape === "one") {
-      subject = decodeImage(admitted.subjectImage);
-      const promptSourceJobId = body.reenact.promptSourceJobId;
-      if (promptSourceJobId !== undefined) {
-        const source = jobs.get(promptSourceJobId);
-        if (!source?.result || source.status !== "completed") throw bad("参考 Prompt 的来源任务不存在或尚未完成");
-        if (!bytes.equals(decodeImage(await storedImage(source)).bytes))
-          throw bad("参考图与 Prompt 的来源不一致，请重新选择历史记录");
-      }
-      reenact = { basePrompt: instruction, ...(promptSourceJobId ? { promptSourceJobId } : {}), ...(admitted.variant ? { variant: admitted.variant } : {}) };
-    }
-    try {
-      await readFile(skillPath);
-    } catch {
-      throw bad("找不到 Alchemy 技能，请设置 ALCHEMY_SKILL_PATH", 503);
-    }
-    const modelSettings = frozen?.modelSettings || agents.selection();
-    // Batches carry the snapshot from their own admission; a batch without one adds no plugin instruction.
-    const instructionsSnapshot = frozen ? frozen.pluginInstructions : pluginInstructions.snapshot();
-    signal?.throwIfAborted();
-    const sourceUrl = sourceUrlFor(body.sourceUrl);
+  // Launch an admitted record (bridge/job-admission.mjs): store its images, persist the job, record the project's
+  // current version, then run the Agent and any automatic generation. It reads nothing the record does not carry.
+  const launchJob = async (record, { assertSessionRequestActive, signal } = {}) => {
+    const { mode, reference, referenceIndex, agent: modelSettings, autoGeneration, sessions: selectedSessions } = record;
     if (selectedSessions) assertSessionRequestActive();
-    project ||= await projects.register({ bytes, extension }, { sourceUrl, capture: body.capture });
-    const imageAsset = await images.put({ bytes, extension });
-    const currentJobId = project.inputVersions?.[body.mode] ?? projects.get(project.id).jobs.find((job) => job.mode === body.mode)?.id;
-    const historical = body.referenceJobId !== undefined && body.referenceJobId !== currentJobId;
-    const subjectAsset = subject ? await images.put(subject) : undefined;
-    if (decodedSubjects) reenact.subjects = await saveSubjects(decodedSubjects);
+    const projectId = record.projectId ?? (await projects.register(reference, { sourceUrl: record.sourceUrl, capture: record.capture })).id;
+    const imageAsset = reference.asset ?? await images.put(reference);
+    const subjectAsset = record.subject ? await images.put(record.subject) : undefined;
+    const reenact = record.reenact && { ...record.reenact, ...(record.subjects ? { subjects: await saveSubjects(record.subjects) } : {}) };
     if (selectedSessions) assertSessionRequestActive();
     signal?.throwIfAborted();
-    const id = frozen?.jobId || randomUUID();
-    runtime.reserve(id, project.id);
+    const id = record.jobId || randomUUID();
+    runtime.reserve(id, projectId);
     const imagePath = images.path(imageAsset);
     const subjectImagePath = subjectAsset ? images.path(subjectAsset) : undefined;
     const job = {
       id,
-      projectId: project.id,
+      projectId,
       imageAsset,
       ...(subjectAsset ? { subjectAsset } : {}),
-      mode: body.mode,
+      mode,
       referenceIndex,
       agent: modelSettings.agent ?? LEGACY_AGENT,
       provider: modelSettings.provider,
@@ -330,17 +252,17 @@ export async function createBridge({
       status: "running",
       stage: `正在连接本机 ${agents.frozen(modelSettings).label}…`,
       createdAt: new Date().toISOString(),
-      sourceUrl,
-      capture: body.capture === "screenshot" ? "screenshot" : "original",
-      ...(instruction !== undefined ? { instruction } : {}),
+      sourceUrl: record.sourceUrl,
+      capture: record.capture,
+      ...(record.instruction !== undefined ? { instruction: record.instruction } : {}),
       ...(reenact ? { reenact } : {}),
-      ...(body.generation ? { autoGeneration: { ...body.generation, ...structuredClone(sizeSnapshot), provider: generationModelSettings.imageProvider || "codex", status: "pending" } } : {}),
+      ...(autoGeneration ? { autoGeneration: { ...autoGeneration.options, ...structuredClone(autoGeneration.sizeSnapshot), provider: autoGeneration.modelSettings.imageProvider || "codex", status: "pending" } } : {}),
       ...(selectedSessions ? { sessionContext: { sources: selectedSessions } } : {}),
     };
     try {
       await save(job);
-      if (imageAsset === project.imageAsset && !historical && (!frozen || body.inputRevision === project.inputRevision)) await projects.selectInputVersion(project.id, job);
-      else if (project.inputVersions?.[body.mode] === undefined && jobs.has(currentJobId)) await projects.selectInputVersion(project.id, jobs.get(currentJobId), true);
+      if (record.becomesCurrent) await projects.selectInputVersion(projectId, job);
+      else if (record.pinCurrent) await projects.selectInputVersion(projectId, jobs.get(record.pinCurrent), true);
     } catch (error) {
       Object.assign(job, { status: "failed", stage: "任务保存失败", error: "任务未启动，请重试" });
       if (job.autoGeneration) Object.assign(job.autoGeneration, { status: "failed", error: job.error });
@@ -350,7 +272,7 @@ export async function createBridge({
       throw error;
     }
     let promptSnapshot;
-    void runtime.run(job, job, { modelSettings, onSettled: body.generation ? async ({ signal }) => {
+    void runtime.run(job, job, { modelSettings, onSettled: autoGeneration ? async ({ signal }) => {
       const release = await acquireMutation();
       try {
         if (job.autoGeneration.status !== "pending") return;
@@ -358,7 +280,7 @@ export async function createBridge({
           Object.assign(job.autoGeneration, { status: job.status === "cancelled" || signal.aborted ? "cancelled" : "failed", error: job.error });
         } else {
           try {
-            await startGeneration(job, body.generation, { modelSettings: generationModelSettings, promptResult: promptSnapshot, automatic: true, sizeSnapshot, signal });
+            await startGeneration(job, autoGeneration.options, { modelSettings: autoGeneration.modelSettings, promptResult: promptSnapshot, automatic: true, sizeSnapshot: autoGeneration.sizeSnapshot, signal });
             return;
           } catch (error) { Object.assign(job.autoGeneration, { status: "failed", error: error.message }); }
         }
@@ -379,7 +301,7 @@ export async function createBridge({
         const result = await agent({ run: agents.frozen(modelSettings).run, sessionContext, imagePath, subjectImagePath,
           subjectImagePaths: reenact?.subjects?.map((item) => images.path(item.subjectAsset)),
           subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, variant: reenact?.variant, instruction: job.instruction,
-          mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: instructionsSnapshot, onProgress: progress });
+          mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress });
         promptSnapshot = structuredClone(result);
         return { result };
       },
@@ -393,6 +315,7 @@ export async function createBridge({
     port: () => app.server.address().port, ...upgradeOptions });
   batches = await createBatchStore(join(paths.records, 'batches.json'), ids => { taskFeed.touch(); projects.touch(ids); });
   const generation = createGenerationPreparation({ imageSettings, generationContext, cliBusy, agents, magpieInspector, requireFeature });
+  const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, cliBusy, skillPath, batchGenerationSettings });
   const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, generationOutputs, jobs, acquireMutation });
   const batchAdmission = createBatchAdmission({
     batches, projects, runtime, agents, cliBusy, storedImage, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
@@ -406,7 +329,7 @@ export async function createBridge({
       if (generation) await runtime.cancel(job, generation);
     } else await runtime.cancel(job);
   };
-  const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, generation, batchGenerationSettings, storedImage, startJob, acquireMutation,
+  const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, acquireMutation,
     stopped: () => state.shuttingDown || state.deletionFailed, idle: () => !(cliBusy() || agents.busy || runtime.reading || sessions.busy) });
   const publicBatch = scheduler.view;
   await generationOutputs.recover(jobs, save);
@@ -546,7 +469,8 @@ export async function createBridge({
       if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await jobRoutes(request, app)) return;
       if (req.method !== "POST" || path !== "/jobs")
         throw bad("Not found", 404);
-      json(202, await startJob(submittedJob, { readSessions, assertSessionRequestActive, signal: submission.signal }));
+      const record = await jobAdmission.fromRequest(submittedJob, { readSessions, signal: submission.signal });
+      json(202, await launchJob(record, { assertSessionRequestActive, signal: submission.signal }));
     } catch (error) {
       if (!res.headersSent && !res.destroyed)
         json(error.status || 500, {

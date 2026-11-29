@@ -5,9 +5,10 @@ import { LEGACY_AGENT } from "./agents.mjs";
  * Batch view and scheduler.
  * `kick()` coalesces calls into one pass under the mutation lock: it first reconciles running items with their
  * committed jobs, then, only while the service is idle, starts queued items (one task per project, at most two
- * running tasks and two running batch items). Each item starts from the snapshot frozen at admission.
+ * running tasks and two running batch items). Each item is admitted from what its batch froze at acceptance
+ * (bridge/job-admission.mjs) and launched like a manual start.
  */
-export function createBatchScheduler({ batches, jobs, projects, runtime, generation, batchGenerationSettings, storedImage, startJob, acquireMutation, stopped, idle }) {
+export function createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, acquireMutation, stopped, idle }) {
   const batchItems = batch => batch.items.map(({ snapshot, ...item }) => {
     const job = item.jobId && jobs.get(item.jobId);
     if (!job) { delete item.jobId; return item; }
@@ -60,12 +61,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, generat
             item.status = 'running'; item.stage = '正在准备完整复刻…';
             await batches.put(next);
             try {
-              const { modelSettings: generationModelSettings, sizeSnapshot } = generation.restoreBatch(next, batchGenerationSettings.get(next.id) || next.generationModelSettings);
-              await startJob({ projectId: item.projectId, inputRevision: item.snapshot.inputRevision, mode: 'recreate',
-                image: await storedImage(item.snapshot), instruction: item.snapshot.instruction, referenceIndex: item.snapshot.referenceIndex,
-                sourceUrl: item.snapshot.sourceUrl, capture: item.snapshot.capture,
-                generation: { language: next.language, ...(next.aspectRatio ? { aspectRatio: next.aspectRatio } : {}), ...(next.imageSize ? { imageSize: next.imageSize } : {}) } },
-              { frozen: { modelSettings: next.modelSettings, pluginInstructions: next.pluginInstructions, generationModelSettings, jobId: item.jobId, sizeSnapshot } });
+              await launchJob(await jobAdmission.fromBatchItem(next, item));
             } catch (error) {
               item.status = 'failed'; item.stage = '启动失败'; item.error = error.message;
               await batches.put(next);
