@@ -128,7 +128,7 @@ async function extensionFixture(t, blockImages = false) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-pi-tools-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await copyFile(new URL("../bridge/pi-extension.mjs", import.meta.url), join(dir, "extension.mjs"));
-  await symlink(fileURLToPath(new URL("../bridge/inspection.mjs", import.meta.url)), join(dir, "inspection.mjs"));
+  for (const name of ["inspection.mjs", "skill-resources.mjs"]) await symlink(fileURLToPath(new URL(`../bridge/${name}`, import.meta.url)), join(dir, name));
   const sdk = join(dir, "node_modules", "@earendil-works", "pi-coding-agent");
   await mkdir(sdk, { recursive: true });
   await writeFile(join(sdk, "package.json"), '{"type":"module","exports":"./index.js"}');

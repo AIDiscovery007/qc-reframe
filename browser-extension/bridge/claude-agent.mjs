@@ -1,6 +1,5 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, writeFile, rm, stat } from "node:fs/promises";
+import { readFile, writeFile, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,9 +7,9 @@ import sharp from "sharp";
 import { resolveClaudeExecutable } from "./claude-cli.mjs";
 import { taskResources, taskSystemPrompt } from "./skill-resources.mjs";
 import { CLAUDE_IMAGE_LIMITS } from "./claude-mcp.mjs";
+import { runAgentProcess, withPrivateFolder, finalText } from "./agent-process.mjs";
 
 const server = fileURLToPath(new URL("./claude-mcp.mjs", import.meta.url));
-const MAX_OUTPUT = 128 * 1024 * 1024;
 const TOOLS = ["mcp__reframe__alchemy_inspect_image", "mcp__reframe__alchemy_read_reference"];
 // Documented `claude -p` flags: no user/project settings, hooks, CLAUDE.md, plugins' MCP servers, skills or saved sessions.
 const isolation = ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--permission-prompts", "none", "--tools", ""];
@@ -20,55 +19,9 @@ const stream = ["-p", "--input-format", "stream-json", "--output-format", "strea
 const childEnv = env => ({ ...Object.fromEntries(Object.entries(env).filter(([key]) => SETTINGS_ENV.has(key) || !/^(?:CLAUDE|AI_AGENT$|MCP_)/.test(key))),
   DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
 const missing = () => new Error("找不到 Claude Code CLI，请先安装 Claude Code 或配置 CLAUDE_BIN。");
-const changed = () => Object.assign(new Error("Claude Code 登录账号或本机程序已变化，请刷新模型列表并重新验证。"), { modelContextChanged: true, recovery: "models" });
+const changed = (message = "Claude Code 登录账号或本机程序已变化，请刷新模型列表并重新验证。") => Object.assign(new Error(message), { modelContextChanged: true, recovery: "models" });
 
-// Wait for process termination before removing private files or releasing task occupancy.
-function invoke({ executable, args, cwd, env, input, endInput = true, signal, timeoutMs, onEvent }) {
-  signal?.throwIfAborted();
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(executable, args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: childEnv(env) });
-    let failure, buffer = "", stdout = "", stderr = "", bytes = 0, killTimer;
-    const stop = error => {
-      failure ||= error;
-      child.kill("SIGTERM");
-      killTimer ||= setTimeout(() => child.kill("SIGKILL"), 1500);
-    };
-    const abort = () => stop(new Error("Claude Code 任务已取消。"));
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) abort();
-    const timer = setTimeout(() => stop(new Error("Claude Code 响应超时，请重试。")), timeoutMs);
-    const line = text => {
-      if (!text.trim()) return;
-      let event;
-      try { event = JSON.parse(text); } catch { throw new Error("Claude Code 输出格式无法识别，请更新 CLI 后重试。"); }
-      onEvent(event, child);
-    };
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", chunk => {
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > MAX_OUTPUT) return stop(new Error("Claude Code 输出超过限制。"));
-      if (!onEvent) { stdout += chunk; return; }
-      buffer += chunk;
-      let newline;
-      while (!failure && (newline = buffer.indexOf("\n")) >= 0) {
-        const text = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        try { line(text); } catch (error) { stop(error); }
-      }
-    });
-    child.stderr.on("data", chunk => { stderr = (stderr + chunk).slice(-16_384); });
-    child.stdin.on("error", error => { if (error.code !== "EPIPE") stop(error); });
-    child.on("error", error => { failure ||= error.code === "ENOENT" ? missing() : new Error("Claude Code CLI 无法启动，请检查安装与执行权限。"); });
-    child.on("close", code => {
-      clearTimeout(timer); clearTimeout(killTimer);
-      signal?.removeEventListener("abort", abort);
-      if (!failure && onEvent && buffer.trim()) { try { line(buffer); } catch (error) { failure = error; } }
-      if (failure) reject(failure);
-      else resolvePromise({ code, stdout, stderr: stderr.trim() });
-    });
-    if (endInput) child.stdin.end(input); else child.stdin.write(input);
-  });
-}
+const invoke = ({ executable, env, ...options }) => runAgentProcess({ ...options, command: executable, env: childEnv(env), label: "Claude Code", missing });
 
 // In `-p` mode these environment credentials outrank the stored login, and `auth status` reports only their kind, so their
 // values enter the one-way account hash (never stored, logged or shown). Sources: code.claude.com/docs/en/authentication.
@@ -143,14 +96,12 @@ async function messageContent(input, signal) {
 // The API may answer with a dated snapshot of the requested id; any other model is a different model.
 const sameModel = (actual, expected) => actual === expected || (actual.startsWith(`${expected}-`) && /^\d{8}$/.test(actual.slice(expected.length + 1)));
 
-export async function runClaude({ input = [], schema, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, dynamicTools = [], env = process.env }) {
+export async function runClaude({ input = [], schema, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, env = process.env }) {
   signal?.throwIfAborted();
   if (!modelSettings?.model) throw new Error("请先在连接设置中选择并验证 Claude Code 模型。");
-  if (dynamicTools.some(tool => tool.spec?.name !== "alchemy_inspect_image")) throw new Error("Claude Code 不支持本次请求的工具。");
   const context = await claudeContext(env, signal);
   if (modelSettings.accountKey && modelSettings.accountKey !== context.accountKey) throw changed();
-  const dir = await mkdtemp(join(tmpdir(), "reframe-claude-"));
-  try {
+  return withPrivateFolder("reframe-claude-", async dir => {
     const { references, skillText, manifest } = await taskResources(input, dir, { probe, label: "Claude Code" });
     const content = await messageContent(probe ? input.filter(item => item.type === "text") : input, signal);
     const system = probe ? instructions : [taskSystemPrompt({ instructions, skillText, references, readTool: TOOLS[1] }),
@@ -181,7 +132,7 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
           if (event.error) apiError ||= event.error;
           const message = event.message || {};
           if (typeof message.model === "string" && message.model !== "<synthetic>" && !sameModel(message.model, modelSettings.model))
-            throw Object.assign(new Error("Claude Code 实际使用的模型与已选择模型不一致，请刷新模型列表并重新验证。"), { modelContextChanged: true, recovery: "models" });
+            throw changed("Claude Code 实际使用的模型与已选择模型不一致，请刷新模型列表并重新验证。");
           if (message.model !== "<synthetic>") for (const block of message.content || []) {
             if (block.type === "tool_use" && block.name === TOOLS[0]) onProgress({ stage: `Claude Code 正在检查图 ${block.input?.image || ""}${block.input?.bbox ? " 的局部细节" : ""}…` });
             else if (block.type === "tool_use" && block.name === TOOLS[1]) onProgress({ stage: "Claude Code 正在读取技能参考资料…" });
@@ -206,11 +157,11 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
       if (!result.structured_output || typeof result.structured_output !== "object") throw new Error("Claude Code 未返回符合格式的结果，请重试。");
       text = JSON.stringify(result.structured_output);
     } else text = typeof result.result === "string" ? result.result.trim() : "";
-    if (!text || Buffer.byteLength(text) > 1024 * 1024) throw new Error("Claude Code 未返回有效文本，或结果超过大小限制。");
+    finalText(text, "Claude Code");
     if (probe && modelSettings.accountKey && modelSettings.accountKey !== (await claudeContext(env, signal)).accountKey) throw changed();
     signal?.throwIfAborted();
     return { text, images: [] };
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  });
 }
 
 /**
@@ -219,8 +170,7 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
  */
 export async function readClaudeCatalog(_cwd, { env = process.env, signal } = {}) {
   const context = await claudeContext(env, signal);
-  const dir = await mkdtemp(join(tmpdir(), "reframe-claude-catalog-"));
-  try {
+  return withPrivateFolder("reframe-claude-catalog-", async dir => {
     let models;
     await invoke({ executable: context.executable, args: [...stream, ...isolation], cwd: dir, env, signal, timeoutMs: 45_000, endInput: false,
       input: JSON.stringify({ type: "control_request", request_id: "reframe-models", request: { subtype: "initialize" } }) + "\n",
@@ -247,7 +197,7 @@ export async function readClaudeCatalog(_cwd, { env = process.env, signal } = {}
           reasoningEffort: levels.includes("high") ? "high" : levels[0], supportedReasoningEfforts: levels.map(reasoningEffort => ({ reasoningEffort })),
           isDefault: model === defaultModel };
       }) };
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  });
 }
 
 export async function verifyClaudeModel({ selection, signal, env }) {
