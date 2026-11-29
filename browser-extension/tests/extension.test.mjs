@@ -152,7 +152,7 @@ test("session input and reverse messages forward chosen IDs with persisted refer
   assert.equal(submitted.options.headers.Authorization, "Bearer secret");
   assert.equal(started.value.job.mode, "session");
   const count = calls.filter(call => call.url.endsWith("/jobs")).length;
-  assert.match((await send({ type: "alchemy:start", projectId, mode: "session", sessionIds, inputRevision: 7 })).error, /已在其他窗口更新/);
+  assert.match((await send({ type: "alchemy:start", projectId, mode: "session", sessionIds, instruction: "为定稿配图", inputRevision: 7 })).error, /已在其他窗口更新/);
   assert.equal(calls.filter(call => call.url.endsWith("/jobs")).length, count);
 });
 
@@ -1072,6 +1072,40 @@ test("multi-image messages preserve order and roles, enforce image bounds and ke
   assert.equal(handlers.message(generate, { ...sender, id: "other" }, () => assert.fail("untrusted generation")), undefined);
   const state = await send({ type: "alchemy:state", selectionId: storage.selection.id, selectionJobId: storage.selection.jobId });
   assert.equal(state.value.selection.reenact, undefined, "polling must not resend all images");
+});
+
+test("user's extension refuses a path's unaccepted inputs with the local service's own words before contacting it", async () => {
+  // Given a connected extension with a selected image
+  const calls = [];
+  const { handlers, chrome } = await background(async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => ({ id: "00000000-0000-0000-0000-000000000002", projectId: "b".repeat(64), mode: "reenact", stage: "started" }) };
+  });
+  const storage = { preferences: { token: "private-token", mode: "reenact" }, selection: { id: "selected", image: "saved-template" } };
+  chrome.storage.local.get = async () => storage;
+  chrome.storage.local.set = async value => Object.assign(storage, value);
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
+  const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
+  const subjectImage = "data:image/png;base64,iVBORw==";
+  const start = { type: "alchemy:start", id: "selected" };
+  const save = { type: "alchemy:update-project-input", projectId: "a".repeat(64), expectedRevision: 0, referenceIndex: 0, instruction: "" };
+  // When each path receives an input it does not take, Then the message names the path's rule, as the local service would
+  for (const [message, error] of [
+    [{ ...start, mode: "reenact", instruction: "替换人物", reenact: {} }, "主体重演需要主体图"],
+    [{ ...start, mode: "reenact", instruction: "  ", reenact: { subjectImage } }, "主体重演需要任务指令"],
+    [{ ...start, mode: "style", instruction: "迁移", reenact: { subjectImage, variant: "figure" } }, "生成方式无效，仅主体重演可选身材重建"],
+    [{ ...start, mode: "multi-reenact", instruction: "融合", reenact: { subjectImage } }, "多图重演需要 2–6 张主体图"],
+    [{ ...start, mode: "session", instruction: "", sessionIds: ["11111111-1111-4111-8111-111111111111"] }, "会话创作需要任务指令"],
+    [{ ...start, mode: "body", instruction: "x" }, "无效逆向模式"],
+    [{ ...save, mode: "recreate", subjectImage }, "完整复刻不接受主体图"],
+    [{ ...save, mode: "style", subjectImage, variant: "figure" }, "生成方式无效，仅主体重演可选身材重建"],
+    [{ ...save, mode: "reenact", instruction: 5 }, "任务指令必须是文本"],
+  ]) assert.equal((await send(message)).error, error, `${message.type} ${message.mode}`);
+  // And none of the refused inputs reached the local service
+  assert.equal(calls.length, 0);
+  // When the input fits its path, Then the request goes through with the typed instruction as the reenact prompt
+  assert.equal((await send({ ...start, mode: "reenact", instruction: "替换人物", reenact: { subjectImage } })).ok, true);
+  assert.equal(JSON.parse(calls[0].options.body).reenact.basePrompt, "替换人物");
 });
 
 test("workspace handoff carries ordered multi-image drafts and rejects malformed entries", async () => {

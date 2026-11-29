@@ -1,4 +1,5 @@
 import { adaptDefaultInstruction } from "./task-instruction.ts";
+import { subjectShape } from "./creation-modes.mjs";
 import type { Mode, MultiSubject, Project, ReenactVariant, Selection } from "./types.ts";
 import type { WorkspaceDraft } from "./workspace-handoff.ts";
 
@@ -93,11 +94,13 @@ export function resolveCreation(state: CreationState, selection: Selection | und
     ? undefined : input ? input.subjectError : reference?.subjectError;
   const subjects = state.multiSubjectDrafts[draftKey] ?? input?.subjects ?? reference?.generationSubjects ?? reference?.reenact?.subjects ?? [];
   const savedIndex = job?.referenceIndex ?? (mode === "multi-reenact" ? job?.reenact?.subjects?.length || 0 : job?.reenact ? 1 : 0);
+  // Only the subjects this path takes are numbered; a subject left over from another path is not.
+  const shape = subjectShape(mode, !!subjectImage);
+  const subjectCount = shape === "many" ? subjects.length : shape === "one" ? 1 : 0;
   const legacyDraft = state.subjectDrafts[draftKey] !== undefined || state.multiSubjectDrafts[draftKey] !== undefined;
-  const referenceIndex = input ? input.referenceIndex ?? (mode === "multi-reenact" ? subjects.length : subjectImage ? 1 : 0)
-    : job ? reference?.referenceIndex ?? savedIndex : legacyDraft ? mode === "multi-reenact" ? subjects.length : subjectImage ? 1 : 0 : 0;
+  // Inputs and drafts from before explicit ordering put the subjects first.
+  const referenceIndex = input ? input.referenceIndex ?? subjectCount : job ? reference?.referenceIndex ?? savedIndex : legacyDraft ? subjectCount : 0;
   const orderStale = !!job?.result && referenceIndex !== savedIndex;
-  const subjectCount = mode === "multi-reenact" ? subjects.length : (mode === "style" || mode === "reenact") && subjectImage ? 1 : 0;
   // The generation method belongs to reenact: the working input decides it, a reviewed version keeps its own, and old records mean the default.
   const method = (value?: string): ReenactVariant | undefined => mode !== "reenact" ? undefined : value === "figure" ? "figure" : "template";
   const variant = method(input ? input.variant : job?.reenact?.variant), savedVariant = method(job?.reenact?.variant);

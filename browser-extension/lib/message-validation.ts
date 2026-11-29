@@ -1,22 +1,20 @@
 import type { MultiSubject } from "./types";
+import { isCreationMode, LIMITS } from "./creation-modes.mjs";
 import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.mjs";
 
-// Pure checks for UI messages; the background rejects malformed input before it touches storage or the bridge.
-export const modes = ["style", "recreate", "reenact", "multi-reenact", "session"];
-/** 生成方式只属于主体重演；缺省为主体进入模板画面，消息里只出现 figure。 */
-export const validReenactVariant = (variant: unknown, mode: unknown) => variant === undefined || (variant === "figure" && mode === "reenact");
-const subjectRoles = ["自动", "人物", "物品", "服饰", "场景", "细节"];
+// Pure format checks for UI messages; the background rejects malformed input before it touches storage or the bridge.
+// What each creation path accepts is ruled by lib/creation-modes.mjs.
 const validSubjectImage = (image: unknown) => {
   if (typeof image !== "string" || image.length > 3 * 1024 * 1024 || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) return false;
   const data = image.slice(image.indexOf(",") + 1);
-  return data.length % 4 === 0 && data.length / 4 * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) <= 2 * 1024 * 1024;
+  return data.length % 4 === 0 && data.length / 4 * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) <= LIMITS.subjectBytes;
 };
-export const validSubjects = (subjects: unknown, minimum = 2): subjects is MultiSubject[] => Array.isArray(subjects)
-  && subjects.length >= minimum && subjects.length <= 6
+export const validSubjects = (subjects: unknown, minimum: number = LIMITS.subjects.min): subjects is MultiSubject[] => Array.isArray(subjects)
+  && subjects.length >= minimum && subjects.length <= LIMITS.subjects.max
   && subjects.every(subject => subject && typeof subject === "object" && !Array.isArray(subject)
     && typeof subject.id === "string" && /^[\w-]{1,100}$/.test(subject.id)
-    && (validSubjectImage(subject.subjectImage) || minimum === 0 && subject.subjectImage === "") && subjectRoles.includes(subject.role)
-    && typeof subject.detail === "string" && subject.detail.length <= 2000)
+    && (validSubjectImage(subject.subjectImage) || minimum === 0 && subject.subjectImage === "") && LIMITS.roles.includes(subject.role)
+    && typeof subject.detail === "string" && subject.detail.length <= LIMITS.detail)
   && new Set(subjects.map(subject => subject.id)).size === subjects.length;
 
 // 原图编辑的形状检查；修改项是否属于当前提示词版本由本机服务判断。
@@ -37,7 +35,7 @@ export const validateDraft = (draft: any) => {
     throw new Error("多图草稿无效，请重新选择主体图");
 };
 export const handoffContext = (context: any) => {
-  if (!context || !modes.includes(context.mode)) throw new Error("无效工作台模式");
+  if (!context || !isCreationMode(context.mode)) throw new Error("无效工作台模式");
   const value = context.selection;
   if (value !== null && (!value || typeof value.id !== "string" || value.id.length > 100 || (value.projectId !== undefined && !/^[\da-f]{64}$/.test(value.projectId))
     || (value.inputRevision !== undefined && (!Number.isSafeInteger(value.inputRevision) || value.inputRevision < 0))))

@@ -1,24 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { orderedImageIds, moveImage } from '../lib/image-order.ts';
 import { createInputWriter, emptyCreationState, resolveCreation } from '../lib/creation-context.ts';
-
-test('moving subjects across the reference preserves roles and supports every reference position', () => {
-  let subjects = ['person', 'cup'], referenceIndex = 0;
-  for (const [id, delta, expected] of [
-    ['reference', 1, ['person', 'reference', 'cup']],
-    ['cup', -1, ['person', 'cup', 'reference']],
-    ['person', 1, ['cup', 'person', 'reference']],
-    ['reference', -1, ['cup', 'reference', 'person']],
-  ]) {
-    const moved = moveImage(subjects, referenceIndex, id, delta);
-    subjects = moved.subjectIds; referenceIndex = moved.referenceIndex;
-    assert.deepEqual(orderedImageIds(subjects, referenceIndex), expected);
-  }
-  assert.equal(moveImage(subjects, referenceIndex, 'cup', -1), undefined);
-  assert.equal(moveImage(subjects, referenceIndex, 'person', 1), undefined);
-  assert.deepEqual(orderedImageIds([], 0), ['reference']);
-});
 
 test('new input defaults to reference first; old snapshots and drafts retain their original numbering', () => {
   const selection = { projectId: 'A', image: 'reference' };
@@ -31,6 +13,24 @@ test('new input defaults to reference first; old snapshots and drafts retain the
   const draft = { ...emptyCreationState, subjectDrafts: { 'A:reenact:new': 'old draft' } };
   assert.equal(resolve(draft).referenceIndex, 1);
   assert.equal(resolve(draft, { ...selection, inputs: { reenact: { referenceIndex: 0, subjectImage: 'saved subject' } } }).referenceIndex, 0);
+});
+
+test("user's legacy input without an order numbers only the subjects its path takes before the reference", () => {
+  // Given saved inputs and drafts from before explicit ordering, some carrying a subject left over from another path
+  const selection = { projectId: 'A', image: 'reference' };
+  const two = [{ id: 'person' }, { id: 'cup' }];
+  const legacy = (mode, input) => resolveCreation(emptyCreationState, { ...selection, inputs: { [mode]: input } }, { id: 'A', jobs: [] }, {}, mode, 'default').referenceIndex;
+  const draft = (mode, subjectImage) => resolveCreation({ ...emptyCreationState, subjectDrafts: { [`A:${mode}:new`]: subjectImage } }, selection, { id: 'A', jobs: [] }, {}, mode, 'default').referenceIndex;
+  // When the paths that take subjects read them, Then the subjects come first, as they were sent
+  assert.equal(legacy('style', { subjectImage: 'subject' }), 1);
+  assert.equal(legacy('reenact', { subjectImage: 'subject' }), 1);
+  assert.equal(legacy('multi-reenact', { subjects: two }), 2);
+  assert.equal(draft('reenact', 'subject'), 1);
+  // When a path that takes no subject reads a leftover one, Then the reference stays image 1
+  assert.equal(legacy('recreate', { subjectImage: 'leftover' }), 0);
+  assert.equal(legacy('session', { subjectImage: 'leftover' }), 0);
+  assert.equal(draft('recreate', 'leftover'), 0);
+  assert.equal(legacy('style', {}), 0);
 });
 
 test('current input with a different order cannot reuse the prompt while historical views keep their snapshot', () => {

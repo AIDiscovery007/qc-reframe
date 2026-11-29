@@ -68,7 +68,23 @@ try {
   await waitFor(() => strip() && ids().length > 1 && mode(), '图片图条应加载');
   assertNumberedDefault();
   const originalJobs = instructionFixture ? (await send({ type: 'alchemy:project', id: 'a'.repeat(64) })).value.jobs : [];
-  if (scenario === 'instruction-legacy') {
+  if (scenario === 'label') {
+    // The main image names the reference by its role: a template where a subject enters it, otherwise a reference image.
+    const shown = () => find('.canvas-label strong')?.textContent ?? find('.quick-tools [aria-label^="替换"]')?.getAttribute('aria-label')?.slice(2);
+    const show = async (path, id) => {
+      if (mode().value !== path) setValue(mode(), path);
+      await waitFor(() => mode().value === path && !mode().disabled && imageButton(id), `${path} 图条应就绪`);
+      imageButton(id).click();
+      await waitFor(() => imageButton(id).getAttribute('aria-pressed') === 'true', `${path} 应选中${id}`);
+    };
+    for (const [path, name] of [['style', '参考图'], ['reenact', '参考模板'], ['multi-reenact', '参考模板'], ['recreate', '参考图'], ['session', '参考图']]) {
+      await show(path, 'reference');
+      await waitFor(() => shown() === name, `${path} 的参考应称为${name}，实际为${shown()}`);
+    }
+    // Failure branch: the subject is never called a template.
+    await show('reenact', 'subject');
+    await waitFor(() => shown() === '主体图', `主体应称为主体图，实际为${shown()}`);
+  } else if (scenario === 'instruction-legacy') {
     assert(!instruction().includes('基于图 1'), '精确旧默认应迁移为当前编号默认');
     await move('reference', '后', ['subject', 'reference']);
   } else if (scenario === 'failed') {
@@ -140,7 +156,7 @@ try {
       }
     }
   }
-  if (!['failed', 'popup'].includes(scenario)) {
+  if (!['failed', 'popup', 'label'].includes(scenario)) {
     const expected = ids().indexOf('reference'), expectedSubjects = ids().filter(id => id !== 'reference');
     assertNumberedDefault();
     const displayedInstruction = instruction();

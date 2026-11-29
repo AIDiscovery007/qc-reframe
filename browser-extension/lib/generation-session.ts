@@ -1,3 +1,4 @@
+import { LIMITS } from "./creation-modes.mjs";
 import { requestedImageSize, validImageSizeRequest } from "./image-size.mjs";
 import { editRequested, validEditProfile, type EditRequest } from "./recreate-edit.mjs";
 import type { AspectRatio, Generation, ImageSize, Job, MultiSubject } from "./types";
@@ -30,7 +31,7 @@ export function generationReadiness({ job, lang, disabled, subjectImage, subject
   const recovery = job.generations?.find(item => item.resultSavePending);
   const multi = job.mode === "multi-reenact";
   const inputsReady = job.mode === "recreate" || job.mode === "session" || (multi
-    ? !!subjects && subjects.length >= 2 && subjects.length <= 6 && subjects.every(item => !!item.subjectImage)
+    ? !!subjects && subjects.length >= LIMITS.subjects.min && subjects.length <= LIMITS.subjects.max && subjects.every(item => !!item.subjectImage)
     : !!subjectImage);
   const generic = job.mode === "style" && !job.reenact;
   const incomplete = /\[SUBJECT\]/i.test((lang === "zh" ? job.result?.promptZh : job.result?.promptEn) || "");

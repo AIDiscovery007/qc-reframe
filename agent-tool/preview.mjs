@@ -6,9 +6,12 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 const sharp = createRequire(new URL("../browser-extension/package.json", import.meta.url))("sharp");
 import { uiOperations, operationFor, allowsOperation } from "../browser-extension/lib/operation-policy.ts";
-import { readSnapshot } from "../browser-extension/lib/creation-modes.mjs";
 import { galleryAsset, gallerySetup, galleryMessages } from "./gallery-preview.mjs";
 
+// The preview rules on creation paths with the same module as the extension and the local service, embedded as plain script.
+const creationModesSource = await readFile(new URL("../browser-extension/lib/creation-modes.mjs", import.meta.url), "utf8");
+if (/^\s*import\b/m.test(creationModesSource)) throw new Error("lib/creation-modes.mjs must not import other files: the preview embeds it as a script");
+const creationModesScript = `(()=>{${creationModesSource.replace(/^export /gm, "")}\nreturn {CREATION_MODES,admitInput,readSnapshot};})()`;
 const port = Number(process.env.PREVIEW_PORT ?? 43188);
 if (process.argv.length > 2 || !Number.isInteger(port) || port < 0 || port > 65535 || process.env.PREVIEW_PORT === "")
   throw new Error("Usage: PREVIEW_PORT=0..65535 node agent-tool/preview.mjs (default: 43188)");
@@ -124,6 +127,7 @@ const server = createServer(async (req, res) => {
       await sendScript(req, res, `
         const state = new URLSearchParams(location.search).get('state') || 'result';
         const previewOptions = new URLSearchParams(location.search);
+        const creationModes = ${creationModesScript};
         const motion = previewOptions.get('motion');
         if (motion === 'full' || motion === 'reduce') {
           const nativeMatchMedia = window.matchMedia.bind(window);
@@ -216,7 +220,7 @@ const server = createServer(async (req, res) => {
         const summary=(project)=>{
           const {jobs,image,...metadata}=project;
           const completed=jobs.flatMap(job=>(job.generations||[]).filter(g=>g.status==='completed').map(g=>({jobId:job.id,generationId:g.id,createdAt:g.createdAt}))).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];
-          return {...metadata,cover:completed?{jobId:completed.jobId,generationId:completed.generationId}:undefined,busy:jobs.some(j=>j.status==='running'||j.generations?.some(g=>g.status==='running')),jobCount:jobs.length,modes:Object.fromEntries(['style','recreate','reenact','multi-reenact','session'].flatMap(mode=>{const item=jobs.find(j=>j.mode===mode);return item?[[mode,{status:item.status,hasImage:!!item.generations?.some(g=>g.status==='completed')}]]:[]}))};
+          return {...metadata,cover:completed?{jobId:completed.jobId,generationId:completed.generationId}:undefined,busy:jobs.some(j=>j.status==='running'||j.generations?.some(g=>g.status==='running')),jobCount:jobs.length,modes:Object.fromEntries(creationModes.CREATION_MODES.flatMap(mode=>{const item=jobs.find(j=>j.mode===mode);return item?[[mode,{status:item.status,hasImage:!!item.generations?.some(g=>g.status==='completed')}]]:[]}))};
         };
         const sessionRows=[
           {id:'11111111-1111-4111-8111-111111111111',title:'雨夜来信 · 小说创作',updatedAt:1791181920},
@@ -358,7 +362,7 @@ const server = createServer(async (req, res) => {
         // Embed the same policy in this classic script before built UI modules load.
         const uiOperations=${JSON.stringify(uiOperations)};
         const operationFor=${operationFor.toString()},allowsOperation=${allowsOperation.toString()};
-        const readSnapshot=${readSnapshot.toString()},savedReferenceIndex=record=>readSnapshot(record).referenceIndex;
+        const {readSnapshot}=creationModes,savedReferenceIndex=record=>readSnapshot(record).referenceIndex;
         const requestSource=['/','/workspace.html','/popup.html'].includes(location.pathname)?'extension':'content';
         globalThis.chrome = {storage:{local:{
           get:async()=>{throw new Error('Access to storage is not allowed from this context.');},
@@ -468,12 +472,14 @@ const server = createServer(async (req, res) => {
             }
             const p=projects.find(p=>p.id===message.projectId);
             if(message.expectedRevision!==(p.inputRevision||0))return {error:'项目输入已在其他窗口更新，请重新打开项目'};
+            let admitted;
+            try{admitted=creationModes.admitInput(message.mode,message,{stage:'input'});}catch(error){return {error:error.message};}
             const before=p.inputs?.[message.mode]||p.jobs.find(j=>j.mode===message.mode);
             const changed=message.image && message.image!==(p.image||template);
             p.inputVersions={...p.inputVersions};
-            if(changed)['style','recreate','reenact','multi-reenact','session'].forEach(mode=>p.inputVersions[mode]='new');
-            else if(message.mode==='session'||message.mode==='multi-reenact'||before?.instruction!==message.instruction||before&&savedReferenceIndex(before)!==message.referenceIndex||message.mode==='reenact'&&(before?.variant||before?.reenact?.variant)!==message.variant)p.inputVersions[message.mode]='new';
-            p.inputs={...p.inputs,[message.mode]:{referenceIndex:message.referenceIndex,instruction:message.instruction,subjectImage:message.subjectImage,subjects:structuredClone(message.subjects),...(message.mode==='session'?{sessions:selectedSessionRows(message.sessionIds)}:{}),...(message.mode==='reenact'&&message.variant==='figure'?{variant:'figure'}:{})}};
+            if(changed)creationModes.CREATION_MODES.forEach(mode=>p.inputVersions[mode]='new');
+            else if(message.mode==='session'||message.mode==='multi-reenact'||before?.instruction!==admitted.instruction||before&&savedReferenceIndex(before)!==admitted.referenceIndex||message.mode==='reenact'&&(before?.variant||before?.reenact?.variant)!==admitted.variant)p.inputVersions[message.mode]='new';
+            p.inputs={...p.inputs,[message.mode]:{referenceIndex:admitted.referenceIndex,instruction:admitted.instruction,...(admitted.subjectImage!==undefined?{subjectImage:admitted.subjectImage}:{}),...(admitted.subjects?{subjects:admitted.subjects}:{}),...(message.mode==='session'?{sessions:selectedSessionRows(message.sessionIds)}:{}),...(admitted.variant?{variant:admitted.variant}:{})}};
             if(message.image)p.image=message.image;
             p.inputRevision=(p.inputRevision||0)+1;touch(p);data.selection=selection(p);
             const snapshot=structuredClone(data.selection);
