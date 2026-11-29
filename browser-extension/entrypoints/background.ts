@@ -258,8 +258,9 @@ export default defineBackground(() => {
       }
       case "alchemy:upload-reference": {
         if (selecting) throw new Error("正在处理图片，请稍候");
-        if (!parseImageDataUrl(message.image)) throw new Error("请上传有效的参考图");
+        // Size first: it is read from the length, so an oversized image is refused before its data is scanned.
         admitReference(imageBytes(message.image));
+        if (!parseImageDataUrl(message.image)) throw new Error("请上传有效的参考图");
         selecting = true;
         try {
           const project = await bridge<Project>("/projects", token, { image: message.image, sourceUrl: "", capture: "original" });
@@ -514,8 +515,8 @@ export default defineBackground(() => {
         if (message.type === "alchemy:generate") {
           const options = admitGenerationRequest(message);
           if (message.subjectImage !== undefined) {
-            if (!parseImageDataUrl(message.subjectImage)) throw new Error("请上传有效的主体图");
             admitSubject(imageBytes(message.subjectImage));
+            if (!parseImageDataUrl(message.subjectImage)) throw new Error("请上传有效的主体图");
           }
           if (message.subjects !== undefined && (!validSubjects(message.subjects) || message.subjectImage !== undefined))
             throw new Error(`请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);

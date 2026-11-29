@@ -939,6 +939,10 @@ test("user's 多图重演 reverse names the broken rule before any agent runs", 
   await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: padded(2 * 1024 * 1024) }], basePrompt: "融合" } }, "主体图最多 2 MB，请压缩后重试");
   await refuse({ image: padded(4 * 1024 * 1024), reenact: { subjects, basePrompt: "融合" } }, "参考图最多 4 MB，请压缩后重试");
   await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: "not-an-image" }], basePrompt: "融合" } }, "仅支持 PNG、JPEG、WebP 图片");
+  // A PNG whose base64 lost its padding is refused for its encoding, not its format.
+  const raw = decodeImage(image).bytes;
+  const unpadded = "data:image/png;base64," + Buffer.concat([raw, Buffer.alloc(raw.length % 3 ? 0 : 1)]).toString("base64").replace(/=+$/, "");
+  await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: unpadded }], basePrompt: "融合" } }, "图片编码无效，请重新上传");
   assert.equal(calls, 0);
   // When six subjects use every role, Then the reverse is admitted and runs once.
   const six = ["自动", "人物", "物品", "服饰", "场景", "细节"].map((role, index) => ({ ...subjects[0], id: String(index), role }));

@@ -1,5 +1,5 @@
 // Request parsing and image validation shared by every HTTP route.
-import { parseImageDataUrl } from "../lib/creation-modes.mjs";
+import { imageFormat, parseImageDataUrl } from "../lib/creation-modes.mjs";
 export const MAX_IMAGE = 8 * 1024 * 1024;
 export const MAX_BODY = 24 * 1024 * 1024;
 export const bad = (message, status = 400) =>
@@ -35,7 +35,7 @@ export function decodeImage(dataUrl) {
   if (typeof dataUrl !== "string" || dataUrl.length > MAX_BODY)
     throw bad("图片过大，最多 8 MB");
   const image = parseImageDataUrl(dataUrl);
-  if (!image) throw bad("仅支持 PNG、JPEG、WebP 图片");
+  if (!image) throw bad(imageFormat(dataUrl) ? "图片编码无效，请重新上传" : "仅支持 PNG、JPEG、WebP 图片");
   const bytes = Buffer.from(image.data, "base64");
   if (!bytes.length || bytes.length > MAX_IMAGE)
     throw bad("图片为空或超过 8 MB");

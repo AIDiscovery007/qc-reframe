@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { magpieSizePresets, magpieSizeProfile } from "../../lib/image-size.mjs";
-import { validAspectRatio } from "../../lib/generation-request.mjs";
+import { ASPECT_RATIO_RULE, validAspectRatio } from "../../lib/generation-request.mjs";
 import { parseImageDimensions, parsePixelDimensions } from "../../lib/generation-size";
 import type { ImageSize } from "../../lib/types";
 import SelectField from "./SelectField";
@@ -22,7 +22,7 @@ export default function GenerationSizeFields({ modeControl, modelControl, genera
   const valid = pixelSize || validAspectRatio(value);
   const parse = pixelSize ? parsePixelDimensions : parseImageDimensions;
   return <div className="generation-ratio" data-pixel-size={pixelSize || undefined} data-size-profile={pixelSize ? magpieSizeProfile(generationModel) : undefined}>
-    {!pixelSize && choice === "custom" && <p id={hintId} className={`ratio-hint${touched && !valid ? " ratio-error" : ""}`} role={touched && !valid ? "status" : undefined}>宽高请填 1–10000 的整数，比例范围为 1:20–20:1。</p>}
+    {!pixelSize && choice === "custom" && <p id={hintId} className={`ratio-hint${touched && !valid ? " ratio-error" : ""}`} role={touched && !valid ? "status" : undefined}>{ASPECT_RATIO_RULE}。</p>}
     <div className="generation-ratio-fields">
       <SelectField label={pixelSize || workspace ? "目标尺寸" : "图片比例"} aria-label={pixelSize || workspace ? "目标尺寸" : "图片比例"} title={pixelSize ? "按当前模型适配尺寸，实际图片以返回结果为准" : "按宽高比例生成，实际像素以结果为准"} value={choice} disabled={disabled} onChange={event => {
         const next = event.target.value;

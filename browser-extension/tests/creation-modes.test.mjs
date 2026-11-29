@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CREATION_MODES, LIMITS, MODE_LABELS, VARIANT_LABELS, isCreationMode, subjectShape, acceptsVariant, admitInput, admitReference, admitSubject, parseImageDataUrl, imageBytes, orderImages, orderedImageIds, moveImage, referenceLabel, readSnapshot } from "../lib/creation-modes.mjs";
+import { CREATION_MODES, LIMITS, MODE_LABELS, VARIANT_LABELS, isCreationMode, subjectShape, acceptsVariant, admitInput, admitReference, admitSubject, parseImageDataUrl, imageFormat, imageBytes, orderImages, orderedImageIds, moveImage, referenceLabel, readSnapshot } from "../lib/creation-modes.mjs";
 
 // A base64 data URL that decodes to exactly `bytes` bytes, without allocating the bytes themselves.
 const dataUrl = bytes => "data:image/png;base64," + "A".repeat(Math.floor(bytes / 3) * 4) + ["", "AA==", "AAA="][bytes % 3];
@@ -227,9 +227,16 @@ test("user's images are read as PNG, JPEG or WebP data URLs sized by their decod
   // Given an image data URL, When the extension or the local service reads it, Then format and decoded size come from one place.
   assert.deepEqual(parseImageDataUrl("data:image/webp;base64,AAAA"), { format: "webp", data: "AAAA" });
   for (const bytes of [1, 2, 3, LIMITS.referenceBytes + 1]) assert.equal(imageBytes(dataUrl(bytes)), bytes);
+  assert.equal(imageFormat("data:image/jpeg;base64,AA AA"), "jpeg");
+  // The size comes from the length alone, so an oversized string is measured without scanning its data;
+  // whether the data is well-formed is parseImageDataUrl's answer.
+  const oversized = "data:image/png;base64," + "A!A=".repeat(Math.ceil(LIMITS.referenceBytes / 3) + 1);
+  assert.ok(imageBytes(oversized) > LIMITS.referenceBytes);
+  assert.equal(parseImageDataUrl(oversized), undefined);
   // Failure branch: other formats, encodings, unpadded base64 and types are not images and size to zero.
   for (const value of ["data:image/gif;base64,AAAA", "data:image/png;base64,AA AA", "data:image/png;base64,abc", "data:image/png;base64,AAAAA", "data:image/png,AAAA", "https://example.com/a.png", undefined, 1]) {
     assert.equal(parseImageDataUrl(value), undefined);
     assert.equal(imageBytes(value), 0);
+    if (!String(value).startsWith("data:image/png;base64,")) assert.equal(imageFormat(value), undefined);
   }
 });

@@ -278,6 +278,36 @@ test("built extension uses a popup without declaring unsupported native side pan
   assert.ok((await readFile(new URL("workspace.html", build), "utf8")).includes("root"));
 });
 
+test("user's reverse-then-generate request is checked by the shared rules before the local service sees it", async () => {
+  // Given a saved project, When the user starts a reverse that generates right after,
+  // Then a malformed generation request gets the local service's words without reaching it, and a valid one is sent as a clean copy.
+  const id = "a".repeat(64);
+  const calls = [];
+  const reference = { id, projectId: id, image: "saved-template", sourceUrl: "https://example.com/template", capture: "original" };
+  const { handlers, chrome } = await background(async (url, options) => {
+    calls.push({ url, options });
+    const value = url.endsWith("/reference") ? reference : url.endsWith("/jobs") ? { id: "new-job", projectId: id, mode: "recreate", stage: "started" } : { id, jobs: [] };
+    return { ok: true, json: async () => value };
+  });
+  const storage = { preferences: { token: "secret", mode: "recreate" } };
+  chrome.storage.local.get = async () => storage;
+  chrome.storage.local.set = async (value) => Object.assign(storage, value);
+  const sender = { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4 } };
+  const send = (message) => new Promise(resolve => handlers.message(message, sender, resolve));
+  const before = calls.length;
+  for (const [generation, error] of [
+    [null, "无效自动生图参数"],
+    [{ language: "zh", subjectImage: "data:image/png;base64,AAAA" }, "无效自动生图参数"],
+    [{ language: "xx" }, "无效提示词语言"],
+    [{ language: "zh", imageSize: "1024x1024" }, "像素尺寸须为宽高数字或自动"],
+    [{ language: "zh", aspectRatio: { width: 21, height: 1 } }, "宽高须为 1–10000 的整数，比例须在 1:20 至 20:1 之间"],
+    [{ language: "zh", aspectRatio: { width: 1, height: 1 }, imageSize: { width: 1024, height: 1024 } }, "不能同时填写比例和像素尺寸"],
+  ]) assert.equal((await send({ type: "alchemy:start", projectId: id, mode: "recreate", generation })).error, error);
+  assert.equal(calls.length, before, "a refused generation request must not reach the local service");
+  assert.equal((await send({ type: "alchemy:start", projectId: id, mode: "recreate", generation: { language: "en", imageSize: { width: 1536, height: null } } })).ok, true);
+  assert.deepEqual(JSON.parse(calls.find(call => call.url.endsWith("/jobs")).options.body).generation, { language: "en", imageSize: { width: 1536, height: null } });
+});
+
 test("project messages restore a template and start only the explicitly chosen lane", async () => {
   const id = "a".repeat(64);
   const calls = [];

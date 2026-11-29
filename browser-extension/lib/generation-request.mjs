@@ -5,6 +5,8 @@ import { validImageSizeRequest } from "./image-size.mjs";
 export const PROMPT_LANGUAGES = Object.freeze(["zh", "en"]);
 const FIELDS = ["language", "aspectRatio", "imageSize"];
 const MAX_SIDE = 10000, MAX_RATIO = 20;
+/** The aspect ratio rule in words: the refusal message, and the hint beside custom ratio fields. */
+export const ASPECT_RATIO_RULE = `宽高须为 1–${MAX_SIDE} 的整数，比例须在 1:${MAX_RATIO} 至 ${MAX_RATIO}:1 之间`;
 
 const fail = message => Object.assign(new Error(message), { status: 400 });
 
@@ -22,7 +24,7 @@ export const validAspectRatio = value => value === undefined || !!value && typeo
 export function admitGenerationRequest({ language, aspectRatio, imageSize } = {}) {
   if (!PROMPT_LANGUAGES.includes(language)) throw fail("无效提示词语言");
   if (!validImageSizeRequest(imageSize)) throw fail("像素尺寸须为宽高数字或自动");
-  if (!validAspectRatio(aspectRatio)) throw fail(`宽高须为 1–${MAX_SIDE} 的整数，比例须在 1:${MAX_RATIO} 至 ${MAX_RATIO}:1 之间`);
+  if (!validAspectRatio(aspectRatio)) throw fail(ASPECT_RATIO_RULE);
   if (aspectRatio !== undefined && imageSize !== undefined) throw fail("不能同时填写比例和像素尺寸");
   return {
     language,

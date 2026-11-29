@@ -32,6 +32,7 @@ export const MODE_LABELS: Readonly<Record<Mode, string>>;
 export const VARIANT_LABELS: Readonly<Record<ReenactVariant, string>>;
 export function isCreationMode(value: unknown): value is Mode;
 export function subjectShape(mode: unknown, hasSubject: boolean): SubjectShape;
+export function imageFormat(value: unknown): "png" | "jpeg" | "webp" | undefined;
 export function parseImageDataUrl(value: unknown): { format: "png" | "jpeg" | "webp"; data: string } | undefined;
 export function imageBytes(value: unknown): number;
 export function admitReference(bytes: number): void;

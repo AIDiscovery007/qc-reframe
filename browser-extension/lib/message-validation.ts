@@ -5,7 +5,7 @@ import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.mjs";
 
 // Pure format checks for UI messages; the background rejects malformed input before it touches storage or the bridge.
 // What each creation path accepts is ruled by lib/creation-modes.mjs.
-const validSubjectImage = (image: unknown) => !!parseImageDataUrl(image) && imageBytes(image) <= LIMITS.subjectBytes;
+const validSubjectImage = (image: unknown) => imageBytes(image) <= LIMITS.subjectBytes && !!parseImageDataUrl(image);
 export const validSubjects = (subjects: unknown, minimum: number = LIMITS.subjects.min): subjects is MultiSubject[] => Array.isArray(subjects)
   && subjects.length >= minimum && subjects.length <= LIMITS.subjects.max
   && subjects.every(subject => subject && typeof subject === "object" && !Array.isArray(subject)

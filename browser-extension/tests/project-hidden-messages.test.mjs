@@ -397,6 +397,9 @@ test("user's oversized reference or subject is refused in the local service's wo
   const bg = background();
   assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: sized(4 * MB + 1) })).error, '参考图最多 4 MB，请压缩后重试');
   assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: sized(2 * MB + 1) })).error, '主体图最多 2 MB，请压缩后重试');
+  // An oversized string is refused by its size even when its data is malformed, before the data is scanned.
+  assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: 'data:image/png;base64,' + 'A!A='.repeat(Math.ceil(4 * MB / 3) + 1) })).error, '参考图最多 4 MB，请压缩后重试');
+  assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: 'data:image/png;base64,' + 'A!A='.repeat(Math.ceil(2 * MB / 3) + 1) })).error, '主体图最多 2 MB，请压缩后重试');
   // A malformed image keeps the background's own words.
   assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: 'data:image/gif;base64,AAAA' })).error, '请上传有效的参考图');
   assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: 'data:image/gif;base64,AAAA' })).error, '请上传有效的主体图');
