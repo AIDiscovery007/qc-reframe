@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 const sharp = createRequire(new URL("../browser-extension/package.json", import.meta.url))("sharp");
 import { uiOperations, operationFor, allowsOperation } from "../browser-extension/lib/operation-policy.ts";
-import { savedReferenceIndex, referencePosition } from "../browser-extension/bridge/image-order.mjs";
+import { readSnapshot } from "../browser-extension/lib/creation-modes.mjs";
 import { galleryAsset, gallerySetup, galleryMessages } from "./gallery-preview.mjs";
 
 const port = Number(process.env.PREVIEW_PORT ?? 43188);
@@ -358,7 +358,7 @@ const server = createServer(async (req, res) => {
         // Embed the same policy in this classic script before built UI modules load.
         const uiOperations=${JSON.stringify(uiOperations)};
         const operationFor=${operationFor.toString()},allowsOperation=${allowsOperation.toString()};
-        const referencePosition=${referencePosition.toString()},savedReferenceIndex=${savedReferenceIndex.toString()};
+        const readSnapshot=${readSnapshot.toString()},savedReferenceIndex=record=>readSnapshot(record).referenceIndex;
         const requestSource=['/','/workspace.html','/popup.html'].includes(location.pathname)?'extension':'content';
         globalThis.chrome = {storage:{local:{
           get:async()=>{throw new Error('Access to storage is not allowed from this context.');},

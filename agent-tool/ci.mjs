@@ -10,10 +10,8 @@ import { pathToFileURL } from 'node:url';
 const extensionDoc = /^browser-extension\/(?:[^/]+\.md|docs\/(?!uiux\/|gallery\/)[\s\S]+\.md)$/;
 export const isDoc = file => file === '.gitignore'
   || (file.endsWith('.md') && (!file.startsWith('browser-extension/') || extensionDoc.test(file)));
-// Bridge and service scripts run only in product tests; the UI preview and gate never load them,
-// except image-order.mjs, which the preview imports.
-export const isBackend = file => file !== 'browser-extension/bridge/image-order.mjs'
-  && /^browser-extension\/(?:bridge\/.+|scripts\/(?:manage|native-host)\.mjs|tests\/[^/]+\.test\.mjs)$/.test(file);
+// Bridge and service scripts run only in product tests; the UI preview and gate never load them.
+export const isBackend = file => /^browser-extension\/(?:bridge\/.+|scripts\/(?:manage|native-host)\.mjs|tests\/[^/]+\.test\.mjs)$/.test(file);
 const decode = buffer => new TextDecoder('utf-8', { fatal: true }).decode(buffer);
 function git(cwd, ...args) {
   return decode(execFileSync('git', args, { cwd, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }));

@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { withCodex } from "./codex-rpc.mjs";
 import { readSessionMetadata as readMetadata, readSessionContent, sessionSummary as summary } from "./session-content.mjs";
 import { createSessionSearch } from "./session-search.mjs";
+import { LIMITS } from "../lib/creation-modes.mjs";
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export function sessionIds(value, required = false) {
-  if (!Array.isArray(value) || value.length > 5 || value.some(id => typeof id !== "string" || !uuid.test(id)))
-    throw fail("请选择最多 5 个有效的本机会话");
+  if (!Array.isArray(value) || value.length > LIMITS.sessions || value.some(id => typeof id !== "string" || !uuid.test(id)))
+    throw fail(`请选择最多 ${LIMITS.sessions} 个有效的本机会话`);
   const ids = [...new Set(value.map(id => id.toLowerCase()))];
   if (required && !ids.length) throw fail("请先选择对话会话");
   return ids;

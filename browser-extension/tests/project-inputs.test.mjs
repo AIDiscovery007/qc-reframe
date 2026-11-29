@@ -287,6 +287,59 @@ test("all input modes enforce the same four-megabyte reference limit", async t =
   assert.equal((await (await request(`/projects/${project.id}/reference`)).json()).inputRevision, 0);
 });
 
+const oversizedReference = `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(4 * 1024 * 1024)]).toString("base64")}`;
+const failure = async response => ({ status: response.status, error: (await response.json()).error });
+
+test("user cannot bring a reference over 4 MB into a new project or a project-less reverse", async t => {
+  const { request } = await setup(t);
+  // Given a reference image just over 4 MB.
+  // When the user creates a project from it, Then it is refused with the reference limit.
+  assert.deepEqual(await failure(await request("/projects", post({ image: oversizedReference }))), { status: 400, error: "参考图最多 4 MB，请压缩后重试" });
+  // When the user starts any path without a project, Then the reference enters the same way and is refused.
+  for (const mode of ["style", "recreate"])
+    assert.deepEqual(await failure(await request("/jobs", post({ image: oversizedReference, mode }))), { status: 400, error: "参考图最多 4 MB，请压缩后重试" }, mode);
+  // Then nothing was stored.
+  assert.deepEqual(await (await request("/projects")).json(), []);
+});
+
+test("user's older project whose stored reference exceeds 4 MB keeps saving inputs and reversing", async t => {
+  // Given a project saved by an older version with a reference over 4 MB.
+  let projectId;
+  const { request } = await setup(t, {}, async dir => {
+    await mkdir(join(dir, "records"), { recursive: true });
+    const images = await createImageStore(dir, join(dir, "records"));
+    const store = await createProjectStore({ dataDir: join(dir, "records"), legacyDir: dir, jobs: new Map(), images });
+    projectId = (await store.register(decodeImage(oversizedReference))).id;
+  });
+  const path = `/projects/${projectId}`;
+  const subjects = [{ id: "person", role: "人物", detail: "", subjectImage: image }, { id: "bag", role: "物品", detail: "", subjectImage: otherImage }];
+  // When the user saves a subject input without replacing the reference, Then the stored reference is not rechecked.
+  const saved = await request(`${path}/input`, post({ expectedRevision: 0, mode: "reenact", instruction: "重演", subjectImage: otherImage }));
+  assert.equal(saved.status, 200);
+  assert.equal((await request(`${path}/input`, post({ expectedRevision: 1, mode: "multi-reenact", instruction: "", subjects }))).status, 200);
+  // When the user reverses with that project, Then paired, multi and single-image paths all start.
+  for (const body of [{ mode: "reenact", reenact: { subjectImage: otherImage, basePrompt: "重演" } }, { mode: "multi-reenact", reenact: { subjects, basePrompt: "融合" } }, { mode: "recreate" }]) {
+    const started = await request("/jobs", post({ projectId, image: oversizedReference, ...body }));
+    assert.equal(started.status, 202, body.mode);
+    await settled(request, (await started.json()).id);
+  }
+  // Failure branch: replacing the reference with another oversized image is still refused.
+  const revision = (await (await request(`${path}/reference`)).json()).inputRevision;
+  const replacement = `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(4 * 1024 * 1024, 1)]).toString("base64")}`;
+  assert.deepEqual(await failure(await request(`${path}/input`, post({ expectedRevision: revision, image: replacement, mode: "recreate", instruction: "" }))),
+    { status: 400, error: "参考图最多 4 MB，请压缩后重试" });
+});
+
+test("user's 完整复刻 reverse refuses a subject instead of silently dropping it", async t => {
+  const { request } = await setup(t);
+  // Given a 完整复刻 request that also carries a subject.
+  // When it is submitted, Then it is refused with the path's own wording and nothing is stored.
+  assert.deepEqual(await failure(await request("/jobs", post({ image, mode: "recreate", reenact: { subjectImage: otherImage, basePrompt: "复刻" } }))), { status: 400, error: "完整复刻不接受主体图" });
+  assert.deepEqual(await (await request("/projects")).json(), []);
+  // Success branch: the same request without a subject starts.
+  assert.equal((await request("/jobs", post({ image, mode: "recreate", instruction: "复刻" }))).status, 202);
+});
+
 test("missing project metadata recovers its stable identity and latest surviving job image", async t => {
   const { request, dir, restart } = await setup(t);
   const first = await (await request("/jobs", post({ image, mode: "recreate" }))).json();

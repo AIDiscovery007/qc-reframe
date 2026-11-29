@@ -67,7 +67,7 @@ test('bridge, service scripts and product tests run the backend lane, alone or w
 
 test('product-read Markdown, preview inputs, frontend, tools, dependencies and workflows require full', t => {
   const f = fixture(t);
-  for (const name of ['browser-extension/.agents/skills/alchemy/SKILL.md', 'browser-extension/docs/uiux/README.md', 'browser-extension/docs/gallery/README.md', 'browser-extension/public/sounds/README.md', 'browser-extension/docs/uiux/visual-baselines/linux/manifest.json', 'browser-extension/bridge/image-order.mjs', 'browser-extension/scripts/icons.mjs', 'browser-extension/tests/end-to-end.browser.js', 'browser-extension/lib/client.ts', 'agent-tool/ci.mjs', 'browser-extension/package-lock.json', '.github/workflows/ci.yml', 'source.js']) {
+  for (const name of ['browser-extension/.agents/skills/alchemy/SKILL.md', 'browser-extension/docs/uiux/README.md', 'browser-extension/docs/gallery/README.md', 'browser-extension/public/sounds/README.md', 'browser-extension/docs/uiux/visual-baselines/linux/manifest.json', 'browser-extension/lib/creation-modes.mjs', 'browser-extension/scripts/icons.mjs', 'browser-extension/tests/end-to-end.browser.js', 'browser-extension/lib/client.ts', 'agent-tool/ci.mjs', 'browser-extension/package-lock.json', '.github/workflows/ci.yml', 'source.js']) {
     f.git('reset', '--hard', f.base);
     f.write('browser-extension/bridge/server.mjs', 'backend\n'); f.write(name, 'change\n');
     assert.equal(f.push(f.commit()).mode, 'full', name);

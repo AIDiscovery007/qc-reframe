@@ -23,7 +23,7 @@
 
 - 按改动路径分三档，取全部改动中最重的一档：
   - `docs`：仓库内任意 `.md` 与 `.gitignore`；插件目录下仅插件根 `.md` 和 `docs/`（不含 `docs/uiux/`、`docs/gallery/`）。产品、预览或 UI 工具会读取的 Markdown（`.agents/` 技能、`public/`、UIUX 契约、画廊 fixture）按代码处理。只做 `git diff --check` 与仓库链接检查。
-  - `backend`：`bridge/`（`image-order.mjs` 除外，预览会导入）、`scripts/manage.mjs`、`scripts/native-host.mjs` 及 `tests/*.test.mjs`。构建、类型检查、全部产品测试，跳过工具自测与 UI 门禁。
+  - `backend`：`bridge/`、`scripts/manage.mjs`、`scripts/native-host.mjs` 及 `tests/*.test.mjs`。构建、类型检查、全部产品测试，跳过工具自测与 UI 门禁。
   - `full`：其余一切，包括前端、工具、依赖与工作流，运行下述完整回归。
 - PR比较 merge-base→head 的累计差异；push比较 before→sha。改名检查两端，删除仍参与分类；空差异、未知事件、基准不可读、非普通文件或Git错误均回退代码验证，手动触发始终完整。视觉层级由既有基线/手动参数决定。
 - 文档检查读取提交中的文件，不读取未跟踪工作区文件作为有效目标。检查变更文档内的相对文件/目录链接及图片路径，也扫描其他白名单文档中因删除/改名新失效的入链；未修改文档原有断链不追溯阻断。支持仓库常用行内链接和引用定义、角括号及URL编码路径；忽略代码示例、协议URL、绝对机器路径及纯锚点，不联网、不验证标题锚点或完整CommonMark/HTML语法。

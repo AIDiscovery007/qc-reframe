@@ -1,20 +1,18 @@
 import { removeBatchProjects } from "./batches.mjs";
-import { savedReferenceIndex } from "./image-order.mjs";
+import { CREATION_MODES, isCreationMode, readSnapshot } from "../lib/creation-modes.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, readdir, writeFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 export const projectIdFor = (bytes) => createHash("sha256").update(bytes).digest("hex");
-/** 本版本认识的创作路径。回滚或更新版本留下的其他 mode 记录原样留在磁盘，不交给编辑区与作品集。 */
-export const creationModes = Object.freeze(["style", "recreate", "reenact", "multi-reenact", "session"]);
 const newestFirst = (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
 const inputFor = (job) => {
-  const instruction = job.instruction ?? job.reenact?.basePrompt;
+  const { instruction, variant } = readSnapshot(job);
   const generation = job.generations?.findLast((generation) => generation.subjectAsset || generation.subjects);
   const subjectAsset = generation?.subjectAsset || job.subjectAsset;
   const subjects = generation?.subjects || job.reenact?.subjects;
-  return { referenceIndex: savedReferenceIndex(generation || job), ...(instruction !== undefined ? { instruction } : {}), ...(subjectAsset ? { subjectAsset } : {}), ...(subjects ? { subjects } : {}), ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}),
-    ...(job.reenact?.variant ? { variant: job.reenact.variant } : {}) };
+  return { referenceIndex: readSnapshot(generation || job).referenceIndex, ...(instruction !== undefined ? { instruction } : {}), ...(subjectAsset ? { subjectAsset } : {}), ...(subjects ? { subjects } : {}), ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}),
+    ...(variant ? { variant } : {}) };
 };
 
 // Finish interrupted deletions before legacy jobs can recreate their projects.
@@ -147,7 +145,7 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
     let cover, coverDate = "";
     let updatedAt = project.updatedAt;
     for (const job of history) {
-      if (creationModes.includes(job.mode) && !modes[job.mode]) {
+      if (isCreationMode(job.mode) && !modes[job.mode]) {
         modes[job.mode] = { status: job.status, hasImage: Boolean(job.generations?.some((generation) => generation.status === "completed")) };
       }
       if ((job.updatedAt || job.createdAt) > updatedAt) updatedAt = job.updatedAt || job.createdAt;
@@ -182,12 +180,12 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
       const history = projectJobs(id);
       const currentJob = (mode) => history.find((job) => job.mode === mode && (previous.inputVersions?.[mode] === undefined || job.id === previous.inputVersions[mode]));
       const inputs = { ...previous.inputs };
-      for (const mode of creationModes) {
+      for (const mode of CREATION_MODES) {
         const job = currentJob(mode);
         if (!Object.hasOwn(inputs, mode) && job) inputs[mode] = inputFor(job);
       }
       const previousInput = inputs[mode];
-      const orderChanged = previousInput && (input.referenceIndex ?? 0) !== savedReferenceIndex(previousInput);
+      const orderChanged = previousInput && (input.referenceIndex ?? 0) !== readSnapshot(previousInput).referenceIndex;
       const arrangementChanged = orderChanged || (mode === "multi-reenact" && JSON.stringify(input.subjects || []) !== JSON.stringify(inputs[mode]?.subjects || [])) ||
         (mode === "session" && JSON.stringify(input.sessions || []) !== JSON.stringify(inputs[mode]?.sessions || []));
       const methodChanged = mode === "reenact" && input.variant !== inputs[mode]?.variant;
@@ -195,7 +193,7 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
       const historical = referenceJobId !== undefined && referenceJobId !== (previous.inputVersions?.[mode] ?? previousJob?.id);
       const instruction = inputs[mode]?.instruction;
       const inputVersions = { ...previous.inputVersions };
-      if (referenceChanged) for (const mode of creationModes) inputVersions[mode] = "new";
+      if (referenceChanged) for (const mode of CREATION_MODES) inputVersions[mode] = "new";
       else if (historical || arrangementChanged || methodChanged || (instruction !== undefined && input.instruction !== instruction)) inputVersions[mode] = "new";
       else inputVersions[mode] ??= previousJob?.id || "new";
       const project = { ...previous, imageAsset, extension: image?.extension || previous.extension,
@@ -290,9 +288,9 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
         const imageFor = async (asset) => `data:image/${asset.split(".")[1]};base64,${(await images.read(asset)).toString("base64")}`;
         const inputs = {};
         for (const [mode, input] of Object.entries(project.inputs || {})) {
-          if (!creationModes.includes(mode)) continue;
+          if (!isCreationMode(mode)) continue;
           const { subjectAsset, subjects, ...rest } = input;
-          const restored = { ...rest, referenceIndex: savedReferenceIndex(input) };
+          const restored = { ...rest, referenceIndex: readSnapshot(input).referenceIndex };
           const subjectImage = async (asset) => {
             try { return await imageFor(asset); }
             catch { restored.subjectError = "主体图已不存在或损坏，请重新上传主体图。"; return ""; }
