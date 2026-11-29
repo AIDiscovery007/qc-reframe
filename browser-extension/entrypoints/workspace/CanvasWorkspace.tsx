@@ -2,7 +2,7 @@ import { moveImage, orderedImageIds } from "../../lib/image-order";
 import { createPortal } from "react-dom";
 import RecoveryAction from "../popup/RecoveryAction";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Mode, MultiSubject } from "../../lib/types";
+import type { Mode, MultiSubject, ReenactVariant } from "../../lib/types";
 import { normalizeImage } from "../../lib/image";
 import { useInputOperation } from "../../lib/use-input-operation";
 import Icon from "../popup/Icon";
@@ -12,16 +12,17 @@ import LoadingPlaceholder from "../popup/LoadingPlaceholder";
 import ImagePreview from "../popup/ImagePreview";
 import PromptSheet from "./PromptSheet";
 import useEditorExpansion from "./useEditorExpansion";
-import { modeLabels as modes } from "../../lib/mode-labels";
+import { modeLabels as modes, reenactVariantLabels as reenactVariants } from "../../lib/mode-labels";
 
-export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, stale, hasPrompt, promptEditing, reduced, versions, prompt, actionsTarget, onMode, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
+export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, stale, hasPrompt, promptEditing, reduced, versions, prompt, actionsTarget, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
   revealPrompt?: number; onPromptRevealed?(): void; contextKey: string; mode: Mode; image?: string; subjectImage: string; subjects: MultiSubject[]; selected: string; onSelect(id: string): void;
   referenceIndex: number; onImageOrder(referenceIndex: number, subjects: MultiSubject[]): Promise<void>;
   instruction: string; disabled: boolean; modeDisabled: boolean; reverseDisabled: boolean; running: boolean; continuous: boolean; submitting: boolean; cancelling: boolean;
   status?: string; error?: string; errorTaskId?: string; stale: boolean; hasPrompt: boolean; promptEditing: boolean; reduced: boolean;
   sessionTitle?: string; onSessions?(): void;
   versions: ReactNode; prompt: ReactNode; actionsTarget?: HTMLElement | null;
-  onMode(mode: Mode): void; onInstruction(value: string): void; onSubject(image: string): void | Promise<void>; onAvailability(available: boolean): void;
+  onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant): void | Promise<void>;
+  onInstruction(value: string): void; onSubject(image: string): void | Promise<void>; onAvailability(available: boolean): void;
   onSubjects(subjects: MultiSubject[]): void | Promise<void>; onReference(image: string): Promise<void>; onReferenceRotate(image: string): Promise<void>; onSwap(id?: string): void;
   onReverse(): void; onGenerate(): void; chainDisabled: boolean; onCancel(): void; onRetryReference?: () => void;
 }) {
@@ -147,6 +148,10 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
         <SelectField label="逆向模式" aria-label="逆向模式" value={mode} disabled={modeDisabled || uploading} onChange={event => { setOpen(false); setSettings(false); onMode(event.target.value as Mode); }}>
           {(Object.keys(modes) as Mode[]).map(key => <option key={key} value={key}>{modes[key]}</option>)}
         </SelectField>
+        {mode === "reenact" && <SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="身材重建：仍让主体进入模板画面，画风与服饰改取主体图" value={variant} disabled={locked}
+          onChange={event => void saveInput(() => onVariant(event.target.value as ReenactVariant))}>
+          {(Object.keys(reenactVariants) as ReenactVariant[]).map(key => <option key={key} value={key}>{reenactVariants[key]}</option>)}
+        </SelectField>}
         <span className="canvas-tool-divider" />
         <button className="quiet-button" disabled={locked} aria-label={currentImage ? "替换当前图片" : "上传当前图片"} title={currentImage ? "替换当前图片" : "上传当前图片"} onClick={() => choose(isSubject ? current?.id || "subject" : "reference")}><Icon name="image" /><span>{currentImage ? "替换" : "上传"}</span></button>
         {(mode !== "recreate" && mode !== "session") && <button className="quiet-button canvas-icon-tool" aria-label="互换主体与参考" title="互换主体与参考" disabled={locked || !image || (mode === "multi-reenact" ? !current?.subjectImage : !subjectImage)} onClick={() => onSwap(current?.id)}><Icon name="swap" /></button>}

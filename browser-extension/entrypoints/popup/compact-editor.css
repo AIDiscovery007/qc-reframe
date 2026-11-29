@@ -47,6 +47,9 @@
 .quick-prompt-toggle { display:flex;align-items:center;gap:5px;padding:5px 8px; }
 .quick-prompt-toggle[aria-expanded="true"] { background:var(--surface-muted);border-radius:6px; }
 .quick-compose { border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden; }
+.quick-compose-head { padding:8px 8px 0 12px; }
+.quick-compose-head .select-field { display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;color:var(--muted);font-weight:400; }
+.quick-compose-head .select-control select { width:150px;height:28px;min-height:28px;padding-block:0;padding-left:8px;border-radius:8px;background:var(--surface);font-size:11px; }
 .quick-compose textarea { display:block;width:100%;min-height:60px;max-height:140px;padding:10px 12px;border:0;resize:vertical;background:transparent;font-size:12px;line-height:1.7; }
 .quick-submit { flex-wrap:wrap;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px 8px; }
 .quick-submit > span { min-width:0;color:var(--muted);font-size:11px;overflow-wrap:anywhere; }

@@ -22,6 +22,8 @@
 .canvas-floating-tools > .select-field { flex:0 0 118px; }
 .canvas-floating-tools > .select-field > span:first-child,.canvas-versions .select-field > span:first-child { display:none; }
 .canvas-floating-tools > .select-field select { width:118px;height:34px;min-height:0;font-size:12px;border:0;background:transparent;padding-left:10px; }
+.canvas-floating-tools > .select-field:has(.reenact-variant) { flex-basis:150px; }
+.canvas-floating-tools > .select-field select.reenact-variant { width:150px; }
 .workspace-app .canvas-floating-tools > button { height:34px;min-height:0;padding:0 9px;font-size:11px;gap:6px;flex:none; }
 .workspace-app .canvas-floating-tools > .canvas-icon-tool { width:34px;padding:0; }
 .canvas-tool-divider { width:1px;height:18px;flex:none;background:var(--line);margin:0 3px; }

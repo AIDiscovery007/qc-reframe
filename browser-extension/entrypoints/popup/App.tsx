@@ -38,7 +38,7 @@ import TaskCenter from "./TaskCenter";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { query, readState, request, type UiState } from "../../lib/client";
-import type { Job, Mode, Project, ProjectSummary, SubjectInput, Selection, MultiSubject, AspectRatio } from "../../lib/types";
+import type { Job, Mode, Project, ProjectSummary, SubjectInput, Selection, MultiSubject, AspectRatio, ReenactVariant } from "../../lib/types";
 import ProjectHistory from "./ProjectHistory";
 import QuickWorkspace from "./QuickWorkspace";
 import MultiInputPreview from "./MultiInputPreview";
@@ -294,17 +294,17 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   };
   const saveInput = async (mode: Mode, image: string | undefined, instruction: string,
     subject: string = subjectImage(mode), subjects: MultiSubject[] = multiSubjects, sessionIds = mode === "session" ? selectedSessions().map(item => item.id) : undefined,
-    referenceIndex = contextFor(mode).referenceIndex, onSaved?: () => void) => {
+    referenceIndex = contextFor(mode).referenceIndex, onSaved?: () => void, variant = contextFor(mode).variant) => {
     if (blocked || inputWriter.current!.pending || !selection?.projectId) throw new Error("当前无法修改图片，请稍后重试");
     const revision = selectionRevision.current, context = referenceContext.current;
     const subjectCount = mode === "multi-reenact" ? subjects.length : (mode === "style" || mode === "reenact") && subject ? 1 : 0;
     referenceIndex = Math.min(referenceIndex, subjectCount);
-    instruction = adaptDefaultInstruction(instruction, mode, subjectCount, referenceIndex);
+    instruction = adaptDefaultInstruction(instruction, mode, subjectCount, referenceIndex, variant);
     setBusy(true);
     try {
       await inputWriter.current!.save({ selection, mode, referenceJobId: modeJob(mode)?.id,
         image, instruction, subjectImage: subject, subjects, sessionIds,
-        referenceIndex }, next => {
+        referenceIndex, variant }, next => {
         selectionRevision.current++;
         dispatchCreation({ type: "adopt", selection: next, savedMode: mode });
         setSelection(next); setError(""); setRefreshNonce(value => value + 1);
@@ -322,6 +322,9 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     await applyReferenceUpload(image, mode, instruction);
   };
   const changeSubject = (image: string) => saveInput(preferences.mode, displayImage, taskInstruction(preferences.mode), image);
+  // Saving the method swaps an unedited default instruction and marks the current prompt for regeneration.
+  const changeVariant = (variant: ReenactVariant) => saveInput("reenact", displayImage, taskInstruction("reenact"),
+    undefined, undefined, undefined, undefined, undefined, variant);
   const changeSubjects = (subjects: MultiSubject[]) => saveInput("multi-reenact", displayImage, multiPrompt, "", subjects, undefined,
     multiSubjects.slice(0, multiContext.referenceIndex).filter(item => subjects.some(next => next.id === item.id)).length);
   const changeImageOrder = (referenceIndex: number, subjects = multiSubjects, onSaved?: () => void) => saveInput(preferences.mode,
@@ -625,7 +628,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
           status={reverseStatus || (promptDraft ? "编辑未保存" : reverseHint || genericHint || (preferences.mode === "session" && job?.sessionContext?.attachmentCount ? `会话含 ${job.sessionContext.attachmentCount} 个附件，未读取附件内容` : "") || (job?.status === "cancelled" ? "已取消" : ""))}
           error={referenceError || subjectError || selection.error || job?.error || job?.autoGeneration?.error} errorTaskId={!referenceError && !subjectError && !selection.error && job?.status === "failed" ? job.id : undefined} stale={instructionStale || (preferences.mode === "multi-reenact" && multiStale) || genericPrompt}
           hasPrompt={!!result} promptEditing={!!promptDraft} reduced={reduced} versions={versionSelector} actionsTarget={reverseActions}
-          onMode={saveMode} onSubject={changeSubject}
+          onMode={saveMode} onSubject={changeSubject} variant={contextFor(preferences.mode).variant} onVariant={changeVariant}
           onAvailability={available => setSubjectUnavailable(items => ({ ...items, [subjectKey(preferences.mode)]: !available }))}
           onSubjects={changeSubjects}
           onReference={image => applyReferenceUpload(image, preferences.mode, taskInstruction(preferences.mode))}
@@ -641,7 +644,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
           subject={subjectImage(preferences.mode)} instruction={taskInstruction(preferences.mode)} job={job}
           disabled={blocked || !!promptDraft} modeDisabled={busy || !draftReady} reverseDisabled={reverseDisabled}
           status={reverseStatus || reverseHint} stale={instructionStale || (preferences.mode === "multi-reenact" && multiStale)} cancelling={cancelling} copied={copied} lang={lang} versions={versionSelector}
-          onMode={saveMode} onSubject={changeSubject}
+          onMode={saveMode} onSubject={changeSubject} variant={contextFor(preferences.mode).variant} onVariant={changeVariant}
           onAvailability={available => setSubjectUnavailable(items => ({ ...items, [subjectKey(preferences.mode)]: !available }))}
           onInstruction={value => changeInstruction(preferences.mode, value)} onReference={file => void uploadReference(file, false)}
           onRotateReference={image => applyReferenceRotation(image, preferences.mode, taskInstruction(preferences.mode))}

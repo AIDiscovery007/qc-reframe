@@ -1,4 +1,4 @@
-import { bad, readBody, decodeImage, decodeSubjects, sourceUrlFor } from "../http.mjs";
+import { bad, readBody, decodeImage, decodeSubjects, reenactVariant, sourceUrlFor } from "../http.mjs";
 import { batchActive } from "../batches.mjs";
 import { projectIdFor } from "../projects.mjs";
 import { referencePosition } from "../image-order.mjs";
@@ -124,6 +124,8 @@ export async function projectRoutes(request, app) {
     const referenceBytes = image?.bytes.length ?? (await images.read(project.imageAsset)).length;
     if (referenceBytes > 4 * 1024 * 1024) throw bad("参考图最多 4 MB，请压缩后重试");
     const input = { instruction: body.instruction };
+    const variant = reenactVariant(body.variant, body.mode);
+    if (variant) input.variant = variant;
     if (body.mode === "session") {
       if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
       const ids = sessionIds(body.sessionIds ?? []);

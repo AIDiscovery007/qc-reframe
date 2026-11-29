@@ -1,5 +1,5 @@
 import { adaptDefaultInstruction } from "./task-instruction.ts";
-import type { Mode, MultiSubject, Project, Selection } from "./types.ts";
+import type { Mode, MultiSubject, Project, ReenactVariant, Selection } from "./types.ts";
 import type { WorkspaceDraft } from "./workspace-handoff.ts";
 
 /** Working inputs belong to a project, mode and prompt version. Job references stay immutable. */
@@ -98,20 +98,24 @@ export function resolveCreation(state: CreationState, selection: Selection | und
     : job ? reference?.referenceIndex ?? savedIndex : legacyDraft ? mode === "multi-reenact" ? subjects.length : subjectImage ? 1 : 0 : 0;
   const orderStale = !!job?.result && referenceIndex !== savedIndex;
   const subjectCount = mode === "multi-reenact" ? subjects.length : (mode === "style" || mode === "reenact") && subjectImage ? 1 : 0;
-  const instruction = adaptDefaultInstruction(state.instructions[draftKey] ?? input?.instruction ?? job?.instruction ?? job?.reenact?.basePrompt ?? defaultInstruction, mode, subjectCount, referenceIndex);
+  // The generation method belongs to reenact: the working input decides it, a reviewed version keeps its own, and old records mean the default.
+  const method = (value?: string): ReenactVariant | undefined => mode !== "reenact" ? undefined : value === "figure" ? "figure" : "template";
+  const variant = method(input ? input.variant : job?.reenact?.variant), savedVariant = method(job?.reenact?.variant);
+  const variantStale = !!job?.result && variant !== savedVariant;
+  const instruction = adaptDefaultInstruction(state.instructions[draftKey] ?? input?.instruction ?? job?.instruction ?? job?.reenact?.basePrompt ?? defaultInstruction, mode, subjectCount, referenceIndex, variant);
   const savedSubjects = reference?.reenact?.subjects || [];
-  const instructionStale = !!job?.result && instruction.trim() !== adaptDefaultInstruction(job.instruction ?? job.reenact?.basePrompt ?? defaultInstruction, mode, mode === "multi-reenact" ? job.reenact?.subjects?.length || 0 : job.reenact ? 1 : 0, savedIndex).trim();
+  const instructionStale = !!job?.result && instruction.trim() !== adaptDefaultInstruction(job.instruction ?? job.reenact?.basePrompt ?? defaultInstruction, mode, mode === "multi-reenact" ? job.reenact?.subjects?.length || 0 : job.reenact ? 1 : 0, savedIndex, savedVariant).trim();
   const multiStale = !!job?.result && (subjects.length !== savedSubjects.length || subjects.some((item, index) => {
     const saved = savedSubjects[index];
     return !saved || item.id !== saved.id || item.subjectImage !== saved.subjectImage || item.role !== saved.role || item.detail !== saved.detail;
   }) || instructionStale);
-  return { key, draftKey, jobs, job, input, subjectImage, subjectError, subjects, referenceIndex, instruction, instructionStale, orderStale, multiStale,
+  return { key, draftKey, jobs, job, input, subjectImage, subjectError, subjects, referenceIndex, variant, variantStale, instruction, instructionStale, orderStale, multiStale,
     sessions: input?.sessions ?? job?.sessionContext?.sources ?? [], image: job ? reference?.image : selection?.image };
 }
 
 type InputSave = {
   selection: Selection; mode: Mode; referenceJobId?: string; image?: string; instruction: string;
-  subjectImage?: string; subjects?: MultiSubject[]; sessionIds?: string[]; referenceIndex?: number;
+  subjectImage?: string; subjects?: MultiSubject[]; sessionIds?: string[]; referenceIndex?: number; variant?: ReenactVariant;
 };
 
 /** One writer owns the in-flight input commit. Navigation invalidates delivery, never the durable write. */
@@ -125,10 +129,11 @@ export function createInputWriter(send: (message: Record<string, unknown>) => Pr
       const started = scope();
       pending = true;
       try {
-        const { selection, mode, referenceJobId, image, instruction, subjectImage, subjects, sessionIds, referenceIndex } = input;
+        const { selection, mode, referenceJobId, image, instruction, subjectImage, subjects, sessionIds, referenceIndex, variant } = input;
         const next = await send({ type: "alchemy:update-project-input", projectId: selection.projectId,
           expectedRevision: selection.inputRevision || 0, referenceJobId, image, mode, instruction, referenceIndex,
           ...(mode === "session" ? { sessionIds } : mode === "multi-reenact" ? { subjects } : mode !== "recreate" ? { subjectImage } : {}),
+          ...(mode === "reenact" && variant === "figure" ? { variant } : {}),
         });
         const current = scope();
         if (started.context !== current.context || started.revision !== current.revision) return;

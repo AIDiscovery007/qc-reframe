@@ -14,7 +14,7 @@ export function deriveReverseAction({ mode, context, hasSelection, referenceErro
   sizeValid: boolean;
 }) {
   const { job, image, subjectImage, subjects, instruction, subjectError } = context;
-  const instructionStale = context.instructionStale || context.orderStale;
+  const instructionStale = context.instructionStale || context.orderStale || context.variantStale;
   const genericPrompt = !!job?.result && mode === "style" && !job.reenact;
   const needsPrompt = !job?.result || instructionStale || (mode === "multi-reenact" && context.multiStale) || genericPrompt;
   const genericHint = mode === "style" && !subjectImage ? "添加主体图后可逆向并生图；也可仅逆向通用风格" : "";
@@ -30,7 +30,8 @@ export function deriveReverseAction({ mode, context, hasSelection, referenceErro
   const chainDisabled = reverseDisabled || generationBlocked || (mode === "style" && !subjectImage) || !sizeValid;
   let reenact: SubjectInput | undefined;
   if (mode === "multi-reenact") reenact = { subjects, basePrompt: instruction };
-  else if ((mode === "style" || mode === "reenact") && subjectImage) reenact = { subjectImage, basePrompt: instruction };
+  else if ((mode === "style" || mode === "reenact") && subjectImage)
+    reenact = { subjectImage, basePrompt: instruction, ...(mode === "reenact" && context.variant === "figure" ? { variant: "figure" as const } : {}) };
   return { instructionStale, genericPrompt, needsPrompt, subjectError, genericHint, reverseHint, reverseDisabled, chainDisabled, reenact };
 }
 

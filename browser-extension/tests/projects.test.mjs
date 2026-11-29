@@ -777,3 +777,37 @@ test("authenticated task feed wakes after committed completion, follows hidden/d
   await request('/projects/delete', post({ ids: [job.projectId] }));
   assert.equal((await (await request('/task-feed')).json()).tasks.length, 0);
 });
+
+test("user opening a project that still holds records of a rolled-back creation path keeps its reference, inputs and gallery", async (t) => {
+  // Given a reenact project with a generated image.
+  const { request, dir, restart } = await setup(t);
+  const created = await (await request("/jobs", post({ image, mode: "reenact", reenact: { subjectImage: otherImage, basePrompt: "重演" } }))).json();
+  await settled(request, created.id);
+  assert.equal((await request(`/jobs/${created.id}/generations`, post({ language: "zh", subjectImage: otherImage }))).status, 202);
+  const reenact = await settled(request, created.id);
+  // And records left by a path that this version does not know: an input with an image order of its own and a newer job with a completed image.
+  const records = join(dir, "records");
+  const projectFile = join(records, `project-${reenact.projectId}.json`);
+  const project = JSON.parse(await readFile(projectFile, "utf8"));
+  const leftover = { ...structuredClone(reenact), id: "00000000-0000-4000-8000-000000000001", mode: "figure", createdAt: "2099-01-01T00:00:00.000Z", referenceIndex: 1, figureAsset: reenact.generations[0].subjectAsset,
+    generations: reenact.generations.map(({ subjectAsset, ...generation }) => ({ ...generation, id: "00000000-0000-4000-8000-000000000002", referenceIndex: 1, createdAt: "2099-01-01T00:00:01.000Z" })) };
+  delete leftover.subjectAsset; delete leftover.reenact;
+  await writeFile(join(records, `${leftover.id}.json`), JSON.stringify(leftover));
+  await writeFile(projectFile, JSON.stringify({ ...project, inputs: { ...project.inputs, figure: { referenceIndex: 1, instruction: "以图 1 提供身材", figureAsset: leftover.figureAsset } },
+    inputVersions: { ...project.inputVersions, figure: leftover.id } }));
+  const kept = await Promise.all([projectFile, join(records, `${leftover.id}.json`)].map(file => readFile(file, "utf8")));
+  await restart();
+  // When the user opens the project.
+  const response = await request(`/projects/${reenact.projectId}/reference`);
+  // Then the reference and the known inputs load, and the unknown input is not handed to the editor.
+  assert.equal(response.status, 200);
+  const reference = await response.json();
+  assert.equal(reference.inputs.reenact.subjectImage, otherImage);
+  assert.equal(reference.inputs.reenact.referenceIndex, project.inputs.reenact.referenceIndex);
+  assert.equal(Object.hasOwn(reference.inputs, "figure"), false);
+  // Then the gallery shows only works the creation paths can open.
+  const gallery = await (await request("/gallery")).json();
+  assert.deepEqual(gallery.items.map(item => item.mode), ["reenact"]);
+  // Then the leftover records stay on disk untouched.
+  assert.deepEqual(await Promise.all([projectFile, join(records, `${leftover.id}.json`)].map(file => readFile(file, "utf8"))), kept);
+});

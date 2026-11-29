@@ -3,6 +3,8 @@ import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.mjs";
 
 // Pure checks for UI messages; the background rejects malformed input before it touches storage or the bridge.
 export const modes = ["style", "recreate", "reenact", "multi-reenact", "session"];
+/** 生成方式只属于主体重演；缺省为主体进入模板画面，消息里只出现 figure。 */
+export const validReenactVariant = (variant: unknown, mode: unknown) => variant === undefined || (variant === "figure" && mode === "reenact");
 const subjectRoles = ["自动", "人物", "物品", "服饰", "场景", "细节"];
 const validSubjectImage = (image: unknown) => {
   if (typeof image !== "string" || image.length > 3 * 1024 * 1024 || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) return false;
