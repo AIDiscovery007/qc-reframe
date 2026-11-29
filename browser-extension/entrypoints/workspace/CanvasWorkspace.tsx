@@ -148,7 +148,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
         <SelectField label="逆向模式" aria-label="逆向模式" value={mode} disabled={modeDisabled || uploading} onChange={event => { setOpen(false); setSettings(false); onMode(event.target.value as Mode); }}>
           {(Object.keys(modes) as Mode[]).map(key => <option key={key} value={key}>{modes[key]}</option>)}
         </SelectField>
-        {mode === "reenact" && <SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="身材重建：仍让主体进入模板画面，画风与服饰改取主体图" value={variant} disabled={locked}
+        {mode === "reenact" && <SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="身材重建：仍让主体进入模板画面，画风与外观改取主体图" value={variant} disabled={locked}
           onChange={event => void saveInput(() => onVariant(event.target.value as ReenactVariant))}>
           {(Object.keys(reenactVariants) as ReenactVariant[]).map(key => <option key={key} value={key}>{reenactVariants[key]}</option>)}
         </SelectField>}

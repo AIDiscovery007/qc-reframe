@@ -12,7 +12,7 @@ export type PluginInstructions = { text: string; builtin: string; custom: boolea
 export type ImageSettings = { provider: ImageProvider; configs: Record<"openai" | "gemini", { baseUrl: string; model: string; hasApiKey: boolean }> & { magpie?: { baseUrl: string; model: string } } };
 
 export type Mode = "style" | "recreate" | "reenact" | "multi-reenact" | "session";
-/** 主体重演的生成方式：template 为主体进入模板画面（缺省，旧记录同此），figure 为身材重建（画风与服饰取主体图）。只存 figure，缺省即 template。 */
+/** 主体重演的生成方式：template 为主体进入模板画面（缺省，旧记录同此），figure 为身材重建（画风与外观取主体图）。只存 figure，缺省即 template。 */
 export type ReenactVariant = "template" | "figure";
 export type MultiSubject = { id: string; subjectImage: string; role: string; detail: string };
 export type SavedSubject = Omit<MultiSubject, "subjectImage"> & { subjectAsset: string };

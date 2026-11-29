@@ -19,10 +19,12 @@ test("user sees 身材重建 offered beside 主体进入模板画面 for subject
   assert.deepEqual(Object.entries(reenactVariantLabels), [["template", "主体进入模板画面"], ["figure", "身材重建"]]);
 });
 
-test("user switching to 身材重建 gets a default instruction that takes style and clothing from the subject", () => {
-  // Given an unedited reenact default, When the user switches to 身材重建, Then the default names the subject as the source of style and clothing.
+test("user switching to 身材重建 gets a default instruction that takes style and appearance from the subject, whatever the subject is", () => {
+  // Given an unedited reenact default, When the user switches to 身材重建, Then the default names the subject as the source of form, appearance and style.
   const figure = numberedDefaultInstruction("reenact", 1, 0, "figure");
-  assert.match(figure, /图 2（主体图）提供主体身份、体型、服饰与画风/);
+  assert.match(figure, /图 2（主体图）提供主体身份、外形比例、外观与画风/);
+  // Then the wording fits any subject rather than only people.
+  assert.doesNotMatch(figure, /体型|服饰/);
   assert.match(figure, /图 1（参考图）提供构图、姿态与关系/);
   assert.equal(adaptDefaultInstruction(numberedDefaultInstruction("reenact", 1, 0), "reenact", 1, 0, "figure"), figure);
   assert.equal(adaptDefaultInstruction(figure, "reenact", 1, 1, "figure"), numberedDefaultInstruction("reenact", 1, 1, "figure"));
@@ -95,7 +97,7 @@ test("user messages accept 身材重建 only on the reenact path", () => {
     assert.equal(validReenactVariant(variant, mode), false, `${variant} in ${mode}`);
 });
 
-test("user's 身材重建 reverse keeps the subject entering the template while style and clothing come from the subject", () => {
+test("user's 身材重建 reverse keeps the subject entering the template while style and appearance come from the subject", () => {
   // Given a reenact request with the subject as image 1 and the template as image 2.
   const args = { name: "alchemy", skillPath: "/skill/SKILL.md", imagePath: "/template.png", subjectImagePath: "/subject.png", basePrompt: "身材重建", mode: "reenact" };
   const plain = agentInput(args)[0].text;
@@ -106,11 +108,11 @@ test("user's 身材重建 reverse keeps the subject entering the template while 
   // Then the default method keeps its original division.
   assert.match(plain, /默认以图 1 提供主体身份与辨识特征，以图 2 提供风格、构图、姿态/);
   assert.doesNotMatch(plain, /生成方式为身材重建/);
-  // Then 身材重建 still enters the template scene but takes style, body and clothing from the subject.
+  // Then 身材重建 still enters the template scene but takes style, form and appearance from the subject.
   assert.match(intent, /生成方式为身材重建：仍让主体进入模板画面/);
-  assert.match(intent, /默认以图 1 提供主体身份与辨识特征、体型与比例风格、服饰，以及画风/);
+  assert.match(intent, /默认以图 1 提供主体身份与辨识特征、外形比例、外观，以及画风/);
   assert.match(intent, /以图 2 提供构图、机位、姿态、表情（含微表情、视线、神态与微动作）、内容关系、场景与光线布局/);
-  assert.match(intent, /服饰保留图 1 的款式、颜色、材质与标志细节，随新姿态重新穿着/);
+  assert.match(intent, /外观保留图 1 的款式、颜色、材质与标志细节，随模板的姿态或视角重新呈现/);
   assert.match(intent, /以图 1 的画风重新绘制，不沿用图 2 的画风/);
   assert.doesNotMatch(intent, /以图 2 提供风格/);
   // Then the shared mood and body rules name the method's sources instead of contradicting them.
@@ -120,4 +122,32 @@ test("user's 身材重建 reverse keeps the subject entering the template while 
   // Failure branch: the method is refused outside reenact and for unknown values.
   assert.throws(() => agentInput({ ...args, mode: "style", variant: "figure" }), /生成方式/);
   assert.throws(() => agentInput({ ...args, variant: "body" }), /生成方式/);
+});
+
+test("user's subject reenact with a non-human subject lets the agent identify what the subject is under either method", () => {
+  // Given a reenact reverse whose subject may be a person, an animal or an object, under the default method and under 身材重建.
+  const args = { name: "alchemy", skillPath: "/skill/SKILL.md", imagePath: "/template.png", subjectImagePath: "/subject.png", basePrompt: "重演", mode: "reenact" };
+  for (const variant of [undefined, "figure"]) {
+    const intent = agentInput({ ...args, variant })[0].text;
+    // Then the agent first identifies the subject's actual category from the image, without a closed list, and picks identity cues for it.
+    assert.match(intent, /先识别图 1 主体的实际类别（人物、拟人角色、动物、物品、载具、建筑、食物等，不限于此）/, String(variant));
+    assert.match(intent, /人物看五官、发型与体型，动物看物种、体态、毛色与花纹，物品等其他主体看轮廓、关键部件、材质与标识/, String(variant));
+    // Then the template's pose and expression transfer only when the subject can carry them; otherwise placement and camera still apply.
+    assert.match(intent, /模板的姿态与表情在主体能兼容时转译为相应的动作、朝向、摆放或状态/, String(variant));
+    assert.match(intent, /不能兼容时只取模板的构图、机位、位置与大小关系/, String(variant));
+    // Failure branch: a non-human subject keeps its own structure instead of borrowing the template's anatomy.
+    assert.match(intent, /非人主体保持其自身结构，不因模板姿态添加五官、肢体或人格/, String(variant));
+  }
+});
+
+test("user's 身材重建 with a non-human subject maps form and appearance to the subject's category", () => {
+  // Given 身材重建, whose subject supplies form and appearance.
+  const args = { name: "alchemy", skillPath: "/skill/SKILL.md", imagePath: "/template.png", subjectImagePath: "/subject.png", basePrompt: "身材重建", mode: "reenact" };
+  const intent = agentInput({ ...args, variant: "figure" })[0].text;
+  // Then form and appearance are read per category.
+  assert.match(intent, /人物与拟人角色的外形比例是体型与比例风格，外观是服饰与配件/);
+  assert.match(intent, /动物的外形比例是体态与比例，外观是毛色、花纹与佩戴物/);
+  assert.match(intent, /物品等其他主体的外形比例是几何形状与部件比例，外观是外壳、包装、表面材质、颜色、图案与标识/);
+  // Then the default method keeps the template as the source of style and does not take form and appearance from the subject.
+  assert.doesNotMatch(agentInput(args)[0].text, /外形比例|外观是/);
 });

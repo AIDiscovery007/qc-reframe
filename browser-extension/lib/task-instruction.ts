@@ -9,8 +9,8 @@ export const defaultInstructions: Record<Mode, string> = {
   "multi-reenact": "将各主体融合在同一画面中，重演参考模板的画风、构图、姿态与光影，保留每张主体图指定的特征。",
 };
 
-/** 身材重建沿用主体进入模板画面，只把画风与服饰改取主体图。 */
-const figureInstruction = "以主体图提供主体身份、体型、服饰与画风，以参考图提供构图、姿态与关系，生成身材重建的主体重演提示词。";
+/** 身材重建沿用主体进入模板画面，只把画风与外观改取主体图；外形比例与外观按主体类别解释，措辞不限于人物。 */
+const figureInstruction = "以主体图提供主体身份、外形比例、外观与画风，以参考图提供构图、姿态与关系，生成身材重建的主体重演提示词。";
 const baseInstruction = (mode: Mode, variant?: ReenactVariant) => mode === "reenact" && variant === "figure" ? figureInstruction : defaultInstructions[mode];
 
 export function numberedDefaultInstruction(mode: Mode, subjectCount: number, referenceIndex: number, variant?: ReenactVariant) {
