@@ -2,14 +2,15 @@ import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
 import { LIMITS, orderImages } from "../lib/creation-modes.mjs";
-import { runCodex, withPrivateFolder } from "./codex-agent.mjs";
+import { runCodex } from "./codex-agent.mjs";
+import { withPrivateFolder } from "./agent-process.mjs";
 import { withCodex } from "./codex-rpc.mjs";
 import { readGenerationContext, generationContextError } from "./model-context.mjs";
 
 // Read in a private folder, as generation runs, so the accepted model and account match the thread that draws.
 export async function readGenerationSettings({ signal }) {
   try {
-    return await withPrivateFolder(cwd => withCodex({ cwd, signal, timeoutMs: 45_000 }, request => readGenerationContext(request, cwd)));
+    return await withPrivateFolder("reframe-codex-", cwd => withCodex({ cwd, signal, timeoutMs: 45_000 }, request => readGenerationContext(request, cwd)));
   } catch (error) { throw generationContextError(error); }
 }
 

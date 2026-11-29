@@ -1,73 +1,32 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, writeFile, rm, stat } from "node:fs/promises";
-import { tmpdir, homedir } from "node:os";
+import { writeFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolvePiExecutable } from "./pi-cli.mjs";
 import { taskResources, taskSystemPrompt } from "./skill-resources.mjs";
+import { runAgentProcess, withPrivateFolder, finalText } from "./agent-process.mjs";
 
 const extension = fileURLToPath(new URL("./pi-extension.mjs", import.meta.url));
 const isolation = ["--no-session", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-themes", "--no-approve", "--offline"];
-const MAX_OUTPUT = 128 * 1024 * 1024;
 
-// Wait for process termination before removing its private files or releasing task occupancy.
-async function invoke({ dir, args, signal, input, manifest, timeoutMs, onEvent, rpc, executable, node, dataDir, env = process.env }) {
-  signal?.throwIfAborted();
+const missing = () => new Error("找不到 Pi CLI，请先安装 Pi 或配置 PI_BIN。");
+const changed = message => Object.assign(new Error(message), { modelContextChanged: true, recovery: "models" });
+// Pi routes extension stdout through its output guard to stderr.
+const TOOLS_READY = '{"type":"reframe_tools_ready"}';
+
+// A non-zero exit fails the run unless an RPC exchange already finished and stopped Pi itself.
+async function invoke({ dir, args, rpc, executable, node, dataDir, env = process.env, manifest, onEvent, ...options }) {
+  options.signal?.throwIfAborted();
   const located = executable ? { executable, node } : await resolvePiExecutable(env, dataDir);
-  if (!located) throw new Error("找不到 Pi CLI，请先安装 Pi 或配置 PI_BIN。");
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(located.node || located.executable, located.node ? [located.executable, ...args] : args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"],
-      env: { ...env, PI_TELEMETRY: "0", REFRAME_PI_MANIFEST: manifest || "" } });
-    let failure, buffer = "", stderr = "", bytes = 0, killTimer;
-    const stop = error => {
-      failure ||= error;
-      child.kill("SIGTERM");
-      killTimer ||= setTimeout(() => child.kill("SIGKILL"), 1500);
-    };
-    const abort = () => stop(new Error("Pi 任务已取消。"));
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) abort();
-    const timer = setTimeout(() => stop(new Error("Pi 响应超时，请重试。")), timeoutMs);
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", chunk => {
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > MAX_OUTPUT) return stop(new Error("Pi 输出超过限制。"));
-      buffer += chunk;
-      let newline;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        if (!line) continue;
-        try { onEvent(JSON.parse(line), child); }
-        catch (error) { stop(error); break; }
-      }
-    });
-    child.stderr.on("data", chunk => {
-      stderr = (stderr + chunk).slice(-16_384);
-      // Pi routes extension stdout through its output guard to stderr.
-      const marker = '{"type":"reframe_tools_ready"}';
-      if (stderr.includes(marker)) {
-        stderr = stderr.replace(marker, "");
-        try { onEvent({ type: "reframe_tools_ready" }, child); } catch (error) { stop(error); }
-      }
-    });
-    child.stdin.on("error", error => { if (error.code !== "EPIPE") stop(error); });
-    child.on("error", error => {
-      failure = error.code === "ENOENT" ? new Error("找不到 Pi CLI，请先安装 Pi 或配置 PI_BIN。") : error;
-    });
-    child.on("close", code => {
-      clearTimeout(timer); clearTimeout(killTimer);
-      signal?.removeEventListener("abort", abort);
-      if (!failure && buffer.trim()) {
-        try { onEvent(JSON.parse(buffer), child); } catch (error) { failure = error; }
-      }
-      if (failure) reject(failure);
-      else if (code && !rpc?.done) reject(new Error(`Pi 执行失败${stderr.trim() ? `：${stderr.trim().slice(-1200)}` : `（${code}）`}`));
-      else resolvePromise();
-    });
-    if (rpc) child.stdin.write(input); else child.stdin.end(input);
-  });
+  if (!located) throw missing();
+  let ready = false;
+  const { code, stderr } = await runAgentProcess({ ...options, label: "Pi", missing, cwd: dir, endInput: !rpc, onEvent,
+    command: located.node || located.executable, args: located.node ? [located.executable, ...args] : args,
+    env: { ...env, PI_TELEMETRY: "0", REFRAME_PI_MANIFEST: manifest || "" },
+    onStderr(tail, child) { if (!ready && tail.includes(TOOLS_READY)) { ready = true; onEvent({ type: "reframe_tools_ready" }, child); } } });
+  const detail = stderr.replace(TOOLS_READY, "").trim();
+  if (code && !rpc?.done) throw new Error(`Pi 执行失败${detail ? `：${detail.slice(-1200)}` : `（${code}）`}`);
 }
 
 async function contextKey(dataDir) {
@@ -81,14 +40,11 @@ async function contextKey(dataDir) {
   return createHash("sha256").update(JSON.stringify([configDir, fingerprint])).digest("hex");
 }
 
-export async function runPi({ input, schema, cwd, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, dynamicTools = [], dataDir }) {
+export async function runPi({ input, schema, cwd, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, dataDir }) {
   signal?.throwIfAborted();
   if (!modelSettings?.model) throw new Error("请先在连接设置中选择并验证 Pi 模型。");
-  if (modelSettings.accountKey && modelSettings.accountKey !== await contextKey(dataDir))
-    throw Object.assign(new Error("Pi 登录、模型配置或 CLI 已变化，请刷新模型列表并重新验证。"), { modelContextChanged: true, recovery: "models" });
-  if (dynamicTools.some(tool => tool.spec?.name !== "alchemy_inspect_image")) throw new Error("Pi 不支持本次请求的工具。");
-  const dir = await mkdtemp(join(tmpdir(), "reframe-pi-"));
-  try {
+  if (modelSettings.accountKey && modelSettings.accountKey !== await contextKey(dataDir)) throw changed("Pi 登录、模型配置或 CLI 已变化，请刷新模型列表并重新验证。");
+  return withPrivateFolder("reframe-pi-", async dir => {
     const { images, references, skillText, manifest } = await taskResources(input, dir, { probe, label: "Pi" });
     signal?.throwIfAborted();
     const system = taskSystemPrompt({ instructions, skillText, references, schema });
@@ -118,20 +74,18 @@ export async function runPi({ input, schema, cwd, signal, onProgress = () => {},
     if (!toolsReady) throw new Error("Pi 未加载 Reframe 图像工具，请更新 Pi 后重试。");
     const expected = modelSettings.model.includes("/") ? modelSettings.model : `${modelSettings.provider}/${modelSettings.model}`;
     if (`${final.provider}/${final.model}` !== expected)
-      throw Object.assign(new Error("Pi 实际使用的模型与已选择模型不一致，请刷新模型列表并重新验证。"), { modelContextChanged: true, recovery: "models" });
-    const text = (final.content || []).filter(item => item.type === "text").map(item => item.text).join("\n").trim();
-    if (!text || Buffer.byteLength(text) > 1024 * 1024) throw new Error("Pi 未返回有效文本，或结果超过大小限制。");
+      throw changed("Pi 实际使用的模型与已选择模型不一致，请刷新模型列表并重新验证。");
+    const text = finalText((final.content || []).filter(item => item.type === "text").map(item => item.text).join("\n").trim(), "Pi");
     if (schema) { try { JSON.parse(text); } catch { throw new Error("Pi 返回的结果不是有效 JSON，请重试。"); } }
     if (probe && modelSettings.accountKey && modelSettings.accountKey !== await contextKey(dataDir))
-      throw Object.assign(new Error("Pi 认证或配置已更新，请刷新模型列表并重新验证。"), { modelContextChanged: true, recovery: "models" });
+      throw changed("Pi 认证或配置已更新，请刷新模型列表并重新验证。");
     signal?.throwIfAborted();
     return { text, images: [] };
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  });
 }
 
 export async function readPiCatalog(cwd, dataDir) {
-  const dir = await mkdtemp(join(tmpdir(), "reframe-pi-catalog-"));
-  try {
+  return withPrivateFolder("reframe-pi-catalog-", async dir => {
     const responses = new Map(), rpc = { done: false };
     await invoke({ dir, dataDir, args: ["--mode", "rpc", ...isolation, "--no-tools", "--system-prompt", "Reframe model catalog", "--append-system-prompt", ""],
       timeoutMs: 45_000, rpc, input: '{"id":"models","type":"get_available_models"}\n{"id":"state","type":"get_state"}\n',
@@ -151,7 +105,7 @@ export async function readPiCatalog(cwd, dataDir) {
     }));
     const accountKey = await contextKey(dataDir);
     return { accountKey, accountLabel: "Pi 本机配置", provider: "pi", models };
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  });
 }
 
 export async function verifyPiModel({ cwd, dataDir, selection, signal }) {

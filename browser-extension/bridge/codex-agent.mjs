@@ -1,7 +1,6 @@
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { withCodex } from "./codex-rpc.mjs";
+import { withPrivateFolder } from "./agent-process.mjs";
+import { createImageInspection } from "./inspection.mjs";
 import { assertModelContext, modelError, generationContextError } from "./model-context.mjs";
 import { taskResources, taskSystemPrompt, referenceToolSpec, readReference } from "./skill-resources.mjs";
 
@@ -19,12 +18,6 @@ const ISOLATION = {
   tools: { experimental_request_user_input: { enabled: false } },
 };
 
-/** A fresh empty folder outside any project, so Codex finds no project instructions, skills or settings; removed afterwards. */
-export async function withPrivateFolder(action) {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), "reframe-codex-")));
-  try { return await action(dir); } finally { await rm(dir, { recursive: true, force: true }); }
-}
-
 const referenceTool = references => ({
   spec: { type: "function", ...referenceToolSpec, description: `${referenceToolSpec.description}\nWhen called via functions.exec, pass the returned text to text().` },
   call: async args => ({ success: true, contentItems: [{ type: "inputText", text: readReference(references, args) }] }),
@@ -35,12 +28,12 @@ const referenceTool = references => ({
  * of Codex's base prompt. Reverse adds its skill snapshot and tools; generation adds only the built-in image tool.
  */
 export async function runCodex(options) {
-  return withPrivateFolder(async dir => {
+  return withPrivateFolder("reframe-codex-", async dir => {
     if (options.generation) return runThread({ ...options, cwd: dir, dynamicTools: [] });
     const { references, skillText } = await taskResources(options.input, dir, { probe: options.probe, label: "Codex" });
     return runThread({ ...options, cwd: dir, input: options.input.filter(item => item.type !== "skill"),
       instructions: options.probe ? options.instructions : taskSystemPrompt({ instructions: options.instructions, skillText, references, schemaRule: false }),
-      dynamicTools: options.probe ? [] : [...options.dynamicTools || [], referenceTool(references)] });
+      dynamicTools: options.probe ? [] : [createImageInspection(options.input.filter(item => item.type === "localImage").map(item => item.path)), referenceTool(references)] });
   });
 }
 

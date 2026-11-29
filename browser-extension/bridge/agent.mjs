@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { acceptsVariant, LIMITS, orderImages, subjectShape } from "../lib/creation-modes.mjs";
-import { createImageInspection } from "./inspection.mjs";
 import { sanitizeEditProfile } from "../lib/recreate-edit.mjs";
 
 export const outputSchema = {
@@ -131,7 +130,7 @@ export function agentInput({ name, skillPath, mode, imagePath, subjectImagePath,
 /**
  * Reverse one frozen task through an Agent runner.
  * Runner contract (the seam every reverse Agent adapter implements):
- *   run({ input, schema, instructions, dynamicTools, cwd, dataDir, signal, onProgress, modelSettings }) → { text }
+ *   run({ input, schema, instructions, cwd, dataDir, signal, onProgress, modelSettings }) → { text }
  * `input` is the ordered text/localImage/skill list, `text` must be JSON matching `outputSchema`;
  * the runner fails explicitly instead of falling back to another model or Agent.
  */
@@ -171,7 +170,6 @@ export async function runAgent({
   const input = agentInput({ name, skillPath, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, instruction, basePrompt, variant, sessionContext });
   const { text } = await run({
     input,
-    dynamicTools: [createImageInspection(input.filter(item => item.type === "localImage").map(item => item.path))],
     schema: mode === "recreate" ? recreateOutputSchema : outputSchema, cwd, dataDir, signal, onProgress, modelSettings,
     instructions: reverseInstructions(pluginInstructions),
   });

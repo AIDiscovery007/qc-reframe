@@ -52,7 +52,7 @@ process.stdin.on('data', chunk => {
   let index;
   while ((index = buffer.indexOf('\\n')) >= 0) { const line = buffer.slice(0, index); buffer = buffer.slice(index + 1); if (line.trim()) handle(JSON.parse(line)); }
 });
-process.stdin.on('end', () => process.exit(0));
+process.stdin.on('end', () => { if (cfg.hang) setInterval(() => {}, 1000); else process.exit(0); });
 `;
 
 const success = (output = { title: "完成" }) => [
@@ -84,7 +84,7 @@ test("user receives Claude Code results with ordered images, isolated flags, tas
   await writeFile(join(dir, "skill/SKILL.md"), "技能正文");
   await writeFile(join(dir, "skill/references/style.md"), "风格参考");
   const stages = [];
-  const result = await runClaude({ env, instructions: "只做图片分析", schema: { type: "object" }, dynamicTools: [{ spec: { name: "alchemy_inspect_image" } }],
+  const result = await runClaude({ env, instructions: "只做图片分析", schema: { type: "object" },
     modelSettings: { ...selected, accountKey: await accountKey(env) }, onProgress: progress => stages.push(progress.stage),
     input: [{ type: "text", text: "任务提示词" }, { type: "localImage", path: wide }, { type: "localImage", path: small }, { type: "skill", name: "alchemy", path: join(dir, "skill/SKILL.md") }] });
   assert.deepEqual(result, { text: '{"title":"完成"}', images: [] });
@@ -114,6 +114,19 @@ test("user receives Claude Code results with ordered images, isolated flags, tas
   assert.ok(stages.some(stage => /检查图 2 的局部细节/.test(stage)));
   assert.notEqual(run.cwd, dir);
   await assert.rejects(access(run.cwd), { code: "ENOENT" });
+});
+
+test("user can cancel a running Claude Code task and release its temporary resources", async t => {
+  // Given a Claude Code stub that starts answering and then stops responding.
+  const { env, captured } = await fixture(t, { hang: true, events: [success()[1]] });
+  const controller = new AbortController();
+  // When the user cancels once the answer has started.
+  const result = runClaude({ env, input: [], schema: { type: "object" }, modelSettings: selected, signal: controller.signal,
+    onProgress: progress => { if (progress.stage === "Claude Code 正在整理提示词…") controller.abort(); } });
+  // Then the task is cancelled and its private folder no longer exists.
+  await assert.rejects(result, { message: "Claude Code 任务已取消。" });
+  const { cwd } = await captured();
+  await assert.rejects(access(cwd), { code: "ENOENT" });
 });
 
 test("user's Claude Code task does not inherit the Claude Code session that started the bridge", async t => {
@@ -205,7 +218,6 @@ test("user's task stops when Reframe tools are missing, extra tools load or no s
   await assert.rejects(runClaude({ env: withConfig({ tools: ["Bash", "mcp__reframe__alchemy_inspect_image", "mcp__reframe__alchemy_read_reference"], events: success() }), input, modelSettings: selected }), /预期之外的工具/);
   await assert.rejects(runClaude({ env: withConfig({ events: [{ type: "result", subtype: "success", is_error: false, result: "{}" }] }), input, schema: { type: "object" }, modelSettings: selected }), /未返回符合格式/);
   await assert.rejects(runClaude({ env: withConfig({ events: [] }), input, modelSettings: selected }), /未完成任务/);
-  await assert.rejects(runClaude({ env: withConfig({ events: success() }), input, modelSettings: selected, dynamicTools: [{ spec: { name: "shell" } }] }), /不支持本次请求的工具/);
 });
 
 test("user sees the Claude Code model catalog without a model call or personal account details", async t => {
