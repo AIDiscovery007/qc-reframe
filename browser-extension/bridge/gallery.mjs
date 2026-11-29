@@ -1,6 +1,6 @@
 import { lstat } from "node:fs/promises";
 import sharp from "sharp";
-import { creationModes } from "./projects.mjs";
+import { isCreationMode } from "../lib/creation-modes.mjs";
 
 export function createGalleryStore({ projects, images }) {
   const dimensions = new Map();
@@ -10,7 +10,7 @@ export function createGalleryStore({ projects, images }) {
     for (const project of projects.list({ includeHidden: true })) {
       const versions = new Map();
       for (const job of [...projects.get(project.id).jobs].reverse()) {
-        if (!creationModes.includes(job.mode)) continue;
+        if (!isCreationMode(job.mode)) continue;
         const version = (versions.get(job.mode) || 0) + 1;
         versions.set(job.mode, version);
         for (const generation of job.generations || []) {

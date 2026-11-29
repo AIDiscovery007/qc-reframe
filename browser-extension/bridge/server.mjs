@@ -6,7 +6,7 @@ import { createImageCollection } from "./image-collection.mjs";
 import { createBatchStore } from "./batches.mjs";
 import { createBatchScheduler } from "./batch-scheduler.mjs";
 import { createBatchAdmission } from "./batch-admission.mjs";
-import { referencePosition, savedReferenceIndex } from "./image-order.mjs";
+import { admitInput, readSnapshot, subjectShape } from "../lib/creation-modes.mjs";
 import { createSessionStore, sessionIds } from "./sessions.mjs";
 import { prepareRestart } from "./restart.mjs";
 import { createTaskFeed } from "./task-feed.mjs";
@@ -39,7 +39,7 @@ import { createUpgradeService } from "./upgrade.mjs";
 import { serviceRoutes } from "./routes/service.mjs";
 import { projectRoutes } from "./routes/projects.mjs";
 import { jobRoutes } from "./routes/jobs.mjs";
-import { bad, readBody, decodeImage, decodeSubjects, reenactVariant, sourceUrlFor } from "./http.mjs";
+import { bad, readBody, decodeImage, decodeSubjects, sourceUrlFor } from "./http.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -172,15 +172,16 @@ export async function createBridge({
       throw bad("这条提示词仍在生图，请等待完成或取消", 409);
     validateGenerationOptions(body);
     const { aspectRatio } = body;
-    if (job.mode === "recreate" && (body.subjectImage !== undefined || body.subjects !== undefined)) throw bad("完整复刻不接受主体图");
-    if (job.mode !== "recreate" && body.edit !== undefined) throw bad("只有完整复刻支持原图编辑");
+    // Admit what this generation will attach: the subjects sent now, else the ones the prompt was made with.
+    const shape = subjectShape(job.mode, !!job.reenact);
+    const effective = { subjectImage: body.subjectImage, subjects: body.subjects, edit: body.edit, referenceIndex: readSnapshot(job).referenceIndex };
+    if (shape === "many" && body.subjects === undefined) effective.subjects = await restoreSubjects(job.reenact?.subjects);
+    if (shape === "one" && body.subjectImage === undefined) effective.subjectImage = await storedImage(job, true);
+    // Only a subject list can approach the total limit, so only it reads the stored reference size.
+    const admitted = admitInput(job.mode, effective, { stage: "generate", reference: { bytes: shape === "many" ? (await images.read(job.imageAsset)).length : 0, entering: false } });
+    const { referenceIndex } = admitted;
     // 原图编辑 freezes the user's changes and assembles its own prompt; the reverse prompt would only ask for a copy.
-    const edit = job.mode === "recreate" && body.edit !== undefined ? normalizeEditRequest(promptResult.editProfile, body.edit) : undefined;
-    if (job.mode === "session" && (body.subjectImage !== undefined || body.subjects !== undefined)) throw bad("会话创作不接受主体图");
-    if (job.mode !== "multi-reenact" && body.subjects !== undefined) throw bad("此模式不接受多张主体图");
-    if (job.mode === "multi-reenact" && body.subjectImage !== undefined) throw bad("多图重演需要主体图列表");
-    const referenceIndex = savedReferenceIndex(job);
-    if (body.referenceIndex !== undefined && body.referenceIndex !== referenceIndex) throw bad("图片顺序已变化，请重新生成提示词");
+    const edit = body.edit !== undefined ? normalizeEditRequest(promptResult.editProfile, body.edit) : undefined;
     const negativePrompt = edit ? "" : promptResult.negativePrompt;
     let prompt = edit ? editPrompt(promptResult.editProfile, edit, body.language) : body.language === "zh" ? promptResult.promptZh : promptResult.promptEn;
     if (!prompt?.trim() || /\[SUBJECT\]/i.test(prompt)) throw bad("提示词仍缺少主体，请补充后重新逆向");
@@ -198,20 +199,16 @@ export async function createBridge({
     if (referenceAspectRatio) prompt += body.language === "zh"
       ? `\n\n输出画面宽高比例与${edit ? "图 1 " : "参考图"}一致：${referenceAspectRatio.width}:${referenceAspectRatio.height}（宽:高）。`
       : `\n\nMatch the aspect ratio of ${edit ? "image 1" : "the reference"}: ${referenceAspectRatio.width}:${referenceAspectRatio.height} (width:height).`;
-    const multi = job.mode === "multi-reenact";
-    const decodedSubjects = multi ? decodeSubjects(body.subjects !== undefined ? body.subjects : await restoreSubjects(job.reenact?.subjects), (await images.read(job.imageAsset)).length) : undefined;
-    if (multi && JSON.stringify(decodedSubjects.map(subject => subject.id)) !== JSON.stringify(job.reenact?.subjects?.map(subject => subject.id)))
+    const decodedSubjects = admitted.subjects && decodeSubjects(admitted.subjects);
+    if (decodedSubjects && JSON.stringify(decodedSubjects.map(subject => subject.id)) !== JSON.stringify(job.reenact?.subjects?.map(subject => subject.id)))
       throw bad("主体图片顺序已变化，请重新生成提示词");
-    const subject = !multi && job.mode !== "recreate" && job.reenact
-      ? decodeImage(body.subjectImage !== undefined ? body.subjectImage : await storedImage(job, true)) : undefined;
-    if (subject?.bytes.length > 2 * 1024 * 1024) throw bad("主体图最多 2 MB，请压缩后重试");
+    const subject = admitted.subjectImage !== undefined ? decodeImage(admitted.subjectImage) : undefined;
     await generation.check(modelSettings, signal);
     const id = randomUUID();
     const subjectAsset = subject ? await images.put(subject) : undefined;
     const subjectImagePath = subjectAsset ? images.path(subjectAsset) : undefined;
-    const subjects = multi ? await saveSubjects(decodedSubjects) : undefined;
+    const subjects = decodedSubjects ? await saveSubjects(decodedSubjects) : undefined;
     const subjectImagePaths = subjects?.map((item) => images.path(item.subjectAsset));
-    referencePosition(referenceIndex, subjects?.length ?? (subject ? 1 : 0));
     signal?.throwIfAborted();
     const controller = runtime.reserve(id, job.projectId);
     const next = { id, referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: modelSettings.imageProvider ? "正在连接生图 API…" : "正在连接 Codex 生图…", createdAt: new Date().toISOString(), language: body.language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(subject ? { subjectExtension: subject.extension, subjectAsset } : {}), ...(subjects ? { subjects } : {}) };
@@ -258,21 +255,17 @@ export async function createBridge({
       body = { ...body, generation: { ...structuredClone(body.generation), imageSize: requestedImageSize(body.generation.imageSize) } };
       await generation.check(generationModelSettings, signal);
     }
-    if (!["style", "recreate", "reenact", "multi-reenact", "session"].includes(body.mode)) throw bad("无效逆向模式");
-    const submittedInstruction = body.instruction ?? body.reenact?.basePrompt;
-    if (body.instruction === null || (submittedInstruction !== undefined && typeof submittedInstruction !== "string")) throw bad("任务指令必须是文本");
-    if (submittedInstruction?.length > 20000) throw bad("任务指令最多 20000 字符");
-    const instruction = submittedInstruction?.trim();
+    const { bytes, extension } = decodeImage(body.image);
+    // A reverse without a project brings its reference in; one with a project reuses the stored reference.
+    const admitted = admitInput(body.mode, body, { stage: "reverse", reference: { bytes: bytes.length, entering: body.projectId === undefined } });
+    const { instruction, referenceIndex } = admitted;
     let selectedSessions;
     if (body.mode === "session") {
-      if (body.reenact !== undefined || body.subjectImage !== undefined || body.subjects !== undefined) throw bad("会话创作只使用一张参考图，不接受主体图");
-      if (!instruction) throw bad("请填写会话创作目标");
       const ids = sessionIds(body.sessionIds, true);
       try { selectedSessions = await readSessions(signal => sessions.metadata(ids, signal)); }
       catch (error) { throw error.status ? error : bad("无法读取所选会话，请刷新后重试", 503); }
       if (agents.busy) throw bad("正在验证模型，请稍候", 409);
-    } else if (body.sessionIds !== undefined) throw bad("当前模式不接受会话输入");
-    const { bytes, extension } = decodeImage(body.image);
+    }
     let project;
     if (body.projectId !== undefined) {
       if (typeof body.projectId !== "string" || !/^[a-f0-9]{64}$/.test(body.projectId)) throw bad("项目编号无效");
@@ -286,20 +279,11 @@ export async function createBridge({
       if (!frozen && !bytes.equals(sourceBytes)) throw bad("参考图与项目不一致，请重新选择项目");
     } else if (body.referenceJobId !== undefined || body.inputRevision !== undefined) throw bad("请提供项目编号");
     let subject, reenact, decodedSubjects;
-    const multi = body.mode === "multi-reenact";
-    const variant = reenactVariant(body.reenact?.variant, body.mode);
-    if (multi) {
-      if (!body.reenact || !instruction)
-        throw bad("多图重演需要任务指令，最多 20000 字符");
-      decodedSubjects = decodeSubjects(body.reenact.subjects, bytes.length);
+    if (admitted.shape === "many") {
+      decodedSubjects = decodeSubjects(admitted.subjects);
       reenact = { basePrompt: instruction };
-    } else if (body.mode === "reenact" || (body.mode === "style" && body.reenact !== undefined)) {
-      if (!body.reenact || !instruction)
-        throw bad("双图任务需要主体图和任务指令");
-      subject = decodeImage(body.reenact.subjectImage);
-      // Keep the paired images within the extension's storage quota.
-      if (bytes.length > 4 * 1024 * 1024 || subject.bytes.length > 2 * 1024 * 1024)
-        throw bad("参考图最多 4 MB，主体图最多 2 MB，请压缩后重试");
+    } else if (admitted.shape === "one") {
+      subject = decodeImage(admitted.subjectImage);
       const promptSourceJobId = body.reenact.promptSourceJobId;
       if (promptSourceJobId !== undefined) {
         const source = jobs.get(promptSourceJobId);
@@ -307,9 +291,8 @@ export async function createBridge({
         if (!bytes.equals(decodeImage(await storedImage(source)).bytes))
           throw bad("参考图与 Prompt 的来源不一致，请重新选择历史记录");
       }
-      reenact = { basePrompt: instruction, ...(promptSourceJobId ? { promptSourceJobId } : {}), ...(variant ? { variant } : {}) };
+      reenact = { basePrompt: instruction, ...(promptSourceJobId ? { promptSourceJobId } : {}), ...(admitted.variant ? { variant: admitted.variant } : {}) };
     }
-    const referenceIndex = referencePosition(body.referenceIndex, decodedSubjects?.length ?? (subject ? 1 : 0), 0);
     try {
       await readFile(skillPath);
     } catch {
@@ -326,7 +309,7 @@ export async function createBridge({
     const currentJobId = project.inputVersions?.[body.mode] ?? projects.get(project.id).jobs.find((job) => job.mode === body.mode)?.id;
     const historical = body.referenceJobId !== undefined && body.referenceJobId !== currentJobId;
     const subjectAsset = subject ? await images.put(subject) : undefined;
-    if (multi) reenact.subjects = await saveSubjects(decodedSubjects);
+    if (decodedSubjects) reenact.subjects = await saveSubjects(decodedSubjects);
     if (selectedSessions) assertSessionRequestActive();
     signal?.throwIfAborted();
     const id = frozen?.jobId || randomUUID();

@@ -4,7 +4,6 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, writeFile, rename, rm, stat, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { root, extension, contextFor, fingerprint, fixtureState } from '../../agent-tool/ui/inventory.mjs';
 import { rules, scenarios } from '../../agent-tool/ui/catalog.mjs';
@@ -140,8 +139,7 @@ test('fingerprints are location-independent and detect same-size edits, renames 
 test('user（开发者）预览与采集依赖变化会更新fixture指纹', async t => {
   const directory = await temporary(t);
   // Given an isolated copy of every declared preview dependency.
-  const files = ['agent-tool/ui.mjs', 'agent-tool/preview.mjs', 'agent-tool/gallery-preview.mjs',
-    'browser-extension/bridge/image-order.mjs', 'browser-extension/tests/example.browser.js', 'browser-extension/docs/gallery/example/result.png'];
+  const files = ['agent-tool/ui.mjs', 'agent-tool/preview.mjs', 'agent-tool/gallery-preview.mjs', 'browser-extension/tests/example.browser.js', 'browser-extension/docs/gallery/example/result.png'];
   for (const file of files) {
     await mkdir(join(directory, file, '..'), { recursive: true });
     await writeFile(join(directory, file), 'original');
@@ -157,27 +155,6 @@ test('user（开发者）预览与采集依赖变化会更新fixture指纹', asy
   await writeFile(join(directory, 'browser-extension/tests/unrelated.test.mjs'), 'unit test');
   assert.deepEqual(await fixtureState(directory), original);
   await writeFile(join(directory, 'browser-extension/tests/another.browser.js'), 'new fixture');
-  assert.notEqual((await fixtureState(directory)).hash, original.hash);
-});
-
-
-test('changing a copied preview image-order dependency changes behavior and fixture hash', async t => {
-  const directory = await temporary(t), original = await fixtureState();
-  const helper = 'browser-extension/bridge/image-order.mjs';
-  assert.ok(original.files.includes(helper));
-  for (const file of original.files) {
-    await mkdir(join(directory, file, '..'), { recursive: true });
-    await copyFile(join(root, file), join(directory, file));
-  }
-  assert.deepEqual(await fixtureState(directory), original);
-  const path = join(directory, helper), url = pathToFileURL(path).href;
-  const before = await import(url);
-  assert.deepEqual(before.orderedImages('reference', ['subject']).paths, ['subject', 'reference']);
-  const source = await readFile(path, 'utf8');
-  assert.ok(source.includes('fallback = subjectCount'));
-  await writeFile(path, source.replace('fallback = subjectCount', 'fallback = 0'));
-  const after = await import(url + '?modified');
-  assert.deepEqual(after.orderedImages('reference', ['subject']).paths, ['reference', 'subject']);
   assert.notEqual((await fixtureState(directory)).hash, original.hash);
 });
 

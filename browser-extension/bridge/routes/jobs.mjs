@@ -1,7 +1,7 @@
 import { readFile, lstat } from "node:fs/promises";
 import sharp from "sharp";
 import { bad, readBody } from "../http.mjs";
-import { savedReferenceIndex } from "../image-order.mjs";
+import { readSnapshot } from "../../lib/creation-modes.mjs";
 
 /** Reverse task and generation routes; POST /jobs itself stays with the request preamble because it is probed before the mutation lock. Returns true when the request was handled. */
 export async function jobRoutes(request, app) {
@@ -49,11 +49,11 @@ export async function jobRoutes(request, app) {
     }
     if (req.method === "GET" && generationMatch[3] === "reference") {
       if (job.mode === "multi-reenact") {
-        json(200, { image: await storedImage(job), subjects: await restoreSubjects(generation.subjects), referenceIndex: savedReferenceIndex(generation) });
+        json(200, { image: await storedImage(job), subjects: await restoreSubjects(generation.subjects), referenceIndex: readSnapshot(generation).referenceIndex });
         return true;
       }
       if (!["recreate", "session"].includes(job.mode) && !generation.subjectAsset && !generation.subjectExtension) throw bad("此生图记录没有保存主体图快照", 404);
-      json(200, { image: await storedImage(["recreate", "session"].includes(job.mode) ? job : generation, !["recreate", "session"].includes(job.mode)), referenceIndex: savedReferenceIndex(generation) });
+      json(200, { image: await storedImage(["recreate", "session"].includes(job.mode) ? job : generation, !["recreate", "session"].includes(job.mode)), referenceIndex: readSnapshot(generation).referenceIndex });
       return true;
     }
     const fileAction = req.method === "POST" && ["open", "reveal"].includes(generationMatch[3]);
@@ -132,7 +132,7 @@ export async function jobRoutes(request, app) {
           subjectError = error.message;
         }
       }
-      json(200, { id: job.id, jobId: job.id, projectId: job.projectId, referenceIndex: savedReferenceIndex(latestSubjects || latestSubject || job), image, sourceUrl: job.sourceUrl, capture: job.capture, instruction: job.instruction ?? job.reenact?.basePrompt, ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}), reenact, subjectError, generationSubjectImage });
+      json(200, { id: job.id, jobId: job.id, projectId: job.projectId, referenceIndex: readSnapshot(latestSubjects || latestSubject || job).referenceIndex, image, sourceUrl: job.sourceUrl, capture: job.capture, instruction: readSnapshot(job).instruction, ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}), reenact, subjectError, generationSubjectImage });
       return true;
     }
     if (req.method === "POST" && idMatch[2] === "/cancel") {

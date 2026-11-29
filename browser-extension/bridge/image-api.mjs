@@ -2,7 +2,7 @@ import { validImageSize } from '../lib/image-size.mjs';
 import { magpieBaseUrl, magpieHeaders } from './magpie.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import sharp from 'sharp';
-import { orderedImages } from './image-order.mjs';
+import { LIMITS, orderImages } from '../lib/creation-modes.mjs';
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 30 * 1024 * 1024;
@@ -75,13 +75,13 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
       throw failure('生图宽高比例无效');
     if (mode === 'session' && (!imagePath || subjectImagePath || subjectImagePaths || subjects))
       throw failure('会话创作需要一张风格参考图，不接受主体图');
-    if (mode !== 'recreate' && subjectImagePaths && (!imagePath || subjectImagePaths.length < 2 || subjectImagePaths.length > 6 || subjectImagePaths.length !== subjects?.length))
+    if (mode !== 'recreate' && subjectImagePaths && (!imagePath || subjectImagePaths.length < LIMITS.subjects.min || subjectImagePaths.length > LIMITS.subjects.max || subjectImagePaths.length !== subjects?.length))
       throw failure('多图任务缺少主体图快照');
     if (mode === 'recreate' && (subjectImagePath || subjectImagePaths || subjects)) throw failure('完整复刻不接受主体图');
     // 完整复刻：文生图不附图；原图编辑只附原图作为编辑底图。
-    const order = mode === 'recreate' ? { paths: imagePath ? [imagePath] : [], subjectNumbers: [], referenceIndex: 0 } : orderedImages(imagePath, subjectImagePaths || (subjectImagePath ? [subjectImagePath] : []), referenceIndex);
+    const order = mode === 'recreate' ? { images: imagePath ? [imagePath] : [], subjectNumbers: [], referenceIndex: 0 } : orderImages(imagePath, subjectImagePaths || (subjectImagePath ? [subjectImagePath] : []), referenceIndex);
     let text = `${prompt}${negativePrompt ? `\n\n排除项 / Negative prompt:\n${negativePrompt}` : ''}`;
-    if (order.paths.length) {
+    if (order.images.length) {
       text += mode === 'recreate' ? '\n图 1 为待编辑的原图，只按提示词修改指定内容。'
         : mode === 'session' ? '\n图 1 仅为风格参考，创作内容以提示词为准。'
         : !order.subjectNumbers.length ? '\n图 1 为参考图，各图保留项与迁移项以提示词为准。'
@@ -95,7 +95,7 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
       return value(current) < value(best) ? current : best;
     });
     const images = [];
-    for (const path of order.paths) {
+    for (const path of order.images) {
       controller.signal.throwIfAborted();
       if ((await stat(path)).size > MAX_IMAGE_BYTES) throw failure('输入图片超过 20 MB');
       images.push(await imageResult(await readFile(path, { signal: controller.signal })));

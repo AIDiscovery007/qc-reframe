@@ -36,7 +36,7 @@ flowchart TD
 `lib/creation-context.ts` 的 interface 包括 reducer、上下文解析、快捷草稿过滤和输入 writer。它集中保存此前散落在 App 闭包中的优先级与失效规则，减少跨函数追踪状态的成本。
 
 - 草稿以 `projectId:mode:version` 隔离，优先于对应当前输入与历史快照。当前输入仅用于当前版本或尚未逆向的输入；历史版本使用当次参考图，缺图不回退到别的版本。
-- 主体重演的生成方式 `variant` 与任务指令同源：当前版本取当前输入，历史版本取任务快照 `reenact.variant`，缺省为默认方式；与已完成版本不同时 `variantStale` 使提示词失效。writer 只为主体重演发送 `variant: "figure"`，bridge 的项目输入与逆向受理用 `http.mjs` 的 `reenactVariant` 校验并冻结，`agent.mjs` 按方式切换任务说明，图片与生图不变。
+- 主体重演的生成方式 `variant` 与任务指令同源：当前版本取当前输入，历史版本取任务快照 `reenact.variant`，缺省为默认方式；与已完成版本不同时 `variantStale` 使提示词失效。writer 只为主体重演发送 `variant: "figure"`，bridge 的项目输入与逆向受理经 `lib/creation-modes.mjs` 的 `admitInput` 校验并冻结，`agent.mjs` 按方式切换任务说明，图片与生图不变。
 - 外部较新 `inputRevision` 使项目工作输入草稿失效；本地保存只清理对应当前草稿，保留历史草稿。提示词正文编辑继续由独立草稿管理。
 - `createInputWriter` 同步防重入，发送输入 revision，并在响应到达时核对上下文对象身份和导航 revision。检查通过与 commit 回调在同一段同步执行中完成，不能在两者间再插入 `await`。
 - writer 丢弃旧响应只影响界面接收。服务端可能已经成功保存；后续重新读取项目按服务端 revision 恢复，不伪造撤销。
@@ -105,7 +105,7 @@ Pi 新安装使用固定官方 npm 包、私有暂存目录和禁用生命周期
 
 ## Bridge 装配
 
-`bridge/server.mjs` 只负责启动恢复、鉴权与 Host/Origin 校验、mutation lock、POST `/jobs` 受理及各模块装配。路由按职责拆分到 `bridge/routes/`：`service.mjs`（健康、会话、Agent/模型/CLI 管理、生图设置、重启）、`projects.mjs`（项目、图库、批次、任务 feed）、`jobs.mjs`（任务读取、提示词、生图与文件操作）。每个路由模块签名为 `(request, app) → handled`，`app` 是 server 显式传入的依赖集合，没有全局状态。`bridge/http.mjs` 拥有请求体读取、图片与主体解码及错误映射；`bridge/batch-scheduler.mjs` 拥有批次公开视图与空闲时启动下一项的泵，停止条件由 server 注入。
+`bridge/server.mjs` 只负责启动恢复、鉴权与 Host/Origin 校验、mutation lock、POST `/jobs` 受理及各模块装配。路由按职责拆分到 `bridge/routes/`：`service.mjs`（健康、会话、Agent/模型/CLI 管理、生图设置、重启）、`projects.mjs`（项目、图库、批次、任务 feed）、`jobs.mjs`（任务读取、提示词、生图与文件操作）。每个路由模块签名为 `(request, app) → handled`，`app` 是 server 显式传入的依赖集合，没有全局状态。`bridge/http.mjs` 拥有请求体读取、图片与主体解码及错误映射；五条创作路径接受哪些输入、各项上限、图序与旧记录解释由纯 module `lib/creation-modes.mjs` 拥有：POST `/jobs`、项目输入保存与生图在写入或运行 Agent 前调用 `admitInput`（只有新进入的参考图检查 4 MB，已保存的不再复查），读取旧任务与输入用 `readSnapshot`，`agent.mjs`、`generation.mjs`、`image-api.mjs` 用 `orderImages` 编号附图，下游的防御检查复用它的谓词与 `LIMITS`；`bridge/batch-scheduler.mjs` 拥有批次公开视图与空闲时启动下一项的泵，停止条件由 server 注入。
 
 bridge 只接受本机 Host；带 Origin 的请求必须是已批准的扩展 Origin，不带 Origin 的本机客户端（例如后续 CLI）凭 `.local/config/token`（`0600`）中的 Bearer token 调用同一 HTTP interface，不需要另一套服务。
 
@@ -147,7 +147,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 4. 重启时将中断的逆向及生图先保存为失败，再对外发布；恢复保存失败会中止启动。损坏记录不会掩盖其他可恢复任务，图片回收仍保守阻断。
 5. 未提交保存存在时 `canCollect` 为 false，防止回收尚待写入引用的资源。保存恢复成功后才允许回收；执行终态保存失败会报告保存失败并重试记录。
 
-这是单机进程中的有序提交，不声称提供跨文件数据库事务或断电级 fsync 保证。项目编辑继续使用既有原子 JSON 与删除 journal；输入 CAS 在 Project Store 编辑队列内部再次校验，避免排队前两次校验都通过。项目、图片与任务记录各自已有的恢复方式保持兼容。mode 不属于本版本五条创作路径（`bridge/projects.mjs` 的 `creationModes`）的任务与项目输入，例如开发版回滚或降级后留下的记录，原样留在磁盘；项目参考恢复与作品集跳过它们，不因此让整个项目打不开。
+这是单机进程中的有序提交，不声称提供跨文件数据库事务或断电级 fsync 保证。项目编辑继续使用既有原子 JSON 与删除 journal；输入 CAS 在 Project Store 编辑队列内部再次校验，避免排队前两次校验都通过。项目、图片与任务记录各自已有的恢复方式保持兼容。mode 不属于本版本五条创作路径（`lib/creation-modes.mjs` 的 `isCreationMode`）的任务与项目输入，例如开发版回滚或降级后留下的记录，原样留在磁盘；项目参考恢复与作品集跳过它们，不因此让整个项目打不开。
 
 `bridge/image-collection.mjs` 拥有回收 pending 状态、runtime 占用及 records 未提交门禁，合并已受理批次快照与持久待保存产物引用。`images.mjs` 继续扫描项目当前参考图、各路径主体/多图编排、历史任务和生成快照，并在损坏引用或迁移未完成时保护原件；协调模块先回收原图，再清理缩略图。门禁未满足或回收失败时保留 pending，后续输入提交或空闲时重试。
 
@@ -176,6 +176,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 完整复刻原图编辑与参考比例 | `recreate-edit.test.mjs`（共享规则、Agent 解析、消息形状、会话资格）；`bridge.test.mjs`、`image-api-bridge.test.mjs`、`image-api.test.mjs` 验证受理、附图与比例；`recreate-edit.browser.js` 验证弹窗与模式切换 |
 | 执行、取消、保存失败与重启 | `task-runtime.test.mjs`、`task-records.test.mjs`，现有 server/storage 集成测试 |
 | 批次预检、受理、同键恢复与响应丢失 | `batch-admission.test.mjs`、`batches.test.mjs` 的真实 HTTP 与临时磁盘集成测试 |
+| 创作路径的输入、上限、图序与旧记录解释 | `creation-modes.test.mjs` 按表逐条断言提示与边界；`project-inputs.test.mjs`、`bridge.test.mjs` 每类规则在各路由保留一个 HTTP 接线用例 |
 | CAS、空输入、旧记录 | `project-inputs.test.mjs` 与项目恢复测试 |
 | 发送方及慢请求 | `operation-policy.test.mjs` 与构建后的 `extension.test.mjs` |
 | 插件指令内置/覆盖/清空、冻结与注入边界 | `plugin-instructions.test.mjs`（store 与 `runAgent`）；`bridge.test.mjs`、`batches.test.mjs` 验证任务与批次冻结；`plugin-instructions.browser.js` 验证设置界面 |

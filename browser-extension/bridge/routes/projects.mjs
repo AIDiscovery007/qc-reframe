@@ -1,7 +1,7 @@
-import { bad, readBody, decodeImage, decodeSubjects, reenactVariant, sourceUrlFor } from "../http.mjs";
+import { bad, readBody, decodeImage, decodeSubjects, sourceUrlFor } from "../http.mjs";
 import { batchActive } from "../batches.mjs";
 import { projectIdFor } from "../projects.mjs";
-import { referencePosition } from "../image-order.mjs";
+import { admitInput, admitReference } from "../../lib/creation-modes.mjs";
 import { sessionIds } from "../sessions.mjs";
 
 /** Project, gallery, batch and task-feed routes. Returns true when the request was handled. */
@@ -106,6 +106,7 @@ export async function projectRoutes(request, app) {
     const body = await readBody(req);
     const decoded = decodeImage(body.image);
     const created = !projects.summary(projectIdFor(decoded.bytes));
+    if (created) admitReference(decoded.bytes.length);
     const project = await projects.register(decoded, { sourceUrl: sourceUrlFor(body.sourceUrl), capture: body.capture });
     json(200, { ...projects.get(project.id), created });
     return true;
@@ -117,33 +118,20 @@ export async function projectRoutes(request, app) {
     const body = await readBody(req);
     if (!Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0) throw bad("项目输入版本无效");
     if (body.expectedRevision !== project.inputRevision) throw bad("项目输入已在其他窗口更新，请重新打开项目", 409);
-    if (!["style", "recreate", "reenact", "multi-reenact", "session"].includes(body.mode)) throw bad("无效逆向模式");
-    if (body.referenceJobId !== undefined && jobs.get(body.referenceJobId)?.projectId !== project.id) throw bad("历史参考图不属于当前项目");
-    if (typeof body.instruction !== "string" || body.instruction.length > 20000) throw bad("任务指令必须是文本且最多 20000 字符");
     const image = body.image === undefined ? undefined : decodeImage(body.image);
-    const referenceBytes = image?.bytes.length ?? (await images.read(project.imageAsset)).length;
-    if (referenceBytes > 4 * 1024 * 1024) throw bad("参考图最多 4 MB，请压缩后重试");
-    const input = { instruction: body.instruction };
-    const variant = reenactVariant(body.variant, body.mode);
-    if (variant) input.variant = variant;
+    // Only a replacement reference is new; the stored one is never rechecked.
+    const admitted = admitInput(body.mode, body, { stage: "input", reference: { bytes: image?.bytes.length ?? (await images.read(project.imageAsset)).length, entering: !!image } });
+    if (body.referenceJobId !== undefined && jobs.get(body.referenceJobId)?.projectId !== project.id) throw bad("历史参考图不属于当前项目");
+    const input = { instruction: admitted.instruction, ...(admitted.variant ? { variant: admitted.variant } : {}) };
     if (body.mode === "session") {
       if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
       const ids = sessionIds(body.sessionIds ?? []);
       try { input.sessions = ids.length ? await readSessions(signal => sessions.metadata(ids, signal)) : []; }
       catch (error) { throw error.status ? error : bad("无法读取所选会话，请刷新后重试", 503); }
-    } else if (body.sessionIds !== undefined) throw bad("当前模式不接受会话输入");
-    if (body.mode === "multi-reenact") {
-      if (body.subjectImage !== undefined) throw bad("多图重演请使用主体列表");
-      input.subjects = await saveSubjects(decodeSubjects(body.subjects ?? [], referenceBytes, true));
-    } else {
-      if (body.subjects !== undefined || (["recreate", "session"].includes(body.mode) && body.subjectImage)) throw bad("当前模式不支持此主体输入");
-      if (body.subjectImage) {
-        const subject = decodeImage(body.subjectImage);
-        if (referenceBytes > 4 * 1024 * 1024 || subject.bytes.length > 2 * 1024 * 1024) throw bad("参考图最多 4 MB，主体图最多 2 MB，请压缩后重试");
-        input.subjectAsset = await images.put(subject);
-      } else if (body.subjectImage !== undefined && body.subjectImage !== "") throw bad("主体图片无效");
     }
-    input.referenceIndex = referencePosition(body.referenceIndex, input.subjects?.length ?? (input.subjectAsset ? 1 : 0), 0);
+    if (admitted.subjects) input.subjects = await saveSubjects(decodeSubjects(admitted.subjects));
+    else if (admitted.subjectImage !== undefined) input.subjectAsset = await images.put(decodeImage(admitted.subjectImage));
+    input.referenceIndex = admitted.referenceIndex;
     if (projects.summary(project.id)?.inputRevision !== body.expectedRevision) throw bad("项目输入已在其他窗口更新，请重新打开项目", 409);
     if (body.mode === "session") assertSessionRequestActive();
     await projects.saveInput(project.id, { image, mode: body.mode, input, referenceJobId: body.referenceJobId, expectedRevision: body.expectedRevision });

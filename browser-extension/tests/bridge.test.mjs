@@ -171,6 +171,19 @@ test("custom reference positions keep attachment numbers and subject responsibil
   }
 });
 
+test("Codex generation input without a subject names its only image as the reference", () => {
+  // Given a style prompt without a subject and the reference attached (the server refuses such jobs earlier; the input stays correct on its own).
+  const args = { mode: "style", imagePath: "/reference.png", prompt: "按参考图的画风绘制一只猫", negativePrompt: "" };
+  // When the generation input is built.
+  const input = generationInput(args);
+  // Then the only attachment is the reference and the text calls it 图 1, with no subject number.
+  assert.deepEqual(input.filter(item => item.type === "localImage").map(item => item.path), ["/reference.png"]);
+  assert.match(input[0].text, /图 1 为参考图/);
+  assert.doesNotMatch(input[0].text, /undefined|主体原图/);
+  // Failure branch: a subject still gets its own number beside the reference.
+  assert.match(generationInput({ ...args, subjectImagePath: "/subject.png", referenceIndex: 0 })[0].text, /图 2 是用户主体原图，图 1 是参考模板/);
+});
+
 test("new jobs default to reference first and generation cannot override their snapshot order", async t => {
   const calls = [];
   const { request } = await setup(t, async () => ({ ...result, promptZh: "图 1 模板，图 2 主体" }), async args => {
@@ -185,8 +198,8 @@ test("new jobs default to reference first and generation cannot override their s
     assert.equal(job.referenceIndex, referenceIndex ?? 0);
     assert.equal((await (await request(`/jobs/${job.id}/reference`)).json()).referenceIndex, referenceIndex ?? 0);
     const path = `/jobs/${job.id}/generations`;
-    assert.equal((await request(path, { method: "POST", body: JSON.stringify({ language: "zh", referenceIndex: referenceIndex ? 0 : 1 }) })).status, 400);
-    assert.equal((await request(path, { method: "POST", body: JSON.stringify({ language: "zh" }) })).status, 202);
+    // A stray order in the generation request is ignored; the snapshot order still decides the images.
+    assert.equal((await request(path, { method: "POST", body: JSON.stringify({ language: "zh", referenceIndex: referenceIndex ? 0 : 1 }) })).status, 202);
     const generated = await waitGeneration(request, job.id, "completed");
     assert.equal(generated.generations[0].referenceIndex, referenceIndex ?? 0);
     assert.equal(calls.at(-1).referenceIndex, referenceIndex ?? 0);
@@ -905,20 +918,26 @@ test("multi-reenact keeps ordered roles, immutable generation inputs and latest 
   assert.equal((await request(`/jobs/${job.id}/generations/${snapshot.id}/reference`)).status, 404, "missing snapshot never falls back to a newer upload");
 });
 
-test("multi-reenact validates counts, roles, IDs and size before calling agents", async (t) => {
+test("user's 多图重演 reverse names the broken rule before any agent runs", async (t) => {
+  // Given a service whose reverse agent counts its calls.
   let calls = 0;
   const { request } = await setup(t, async () => { calls++; return result; });
   const subjects = [{ id: "one", subjectImage: image, role: "自动", detail: "" }, { id: "two", subjectImage: image, role: "服饰", detail: "" }];
-  const invalid = [undefined, null, [], subjects.slice(0, 1), [...subjects, ...subjects, ...subjects, subjects[0]],
-    [subjects[0], subjects[0]], [subjects[0], { ...subjects[1], id: "../bad" }],
-    [subjects[0], { ...subjects[1], role: "unknown" }], [subjects[0], { ...subjects[1], detail: "x".repeat(2001) }],
-    [subjects[0], { ...subjects[1], subjectImage: "not-an-image" }],
-    [subjects[0], { ...subjects[1], subjectImage: "data:image/png;base64," + Buffer.concat([decodeImage(image).bytes, Buffer.alloc(2 * 1024 * 1024)]).toString("base64") }]];
-  for (const inputs of invalid) assert.equal((await request("/jobs", submit({ mode: "multi-reenact", reenact: { subjects: inputs, basePrompt: "融合" } }))).status, 400);
-  for (const basePrompt of [undefined, " ", "x".repeat(20001)]) assert.equal((await request("/jobs", submit({ mode: "multi-reenact", reenact: { subjects, basePrompt } }))).status, 400);
-  const oversizedTemplate = "data:image/png;base64," + Buffer.concat([decodeImage(image).bytes, Buffer.alloc(4 * 1024 * 1024)]).toString("base64");
-  assert.equal((await request("/jobs", submit({ image: oversizedTemplate, mode: "multi-reenact", reenact: { subjects, basePrompt: "融合" } }))).status, 400);
+  const padded = bytes => "data:image/png;base64," + Buffer.concat([decodeImage(image).bytes, Buffer.alloc(bytes)]).toString("base64");
+  const refuse = async (body, error) => {
+    const response = await request("/jobs", submit({ mode: "multi-reenact", ...body }));
+    assert.deepEqual({ status: response.status, error: (await response.json()).error }, { status: 400, error });
+  };
+  // When one rule of each kind is broken, Then that rule's message comes back; the full matrix lives in tests/creation-modes.test.mjs.
+  await refuse({ reenact: { subjects: subjects.slice(0, 1), basePrompt: "融合" } }, "多图重演需要 2–6 张主体图");
+  await refuse({ reenact: { subjects: [subjects[0], subjects[0]], basePrompt: "融合" } }, "主体编号无效或重复");
+  await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], role: "unknown" }], basePrompt: "融合" } }, "主体职责无效");
+  await refuse({ reenact: { subjects, basePrompt: " " } }, "多图重演需要任务指令");
+  await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: padded(2 * 1024 * 1024) }], basePrompt: "融合" } }, "主体图最多 2 MB，请压缩后重试");
+  await refuse({ image: padded(4 * 1024 * 1024), reenact: { subjects, basePrompt: "融合" } }, "参考图最多 4 MB，请压缩后重试");
+  await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: "not-an-image" }], basePrompt: "融合" } }, "仅支持 PNG、JPEG、WebP 图片");
   assert.equal(calls, 0);
+  // When six subjects use every role, Then the reverse is admitted and runs once.
   const six = ["自动", "人物", "物品", "服饰", "场景", "细节"].map((role, index) => ({ ...subjects[0], id: String(index), role }));
   const accepted = await request("/jobs", submit({ mode: "multi-reenact", reenact: { subjects: six, basePrompt: "融合" } }));
   assert.equal(accepted.status, 202);
@@ -1275,7 +1294,7 @@ test("user cannot submit an invalid or mismatched edit and no generation is admi
   await waitFor(s.request, style.id, "completed");
   const other = await generate(style.id, { edit: { changes: [{ id: "e1", value: "金发" }] } });
   assert.equal(other.status, 400);
-  assert.match((await other.json()).error, /只有完整复刻/);
+  assert.equal((await other.json()).error, "提取风格不支持原图编辑");
   assert.equal(calls, 0);
   assert.equal((await (await s.request(`/jobs/${editable.id}`)).json()).generations?.length ?? 0, 0);
 });

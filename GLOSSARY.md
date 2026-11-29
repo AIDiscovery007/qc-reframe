@@ -3,6 +3,7 @@
 | 名称 | 含义与归属 |
 | --- | --- |
 | 项目 Project | 以稳定 `projectId` 聚合当前参考图、五条创作路径及历史。图片资产哈希不是项目身份。 |
+| 创作路径 Creation Mode | 一次逆向与生图的方式，共五条：提取风格 `style`、完整复刻 `recreate`、主体重演 `reenact`、多图重演 `multi-reenact`、会话创作 `session`。路径决定接受哪些输入（主体、会话、生成方式）、各项上限、图序与图注，以及旧记录缺字段时的解释；UI 与 bridge 共用同一份规则。代码与存储中称 `mode`，取值不变。实现位于 `browser-extension/lib/creation-modes.mjs`。 |
 | 当前输入 Project Input | 项目当前参考图及各路径保存的主体、指令、会话选择。`inputRevision` 用于拒绝并发旧写入，空主体也是有效保存值。 |
 | 提示词版本 Job | 一次逆向及其结果，保存当次输入快照；一个版本可以生成多张图片。历史输入不随当前输入变化。 |
 | 创作上下文 Creation Context | 项目、路径、提示词版本共同确定的工作状态，负责草稿、当前输入与历史快照的选择顺序。实现位于 `lib/creation-context.ts`。 |
