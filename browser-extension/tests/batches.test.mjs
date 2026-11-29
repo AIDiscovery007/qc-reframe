@@ -18,7 +18,10 @@ async function setup(t, immediate = false) {
   let app = await createBridge(options);
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const request = async (path, body) => { const res = await fetch(`http://127.0.0.1:${app.server.address().port}${path}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${app.token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: res.status, body: await res.json() }; };
-  t.after(async () => { app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); await new Promise(r => setTimeout(r, 50)); await rm(dir, { recursive: true, force: true }); });
+  t.after(async () => {
+    app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); await new Promise(r => setTimeout(r, 50));
+    // Tasks cancelled by the close may still be saving their records; retry until the folder empties.
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
   const projects = [];
   for (let i = 0; i < 4; i++) { const p = await request('/projects', { image: i ? `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` : image }); assert.equal(p.status, 200); projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision }); }
   return { request, reverse, generation, projects, dir, restart: async () => {
