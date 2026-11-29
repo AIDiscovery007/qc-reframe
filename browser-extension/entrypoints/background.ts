@@ -3,7 +3,7 @@ import { startReminderService } from "../lib/reminder-background";
 import { browser } from "wxt/browser";
 import { createServiceConnection } from "../lib/service-connection";
 import { createDraftStore } from "../lib/session-drafts";
-import { handoffContext, modes, validateDraft, validEditRequest, validSubjects } from "../lib/message-validation";
+import { handoffContext, modes, validateDraft, validEditRequest, validReenactVariant, validSubjects } from "../lib/message-validation";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE } from "../lib/operation-policy";
 import { pagePanelFile } from "../lib/page-panel";
 import { captureImage } from "../lib/capture";
@@ -152,6 +152,7 @@ export default defineBackground(() => {
       if (instruction !== undefined && (typeof instruction !== "string" || instruction.length > 20000)) throw new Error("任务指令最多 20000 字符");
       if (!modes.includes(mode)) throw new Error("无效模式");
       if (reenact && instruction !== undefined) reenact = { ...reenact, basePrompt: instruction };
+      if (!validReenactVariant(reenact?.variant, mode)) throw new Error("生成方式无效，仅主体重演可选身材重建");
       if ((mode === "reenact" || (mode === "style" && reenact !== undefined)) && (typeof reenact?.subjectImage !== "string" || !reenact.subjectImage || typeof reenact.basePrompt !== "string" || !reenact.basePrompt.trim()))
         throw new Error("请上传主体图并填写任务指令");
       if (mode === "multi-reenact" && (!validSubjects(reenact?.subjects) || typeof reenact?.basePrompt !== "string" || !reenact.basePrompt.trim() || reenact.basePrompt.length > 20000))
@@ -306,11 +307,13 @@ export default defineBackground(() => {
         if (typeof message.projectId !== "string" || !/^[a-f0-9]{64}$/.test(message.projectId)
           || !Number.isSafeInteger(message.expectedRevision) || message.expectedRevision < 0 || !modes.includes(message.mode))
           throw new Error("无效项目输入");
+        if (!validReenactVariant(message.variant, message.mode)) throw new Error("生成方式无效，仅主体重演可选身材重建");
         selecting = true;
         try {
           const next = await bridge<Selection>(`/projects/${message.projectId}/input`, token, {
             expectedRevision: message.expectedRevision, referenceJobId: message.referenceJobId, image: message.image, mode: message.mode,
             referenceIndex: message.referenceIndex, instruction: message.instruction, subjectImage: message.subjectImage, subjects: message.subjects, sessionIds: message.sessionIds,
+            variant: message.variant,
           }, signal);
           try {
             const latest = (await browser.storage.local.get("selection")).selection as Selection | undefined;

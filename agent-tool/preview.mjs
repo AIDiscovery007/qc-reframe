@@ -472,8 +472,8 @@ const server = createServer(async (req, res) => {
             const changed=message.image && message.image!==(p.image||template);
             p.inputVersions={...p.inputVersions};
             if(changed)['style','recreate','reenact','multi-reenact','session'].forEach(mode=>p.inputVersions[mode]='new');
-            else if(message.mode==='session'||message.mode==='multi-reenact'||before?.instruction!==message.instruction||before&&savedReferenceIndex(before)!==message.referenceIndex)p.inputVersions[message.mode]='new';
-            p.inputs={...p.inputs,[message.mode]:{referenceIndex:message.referenceIndex,instruction:message.instruction,subjectImage:message.subjectImage,subjects:structuredClone(message.subjects),...(message.mode==='session'?{sessions:selectedSessionRows(message.sessionIds)}:{})}};
+            else if(message.mode==='session'||message.mode==='multi-reenact'||before?.instruction!==message.instruction||before&&savedReferenceIndex(before)!==message.referenceIndex||message.mode==='reenact'&&(before?.variant||before?.reenact?.variant)!==message.variant)p.inputVersions[message.mode]='new';
+            p.inputs={...p.inputs,[message.mode]:{referenceIndex:message.referenceIndex,instruction:message.instruction,subjectImage:message.subjectImage,subjects:structuredClone(message.subjects),...(message.mode==='session'?{sessions:selectedSessionRows(message.sessionIds)}:{}),...(message.mode==='reenact'&&message.variant==='figure'?{variant:'figure'}:{})}};
             if(message.image)p.image=message.image;
             p.inputRevision=(p.inputRevision||0)+1;touch(p);data.selection=selection(p);
             const snapshot=structuredClone(data.selection);

@@ -3,6 +3,12 @@ export const MAX_IMAGE = 8 * 1024 * 1024;
 export const MAX_BODY = 24 * 1024 * 1024;
 export const bad = (message, status = 400) =>
   Object.assign(new Error(message), { status });
+// 主体重演的生成方式：缺省为主体进入模板画面，只接受并保存 figure（身材重建）。
+export function reenactVariant(value, mode) {
+  if (value === undefined) return;
+  if (value !== "figure" || mode !== "reenact") throw bad("生成方式无效，仅主体重演可选身材重建");
+  return value;
+}
 export function sourceUrlFor(value) {
   try {
     const url = new URL(value);

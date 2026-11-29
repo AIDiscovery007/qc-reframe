@@ -1,4 +1,4 @@
-import type { Mode } from "./types";
+import type { Mode, ReenactVariant } from "./types";
 import { orderedImageIds } from "./image-order.ts";
 
 export const defaultInstructions: Record<Mode, string> = {
@@ -9,25 +9,32 @@ export const defaultInstructions: Record<Mode, string> = {
   "multi-reenact": "将各主体融合在同一画面中，重演参考模板的画风、构图、姿态与光影，保留每张主体图指定的特征。",
 };
 
-export function numberedDefaultInstruction(mode: Mode, subjectCount: number, referenceIndex: number) {
+/** 身材重建沿用主体进入模板画面，只把画风与外观改取主体图；外形比例与外观按主体类别解释，措辞不限于人物。 */
+const figureInstruction = "以主体图提供主体身份、外形比例、外观与画风，以参考图提供构图、姿态与关系，生成身材重建的主体重演提示词。";
+const baseInstruction = (mode: Mode, variant?: ReenactVariant) => mode === "reenact" && variant === "figure" ? figureInstruction : defaultInstructions[mode];
+
+export function numberedDefaultInstruction(mode: Mode, subjectCount: number, referenceIndex: number, variant?: ReenactVariant) {
   const images = orderedImageIds(Array.from({ length: subjectCount }, (_, index) => String(index)), referenceIndex);
   const reference = `图 ${images.indexOf("reference") + 1}`;
   const subjects = images.flatMap((id, index) => id === "reference" ? [] : [`图 ${index + 1}`]);
-  let instruction = defaultInstructions[mode].replaceAll("参考图", `${reference}（参考图）`).replaceAll("参考模板", `${reference}（参考模板）`);
+  let instruction = baseInstruction(mode, variant).replaceAll("参考图", `${reference}（参考图）`).replaceAll("参考模板", `${reference}（参考模板）`);
   if (mode === "multi-reenact" && subjects.length) instruction = instruction.replace("各主体", `${subjects.join("、")}提供的各主体`);
   else if (subjects.length) instruction = instruction.replaceAll("主体图", `${subjects[0]}（主体图）`);
   return instruction;
 }
 
 // Only exact built-in defaults are managed. Never rewrite arbitrary user-authored image numbers.
+// Reenact manages the defaults of every generation method, so switching methods swaps an unedited default.
 const managedDefaults = Object.fromEntries(Object.keys(defaultInstructions).map(key => {
-  const mode = key as Mode, texts = new Set([defaultInstructions[mode]]);
-  for (let count = 0; count <= (mode === "multi-reenact" ? 6 : mode === "style" || mode === "reenact" ? 1 : 0); count++)
-    for (let index = 0; index <= count; index++) texts.add(numberedDefaultInstruction(mode, count, index));
+  const mode = key as Mode, variants: (ReenactVariant | undefined)[] = mode === "reenact" ? ["template", "figure"] : [undefined];
+  const texts = new Set(variants.map(variant => baseInstruction(mode, variant)));
+  for (const variant of variants)
+    for (let count = 0; count <= (mode === "multi-reenact" ? 6 : mode === "style" || mode === "reenact" ? 1 : 0); count++)
+      for (let index = 0; index <= count; index++) texts.add(numberedDefaultInstruction(mode, count, index, variant));
   return [mode, texts];
 })) as Record<Mode, Set<string>>;
 managedDefaults.reenact.add("以图 1 为主体，以图 2 为风格参考模板，生成基于图 1 的风格转换与主体重演提示词。");
 
-export function adaptDefaultInstruction(value: string, mode: Mode, subjectCount: number, referenceIndex: number) {
-  return managedDefaults[mode].has(value) ? numberedDefaultInstruction(mode, subjectCount, referenceIndex) : value;
+export function adaptDefaultInstruction(value: string, mode: Mode, subjectCount: number, referenceIndex: number, variant?: ReenactVariant) {
+  return managedDefaults[mode].has(value) ? numberedDefaultInstruction(mode, subjectCount, referenceIndex, variant) : value;
 }

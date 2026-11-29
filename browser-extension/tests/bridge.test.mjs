@@ -1317,3 +1317,39 @@ test("user edit runs pass the original to Codex image generation as the edit bas
   assert.match(text, /以图 1 为原图进行局部编辑/);
   assert.throws(() => generationInput({ mode: "recreate", imagePath: "/original.png", subjects: [{ id: "s1" }], prompt: "x" }), /完整复刻不接受主体图/);
 });
+
+test("user's 身材重建 choice is frozen with the reenact task and saved with the project input", async (t) => {
+  // Given a bridge whose agent records what it receives.
+  const received = [];
+  const { request } = await setup(t, async (args) => { received.push(args); return result; });
+  // When reenact is submitted with 身材重建.
+  const response = await request("/jobs", submit({ mode: "reenact", reenact: { subjectImage: image, basePrompt: "身材重建", variant: "figure" } }));
+  assert.equal(response.status, 202);
+  const job = await waitFor(request, (await response.json()).id, "completed");
+  // Then the task snapshot and the agent both carry the method, and the project input restores it.
+  assert.equal(job.reenact.variant, "figure");
+  assert.equal(received[0].variant, "figure");
+  const reference = await (await request(`/projects/${job.projectId}/reference`)).json();
+  assert.equal(reference.inputs.reenact.variant, "figure");
+  // When the user switches back to the default method.
+  const saved = await request(`/projects/${job.projectId}/input`, { method: "POST", body: JSON.stringify({ expectedRevision: reference.inputRevision, mode: "reenact", instruction: "身材重建", subjectImage: image, referenceIndex: 0 }) });
+  assert.equal(saved.status, 200);
+  const next = await saved.json();
+  // Then the default is stored as absence and the old prompt no longer counts as the working version.
+  assert.equal(Object.hasOwn(next.inputs.reenact, "variant"), false);
+  assert.equal(next.inputVersions.reenact, "new");
+  // When an old-style reenact task arrives without a method, Then it keeps the default interpretation.
+  const plain = await waitFor(request, (await (await request("/jobs", submit({ mode: "reenact", reenact: { subjectImage: image, basePrompt: "融合" } }))).json()).id, "completed");
+  assert.equal(Object.hasOwn(plain.reenact, "variant"), false);
+  assert.equal(received[1].variant, undefined);
+  // Failure branch: unknown methods and methods outside reenact are refused before the agent runs.
+  for (const body of [
+    { mode: "reenact", reenact: { subjectImage: image, basePrompt: "x", variant: "body" } },
+    { mode: "reenact", reenact: { subjectImage: image, basePrompt: "x", variant: "template" } },
+    { mode: "style", reenact: { subjectImage: image, basePrompt: "x", variant: "figure" } },
+  ]) assert.equal((await request("/jobs", submit(body))).status, 400, JSON.stringify(body.reenact.variant));
+  const { inputRevision } = await (await request(`/projects/${job.projectId}/reference`)).json();
+  for (const extra of [{ mode: "reenact", variant: "body" }, { mode: "style", variant: "figure" }])
+    assert.equal((await request(`/projects/${job.projectId}/input`, { method: "POST", body: JSON.stringify({ expectedRevision: inputRevision, instruction: "x", ...extra }) })).status, 400);
+  assert.equal(received.length, 2);
+});

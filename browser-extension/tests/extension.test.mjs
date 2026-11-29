@@ -1962,3 +1962,36 @@ test('user background reminder failures preserve credentials and wait for the ne
     assert.deepEqual(h.calls.map(call => call.path), [...expected, ...expected]);
   });
 });
+
+test("user's 身材重建 choice passes through the background only on the reenact path", async () => {
+  // Given a background with an open project.
+  const projectId = "a".repeat(64), image = "data:image/png;base64,iVBORw==";
+  const submitted = [], inputs = [];
+  const { handlers, chrome } = await background(async (url, options) => {
+    if (url.endsWith(`/projects/${projectId}/reference`)) return { ok: true, json: async () => ({ id: "input-1", projectId, image, inputRevision: 1, inputs: {} }) };
+    if (url.endsWith(`/projects/${projectId}/input`)) { inputs.push(JSON.parse(options.body)); return { ok: true, json: async () => ({ id: "input-2", projectId, image, inputRevision: 2 }) }; }
+    if (url.endsWith("/jobs")) submitted.push(JSON.parse(options.body));
+    return { ok: true, json: async () => ({ id: "job-1", projectId, mode: "reenact", status: "running", stage: "started" }) };
+  });
+  const storage = { preferences: { token: "secret", mode: "reenact" }, selection: { id: "input-1", projectId, image, inputRevision: 1 } };
+  chrome.storage.local.get = async () => storage;
+  chrome.storage.local.set = async value => Object.assign(storage, value);
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
+  const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
+  // When a 身材重建 reenact starts, Then the bridge receives the method inside the reenact input.
+  const reenact = { subjectImage: image, basePrompt: "身材重建", variant: "figure" };
+  assert.equal((await send({ type: "alchemy:start", projectId, mode: "reenact", reenact, instruction: "身材重建" })).ok, true);
+  assert.deepEqual(submitted[0].reenact, reenact);
+  // When the method is saved with the project input, Then the bridge receives it.
+  assert.equal((await send({ type: "alchemy:update-project-input", projectId, expectedRevision: 1, mode: "reenact", instruction: "身材重建", subjectImage: image, variant: "figure" })).ok, true);
+  assert.equal(inputs[0].variant, "figure");
+  // Failure branch: other paths and unknown values are refused before the bridge.
+  for (const message of [
+    { type: "alchemy:start", projectId, mode: "style", reenact, instruction: "x" },
+    { type: "alchemy:start", projectId, mode: "reenact", reenact: { ...reenact, variant: "body" }, instruction: "x" },
+    { type: "alchemy:update-project-input", projectId, expectedRevision: 1, mode: "style", instruction: "x", variant: "figure" },
+    { type: "alchemy:update-project-input", projectId, expectedRevision: 1, mode: "reenact", instruction: "x", variant: "body" },
+  ]) assert.match((await send(message)).error || "", /生成方式|无效/, JSON.stringify(message));
+  assert.equal(submitted.length, 1);
+  assert.equal(inputs.length, 1);
+});

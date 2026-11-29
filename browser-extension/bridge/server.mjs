@@ -39,7 +39,7 @@ import { createUpgradeService } from "./upgrade.mjs";
 import { serviceRoutes } from "./routes/service.mjs";
 import { projectRoutes } from "./routes/projects.mjs";
 import { jobRoutes } from "./routes/jobs.mjs";
-import { bad, readBody, decodeImage, decodeSubjects, sourceUrlFor } from "./http.mjs";
+import { bad, readBody, decodeImage, decodeSubjects, reenactVariant, sourceUrlFor } from "./http.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -287,6 +287,7 @@ export async function createBridge({
     } else if (body.referenceJobId !== undefined || body.inputRevision !== undefined) throw bad("请提供项目编号");
     let subject, reenact, decodedSubjects;
     const multi = body.mode === "multi-reenact";
+    const variant = reenactVariant(body.reenact?.variant, body.mode);
     if (multi) {
       if (!body.reenact || !instruction)
         throw bad("多图重演需要任务指令，最多 20000 字符");
@@ -306,7 +307,7 @@ export async function createBridge({
         if (!bytes.equals(decodeImage(await storedImage(source)).bytes))
           throw bad("参考图与 Prompt 的来源不一致，请重新选择历史记录");
       }
-      reenact = { basePrompt: instruction, ...(promptSourceJobId ? { promptSourceJobId } : {}) };
+      reenact = { basePrompt: instruction, ...(promptSourceJobId ? { promptSourceJobId } : {}), ...(variant ? { variant } : {}) };
     }
     const referenceIndex = referencePosition(body.referenceIndex, decodedSubjects?.length ?? (subject ? 1 : 0), 0);
     try {
@@ -394,7 +395,7 @@ export async function createBridge({
         signal.throwIfAborted();
         const result = await agent({ run: agents.frozen(modelSettings).run, sessionContext, imagePath, subjectImagePath,
           subjectImagePaths: reenact?.subjects?.map((item) => images.path(item.subjectAsset)),
-          subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, instruction: job.instruction,
+          subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, variant: reenact?.variant, instruction: job.instruction,
           mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: instructionsSnapshot, onProgress: progress });
         promptSnapshot = structuredClone(result);
         return { result };
