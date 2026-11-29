@@ -139,6 +139,25 @@ test("order preview preserves explicit input and task order without rewriting le
   assert.equal(after.jobs.find(item => item.id === history.id).referenceIndex, undefined);
 });
 
+test("user's preview admits project inputs with the same path rules as the local service", async () => {
+  // Given a preview project with saved inputs
+  const runtime = preview("?state=projects&mode=style&imageOrderRegression=paired");
+  const projectId = 'a'.repeat(64);
+  const initial = (await runtime.sendMessage({ type: 'alchemy:project-reference', id: projectId })).value;
+  const subjectImage = initial.inputs.style.subjectImage;
+  const save = { type: 'alchemy:update-project-input', projectId, expectedRevision: initial.inputRevision, referenceIndex: 0, instruction: '' };
+  // When an input carries what its path does not take, Then the preview refuses it in the path's own words and stores nothing
+  assert.equal((await runtime.sendMessage({ ...save, mode: 'recreate', subjectImage })).error, '完整复刻不接受主体图');
+  assert.equal((await runtime.sendMessage({ ...save, mode: 'style', subjectImage, variant: 'figure' })).error, '生成方式无效，仅主体重演可选身材重建');
+  assert.equal((await runtime.sendMessage({ ...save, mode: 'reenact', subjectImage, referenceIndex: 2 })).error, '参考图顺序无效，请重新调整图片顺序');
+  assert.equal((await runtime.sendMessage({ type: 'alchemy:project-reference', id: projectId })).value.inputRevision, initial.inputRevision);
+  // When a multi-subject input fits, Then the preview stores the fields the local service would keep
+  const subjects = [{ id: 'person', subjectImage, role: '人物', detail: ' 保留五官 ' }, { id: 'cup', subjectImage, role: '物品', detail: '' }];
+  const saved = await runtime.sendMessage({ ...save, mode: 'multi-reenact', subjects, referenceIndex: 2, instruction: '让人物拿着杯子' });
+  assert.equal(saved.error, undefined);
+  assert.deepEqual(Array.from(saved.value.inputs['multi-reenact'].subjects, item => item.detail), ['保留五官', '']);
+  assert.equal(saved.value.inputs['multi-reenact'].referenceIndex, 2);
+});
 
 test("batch fixture returns explicit eligibility, partial acceptance and independent cancellation", async () => {
   const runtime = preview("?state=library&count=4");

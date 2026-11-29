@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { adaptDefaultInstruction, defaultInstructions, numberedDefaultInstruction } from "../lib/task-instruction.ts";
 import { createInputWriter, emptyCreationState, resolveCreation } from "../lib/creation-context.ts";
 import { deriveReverseAction } from "../lib/reverse-action.ts";
-import { validReenactVariant } from "../lib/message-validation.ts";
-import { reenactVariantLabels } from "../lib/mode-labels.ts";
+import { VARIANT_LABELS } from "../lib/creation-modes.mjs";
 import { agentInput } from "../bridge/agent.mjs";
 
 const subject = "data:image/png;base64,c3ViamVjdA==";
@@ -16,7 +15,7 @@ const action = (context) => deriveReverseAction({ mode: "reenact", context, hasS
 
 test("user sees 身材重建 offered beside 主体进入模板画面 for subject reenactment", () => {
   // Given the reenact path, When its generation methods are listed, Then the unchanged default comes first and 身材重建 is the added choice.
-  assert.deepEqual(Object.entries(reenactVariantLabels), [["template", "主体进入模板画面"], ["figure", "身材重建"]]);
+  assert.deepEqual(Object.entries(VARIANT_LABELS), [["template", "主体进入模板画面"], ["figure", "身材重建"]]);
 });
 
 test("user switching to 身材重建 gets a default instruction that takes style and appearance from the subject, whatever the subject is", () => {
@@ -88,13 +87,6 @@ test("user's method change is saved with the reenact input only", async () => {
   assert.equal(sent[0].variant, "figure");
   assert.equal(Object.hasOwn(sent[1], "variant"), false);
   assert.equal(Object.hasOwn(sent[2], "variant"), false);
-});
-
-test("user messages accept 身材重建 only on the reenact path", () => {
-  assert.equal(validReenactVariant(undefined, "reenact"), true);
-  assert.equal(validReenactVariant("figure", "reenact"), true);
-  for (const [variant, mode] of [["figure", "style"], ["figure", "multi-reenact"], ["template", "reenact"], ["body", "reenact"], [1, "reenact"]])
-    assert.equal(validReenactVariant(variant, mode), false, `${variant} in ${mode}`);
 });
 
 test("user's 身材重建 reverse keeps the subject entering the template while style and appearance come from the subject", () => {

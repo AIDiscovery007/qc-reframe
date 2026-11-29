@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CREATION_MODES, LIMITS, MODE_LABELS, VARIANT_LABELS, isCreationMode, subjectShape, acceptsVariant, admitInput, admitReference, orderImages, readSnapshot } from "../lib/creation-modes.mjs";
+import { CREATION_MODES, LIMITS, MODE_LABELS, VARIANT_LABELS, isCreationMode, subjectShape, acceptsVariant, admitInput, admitReference, orderImages, orderedImageIds, moveImage, referenceLabel, readSnapshot } from "../lib/creation-modes.mjs";
 
 // A base64 data URL that decodes to exactly `bytes` bytes, without allocating the bytes themselves.
 const dataUrl = bytes => "data:image/png;base64," + "A".repeat(Math.floor(bytes / 3) * 4) + ["", "AA==", "AAA="][bytes % 3];
@@ -191,8 +191,31 @@ test("user's older records keep their original interpretation", () => {
   assert.throws(() => readSnapshot({ subjectAsset: "a.png", referenceIndex: 2 }), /参考图顺序无效/);
 });
 
-test("user's preview embeds the snapshot reader as standalone source", () => {
-  // agent-tool/preview.mjs inlines readSnapshot into a classic script, so it must not reach module scope.
-  const standalone = new Function(`return (${readSnapshot.toString()})`)();
-  assert.deepEqual(standalone({ subjectAsset: "a.png", reenact: { basePrompt: "旧" } }), readSnapshot({ subjectAsset: "a.png", reenact: { basePrompt: "旧" } }));
+test("user sees the reference image named for its role on each path, on both ends", () => {
+  // Given each path, When the reference image is labelled, Then the reenact paths call it a template and the others a reference.
+  assert.deepEqual(CREATION_MODES.map(referenceLabel), ["参考图", "参考图", "参考模板", "参考模板", "参考图"]);
+  // Failure branch: a mode this version does not know falls back to the plain name.
+  assert.equal(referenceLabel("body"), "参考图");
+});
+
+test("user moving images across the reference keeps each subject and supports every reference position", () => {
+  // Given two subjects after the reference, When the user moves images one step at a time, Then every order is reachable.
+  let subjects = ["person", "cup"], referenceIndex = 0;
+  for (const [id, delta, expected] of [
+    ["reference", 1, ["person", "reference", "cup"]],
+    ["cup", -1, ["person", "cup", "reference"]],
+    ["person", 1, ["cup", "person", "reference"]],
+    ["reference", -1, ["cup", "reference", "person"]],
+  ]) {
+    const moved = moveImage(subjects, referenceIndex, id, delta);
+    subjects = moved.subjectIds; referenceIndex = moved.referenceIndex;
+    assert.deepEqual(orderedImageIds(subjects, referenceIndex), expected);
+  }
+  // Failure branch: a move past either end, or of an unknown image, changes nothing.
+  assert.equal(moveImage(subjects, referenceIndex, "cup", -1), undefined);
+  assert.equal(moveImage(subjects, referenceIndex, "person", 1), undefined);
+  assert.equal(moveImage(subjects, referenceIndex, "missing", 1), undefined);
+  assert.deepEqual(orderedImageIds([], 0), ["reference"]);
+  // A draft can hold an order from before its subject was removed; the screen still numbers the reference.
+  assert.deepEqual(orderedImageIds([], 1), ["reference"]);
 });

@@ -1,5 +1,5 @@
 import { generationSizeDescription, inheritedGenerationSize } from "../../lib/generation-size";
-import { orderedImageIds } from "../../lib/image-order";
+import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, orderedImageIds, referenceLabel } from "../../lib/creation-modes.mjs";
 import RecoveryAction from "./RecoveryAction";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { normalizeImage } from "../../lib/image";
@@ -10,7 +10,6 @@ import ImagePreview from "./ImagePreview";
 import LoadingPlaceholder from "./LoadingPlaceholder";
 import SelectField from "./SelectField";
 import Icon from "./Icon";
-import { modeLabels as modes, reenactVariantLabels as reenactVariants } from "../../lib/mode-labels";
 
 
 export default function QuickWorkspace({ pixelSize = false, revealPrompt, targetGeneration, contextKey, selection, title, mode, subject, referenceIndex, onImageOrder, instruction, job, disabled, modeDisabled, reverseDisabled, continuous, submitting, status, stale, cancelling, copied, lang, versions, onMode, variant = "template", onVariant, onSubject, onAvailability, onInstruction, onReference, onRotateReference, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onCopy, onLanguage, onWorkspace, onUpdate, onGenerationViewUpdate, generationDisabled, generationHint }: {
@@ -52,7 +51,7 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
     if (!file) return;
     await saveInput(async current => {
       if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 20 * 1024 * 1024) throw new Error("请上传不超过20 MB的PNG、JPEG或WebP图片");
-      const image = await normalizeImage(file, 2 * 1024 * 1024);
+      const image = await normalizeImage(file, LIMITS.subjectBytes);
       if (current()) await onSubject(image);
     }, { onSaved: () => { select("subject"); subjectTab.current?.focus({ preventScroll: true }); } });
   };
@@ -63,7 +62,7 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
   const multi = mode === "multi-reenact" || mode === "session";
   const paired = mode === "style" || mode === "reenact";
   const image = selected === "subject" && paired ? subject : selection?.image;
-  const label = selected === "subject" && paired ? "主体图" : "参考图";
+  const label = selected === "subject" && paired ? "主体图" : referenceLabel(mode);
   const imageIds = orderedImageIds(paired && subject ? ["subject"] : [], referenceIndex);
   const imageIndex = imageIds.indexOf(selected);
   const reorder = () => saveInput(current => onImageOrder(referenceIndex === 0 ? 1 : 0, () => {
@@ -73,7 +72,7 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
   return <section className="quick-workspace" aria-label="快捷逆向">
     <div className="quick-heading"><h1>{title || "选择参考图"}</h1><SelectField label="" aria-label="逆向模式" value={mode} disabled={modeDisabled || uploading} onChange={e => onMode(e.target.value as Mode)}>{Object.entries(modes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectField></div>
     <div className="quick-canvas">
-      {image ? <ImagePreview src={image} alt={label} rotation={{ maxBytes: selected === "subject" ? 2 * 1024 * 1024 : 4 * 1024 * 1024, disabled: locked, onApply: selected === "subject" ? rotateSubject : onRotateReference }} />
+      {image ? <ImagePreview src={image} alt={label} rotation={{ maxBytes: selected === "subject" ? LIMITS.subjectBytes : LIMITS.referenceBytes, disabled: locked, onApply: selected === "subject" ? rotateSubject : onRotateReference }} />
         : selection && !selection.image && !selection.error ? <LoadingPlaceholder>正在读取参考图…</LoadingPlaceholder>
         : <button className="quick-upload" disabled={locked} onClick={() => selected === "subject" ? subjectFile.current?.click() : referenceFile.current?.click()}><Icon name="plus" />{uploading ? "正在读取…" : `上传${label}`}</button>}
     </div>

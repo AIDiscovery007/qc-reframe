@@ -95,6 +95,7 @@ export const scenarios = [
     ['image-order-failed', 'projects', 'style', 'failed'],
     ['image-order-popup', 'projects', 'style', 'popup'],
   ].map(([id, state, mode, regression]) => ({ id, surface: regression === 'popup' ? 'popup' : 'workspace', path: `/${regression === 'popup' ? 'popup' : 'workspace'}.html?state=${state}&mode=${mode}&imageOrderRegression=${regression}&inputSaveDelay=100${regression === 'failed' ? '&inputSaveFailures=1' : ''}`, viewport: regression === 'popup' ? { width: 400, height: 740 } : wide, regression: 'imageOrderRegression', rules: [] })),
+  ...['workspace', 'popup'].map(surface => ({ id: `image-label-${surface}`, surface, path: `/${surface}.html?state=projects&mode=style&imageOrderRegression=label`, viewport: surface === 'popup' ? { width: 320, height: 740 } : wide, regression: 'imageOrderRegression', rules: [] })),
   ...[
     ['default-paired', 'projects', 'style', 'paired', 'default'],
     ['legacy-paired', 'projects', 'reenact', 'instruction-legacy', 'legacy'],

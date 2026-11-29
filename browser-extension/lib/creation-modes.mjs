@@ -1,5 +1,5 @@
 // 创作路径 Creation Mode：五条路径各自接受哪些输入、上限、图序，以及旧记录缺字段时的解释。
-// UI、扩展后台与本机服务共用这一份规则；本文件只做纯计算，不依赖 Node 或浏览器 API。
+// UI、扩展后台、本机服务与合成预览共用这一份规则；本文件只做纯计算，不依赖 Node 或浏览器 API，也不导入其他文件（预览把它整份嵌入脚本）。
 // 图片格式与文件头由解码方（bridge/http.mjs decodeImage）检查；此处只按 base64 长度计算字节数。
 
 export const CREATION_MODES = Object.freeze(["style", "recreate", "reenact", "multi-reenact", "session"]);
@@ -47,6 +47,9 @@ export function subjectShape(mode, hasSubject) {
 export function admitReference(bytes) {
   if (bytes > LIMITS.referenceBytes) throw fail("参考图最多 4 MB，请压缩后重试");
 }
+
+/** 参考图的称呼：主体进入其画面的路径称参考模板，其余称参考图。 */
+export const referenceLabel = mode => mode === "reenact" || mode === "multi-reenact" ? "参考模板" : "参考图";
 
 /** 生成方式只属于主体重演；缺省为主体进入模板画面。 */
 export const acceptsVariant = (mode, value) => value === undefined || (value === "figure" && mode === "reenact");
@@ -152,9 +155,24 @@ export function orderImages(reference, subjects, referenceIndex = subjects.lengt
 }
 
 /**
+ * UI numbering of the filmstrip: image ids in order, with "reference" in its slot.
+ * Clamps the slot, because a draft can hold an index from before a subject was removed; requests go through orderImages, which refuses.
+ */
+export function orderedImageIds(subjectIds, referenceIndex) {
+  return orderImages("reference", subjectIds, Math.max(0, Math.min(referenceIndex, subjectIds.length))).images;
+}
+
+/** Move one image a step; returns the new subject order and reference slot, or undefined past either end or for an unknown id. */
+export function moveImage(subjectIds, referenceIndex, id, delta) {
+  const ids = orderedImageIds(subjectIds, referenceIndex), index = ids.indexOf(id);
+  if (index < 0 || index + delta < 0 || index + delta >= ids.length) return;
+  [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
+  return { subjectIds: ids.filter(item => item !== "reference"), referenceIndex: ids.indexOf("reference") };
+}
+
+/**
  * Read a stored job, generation or project input the way it was written, whatever version wrote it.
  * Missing order means subjects first; the instruction may be the legacy reenact base prompt; a missing method is the default.
- * Standalone on purpose: agent-tool/preview.mjs inlines this function's source.
  */
 export function readSnapshot(record) {
   const subjectCount = record.subjects?.length ?? record.reenact?.subjects?.length ?? (record.subjectAsset || record.subjectExtension || record.reenact ? 1 : 0);

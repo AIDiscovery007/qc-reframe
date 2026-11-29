@@ -1,4 +1,4 @@
-import { orderedImageIds } from "../../lib/image-order";
+import { orderedImageIds } from "../../lib/creation-modes.mjs";
 import RecoveryAction from "./RecoveryAction";
 import { showMotionDialog } from "../../lib/motion-dialog";
 import ImageFileActions from "./ImageFileActions";

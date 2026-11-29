@@ -1,3 +1,4 @@
+import { LIMITS } from "./creation-modes.mjs";
 import type { resolveCreation } from "./creation-context";
 import type { Job, Mode, SubjectInput } from "./types";
 
@@ -22,7 +23,7 @@ export function deriveReverseAction({ mode, context, hasSelection, referenceErro
     : subjectError ? subjectError
     : subjectUnavailable ? "主体图尚未就绪，请完成上传。"
     : mode === "reenact" && !subjectImage ? "先上传主体图。"
-    : mode === "multi-reenact" && (subjects.length < 2 || subjects.some(item => !item.subjectImage)) ? "请添加至少 2 张可用的主体图。"
+    : mode === "multi-reenact" && (subjects.length < LIMITS.subjects.min || subjects.some(item => !item.subjectImage)) ? `请添加至少 ${LIMITS.subjects.min} 张可用的主体图。`
     : mode === "session" && !context.sessions.length ? "先选择对话会话。"
     : !instruction.trim() ? "填写任务指令后可生成提示词。"
     : "";

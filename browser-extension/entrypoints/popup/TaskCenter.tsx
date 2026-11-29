@@ -7,7 +7,7 @@ import type { Batch, Generation, Job, Mode } from "../../lib/types";
 import Icon from "./Icon";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { logo } from "../../lib/brand";
-import { modeLabels as modes } from "../../lib/mode-labels";
+import { MODE_LABELS as modes } from "../../lib/creation-modes.mjs";
 
 const statuses = { running: "进行中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const batchStatuses = { ...statuses, queued: "排队中", rejected: "未受理" };

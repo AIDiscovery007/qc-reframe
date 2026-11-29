@@ -37,6 +37,7 @@ flowchart TD
 
 - 草稿以 `projectId:mode:version` 隔离，优先于对应当前输入与历史快照。当前输入仅用于当前版本或尚未逆向的输入；历史版本使用当次参考图，缺图不回退到别的版本。
 - 主体重演的生成方式 `variant` 与任务指令同源：当前版本取当前输入，历史版本取任务快照 `reenact.variant`，缺省为默认方式；与已完成版本不同时 `variantStale` 使提示词失效。writer 只为主体重演发送 `variant: "figure"`，bridge 的项目输入与逆向受理经 `lib/creation-modes.mjs` 的 `admitInput` 校验并冻结，`agent.mjs` 按方式切换任务说明，图片与生图不变。
+- 没有 `referenceIndex` 的旧输入与草稿按主体在前解释，主体数取 `subjectShape`：只数本路径接受的主体，完整复刻、会话创作里残留的主体图不占图号。图条编号与改序用同一 module 的 `orderedImageIds`/`moveImage`，参考图称呼用 `referenceLabel`（主体重演与多图重演称参考模板），上传压缩、主体数量、用途与字数上限取 `LIMITS`。
 - 外部较新 `inputRevision` 使项目工作输入草稿失效；本地保存只清理对应当前草稿，保留历史草稿。提示词正文编辑继续由独立草稿管理。
 - `createInputWriter` 同步防重入，发送输入 revision，并在响应到达时核对上下文对象身份和导航 revision。检查通过与 commit 回调在同一段同步执行中完成，不能在两者间再插入 `await`。
 - writer 丢弃旧响应只影响界面接收。服务端可能已经成功保存；后续重新读取项目按服务端 revision 恢复，不伪造撤销。
@@ -157,11 +158,11 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 网页端分两段加载：`entrypoints/content.ts` 只含选图、悬浮菜单、液态表面与收集反馈，注入每个 http(s) 页面；React 面板是独立 unlisted script `entrypoints/page-panel.ts`。用户首次打开面板时，content 发送 `alchemy:panel-load`，后台仅对发起请求的标签页顶层 frame 调用 `scripting.executeScript` 注入 `/page-panel.js`，脚本运行在同一 isolated world，通过 `lib/page-panel.ts` 的 realm 共享 symbol 登记挂载函数。注入失败时面板关闭并提示刷新网页；页面无法自行加载该文件（不列入 web_accessible_resources）。
 
-扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯校验；`entrypoints/background.ts` 只保留消息路由、选图与任务编排。
+扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯格式校验（主体图编码、编号、草稿大小等）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。完整复刻与会话创作的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留消息路由、选图与任务编排。
 
 `lib/operation-policy.ts` 是 UI 请求来源和 transport 的共同目录，供 client、background、bridge 超时与 preview 使用。慢输入请求和会话请求使用 port，后台仍验证扩展 ID、URL、frame 及具体消息参数；会话读取仅允许扩展页面。为了旧页面兼容，保留允许操作的单次消息处理及 callback 响应。
 
-[`agent-tool/preview.mjs`](../../agent-tool/preview.mjs) 是示例 adapter，运行实际构建的 UI，模拟外部环境。它复用请求目录，正文索引损坏时标题搜索回退与生产模块有契约测试。它仍模拟任务、图片和项目写入，不是第二个生产存储实现，也不能证明真实扩展权限、跨域取图或模型调用可用。
+[`agent-tool/preview.mjs`](../../agent-tool/preview.mjs) 是示例 adapter，运行实际构建的 UI，模拟外部环境。它复用请求目录，并把 `lib/creation-modes.mjs` 整份嵌入页面脚本，项目输入保存按同一 `admitInput` 受理并只保存规范化字段（因此该 module 不得导入其他文件）；正文索引损坏时标题搜索回退与生产模块有契约测试。它仍模拟任务、图片和项目写入，不是第二个生产存储实现，也不能证明真实扩展权限、跨域取图或模型调用可用。
 
 ## 测试与修改路径
 

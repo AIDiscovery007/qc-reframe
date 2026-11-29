@@ -3,7 +3,8 @@ import { startReminderService } from "../lib/reminder-background";
 import { browser } from "wxt/browser";
 import { createServiceConnection } from "../lib/service-connection";
 import { createDraftStore } from "../lib/session-drafts";
-import { handoffContext, modes, validateDraft, validEditRequest, validReenactVariant, validSubjects } from "../lib/message-validation";
+import { handoffContext, validateDraft, validEditRequest, validSubjects } from "../lib/message-validation";
+import { admitInput, isCreationMode, LIMITS } from "../lib/creation-modes.mjs";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE } from "../lib/operation-policy";
 import { pagePanelFile } from "../lib/page-panel";
 import { captureImage } from "../lib/capture";
@@ -149,14 +150,12 @@ export default defineBackground(() => {
         "preferences",
         "selection",
       ])) as { preferences?: Preferences; selection?: Selection };
-      if (instruction !== undefined && (typeof instruction !== "string" || instruction.length > 20000)) throw new Error("任务指令最多 20000 字符");
-      if (!modes.includes(mode)) throw new Error("无效模式");
       if (reenact && instruction !== undefined) reenact = { ...reenact, basePrompt: instruction };
-      if (!validReenactVariant(reenact?.variant, mode)) throw new Error("生成方式无效，仅主体重演可选身材重建");
-      if ((mode === "reenact" || (mode === "style" && reenact !== undefined)) && (typeof reenact?.subjectImage !== "string" || !reenact.subjectImage || typeof reenact.basePrompt !== "string" || !reenact.basePrompt.trim()))
-        throw new Error("请上传主体图并填写任务指令");
-      if (mode === "multi-reenact" && (!validSubjects(reenact?.subjects) || typeof reenact?.basePrompt !== "string" || !reenact.basePrompt.trim() || reenact.basePrompt.length > 20000))
-        throw new Error("请添加 2–6 张有效主体图并填写任务指令");
+      // Recreation and sessions use only the reference, so subject inputs are dropped rather than refused.
+      if (mode === "recreate" || mode === "session") reenact = undefined;
+      // Admit what the local service will receive, in its own words; the format check keeps malformed subject images on this side.
+      admitInput(mode, { instruction, reenact, sessionIds, referenceIndex }, { stage: "reverse" });
+      if (mode === "multi-reenact" && !validSubjects(reenact?.subjects)) throw new Error(`请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);
       if (mode === "multi-reenact") reenact = { subjects: reenact!.subjects!.map(({ id, subjectImage, role, detail }) => ({ id, subjectImage, role, detail })), basePrompt: reenact!.basePrompt };
       const current = projectId ? await projectReference(projectId, stored.preferences?.token || "") : undefined;
       if (inputRevision !== undefined && current && inputRevision !== (current.inputRevision || 0))
@@ -174,10 +173,10 @@ export default defineBackground(() => {
         instruction,
         projectId: selection.projectId,
         inputRevision: inputRevision ?? current?.inputRevision, referenceJobId,
-        reenact: mode !== "recreate" && mode !== "session" ? reenact : undefined,
+        reenact,
       }, signal);
       const next = { ...selection, projectId: job.projectId || selection.projectId, jobId: job.id, stage: job.stage, error: undefined, instruction: job.instruction, referenceIndex: job.referenceIndex,
-        reenact: mode !== "recreate" && mode !== "session" ? reenact : undefined, subjectError: undefined, generationSubjectImage: undefined, generationSubjects: undefined };
+        reenact, subjectError: undefined, generationSubjectImage: undefined, generationSubjects: undefined };
       const currentSelection = await projectReference(job.projectId || selection.projectId!, stored.preferences?.token || "").catch(() => current || selection);
       if (!projectId || stored.selection?.projectId === projectId)
         await browser.storage.local.set({ selection: storedInput(currentSelection) }).catch(() => {});
@@ -305,9 +304,9 @@ export default defineBackground(() => {
       case "alchemy:update-project-input": {
         if (selecting) throw new Error("正在处理图片，请稍候");
         if (typeof message.projectId !== "string" || !/^[a-f0-9]{64}$/.test(message.projectId)
-          || !Number.isSafeInteger(message.expectedRevision) || message.expectedRevision < 0 || !modes.includes(message.mode))
+          || !Number.isSafeInteger(message.expectedRevision) || message.expectedRevision < 0 || !isCreationMode(message.mode))
           throw new Error("无效项目输入");
-        if (!validReenactVariant(message.variant, message.mode)) throw new Error("生成方式无效，仅主体重演可选身材重建");
+        admitInput(message.mode, message, { stage: "input" });
         selecting = true;
         try {
           const next = await bridge<Selection>(`/projects/${message.projectId}/input`, token, {
@@ -375,15 +374,15 @@ export default defineBackground(() => {
       case "alchemy:save-project-view": {
         const view = message.view;
         if (typeof message.projectId !== "string" || !/^[a-f0-9]{64}$/.test(message.projectId)
-          || !view || !modes.includes(view.mode) || !view.versions || typeof view.versions !== "object" || Array.isArray(view.versions)
-          || Object.entries(view.versions).some(([mode, id]) => !modes.includes(mode)
+          || !view || !isCreationMode(view.mode) || !view.versions || typeof view.versions !== "object" || Array.isArray(view.versions)
+          || Object.entries(view.versions).some(([mode, id]) => !isCreationMode(mode)
             || typeof id !== "string" || (id !== "new" && !/^[\da-f-]{36}$/.test(id)))) throw new Error("无效项目选择");
         if (view.inputRevision !== undefined && (!Number.isSafeInteger(view.inputRevision) || view.inputRevision < 0)) throw new Error("无效输入版本");
         await browser.storage.local.set({ [`projectView:${message.projectId}`]: { mode: view.mode, versions: view.versions, inputRevision: view.inputRevision } });
         return;
       }
       case "alchemy:mode":
-        if (!modes.includes(message.mode)) throw new Error("无效模式");
+        if (!isCreationMode(message.mode)) throw new Error("无效模式");
         await savePreferences({ mode: message.mode });
         return;
       case "alchemy:query":
@@ -535,7 +534,7 @@ export default defineBackground(() => {
           if (message.subjectImage !== undefined && (typeof message.subjectImage !== "string" || message.subjectImage.length > 3 * 1024 * 1024 || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(message.subjectImage)))
             throw new Error("请上传有效的主体图");
           if (message.subjects !== undefined && (!validSubjects(message.subjects) || message.subjectImage !== undefined))
-            throw new Error("请添加 2–6 张有效主体图");
+            throw new Error(`请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);
           if (message.edit !== undefined && (!validEditRequest(message.edit) || message.subjectImage !== undefined || message.subjects !== undefined))
             throw new Error("无效的原图编辑参数");
           const subjects = message.subjects?.map(({ id, subjectImage, role, detail }: MultiSubject) => ({ id, subjectImage, role, detail }));

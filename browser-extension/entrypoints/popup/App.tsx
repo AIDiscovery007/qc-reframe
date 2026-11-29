@@ -1,5 +1,6 @@
 import { createReverseCancellation, deriveReverseAction, reverseRunning, reverseSubmission } from "../../lib/reverse-action";
 import { requestedImageSize, validImageSizeRequest } from "../../lib/image-size.mjs";
+import { LIMITS } from "../../lib/creation-modes.mjs";
 import { chainTargetSize } from "../../lib/generation-size";
 import GenerationSizeFields from "./GenerationSizeFields";
 import GenerationModelField from "./GenerationModelField";
@@ -271,7 +272,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     try {
       if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 20 * 1024 * 1024)
         throw new Error("请上传不超过 20 MB 的 PNG、JPEG 或 WebP 图片");
-      const image = await normalizeImage(file, 4 * 1024 * 1024);
+      const image = await normalizeImage(file, LIMITS.referenceBytes);
       if (context !== referenceContext.current || revision !== selectionRevision.current) return;
       if (!create && selection?.projectId) {
         // Normalization finishes before the input transaction acquires its busy state.
@@ -335,7 +336,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     const revision = selectionRevision.current, context = referenceContext.current;
     try {
       const blob = await (await fetch(displayImage)).blob();
-      const subject = blob.size <= 2 * 1024 * 1024 ? displayImage : await normalizeImage(blob, 2 * 1024 * 1024);
+      const subject = blob.size <= LIMITS.subjectBytes ? displayImage : await normalizeImage(blob, LIMITS.subjectBytes);
       if (revision !== selectionRevision.current || context !== referenceContext.current) return;
       await saveInput(mode, image, instruction, subject, multiSubjects.map(item => item.id === subjectId
         ? { ...item, subjectImage: subject, role: "自动", detail: "" } : item));

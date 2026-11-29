@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import * as creationModes from "../lib/creation-modes.mjs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { validImageSizeRequest } from "../lib/image-size.mjs";
@@ -62,12 +63,12 @@ function background(local = { preferences: { token: "private-token" } }) {
   runInNewContext(compiled, {
     exports: {}, defineBackground: fn => fn(), crypto, URLSearchParams, TextEncoder, console,
     AbortController, AbortSignal, setTimeout, clearTimeout,
-    require: name => (name in ownedModules ? instantiate(ownedModules[name], { "wxt/browser": { browser }, "./bridge": { ...bridgeModule, bridge }, "./extension-channel": channelModule }) : undefined) ?? ({
+    require: name => (name in ownedModules ? instantiate(ownedModules[name], { "wxt/browser": { browser }, "./bridge": { ...bridgeModule, bridge }, "./extension-channel": channelModule, "./creation-modes.mjs": creationModes }) : undefined) ?? ({
       "../lib/reminder-background": { startReminderService: () => ({ wake: async () => {}, projectsChanged: async () => {} }) },
       "../lib/upgrade-reminder": { startUpgradeReminder: () => ({ seen: async () => {} }) },
       "wxt/browser": { browser }, "../lib/bridge": { ...bridgeModule, bridge },
       "../lib/operation-policy": operationPolicy, "../lib/extension-channel": channelModule, "../lib/service-upgrade": serviceUpgrade,
-      "../lib/image-size.mjs": { validImageSizeRequest }, "../lib/generation-session": { validGenerationRatio },
+      "../lib/image-size.mjs": { validImageSizeRequest }, "../lib/creation-modes.mjs": creationModes, "../lib/generation-session": { validGenerationRatio },
       "../lib/capture": { captureImage: async () => ({ image, capture: "original" }) },
     })[name],
   });
