@@ -106,7 +106,9 @@ Pi 新安装使用固定官方 npm 包、私有暂存目录和禁用生命周期
 
 ## Bridge 装配
 
-`bridge/server.mjs` 只负责启动恢复、鉴权与 Host/Origin 校验、mutation lock、POST `/jobs` 受理及各模块装配。路由按职责拆分到 `bridge/routes/`：`service.mjs`（健康、会话、Agent/模型/CLI 管理、生图设置、重启）、`projects.mjs`（项目、图库、批次、任务 feed）、`jobs.mjs`（任务读取、提示词、生图与文件操作）。每个路由模块签名为 `(request, app) → handled`，`app` 是 server 显式传入的依赖集合，没有全局状态。`bridge/http.mjs` 拥有请求体读取、图片与主体解码及错误映射；五条创作路径接受哪些输入、各项上限、图序与旧记录解释由纯 module `lib/creation-modes.mjs` 拥有：POST `/jobs`、项目输入保存与生图在写入或运行 Agent 前调用 `admitInput`（只有新进入的参考图检查 4 MB，已保存的不再复查），读取旧任务与输入用 `readSnapshot`，`agent.mjs`、`generation.mjs`、`image-api.mjs` 用 `orderImages` 编号附图，下游的防御检查复用它的谓词与 `LIMITS`；`bridge/batch-scheduler.mjs` 拥有批次公开视图与空闲时启动下一项的泵，停止条件由 server 注入。
+`bridge/server.mjs` 只负责启动恢复、鉴权与 Host/Origin 校验、mutation lock、逆向启动（`launchJob`）及各模块装配。路由按职责拆分到 `bridge/routes/`：`service.mjs`（健康、会话、Agent/模型/CLI 管理、生图设置、重启）、`projects.mjs`（项目、图库、批次、任务 feed）、`jobs.mjs`（任务读取、提示词、生图与文件操作）。每个路由模块签名为 `(request, app) → handled`，`app` 是 server 显式传入的依赖集合，没有全局状态。`bridge/http.mjs` 拥有请求体读取、图片与主体解码及错误映射；五条创作路径接受哪些输入、各项上限、图序与旧记录解释由纯 module `lib/creation-modes.mjs` 拥有：逆向受理、批次预检、项目输入保存与生图在写入或运行 Agent 前调用 `admitInput`（只有新进入的参考图检查 4 MB，已保存的不再复查），读取旧任务与输入用 `readSnapshot`，`agent.mjs`、`generation.mjs`、`image-api.mjs` 用 `orderImages` 编号附图，下游的防御检查复用它的谓词与 `LIMITS`；`bridge/batch-scheduler.mjs` 拥有批次公开视图与空闲时启动下一项的泵，停止条件由 server 注入。
+
+`bridge/job-admission.mjs` 拥有任务受理：手动 POST `/jobs`（`fromRequest`）与批次条目（`fromBatchItem`）返回同一种受理记录，冻结路径输入、项目与参考图、Agent 与模型、插件指令、自动生图设置、任务编号，以及新版本是否成为项目当前版本（`becomesCurrent`/`pinCurrent`）。受理不写任何东西；`launchJob` 只读这份记录保存图片与任务、记录当前版本，再运行 Agent 与自动生图。两个入口从受理到启动都持有 mutation lock，受理时读到的项目状态在启动时仍然成立。手动启动的检查、提示与顺序不变；批次条目使用受理时保存的参考图资产、任务指令、Agent、插件指令、生图设置与任务编号，只在输入版本与参考图都未变化时成为当前版本，启动时只复查 CLI 与模型验证状态、项目是否存在、生图渠道与技能文件。
 
 bridge 只接受本机 Host；带 Origin 的请求必须是已批准的扩展 Origin，不带 Origin 的本机客户端（例如后续 CLI）凭 `.local/config/token`（`0600`）中的 Bearer token 调用同一 HTTP interface，不需要另一套服务。
 
@@ -132,7 +134,7 @@ Codex 内置生图不依赖插件中的文字模型选择或验证。`generation
 
 ## 运行与持久化
 
-`bridge/batch-admission.mjs` 提供批次 `preview` 与 `admit`，拥有请求校验、项目资格检查、请求指纹、部分受理和受理快照。两者共用渠道/技能检查与项目检查；预检不保存批次、不调用模型。提交先校验请求并查找同键记录，同体恢复原身份，异体返回冲突，再检查当前依赖与项目资格；恢复不依赖后来改变的设置或项目输入。生图选项、尺寸及渠道检查复用 `generation-preparation.mjs`，与独立及连续任务保持同一规则。
+`bridge/batch-admission.mjs` 提供批次 `preview` 与 `admit`，拥有请求校验、项目资格检查、请求指纹、部分受理和受理快照；项目保存的任务指令按逆向规则（`admitInput`）检查，条目启动时由 `job-admission.mjs` 再次受理。两者共用渠道/技能检查与项目检查；预检不保存批次、不调用模型。提交先校验请求并查找同键记录，同体恢复原身份，异体返回冲突，再检查当前依赖与项目资格；恢复不依赖后来改变的设置或项目输入。生图选项、尺寸及渠道检查复用 `generation-preparation.mjs`，与独立及连续任务保持同一规则。
 
 HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；锁覆盖预检或受理的完整调用。Admission 预分配任务 ID，固定项目输入、语言、尺寸及两阶段设置，通过 `bridge/batches.mjs` 的原子写入提交后才返回。Store 继续拥有持久快照、启动中断恢复、活动引用和删除 journal 的批次清理；磁盘格式保持不变。响应仍由 server 过滤内部快照，任务记录尚未创建时不公开 jobId。
 
@@ -176,6 +178,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 两端生图行为 | `generation-session.test.mjs`，工作台 `generation-actions.browser.js`，快捷界面提交/取消 |
 | 完整复刻原图编辑与参考比例 | `recreate-edit.test.mjs`（共享规则、Agent 解析、消息形状、会话资格）；`bridge.test.mjs`、`image-api-bridge.test.mjs`、`image-api.test.mjs` 验证受理、附图与比例；`recreate-edit.browser.js` 验证弹窗与模式切换 |
 | 执行、取消、保存失败与重启 | `task-runtime.test.mjs`、`task-records.test.mjs`，现有 server/storage 集成测试 |
+| 任务受理（手动与批次条目） | `job-admission.test.mjs` 直接调用 `fromRequest`/`fromBatchItem`，使用真实项目、图片与设置 store；`bridge.test.mjs`、`batches.test.mjs` 验证 HTTP 接线与启动 |
 | 批次预检、受理、同键恢复与响应丢失 | `batch-admission.test.mjs`、`batches.test.mjs` 的真实 HTTP 与临时磁盘集成测试 |
 | 创作路径的输入、上限、图序与旧记录解释 | `creation-modes.test.mjs` 按表逐条断言提示与边界；`project-inputs.test.mjs`、`bridge.test.mjs` 每类规则在各路由保留一个 HTTP 接线用例 |
 | CAS、空输入、旧记录 | `project-inputs.test.mjs` 与项目恢复测试 |

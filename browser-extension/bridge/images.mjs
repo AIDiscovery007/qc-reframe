@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, lstat, readFile, writeFile, rename, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { recordFilePattern } from "./storage.mjs";
+import { bad, decodeImage } from "./http.mjs";
 
 const assetPattern = /^[a-f0-9]{64}\.(png|jpeg|webp)$/;
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -103,8 +104,31 @@ export async function createImageStore(dataDir, recordsDir = dataDir) {
     }
     return entries;
   }
+  /**
+   * A record's reference (or subject) image as a validated data URL, or as its file path.
+   * Records from before content addressing keep their file under their own id. A missing image is a 404 the user can act on.
+   */
+  async function stored(record, subject = false, asPath = false) {
+    const asset = record[subject ? "subjectAsset" : "imageAsset"];
+    if (asset !== undefined) {
+      try {
+        const bytes = await read(asset);
+        const image = `data:image/${asset.split(".")[1]};base64,${bytes.toString("base64")}`;
+        decodeImage(image);
+        return asPath ? path(asset) : image;
+      } catch (error) { if (error.code !== "ENOENT") throw error; }
+    } else {
+      const old = await legacy(`${record.id}${subject ? "-subject" : ""}`);
+      if (old) {
+        const image = `data:image/${old.extension};base64,${old.bytes.toString("base64")}`;
+        decodeImage(image);
+        return asPath ? old.file : image;
+      }
+    }
+    throw bad(subject ? "这条记录的主体图已不存在，请重新上传主体图。" : "这条历史记录的原图已不存在，请回到网页重新选择图片。", 404);
+  }
   return {
-    put, read, path, assetFor, generationPath, legacy,
+    put, read, path, assetFor, generationPath, legacy, stored,
     async migrate() {
       // A damaged record may still own images. Leave all legacy files intact in that case.
       let all;

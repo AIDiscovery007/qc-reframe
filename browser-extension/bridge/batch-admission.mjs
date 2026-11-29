@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { validateGenerationOptions } from "./generation-preparation.mjs";
-import { LIMITS } from "../lib/creation-modes.mjs";
+import { admitInput } from "../lib/creation-modes.mjs";
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -28,7 +28,8 @@ export function createBatchAdmission({
     if (batches.hasProject(project.id) || projects.get(project.id).jobs.some(job => runtime.has(job.id) || job.status === "running" || job.generations?.some(generation => runtime.has(generation.id) || generation.status === "running"))) throw bad("项目已有任务，请等待完成", 409);
     const input = projects.input(project.id, "recreate");
     await storedImage(project);
-    if (input.instruction !== undefined && (typeof input.instruction !== "string" || input.instruction.length > LIMITS.instruction)) throw bad("项目任务指令无效");
+    // The saved instruction must pass the reverse rules it will start under; dispatch admits it again (bridge/job-admission.mjs).
+    admitInput("recreate", { instruction: input.instruction }, { stage: "reverse" });
     return { imageAsset: project.imageAsset, instruction: input.instruction, referenceIndex: 0, sourceUrl: project.sourceUrl, capture: project.capture, inputRevision: project.inputRevision };
   };
 
