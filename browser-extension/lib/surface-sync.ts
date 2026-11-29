@@ -1,5 +1,6 @@
 import { createEntryReader } from "./creation-entry.ts";
 import { restoredQuickDraft, type CreationAction } from "./creation-context.ts";
+import { isTaskId } from "./ids.mjs";
 import type { UiState } from "./client";
 import type { RecoverySection } from "./codex-status";
 import type { ResultDrawerAction } from "./result-drawer";
@@ -117,7 +118,7 @@ export function createSurfaceSync(env: SurfaceSyncEnv) {
     env.setSettings(false); env.setNewProjectOpen(false);
     if (params.get("tasks") === "unread") { env.setTasksOpen(true); return; }
     const taskId = params.get("task");
-    if (!taskId || !/^[\da-f-]{36}$/.test(taskId)) return;
+    if (!isTaskId(taskId)) return;
     ownContext = true;
     await entryReader.read({ task: taskId }, event => {
       if (event.kind === "error") { env.setError(event.message); return; }

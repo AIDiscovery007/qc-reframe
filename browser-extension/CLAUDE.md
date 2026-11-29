@@ -60,6 +60,7 @@ node agent-tool/ui.mjs gate --tier browser             # 全部登记场景 + �
 - 请求链：UI → `lib/client.ts` → background → bridge（Bearer + Host/Origin 校验）。`lib/operation-policy.ts` 是请求来源、transport 与超时的共同目录。
 - `lib/creation-context.ts`：草稿/当前输入/历史快照的优先级，以及唯一的持久输入 writer（`inputRevision` CAS）。响应的上下文核对与 commit 必须在同一段同步代码中完成，中间不得 `await`。
 - `lib/generation-session.ts` + `lib/use-generation.ts`：工作台与快捷端共用的生图资格、提交和取消，改一处覆盖两端。
+- 界面、后台与 bridge 共用的请求规则：创作路径 `lib/creation-modes.mjs`（含图片 data URL 与字节上限）、生图要求 `lib/generation-request.mjs`、编号 `lib/ids.mjs`；提示逐字相同，不在调用处重写。
 - `entrypoints/popup/App.tsx` 只是组合根（状态、布局、接线）。启动/轮询/交接/提醒在 `lib/surface-sync.ts`，服务健康在 `service-health.ts`，渠道设置在 `generation-settings.ts`，项目输入与可见性在 `project-inputs.ts`、`project-visibility.ts`，逆向提交与取消在 `reverse-action.ts`，交接草稿在 `workspace-handoff.ts`；新规则放进这些 module 并直接导入测试，不从 App 源码提取闭包。
 
 **bridge（`bridge/*.mjs`）**

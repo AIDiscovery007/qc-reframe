@@ -1,5 +1,6 @@
 import { LIMITS } from "./creation-modes.mjs";
 import { requestedImageSize, validImageSizeRequest } from "./image-size.mjs";
+import { validAspectRatio } from "./generation-request.mjs";
 import { editRequested, validEditProfile, type EditRequest } from "./recreate-edit.mjs";
 import type { AspectRatio, Generation, ImageSize, Job, MultiSubject } from "./types";
 
@@ -23,9 +24,6 @@ type Snapshot = {
 };
 type Request = <T>(message: Record<string, unknown>) => Promise<T>;
 
-export const validGenerationRatio = (ratio?: AspectRatio) => ratio === undefined || !!ratio && typeof ratio === "object" && !Array.isArray(ratio) && Object.keys(ratio).every(key => key === "width" || key === "height") && [ratio.width, ratio.height].every(value => Number.isInteger(value) && value >= 1 && value <= 10000)
-  && ratio.width / ratio.height >= 1 / 20 && ratio.width / ratio.height <= 20;
-
 export function generationReadiness({ job, lang, disabled, subjectImage, subjects, aspectRatio, imageSize, pixelSize = false, allowMulti = true, requestPending }: GenerationInput) {
   const running = job.generations?.find(item => item.status === "running");
   const recovery = job.generations?.find(item => item.resultSavePending);
@@ -35,7 +33,7 @@ export function generationReadiness({ job, lang, disabled, subjectImage, subject
     : !!subjectImage);
   const generic = job.mode === "style" && !job.reenact;
   const incomplete = /\[SUBJECT\]/i.test((lang === "zh" ? job.result?.promptZh : job.result?.promptEn) || "");
-  const validRatio = validGenerationRatio(aspectRatio);
+  const validRatio = validAspectRatio(aspectRatio);
   const validSize = pixelSize ? aspectRatio === undefined && validImageSizeRequest(imageSize) : imageSize === undefined && validRatio;
   // 原图编辑只用于逆向时扫描出可编辑元素的完整复刻版本。
   const editable = job.mode === "recreate" && validEditProfile(job.result?.editProfile);

@@ -284,6 +284,9 @@ test("generation ratios validate before execution and become immutable bilingual
     { width: 16, height: 9, prompt: "override" }]) {
     assert.equal((await generate(ratio)).status, 400, JSON.stringify(ratio));
   }
+  // Both a ratio and a pixel size is refused in the words the extension uses, whatever the channel.
+  const both = await request(path, { method: "POST", body: JSON.stringify({ language: "zh", aspectRatio: { width: 3, height: 2 }, imageSize: { width: 1536, height: 1024 } }) });
+  assert.deepEqual([both.status, (await both.json()).error], [400, "不能同时填写比例和像素尺寸"]);
   assert.equal(calls.length, 0);
   for (const [index, [aspectRatio, language]] of [[{ width: 16, height: 9 }, "zh"], [{ width: 10000, height: 1000 }, "en"], [{ width: 1, height: 20 }, "zh"], [{ width: 20, height: 1 }, "en"]].entries()) {
     assert.equal((await generate(aspectRatio, language)).status, 202);

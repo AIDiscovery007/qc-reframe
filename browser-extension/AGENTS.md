@@ -85,6 +85,7 @@
 | `entrypoints/page-panel.ts`、`lib/page-panel.ts` | 网页面板按需 bundle：首次打开时由后台注入发起请求的顶层 frame isolated world，再挂载到浮层。 |
 | `entrypoints/background.ts`、`lib/bridge.ts`、`lib/client.ts` | 扩展消息路由、选图与任务编排、受限后台请求；令牌留在扩展后台。 |
 | `lib/service-connection.ts`、`lib/session-drafts.ts`、`lib/message-validation.ts` | 后台的本机服务连接（配对、401 续期、原生启动器）、草稿与交接的串行 session 存储、消息参数纯校验。 |
+| `lib/creation-modes.mjs`、`lib/generation-request.mjs`、`lib/ids.mjs` | 界面、扩展后台与 bridge 共用的请求规则：创作路径的输入、上限与图序（含图片 data URL 与字节上限），生图要求（语言与比例/像素尺寸），项目、任务与批量请求编号；提示逐字相同。 |
 | `lib/agents.ts` | 扩展端 Agent ID 格式与查询构造；支持哪些 Agent 由 bridge 注册表决定。 |
 | `entrypoints/popup/`、`entrypoints/workspace/` | 共用 React 业务界面；轻量浮层/弹窗保留，独立扩展工作台提供分栏、任务中心及宽版设置。 |
 | `entrypoints/popup/App.tsx` | 两端共用的组合根：持有 React 状态、布局与组件接线，并把 setter/ref 交给下列 module；不在此新增同步、轮询或提交规则。 |

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validImageSizeRequest } from '../lib/image-size.mjs';
 import { chainTargetSize } from '../lib/generation-size.ts';
-import { validGenerationRatio } from '../lib/generation-session.ts';
+import { validAspectRatio } from '../lib/generation-request.mjs';
 import { creationContext, emptyCreationState, resolveCreation } from '../lib/creation-context.ts';
 import { deriveReverseAction, reverseSubmission } from '../lib/reverse-action.ts';
 
@@ -10,7 +10,7 @@ import { deriveReverseAction, reverseSubmission } from '../lib/reverse-action.ts
 function fixture(mode, overrides = {}) {
   const calls = [];
   const values = {
-    workspace: true, magpie: false, chainSize: undefined, targetGeneration: undefined, validImageSizeRequest, drawerKey: "project:mode:version", validGenerationRatio, preferences: { mode }, result: undefined, job: undefined, blocked: false, generationBlocked: false, promptDraft: undefined,
+    workspace: true, magpie: false, chainSize: undefined, targetGeneration: undefined, validImageSizeRequest, drawerKey: "project:mode:version", validAspectRatio, preferences: { mode }, result: undefined, job: undefined, blocked: false, generationBlocked: false, promptDraft: undefined,
     selection: { image: 'reference' }, referenceError: undefined, displayImage: 'reference', subjectUnavailable: {}, subjectKey: mode => `project:${mode}`,
     taskInstruction: () => 'instruction', subjectImage: () => 'subject', selectedSessions: () => [{ id: 'session-A', title: 'Saved conversation', updatedAt: 1 }],
     multiSubjects: [{ id: 'one', subjectImage: 'one' }, { id: 'two', subjectImage: 'two' }], multiPrompt: 'instruction', multiStale: false,
@@ -24,7 +24,7 @@ function fixture(mode, overrides = {}) {
     drawerKey: values.drawerKey, job: values.job, targetGeneration: values.targetGeneration });
   const reverseAction = deriveReverseAction({ mode, context, hasSelection: !!values.selection, referenceError: values.referenceError,
     subjectUnavailable: !!values.subjectUnavailable[values.subjectKey(mode)], blocked: values.blocked, generationBlocked: values.generationBlocked,
-    promptEditing: !!values.promptDraft, sizeValid: values.magpie ? validImageSizeRequest(targetSize) : validGenerationRatio(targetSize) });
+    promptEditing: !!values.promptDraft, sizeValid: values.magpie ? validImageSizeRequest(targetSize) : validAspectRatio(targetSize) });
   const reverse = (generate = false) => {
     const submission = reverseSubmission(reverseAction, generate);
     if (submission) values.start(values.preferences.mode, submission.reenact, submission.generate);

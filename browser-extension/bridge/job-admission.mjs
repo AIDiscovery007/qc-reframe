@@ -3,12 +3,12 @@
 import { readFile } from "node:fs/promises";
 import { admitInput } from "../lib/creation-modes.mjs";
 import { requestedImageSize } from "../lib/image-size.mjs";
+import { admitAutoGeneration } from "../lib/generation-request.mjs";
+import { isProjectId } from "../lib/ids.mjs";
 import { validateGenerationOptions } from "./generation-preparation.mjs";
 import { projectIdFor } from "./projects.mjs";
 import { sessionIds } from "./sessions.mjs";
 import { bad, decodeImage, decodeSubjects, sourceUrlFor } from "./http.mjs";
-
-const GENERATION_KEYS = ["language", "aspectRatio", "imageSize"];
 
 /**
  * Check a reverse start and freeze everything its execution needs into one record, before anything is written.
@@ -58,8 +58,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
       assertIdle();
       let autoGeneration;
       if (body.generation !== undefined) {
-        if (!body.generation || typeof body.generation !== "object" || Array.isArray(body.generation) || Object.keys(body.generation).some(key => !GENERATION_KEYS.includes(key))) throw bad("无效自动生图参数");
-        validateGenerationOptions(body.generation);
+        admitAutoGeneration(body.generation);
         if (body.mode === "style" && !body.reenact) throw bad("通用风格需要先补充主体图并重新逆向，才能生成图片");
         autoGeneration = await admitGeneration(body.generation, undefined, signal);
       }
@@ -75,7 +74,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
       }
       let project, reference = { bytes, extension };
       if (body.projectId !== undefined) {
-        if (typeof body.projectId !== "string" || !/^[a-f0-9]{64}$/.test(body.projectId)) throw bad("项目编号无效");
+        if (!isProjectId(body.projectId)) throw bad("项目编号无效");
         project = projects.summary(body.projectId);
         if (!project) throw bad("项目不存在", 404);
         if (body.inputRevision !== undefined && (!Number.isSafeInteger(body.inputRevision) || body.inputRevision < 0)) throw bad("项目输入版本无效");

@@ -3,6 +3,7 @@ import { batchActive } from "../batches.mjs";
 import { projectIdFor } from "../projects.mjs";
 import { admitInput, admitReference } from "../../lib/creation-modes.mjs";
 import { sessionIds } from "../sessions.mjs";
+import { isProjectId } from "../../lib/ids.mjs";
 
 /** Project, gallery, batch and task-feed routes. Returns true when the request was handled. */
 export async function projectRoutes(request, app) {
@@ -18,7 +19,7 @@ export async function projectRoutes(request, app) {
     };
     const search = query.get("search") || "", projectId = query.get("projectId") || undefined;
     const ratio = query.get("ratio") || "all", sort = query.get("sort") || "newest";
-    if (search.length > 200 || (projectId && !/^[a-f0-9]{64}$/.test(projectId)) || !["all", "portrait", "landscape", "square"].includes(ratio) || !["newest", "oldest"].includes(sort)) throw bad("无效画廊筛选参数");
+    if (search.length > 200 || (projectId && !isProjectId(projectId)) || !["all", "portrait", "landscape", "square"].includes(ratio) || !["newest", "oldest"].includes(sort)) throw bad("无效画廊筛选参数");
     json(200, await gallery.page({ offset: integer("offset", 0, 0, Number.MAX_SAFE_INTEGER), limit: integer("limit", 100, 1, 100), search, projectId, ratio, sort, includeHidden: includeHidden() }));
     return true;
   }
@@ -75,7 +76,7 @@ export async function projectRoutes(request, app) {
   }
   if (req.method === "POST" && path === "/projects/visibility") {
     const { ids, hidden } = await readBody(req);
-    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || ids.some((id) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)) || typeof hidden !== "boolean")
+    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || ids.some((id) => !isProjectId(id)) || typeof hidden !== "boolean")
       throw bad("请选择有效项目和隐藏状态");
     const unique = [...new Set(ids)];
     if (unique.some((id) => !projects.summary(id))) throw bad("项目不存在，请刷新后重试", 404);
@@ -86,7 +87,7 @@ export async function projectRoutes(request, app) {
   }
   if (req.method === "POST" && path === "/projects/delete") {
     const { ids } = await readBody(req);
-    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || ids.some((id) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)))
+    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || ids.some((id) => !isProjectId(id)))
       throw bad("请选择有效项目");
     const unique = [...new Set(ids)];
     const history = unique.flatMap((id) => projects.get(id)?.jobs || []);

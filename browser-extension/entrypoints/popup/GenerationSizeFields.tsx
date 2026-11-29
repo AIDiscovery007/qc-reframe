@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { magpieSizePresets, magpieSizeProfile } from "../../lib/image-size.mjs";
-import { validGenerationRatio } from "../../lib/generation-session";
+import { validAspectRatio } from "../../lib/generation-request.mjs";
 import { parseImageDimensions, parsePixelDimensions } from "../../lib/generation-size";
 import type { ImageSize } from "../../lib/types";
 import SelectField from "./SelectField";
@@ -19,7 +19,7 @@ export default function GenerationSizeFields({ modeControl, modelControl, genera
   const [height, setHeight] = useState(String(value?.height || (pixelSize ? 1024 : 1)));
   const [touched, setTouched] = useState(false);
   const hintId = useId();
-  const valid = pixelSize || validGenerationRatio(value);
+  const valid = pixelSize || validAspectRatio(value);
   const parse = pixelSize ? parsePixelDimensions : parseImageDimensions;
   return <div className="generation-ratio" data-pixel-size={pixelSize || undefined} data-size-profile={pixelSize ? magpieSizeProfile(generationModel) : undefined}>
     {!pixelSize && choice === "custom" && <p id={hintId} className={`ratio-hint${touched && !valid ? " ratio-error" : ""}`} role={touched && !valid ? "status" : undefined}>宽高请填 1–10000 的整数，比例范围为 1:20–20:1。</p>}

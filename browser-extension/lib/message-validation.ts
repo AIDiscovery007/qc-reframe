@@ -1,14 +1,11 @@
 import type { MultiSubject } from "./types";
-import { isCreationMode, LIMITS } from "./creation-modes.mjs";
+import { imageBytes, isCreationMode, LIMITS, parseImageDataUrl } from "./creation-modes.mjs";
+import { isProjectId } from "./ids.mjs";
 import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.mjs";
 
 // Pure format checks for UI messages; the background rejects malformed input before it touches storage or the bridge.
 // What each creation path accepts is ruled by lib/creation-modes.mjs.
-const validSubjectImage = (image: unknown) => {
-  if (typeof image !== "string" || image.length > 3 * 1024 * 1024 || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) return false;
-  const data = image.slice(image.indexOf(",") + 1);
-  return data.length % 4 === 0 && data.length / 4 * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) <= LIMITS.subjectBytes;
-};
+const validSubjectImage = (image: unknown) => !!parseImageDataUrl(image) && imageBytes(image) <= LIMITS.subjectBytes;
 export const validSubjects = (subjects: unknown, minimum: number = LIMITS.subjects.min): subjects is MultiSubject[] => Array.isArray(subjects)
   && subjects.length >= minimum && subjects.length <= LIMITS.subjects.max
   && subjects.every(subject => subject && typeof subject === "object" && !Array.isArray(subject)
@@ -37,7 +34,7 @@ export const validateDraft = (draft: any) => {
 export const handoffContext = (context: any) => {
   if (!context || !isCreationMode(context.mode)) throw new Error("无效工作台模式");
   const value = context.selection;
-  if (value !== null && (!value || typeof value.id !== "string" || value.id.length > 100 || (value.projectId !== undefined && !/^[\da-f]{64}$/.test(value.projectId))
+  if (value !== null && (!value || typeof value.id !== "string" || value.id.length > 100 || (value.projectId !== undefined && !isProjectId(value.projectId))
     || (value.inputRevision !== undefined && (!Number.isSafeInteger(value.inputRevision) || value.inputRevision < 0))))
     throw new Error("无效工作台项目");
   return { mode: context.mode, selection: value ? { id: value.id, projectId: value.projectId, sourceUrl: typeof value.sourceUrl === "string" ? value.sourceUrl : "", capture: value.capture, inputRevision: value.inputRevision } : null };

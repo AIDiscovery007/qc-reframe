@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 import * as creationModes from "../lib/creation-modes.mjs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import { validImageSizeRequest } from "../lib/image-size.mjs";
-import { validGenerationRatio } from "../lib/generation-session.ts";
+import * as generationRequest from "../lib/generation-request.mjs";
+import * as ids from "../lib/ids.mjs";
 import * as operationPolicy from "../lib/operation-policy.ts";
 import { buildChannel } from "../lib/channel.mjs";
 import * as serviceUpgrade from "../lib/service-upgrade.ts";
@@ -63,12 +63,12 @@ function background(local = { preferences: { token: "private-token" } }) {
   runInNewContext(compiled, {
     exports: {}, defineBackground: fn => fn(), crypto, URLSearchParams, TextEncoder, console,
     AbortController, AbortSignal, setTimeout, clearTimeout,
-    require: name => (name in ownedModules ? instantiate(ownedModules[name], { "wxt/browser": { browser }, "./bridge": { ...bridgeModule, bridge }, "./extension-channel": channelModule, "./creation-modes.mjs": creationModes }) : undefined) ?? ({
+    require: name => (name in ownedModules ? instantiate(ownedModules[name], { "wxt/browser": { browser }, "./bridge": { ...bridgeModule, bridge }, "./extension-channel": channelModule, "./creation-modes.mjs": creationModes, "./ids.mjs": ids }) : undefined) ?? ({
       "../lib/reminder-background": { startReminderService: () => ({ wake: async () => {}, projectsChanged: async () => {} }) },
       "../lib/upgrade-reminder": { startUpgradeReminder: () => ({ seen: async () => {} }) },
       "wxt/browser": { browser }, "../lib/bridge": { ...bridgeModule, bridge },
       "../lib/operation-policy": operationPolicy, "../lib/extension-channel": channelModule, "../lib/service-upgrade": serviceUpgrade,
-      "../lib/image-size.mjs": { validImageSizeRequest }, "../lib/creation-modes.mjs": creationModes, "../lib/generation-session": { validGenerationRatio },
+      "../lib/generation-request.mjs": generationRequest, "../lib/ids.mjs": ids, "../lib/creation-modes.mjs": creationModes,
       "../lib/capture": { captureImage: async () => ({ image, capture: "original" }) },
     })[name],
   });
@@ -324,7 +324,7 @@ test('user batch operations reject web content and malformed requests before bri
   const valid = { requestId: '11111111-1111-4111-8111-111111111111', projects: [{ projectId, inputRevision: 0 }], language: 'zh' };
   for (const type of ['alchemy:batch-preview', 'alchemy:batch-start', 'alchemy:batches', 'alchemy:batch-cancel'])
     assert.equal(await bg.send({ type, ...valid }, contentSender), undefined);
-  for (const fields of [{ projects: [] }, { projects: [{ projectId: '../x', inputRevision: 0 }] }, { projects: [{ projectId, inputRevision: -1 }] }, { projects: Array(25).fill(valid.projects[0]) }, { requestId: '../x' }, { language: 'xx' }, { aspectRatio: { width: 0, height: 1 } }])
+  for (const fields of [{ projects: [] }, { projects: [{ projectId: '../x', inputRevision: 0 }] }, { projects: [{ projectId, inputRevision: -1 }] }, { projects: Array(25).fill(valid.projects[0]) }])
     assert.match((await bg.send({ type: 'alchemy:batch-start', ...valid, ...fields })).error, /无效|有效/);
   assert.match((await bg.send({ type: 'alchemy:batch-cancel', id: '../x' })).error, /无效/);
   assert.equal(bg.calls.length, 0);
@@ -362,4 +362,48 @@ test('user pixel generation and save recovery reach their own endpoints without 
   for (const fields of [{ imageSize: { width: '1536', height: 1024 } }, { imageSize, aspectRatio: { width: 3, height: 2 } }])
     assert.match((await bg.send({ type: 'alchemy:generate', id, language: 'zh', ...fields })).error, /像素|比例/);
   assert.equal(bg.calls.length, 3);
+});
+
+test("user sees the local service's words when a batch or generation request is malformed, before any bridge access", async () => {
+  // Given malformed batch or generation requests, When the background checks them, Then each rule speaks as the local service does and nothing reaches it.
+  const bg = background(), id = '11111111-1111-4111-8111-111111111111';
+  const batch = { type: 'alchemy:batch-start', requestId: id, projects: [{ projectId, inputRevision: 0 }], language: 'zh' };
+  const generate = { type: 'alchemy:generate', id, language: 'zh' };
+  const ratio = { width: 3, height: 2 }, pixels = { width: 1536, height: 1024 };
+  for (const [message, error] of [
+    [{ ...batch, requestId: '../x' }, '批量请求编号无效'],
+    [{ ...batch, language: 'xx' }, '无效提示词语言'],
+    [{ ...batch, aspectRatio: { width: 0, height: 1 } }, '宽高须为 1–10000 的整数，比例须在 1:20 至 20:1 之间'],
+    [{ ...batch, aspectRatio: ratio, imageSize: pixels }, '不能同时填写比例和像素尺寸'],
+    [{ ...generate, language: 'xx' }, '无效提示词语言'],
+    [{ ...generate, imageSize: { width: '1536', height: 1024 } }, '像素尺寸须为宽高数字或自动'],
+    [{ ...generate, aspectRatio: { width: 21, height: 1 } }, '宽高须为 1–10000 的整数，比例须在 1:20 至 20:1 之间'],
+    [{ ...generate, aspectRatio: ratio, imageSize: pixels }, '不能同时填写比例和像素尺寸'],
+  ]) assert.equal((await bg.send(message)).error, error, JSON.stringify(message));
+  assert.equal(bg.calls.length, 0);
+  // Ids the local service accepts are not refused here: a non-UUID request id and a legacy-shaped batch id pass through.
+  assert.equal((await bg.send({ ...batch, requestId: 'batch_1' })).ok, true);
+  assert.equal(bg.calls.at(-1).body.requestId, 'batch_1');
+  const legacy = 'a'.repeat(36);
+  assert.equal((await bg.send({ type: 'alchemy:batch-cancel', id: legacy })).ok, true);
+  assert.equal(bg.calls.at(-1).path, `/batches/${legacy}/cancel`);
+});
+
+test("user's oversized reference or subject is refused in the local service's words before upload", async () => {
+  // Given a reference over 4 MB and a subject over 2 MB, both under the old text-length guards,
+  // When uploading or generating, Then the size rule speaks and nothing reaches the local service.
+  const MB = 1024 * 1024, id = '11111111-1111-4111-8111-111111111111';
+  const sized = bytes => 'data:image/png;base64,' + 'A'.repeat(Math.floor(bytes / 3) * 4) + ['', 'AA==', 'AAA='][bytes % 3];
+  const bg = background();
+  assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: sized(4 * MB + 1) })).error, '参考图最多 4 MB，请压缩后重试');
+  assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: sized(2 * MB + 1) })).error, '主体图最多 2 MB，请压缩后重试');
+  // A malformed image keeps the background's own words.
+  assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: 'data:image/gif;base64,AAAA' })).error, '请上传有效的参考图');
+  assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: 'data:image/gif;base64,AAAA' })).error, '请上传有效的主体图');
+  assert.equal(bg.calls.length, 0);
+  // Exactly at each limit still reaches the local service.
+  assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: sized(4 * MB) })).ok, true);
+  assert.equal(bg.calls[0].path, '/projects');
+  assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: sized(2 * MB) })).ok, true);
+  assert.equal(bg.calls.at(-1).path, `/jobs/${id}/generations`);
 });

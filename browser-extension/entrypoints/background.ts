@@ -4,21 +4,19 @@ import { browser } from "wxt/browser";
 import { createServiceConnection } from "../lib/service-connection";
 import { createDraftStore } from "../lib/session-drafts";
 import { handoffContext, validateDraft, validEditRequest, validSubjects } from "../lib/message-validation";
-import { admitInput, isCreationMode, LIMITS } from "../lib/creation-modes.mjs";
+import { admitInput, admitReference, admitSubject, imageBytes, isCreationMode, LIMITS, parseImageDataUrl } from "../lib/creation-modes.mjs";
+import { admitAutoGeneration, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.mjs";
+import { isProjectId, isRequestId, isTaskId } from "../lib/ids.mjs";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE } from "../lib/operation-policy";
 import { pagePanelFile } from "../lib/page-panel";
 import { captureImage } from "../lib/capture";
-import { validImageSizeRequest } from "../lib/image-size.mjs";
 import { splitStartLocation, startCommand, startLocationKey } from "../lib/start-command";
 import { extensionChannel } from "../lib/extension-channel";
-import { validGenerationRatio } from "../lib/generation-session";
 import { agentQuery, isAgentId } from "../lib/agents";
 import { markReopenAfterReload, reopenAfterReload } from "../lib/service-upgrade";
 import { startUpgradeReminder } from "../lib/upgrade-reminder";
 import type {
   ImageTarget,
-  AspectRatio,
-  ImageSize,
   CollectionResult,
   Job,
   Mode,
@@ -123,7 +121,7 @@ export default defineBackground(() => {
     return { projectId: project.id, created: project.created ?? true };
   };
   const reference = async (id: string, token: string) => {
-    if (typeof id !== "string" || !/^[\da-f-]{36}$/.test(id)) throw new Error("无效任务");
+    if (!isTaskId(id)) throw new Error("无效任务");
     try {
       return await bridge<Selection>(`/jobs/${id}/reference`, token);
     } catch (error) {
@@ -133,17 +131,12 @@ export default defineBackground(() => {
     }
   };
   const projectReference = (id: string, token: string) => {
-    if (typeof id !== "string" || !/^[\da-f]{64}$/.test(id)) throw new Error("无效项目");
+    if (!isProjectId(id)) throw new Error("无效项目");
     return bridge<Selection>(`/projects/${id}/reference`, token);
   };
-  const start = async (id: string, mode: Mode, referenceJobId?: string, reenact?: SubjectInput, projectId?: string, instruction?: string, inputRevision?: number, sessionIds?: string[], signal?: AbortSignal, referenceIndex?: number, generation?: { language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: ImageSize }) => {
+  const start = async (id: string, mode: Mode, referenceJobId?: string, reenact?: SubjectInput, projectId?: string, instruction?: string, inputRevision?: number, sessionIds?: string[], signal?: AbortSignal, referenceIndex?: number, generation?: GenerationRequest) => {
     if (selecting) throw new Error("正在处理图片，请稍候");
-    if (generation !== undefined) {
-      if (!generation || typeof generation !== "object" || Array.isArray(generation) || Object.keys(generation).some(key => !["language", "aspectRatio", "imageSize"].includes(key))
-        || !["zh", "en"].includes(generation.language) || !validGenerationRatio(generation.aspectRatio) || !validImageSizeRequest(generation.imageSize)
-        || (generation.aspectRatio !== undefined && generation.imageSize !== undefined)) throw new Error("无效连续生图参数");
-      generation = { language: generation.language, ...(generation.aspectRatio ? { aspectRatio: { ...generation.aspectRatio } } : {}), ...(generation.imageSize ? { imageSize: { ...generation.imageSize } } : {}) };
-    }
+    if (generation !== undefined) generation = admitAutoGeneration(generation);
     selecting = true;
     try {
       const stored = (await browser.storage.local.get([
@@ -265,8 +258,8 @@ export default defineBackground(() => {
       }
       case "alchemy:upload-reference": {
         if (selecting) throw new Error("正在处理图片，请稍候");
-        if (typeof message.image !== "string" || message.image.length > 6 * 1024 * 1024 || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(message.image))
-          throw new Error("请上传有效的参考图");
+        if (!parseImageDataUrl(message.image)) throw new Error("请上传有效的参考图");
+        admitReference(imageBytes(message.image));
         selecting = true;
         try {
           const project = await bridge<Project>("/projects", token, { image: message.image, sourceUrl: "", capture: "original" });
@@ -283,27 +276,23 @@ export default defineBackground(() => {
       case "alchemy:batch-preview":
       case "alchemy:batch-start": {
         if (!Array.isArray(message.projects) || !message.projects.length || message.projects.length > 24 ||
-          message.projects.some((item: any) => !item || typeof item.projectId !== "string" || !/^[a-f0-9]{64}$/.test(item.projectId) || !Number.isSafeInteger(item.inputRevision) || item.inputRevision < 0) ||
+          message.projects.some((item: any) => !item || !isProjectId(item.projectId) || !Number.isSafeInteger(item.inputRevision) || item.inputRevision < 0) ||
           new Set(message.projects.map((item: any) => item.projectId)).size !== message.projects.length) throw new Error("无效批量项目");
         const projects = message.projects.map(({ projectId, inputRevision }: { projectId: string; inputRevision: number }) => ({ projectId, inputRevision }));
         if (message.type === "alchemy:batch-preview") return bridge("/batches/preview", token, { projects }, signal);
-        const { requestId, language, aspectRatio, imageSize } = message;
-        if (typeof requestId !== "string" || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(requestId) || !["zh", "en"].includes(language) ||
-          !validImageSizeRequest(imageSize) || (imageSize !== undefined && aspectRatio !== undefined) ||
-          (aspectRatio !== undefined && (!aspectRatio || ![aspectRatio.width, aspectRatio.height].every(value => Number.isInteger(value) && value >= 1 && value <= 10000) || aspectRatio.width / aspectRatio.height < 1 / 20 || aspectRatio.width / aspectRatio.height > 20))) throw new Error("无效批量参数");
-        const batch = await bridge("/batches", token, { requestId, projects, language, ...(aspectRatio ? { aspectRatio: { width: aspectRatio.width, height: aspectRatio.height } } : {}), ...(imageSize ? { imageSize: { ...imageSize } } : {}) }, signal);
+        if (!isRequestId(message.requestId)) throw new Error("批量请求编号无效");
+        const batch = await bridge("/batches", token, { requestId: message.requestId, projects, ...admitGenerationRequest(message) }, signal);
         void reminders.wake();
         return batch;
       }
       case "alchemy:batch-cancel":
-        if (typeof message.id !== "string" || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(message.id) ||
-          (message.projectId !== undefined && (typeof message.projectId !== "string" || !/^[a-f0-9]{64}$/.test(message.projectId)))) throw new Error("无效批量任务");
+        if (!isTaskId(message.id) || (message.projectId !== undefined && !isProjectId(message.projectId))) throw new Error("无效批量任务");
         return bridge(`/batches/${message.id}/cancel`, token, message.projectId ? { projectId: message.projectId } : {}, signal);
       case "alchemy:sessions-index":
         return bridge("/sessions/index", token, { action: message.action }, signal);
       case "alchemy:update-project-input": {
         if (selecting) throw new Error("正在处理图片，请稍候");
-        if (typeof message.projectId !== "string" || !/^[a-f0-9]{64}$/.test(message.projectId)
+        if (!isProjectId(message.projectId)
           || !Number.isSafeInteger(message.expectedRevision) || message.expectedRevision < 0 || !isCreationMode(message.mode))
           throw new Error("无效项目输入");
         admitInput(message.mode, message, { stage: "input" });
@@ -348,7 +337,7 @@ export default defineBackground(() => {
       }
       case "alchemy:state": {
         let visibleSelection = selection;
-        if (selection && !showHiddenProjects && (selection.projectId || /^[\da-f-]{36}$/.test(selection.jobId || ""))) {
+        if (selection && !showHiddenProjects && (selection.projectId || isTaskId(selection.jobId))) {
           try {
             const projectId = selection.projectId || (await bridge<Job>(`/jobs/${selection.jobId}`, token)).projectId;
             const health = await bridge<{ hiddenProjectIds?: string[] }>("/health", token);
@@ -373,10 +362,10 @@ export default defineBackground(() => {
       }
       case "alchemy:save-project-view": {
         const view = message.view;
-        if (typeof message.projectId !== "string" || !/^[a-f0-9]{64}$/.test(message.projectId)
+        if (!isProjectId(message.projectId)
           || !view || !isCreationMode(view.mode) || !view.versions || typeof view.versions !== "object" || Array.isArray(view.versions)
           || Object.entries(view.versions).some(([mode, id]) => !isCreationMode(mode)
-            || typeof id !== "string" || (id !== "new" && !/^[\da-f-]{36}$/.test(id)))) throw new Error("无效项目选择");
+            || typeof id !== "string" || (id !== "new" && !isTaskId(id)))) throw new Error("无效项目选择");
         if (view.inputRevision !== undefined && (!Number.isSafeInteger(view.inputRevision) || view.inputRevision < 0)) throw new Error("无效输入版本");
         await browser.storage.local.set({ [`projectView:${message.projectId}`]: { mode: view.mode, versions: view.versions, inputRevision: view.inputRevision } });
         return;
@@ -392,7 +381,7 @@ export default defineBackground(() => {
       case "alchemy:gallery": {
         const { offset = 0, limit = 100, search = "", projectId, ratio = "all", sort = "newest" } = message;
         if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
-          typeof search !== "string" || search.length > 200 || (projectId !== undefined && (typeof projectId !== "string" || !/^[a-f0-9]{64}$/.test(projectId))) ||
+          typeof search !== "string" || search.length > 200 || (projectId !== undefined && !isProjectId(projectId)) ||
           !["all", "portrait", "landscape", "square"].includes(ratio) || !["newest", "oldest"].includes(sort)) throw new Error("无效画廊查询");
         try {
           return await bridge(`/gallery?${new URLSearchParams({ offset: String(offset), limit: String(limit), search, ratio, sort,
@@ -409,12 +398,12 @@ export default defineBackground(() => {
         return bridge(`/projects?${new URLSearchParams({ page: String(page), limit: String(limit), q, ...(status ? { status } : {}), ...(showHiddenProjects ? { includeHidden: "true" } : {}) })}`, token);
       }
       case "alchemy:project": {
-        if (typeof message.id !== "string" || !/^[\da-f]{64}$/.test(message.id) ||
+        if (!isProjectId(message.id) ||
           (message.revision !== undefined && (typeof message.revision !== "string" || message.revision.length > 100))) throw new Error("无效项目查询");
         return bridge(`/projects/${message.id}${message.revision ? `?revision=${encodeURIComponent(message.revision)}` : ""}`, token);
       }
       case "alchemy:project-thumbnail":
-        if (typeof message.id !== "string" || !/^[\da-f]{64}$/.test(message.id) || (message.reference !== undefined && typeof message.reference !== "boolean")) throw new Error("无效项目");
+        if (!isProjectId(message.id) || (message.reference !== undefined && typeof message.reference !== "boolean")) throw new Error("无效项目");
         return bridge(`/projects/${message.id}/thumbnail${message.reference ? "?reference=1" : ""}`, token);
       case "alchemy:image-models":
         if (typeof message.baseUrl !== "string" || message.baseUrl.length > 2048) throw new Error("无效 Magpie 地址");
@@ -448,14 +437,14 @@ export default defineBackground(() => {
       case "alchemy:project-reference":
         return projectReference(message.id, token);
       case "alchemy:set-project-hidden": {
-        if (!Array.isArray(message.ids) || !message.ids.length || message.ids.length > 1000 || message.ids.some((id: unknown) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)) || typeof message.hidden !== "boolean")
+        if (!Array.isArray(message.ids) || !message.ids.length || message.ids.length > 1000 || message.ids.some((id: unknown) => !isProjectId(id)) || typeof message.hidden !== "boolean")
           throw new Error("请选择有效项目和隐藏状态");
         const result = await bridge("/projects/visibility", token, { ids: message.ids, hidden: message.hidden });
         await reminders.projectsChanged(message.ids, message.hidden);
         return result;
       }
       case "alchemy:delete-projects": {
-        if (!Array.isArray(message.ids) || !message.ids.length || message.ids.length > 1000 || message.ids.some((id: unknown) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)))
+        if (!Array.isArray(message.ids) || !message.ids.length || message.ids.length > 1000 || message.ids.some((id: unknown) => !isProjectId(id)))
           throw new Error("请选择有效项目");
         if (selecting) throw new Error("正在处理图片，请稍后重试");
         selecting = true;
@@ -470,7 +459,7 @@ export default defineBackground(() => {
         } finally { selecting = false; }
       }
       case "alchemy:open-project": {
-        if (typeof message.id !== "string" || !/^[\da-f]{64}$/.test(message.id)) throw new Error("无效项目");
+        if (!isProjectId(message.id)) throw new Error("无效项目");
         if (selecting) throw new Error("正在处理项目，请稍后重试");
         selecting = true;
         try {
@@ -499,7 +488,7 @@ export default defineBackground(() => {
         } finally { selecting = false; }
       }
       case "alchemy:save-prompt": {
-        if (typeof message.id !== "string" || !/^[\da-f-]{36}$/.test(message.id)) throw new Error("无效任务");
+        if (!isTaskId(message.id)) throw new Error("无效任务");
         const edits: Record<string, string> = {};
         for (const key of ["promptZh", "promptEn", "negativePrompt"]) {
           if (typeof message[key] !== "string" || message[key].length > 20000 || (key !== "negativePrompt" && !message[key].trim()))
@@ -509,7 +498,7 @@ export default defineBackground(() => {
         return bridge(`/jobs/${message.id}/prompt`, token, edits);
       }
       case "alchemy:save-generation": {
-        if (![message.jobId, message.generationId].every(id => typeof id === "string" && /^[\da-f-]{36}$/.test(id))) throw new Error("无效生图记录");
+        if (![message.jobId, message.generationId].every(isTaskId)) throw new Error("无效生图记录");
         const job = await bridge(`/jobs/${message.jobId}/generations/${message.generationId}/save`, token, {});
         void reminders.wake();
         return job;
@@ -520,30 +509,25 @@ export default defineBackground(() => {
       case "alchemy:generation-thumbnail":
       case "alchemy:generation-file-action":
       case "alchemy:generation-image": {
-        if (typeof message.id !== "string" || !/^[\da-f-]{36}$/.test(message.id)) throw new Error("无效任务");
+        if (!isTaskId(message.id)) throw new Error("无效任务");
         const path = `/jobs/${message.id}/generations`;
         if (message.type === "alchemy:generate") {
-          if (!["zh", "en"].includes(message.language)) throw new Error("无效提示词语言");
-          const { aspectRatio, imageSize } = message;
-          if (!validImageSizeRequest(imageSize) || (imageSize !== undefined && aspectRatio !== undefined)) throw new Error("像素尺寸格式无效；不能同时填写比例");
-          if (aspectRatio !== undefined && (!aspectRatio || typeof aspectRatio !== "object" || Array.isArray(aspectRatio)
-            || Object.keys(aspectRatio).some(key => !["width", "height"].includes(key))
-            || ![aspectRatio.width, aspectRatio.height].every(value => Number.isInteger(value) && value >= 1 && value <= 10000)
-            || aspectRatio.width / aspectRatio.height < 1 / 20 || aspectRatio.width / aspectRatio.height > 20))
-            throw new Error("宽高须为 1–10000 的整数，比例须在 1:20 至 20:1 之间");
-          if (message.subjectImage !== undefined && (typeof message.subjectImage !== "string" || message.subjectImage.length > 3 * 1024 * 1024 || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(message.subjectImage)))
-            throw new Error("请上传有效的主体图");
+          const options = admitGenerationRequest(message);
+          if (message.subjectImage !== undefined) {
+            if (!parseImageDataUrl(message.subjectImage)) throw new Error("请上传有效的主体图");
+            admitSubject(imageBytes(message.subjectImage));
+          }
           if (message.subjects !== undefined && (!validSubjects(message.subjects) || message.subjectImage !== undefined))
             throw new Error(`请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);
           if (message.edit !== undefined && (!validEditRequest(message.edit) || message.subjectImage !== undefined || message.subjects !== undefined))
             throw new Error("无效的原图编辑参数");
           const subjects = message.subjects?.map(({ id, subjectImage, role, detail }: MultiSubject) => ({ id, subjectImage, role, detail }));
           const edit = message.edit && { changes: message.edit.changes.map(({ id, value }: { id: string; value: string }) => ({ id, value })), ...(message.edit.note !== undefined ? { note: message.edit.note } : {}) };
-          const job = await bridge(path, token, { language: message.language, subjectImage: message.subjectImage, subjects, aspectRatio, ...(imageSize ? { imageSize: { ...imageSize } } : {}), ...(edit ? { edit } : {}) });
+          const job = await bridge(path, token, { ...options, subjectImage: message.subjectImage, subjects, ...(edit ? { edit } : {}) });
           void reminders.wake();
           return job;
         }
-        if (typeof message.generationId !== "string" || !/^[\da-f-]{36}$/.test(message.generationId)) throw new Error("无效生图记录");
+        if (!isTaskId(message.generationId)) throw new Error("无效生图记录");
         if (message.type === "alchemy:generation-file-action") {
           if (!["open", "reveal"].includes(message.action)) throw new Error("无效图片操作");
           return bridge(`${path}/${message.generationId}/${message.action}`, token, {});
