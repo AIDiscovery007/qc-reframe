@@ -195,6 +195,8 @@ test('custom effort is validated, persisted, restored, and preserved after refre
   assert.equal(state.reasoningEffort, 'high');
   assert.equal(state.verification.reasoningEffort, 'high');
   assert.equal(seen[0].reasoningEffort, 'high');
+  assert.equal(seen[0].label, catalog.models[0].label);
+  assert.equal(store.selection().label, catalog.models[0].label);
   assert.equal((await store.refresh()).reasoningEffort, 'high');
   failure = new Error('Network offline');
   await store.start('model-a', 'low');
