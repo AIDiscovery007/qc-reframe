@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { createBridge } from '../bridge/server.mjs';
+import { AGENTS } from '../bridge/agent-catalog.mjs';
 
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'reframe-agent-cli-'));
@@ -17,12 +18,12 @@ async function setup(t) {
     update: async () => { calls.push(`${agent}:update`); return { agent }; },
     install: async () => { calls.push(`${agent}:install`); return { agent }; },
   });
-  const cli = manager('codex', false), piCli = manager('pi'), claudeCli = manager('claude');
   const store = () => ({ busy: false, close() {}, selection: () => ({ model: 'kept' }), list: async () => ({}), start: async () => ({}), refresh: async () => ({}) });
-  const models = store(), piModels = store(), claudeModels = store();
+  // Every catalog Agent gets a fake; only Codex is missing, so no test reaches a real CLI.
+  const agentOverrides = Object.fromEntries(AGENTS.map(({ id }) => [id, { models: store(), cli: manager(id, id !== 'codex') }]));
+  const { codex: { models, cli }, pi: { models: piModels, cli: piCli } } = agentOverrides;
   let probes = 0;
-  const app = await createBridge({ dataDir: dir,
-    agentOverrides: { codex: { models, cli }, pi: { models: piModels, cli: piCli }, claude: { models: claudeModels, cli: claudeCli } },
+  const app = await createBridge({ dataDir: dir, agentOverrides,
     compatibility: { snapshot: () => ({}), getCompatibility: async () => { probes++; return {}; } } });
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   t.after(async () => { app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); await rm(dir, { recursive: true, force: true }); });
@@ -105,23 +106,20 @@ test('user cannot start inference while Pi installation is still discovering its
 });
 
 test('user opening the workspace learns which Agent CLIs are installed without update checks or a switch', async t => {
-  // Given Codex is selected but missing, while Pi and Claude Code are installed.
+  // Given Codex is selected but missing, while every other Agent CLI is installed.
   const s = await setup(t);
-  assert.deepEqual((await s.request('/agents')).body.agents.map(agent => agent.cli), [null, null, null]);
+  assert.deepEqual((await s.request('/agents')).body.agents.map(agent => agent.cli), AGENTS.map(() => null));
   // When the extension asks for detection.
   const detected = await s.request('/agents?detect=1');
   // Then every CLI is inspected locally, only installation facts are returned, and the selection is unchanged.
   assert.equal(detected.status, 200);
   assert.equal(detected.body.selected, 'codex');
-  assert.deepEqual(detected.body.agents.map(({ id, cli }) => [id, cli]), [
-    ['codex', { installed: false, version: null, source: 'missing' }],
-    ['pi', { installed: true, version: '1.0.0', source: 'npm' }],
-    ['claude', { installed: true, version: '1.0.0', source: 'npm' }],
-  ]);
-  assert.deepEqual(s.calls.sort(), ['claude:detect', 'codex:detect', 'pi:detect']);
+  assert.deepEqual(detected.body.agents.map(({ id, cli }) => [id, cli]), AGENTS.map(({ id }) => [id,
+    id === 'codex' ? { installed: false, version: null, source: 'missing' } : { installed: true, version: '1.0.0', source: 'npm' }]));
+  assert.deepEqual(s.calls.sort(), AGENTS.map(({ id }) => `${id}:detect`).sort());
   assert.deepEqual((await s.request('/agents')).body, detected.body);
   // When the detection flag is malformed, Then the request is refused without inspecting again.
   for (const path of ['/agents?detect=0', '/agents?detect=true', '/agents?detect=1&detect=1', '/agents?force=1'])
     assert.equal((await s.request(path)).status, 400);
-  assert.equal(s.calls.length, 3);
+  assert.equal(s.calls.length, AGENTS.length);
 });

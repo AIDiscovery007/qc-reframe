@@ -93,7 +93,8 @@ export async function createModelStore({ dataDir, cwd, readCatalog = readModelCa
       if (!item) throw Object.assign(new Error("请选择当前列表中的图像输入模型。"), { status: 400 });
       if (reasoningEffort !== undefined && !effortOptions(item).some((option) => option.reasoningEffort === reasoningEffort))
         throw Object.assign(new Error("请选择当前模型支持的推理强度，刷新列表后重试。"), { status: 400 });
-      const next = { model, reasoningEffort: reasoningEffort ?? item.reasoningEffort, provider: item.provider ?? catalog.provider, accountKey: catalog.accountKey };
+      // The label lets an Agent that reports only a display name confirm which model actually ran.
+      const next = { model, label: item.label, reasoningEffort: reasoningEffort ?? item.reasoningEffort, provider: item.provider ?? catalog.provider, accountKey: catalog.accountKey };
       controller = new AbortController();
       const signal = controller.signal;
       verification = { model, reasoningEffort: next.reasoningEffort, status: "running" };

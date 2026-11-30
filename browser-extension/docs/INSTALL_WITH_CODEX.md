@@ -76,7 +76,7 @@ cd qc-reframe/browser-extension
 
 脚本会在 PATH 及 macOS 常见的 Codex/ChatGPT App 资源目录查找 CLI。无法找到时，通过 `CODEX_BIN` 指定真实可执行文件的绝对路径；不修改用户全局 PATH 或 Codex 配置。Windows 上请让 Codex 定位可直接启动的 `codex.exe`，不要将 npm 的 `.cmd` 包装文件设为 `CODEX_BIN`。首发自动化在 macOS 验证，其他系统需单独确认。
 
-如需 Pi 逆向，可在连接后通过「插件模型」顶部卡片选择 Pi 并安装；一键安装要求 Node.js 22.19+ 和 npm，仍需完成对应提供方登录及模型验证。自定义路径使用 `PI_BIN`。如需 Claude Code 逆向，先按官方说明安装并运行 `claude auth login`，再选择 Claude Code 卡片并验证模型；自定义路径使用 `CLAUDE_BIN`，macOS 上已注册的启动器须重新运行 `npm run setup`。会话读取仍使用 Codex，生图渠道独立配置；不要通过切换逆向 Agent 推断生图已就绪。
+如需 Pi 逆向，可在连接后通过「插件模型」顶部卡片选择 Pi 并安装；一键安装要求 Node.js 22.19+ 和 npm，仍需完成对应提供方登录及模型验证。自定义路径使用 `PI_BIN`。如需 Claude Code 逆向，先按官方说明安装并运行 `claude auth login`，再选择 Claude Code 卡片并验证模型；自定义路径使用 `CLAUDE_BIN`，macOS 上已注册的启动器须重新运行 `npm run setup`。如需 Cursor 逆向（仅 macOS），先按官方说明安装 Cursor CLI 并运行 `cursor-agent login`，再选择 Cursor 卡片并验证模型；自定义路径使用 `CURSOR_BIN`。会话读取仍使用 Codex，生图渠道独立配置；不要通过切换逆向 Agent 推断生图已就绪。
 
 ## 3. 初始化并启动
 

@@ -11,6 +11,7 @@ export const AGENTS = Object.freeze([
   { id: "codex", label: "Codex", bin: "CODEX_BIN", config: ["CODEX_HOME"], load: () => import("./codex-agent.mjs") },
   { id: "pi", label: "Pi", bin: "PI_BIN", config: ["PI_CODING_AGENT_DIR"], load: () => import("./pi-agent.mjs") },
   { id: "claude", label: "Claude Code", bin: "CLAUDE_BIN", config: ["CLAUDE_CONFIG_DIR"], load: () => import("./claude-agent.mjs") },
+  { id: "cursor", label: "Cursor", bin: "CURSOR_BIN", config: ["CURSOR_CONFIG_DIR"], load: () => import("./cursor-agent.mjs") },
 ].map(agent => Object.freeze({ ...agent, config: Object.freeze(agent.config) })));
 
 export const agentBinKeys = AGENTS.map(agent => agent.bin);
