@@ -65,7 +65,7 @@ try {
     //   When the workspace opens
     //   Then one notice names both versions and its action opens the connection settings, where the upgrade is offered
     await waitFor(outdatedNotice, "服务早于扩展时应提示升级本机服务");
-    assert(outdatedNotice().querySelector("span").textContent === "本机服务 0.1.17 早于扩展 0.1.18，部分功能不可用，请升级本机服务", "提示应写明两个版本");
+    assert(outdatedNotice().querySelector("span").textContent === "本机服务 0.1.17 早于扩展 0.1.18，请先升级本机服务", "提示应写明两个版本");
     outdatedNotice().querySelector("button").click();
   } else {
     assert(!outdatedNotice(), "服务不早于扩展时不提示升级本机服务");

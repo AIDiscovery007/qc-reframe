@@ -133,11 +133,12 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const { connected, connectionText, cliBusy, cliStatus, modelBusy, reverseAgent, selectedModel } = service;
   const upgrade = useUpgradeHint(workspace && connected);
   const codexMissing = reverseAgent === "codex" && !!cliStatus && !cliStatus.installed;
-  const setupIncomplete = connected && (!selectedModel || codexMissing);
+  // Nothing beyond its version is read from an older service, so its notice replaces the setup checks.
+  const outdated = connected ? serviceUpdateNotice(browser.runtime.getManifest().version, service.serviceVersion) : undefined;
+  const setupIncomplete = connected && !outdated && (!selectedModel || codexMissing);
   const detectedCli = useAgentDetection(setupIncomplete && !settings, reverseAgent);
   const notice = setupNotice(detectedCli ?? (codexMissing ? { agent: "codex", label: "Codex", alternatives: [] } : undefined));
-  // An older service explains whatever else is missing, so its notice comes first.
-  const banner = (connected ? serviceUpdateNotice(browser.runtime.getManifest().version, service.serviceVersion) : undefined) ?? (setupIncomplete ? notice : undefined);
+  const banner = outdated ?? (setupIncomplete ? notice : undefined);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [channel, setChannel] = useState(initialGenerationChannel);
   const generationSettings = useRef<ReturnType<typeof createGenerationSettings> | undefined>(undefined);
@@ -221,7 +222,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     return () => { cancelled = true; };
   }, [preferences.paired, selection?.id, !!selection?.image, selection?.projectId]);
 
-  useEffect(() => pollServiceHealth({ ...env, generation: generationSettings.current!, project: projectSnapshot,
+  useEffect(() => pollServiceHealth({ ...env, extensionVersion: browser.runtime.getManifest().version, generation: generationSettings.current!, project: projectSnapshot,
     setStatus: patch => setService(value => ({ ...value, ...patch })),
     setPaired: () => setPreferences(value => value.paired ? value : { ...value, paired: true }),
     setActivity: activity => { setServiceBusy(activity.busy); setActiveCount(activity.active); setHiddenProjectIds(activity.hiddenProjectIds); },

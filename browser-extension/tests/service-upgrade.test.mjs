@@ -57,7 +57,7 @@ test("user is reminded only of a release the service says to point out", () => {
 //   Then one notice asks to upgrade the service in the connection settings; otherwise there is none
 test("user is told once that the local service is older than the extension", () => {
   assert.deepEqual(serviceUpdateNotice("0.10.0", "0.9.1"),
-    { text: "本机服务 0.9.1 早于扩展 0.10.0，部分功能不可用，请升级本机服务", action: "升级本机服务", section: "connection" });
+    { text: "本机服务 0.9.1 早于扩展 0.10.0，请先升级本机服务", action: "升级本机服务", section: "connection" });
   for (const service of ["0.10.0", "0.10.1", null, undefined]) assert.equal(serviceUpdateNotice("0.10.0", service), undefined);
 });
 

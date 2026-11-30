@@ -50,11 +50,11 @@ export function remindedVersion(extensionVersion: string, status: UpgradeStatus 
 
 /**
  * Older local services are not supported: features the extension expects may be missing. Instead of guessing per
- * feature, the surface shows this one notice whenever the service reports an older release than the extension.
+ * feature, the surface reads nothing else from such a service and shows this one notice.
  */
 export function serviceUpdateNotice(extensionVersion: string, serviceVersion: string | null | undefined): { text: string; action: string; section: RecoverySection } | undefined {
   if (!newerVersion(extensionVersion, serviceVersion)) return;
-  return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，部分功能不可用，请升级本机服务`, action: "升级本机服务", section: "connection" };
+  return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，请先升级本机服务`, action: "升级本机服务", section: "connection" };
 }
 
 /** True for a reply that has the shape of an upgrade status, so a stray reply cannot clear or set a reminder. */

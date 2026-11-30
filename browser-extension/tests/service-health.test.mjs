@@ -11,7 +11,8 @@ function fixture({ projectId, health = [], projects = [], token = { current: 1 }
     query: async path => { assert.equal(path, '/health'); const next = health.shift(); if (next instanceof Error) throw next; return typeof next === 'function' ? next() : next; },
     request: async message => { state.requests.push(message); const next = projects.shift(); return typeof next === 'function' ? next() : next; },
     pollWhileVisible: callback => { poll = callback; return () => { poll = undefined; }; },
-    generation: { token: () => token.current, apply: (_health, seen) => seen === token.current, current: seen => seen === token.current },
+    extensionVersion: '0.9.1',
+    generation: { token: () => token.current, apply: (_health, seen) => { state.applied = true; return seen === token.current; }, current: seen => seen === token.current },
     ...refs,
     setStatus: patch => { state.status = { ...state.status, ...patch }; },
     setPaired: () => { state.paired = true; },
@@ -34,6 +35,18 @@ test('user sees the connected service version, Agent and model, with fast pollin
   assert.equal(await f.poll(), 2000);
   assert.deepEqual(f.state.activity, { busy: true, active: 1, hiddenProjectIds: ['hidden'] });
   assert.equal(await f.poll(), 2000, 'a busy CLI also keeps the fast cadence');
+});
+
+// Scenario: user runs the extension against an older local service
+//   Given a service older than the extension, whose health lacks the fields this extension reads
+//   When the surface polls
+//   Then it is shown as connected with its version, so the upgrade notice appears, and nothing else is read from it
+test('user with an older local service is shown its version for the upgrade notice, not a disconnected or broken surface', async () => {
+  const f = fixture({ projectId: 'A', health: [{ version: '0.3.3', ready: true, skill: 'alchemy', active: 0, model: 'gpt-image' }] });
+  assert.equal(await f.poll(), 10_000);
+  assert.deepEqual(f.state.status, { ...initialServiceStatus, connected: true, connectionText: '已连接 · 本机服务需升级', serviceVersion: '0.3.3' });
+  assert.equal(f.state.paired, true);
+  assert.deepEqual([f.state.applied, f.state.activity, f.state.dataRevision, f.state.requests.length], [undefined, undefined, undefined, 0]);
 });
 
 test('user without the reverse skill sees it named, not an empty library', async () => {
