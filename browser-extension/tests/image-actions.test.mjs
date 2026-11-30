@@ -37,7 +37,7 @@ test("image actions authenticate, resolve the selected saved result, and reject 
   await writeFile(join(dir, `${corrupt}-generated.png`), "not an image");
   const calls = [];
   let fail = false;
-  const app = await createBridge({ dataDir: dir, models: { close() {} }, cli: { close() {} }, imageAction: async (...args) => {
+  const app = await createBridge({ dataDir: dir, agentOverrides: { codex: { models: { close() {} }, cli: { close() {} } } }, imageAction: async (...args) => {
     if (fail) throw new Error("无法打开本机图片");
     calls.push(args);
   } });

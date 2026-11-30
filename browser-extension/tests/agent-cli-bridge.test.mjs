@@ -21,7 +21,8 @@ async function setup(t) {
   const store = () => ({ busy: false, close() {}, selection: () => ({ model: 'kept' }), list: async () => ({}), start: async () => ({}), refresh: async () => ({}) });
   const models = store(), piModels = store(), claudeModels = store();
   let probes = 0;
-  const app = await createBridge({ dataDir: dir, cli, piCli, claudeCli, models, piModels, claudeModels,
+  const app = await createBridge({ dataDir: dir,
+    agentOverrides: { codex: { models, cli }, pi: { models: piModels, cli: piCli }, claude: { models: claudeModels, cli: claudeCli } },
     compatibility: { snapshot: () => ({}), getCompatibility: async () => { probes++; return {}; } } });
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   t.after(async () => { app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); await rm(dir, { recursive: true, force: true }); });

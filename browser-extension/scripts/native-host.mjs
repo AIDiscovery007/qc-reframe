@@ -4,7 +4,7 @@ import { endianness, homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { connectionOrigins } from "../bridge/connection.mjs";
 import { channels } from "../lib/channel.mjs";
-import { runtimeKeys } from "./service-control.mjs";
+import { launcherKeys } from "./service-control.mjs";
 
 const quote = value => `'${value.replaceAll("'", "'\"'\"'")}'`;
 
@@ -85,11 +85,7 @@ export async function registerLauncher({ root, dataDir, port, env, uninstall, br
   const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   if (manifest.version !== version) throw new Error(`扩展构建与当前版本不同，请先运行 ${channel.commands.setup}。`);
   const origins = [...connectionOrigins(env.ALCHEMY_EXTENSION_ID, channel)].map(origin => `${origin}/`);
-  // The browser's PATH, Node options and ALCHEMY_* variables are not authority.
-  // Capture only installation configuration, never account credentials or tokens.
-  // USER lets Claude Code find its macOS keychain login; it is an account name, not a credential.
-  const keys = ["HOME", "USER", "PATH", "TMPDIR", "LANG", "CODEX_HOME", "CLAUDE_CONFIG_DIR", ...runtimeKeys];
-  const fixed = { ...Object.fromEntries(keys.filter(key => typeof env[key] === "string").map(key => [key, env[key]])), ALCHEMY_DATA_DIR: dataDir, ALCHEMY_PORT: String(port),
+  const fixed = { ...Object.fromEntries(launcherKeys.filter(key => typeof env[key] === "string").map(key => [key, env[key]])), ALCHEMY_DATA_DIR: dataDir, ALCHEMY_PORT: String(port),
     // Only the dev launcher names its channel; the release launcher keeps its earlier form.
     ...(channel.name === "release" ? {} : { ALCHEMY_CHANNEL: channel.name }) };
   const command = ["/usr/bin/env", "-i", ...Object.entries(fixed).map(([key, value]) => `${key}=${value}`), process.execPath, join(root, "scripts/manage.mjs"), "native-host", JSON.stringify(origins)];

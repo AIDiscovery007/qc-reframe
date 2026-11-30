@@ -4,9 +4,16 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readStoredConfig, storagePaths } from "../bridge/storage.mjs";
 import { readServiceRecord } from "../bridge/service-record.mjs";
 import { channels } from "../lib/channel.mjs";
+import { agentBinKeys, agentConfigKeys } from "../bridge/agent-catalog.mjs";
 
 /** Installation settings that setup saves and every way of starting the service passes on. */
-export const runtimeKeys = ["CODEX_BIN", "PI_BIN", "CLAUDE_BIN", "ALCHEMY_SKILL_PATH", "ALCHEMY_EXTENSION_ID"];
+export const runtimeKeys = [...agentBinKeys, "ALCHEMY_SKILL_PATH", "ALCHEMY_EXTENSION_ID"];
+/**
+ * What the browser launcher keeps of the setup environment: the installation settings, where each Agent CLI keeps its login,
+ * and what CLIs need to run. USER lets Claude Code find its macOS keychain login; it is an account name, not a credential.
+ * The browser's PATH, Node options and ALCHEMY_* variables are not authority; account credentials and tokens are never kept.
+ */
+export const launcherKeys = ["HOME", "USER", "PATH", "TMPDIR", "LANG", ...agentConfigKeys, ...runtimeKeys];
 
 /** What `probe(…, { exiting: true })` returns when a service asked to stop drops the connection instead of refusing it. */
 export const EXITING = Symbol("exiting");

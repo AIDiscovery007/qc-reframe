@@ -1,12 +1,6 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { createModelStore } from "./models.mjs";
-import { createCliManager } from "./cli.mjs";
-import { createPiCliManager } from "./pi-cli.mjs";
-import { runCodex } from "./codex-agent.mjs";
-import { runPi, readPiCatalog, verifyPiModel } from "./pi-agent.mjs";
-import { createClaudeCliManager } from "./claude-cli.mjs";
-import { runClaude, readClaudeCatalog, verifyClaudeModel } from "./claude-agent.mjs";
+import { AGENTS } from "./agent-catalog.mjs";
 
 /** Records and batches created before Agent selection existed were reversed by Codex. */
 export const LEGACY_AGENT = "codex";
@@ -15,34 +9,19 @@ export const AGENT_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const unsupported = () => Object.assign(new Error("请选择支持的 Agent。"), { status: 400 });
 
 /**
- * Built-in reverse Agent adapters. Each adapter is
+ * The reverse Agent adapters of every Agent in agent-catalog.mjs, in its order. Each adapter is
  *   { id, label, models, cli?, run, compatibility? }
  * - models: model store ({ busy, selectedModel, list, refresh, start, selection, invalidate, reset, close })
  * - cli: optional CLI manager ({ busy, peek, status, detect, check, update?, install?, close }); `detect` inspects locally only
- * - run: runner described in agent.mjs (`runAgent`)
+ * - run: runner described in agent.mjs (`runAgent`); a failure the user fixes in settings carries `recovery`
  * - compatibility: true when the Agent runs through the Codex app-server and is gated by its compatibility report.
- * A new local Agent joins by adding an adapter here; HTTP routes, admission and UI read the registry.
+ * `overrides[id]` replaces an Agent's `models` or `cli`, for tests.
  */
 export async function builtinAgents({ cwd, dataDir, configDir, compatibility, resetSessions = () => {}, overrides = {} }) {
-  const codexModels = overrides.codex?.models || await createModelStore({ dataDir: configDir, cwd });
-  const piModels = overrides.pi?.models || await createModelStore({ dataDir: configDir, cwd, filename: "pi-model-settings.json",
-    readCatalog: dir => readPiCatalog(dir, dataDir), verify: options => verifyPiModel({ ...options, dataDir }) });
-  const codexCli = overrides.codex?.cli || createCliManager({ onUpdated: async () => {
-    try {
-      await codexModels.reset();
-      const report = await compatibility.getCompatibility({ force: true });
-      if (report.error) throw new Error(report.error);
-    } finally { resetSessions(); }
-  } });
-  const piCli = overrides.pi?.cli || createPiCliManager({ dataDir, onUpdated: () => piModels.reset() });
-  const claudeModels = overrides.claude?.models || await createModelStore({ dataDir: configDir, cwd, filename: "claude-model-settings.json",
-    readCatalog: readClaudeCatalog, verify: verifyClaudeModel });
-  const claudeCli = overrides.claude?.cli || createClaudeCliManager({ onUpdated: () => claudeModels.reset() });
-  return [
-    { id: "codex", label: "Codex", models: codexModels, cli: codexCli, run: runCodex, compatibility: true },
-    { id: "pi", label: "Pi", models: piModels, cli: piCli, run: runPi },
-    { id: "claude", label: "Claude Code", models: claudeModels, cli: claudeCli, run: runClaude },
-  ];
+  return Promise.all(AGENTS.map(async ({ id, label, load }) => {
+    const { createAgent } = await load();
+    return { id, label, ...await createAgent({ cwd, dataDir, configDir, compatibility, resetSessions }, overrides[id]) };
+  }));
 }
 
 /** Selected reverse Agent plus lookup by id; the selection persists in agent-settings.json. */

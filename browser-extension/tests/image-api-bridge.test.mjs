@@ -18,8 +18,8 @@ async function setup(t, magpieInspector = async () => ({ version: "test", models
   const skillPath = join(dir, 'SKILL.md'); await writeFile(skillPath, 'name: alchemy');
   const reverse = [], generation = [], codex = [], invalidated = [];
   const store = { busy: false, selectedModel: 'text-model', selection: () => ({ model: 'text-model' }), invalidate: async (...args) => invalidated.push(args), close() {} };
-  const options = { magpieInspector, dataDir: dir, skillPath, models: store, piModels: store,
-    cli: { busy: false, status: async () => ({}), close() {} },
+  const options = { magpieInspector, dataDir: dir, skillPath,
+    agentOverrides: { codex: { models: store, cli: { busy: false, status: async () => ({}), close() {} } }, pi: { models: store } },
     compatibility: { snapshot: () => ({}), getCompatibility: async () => ({ features: { generation: { status: 'unsupported', message: 'Codex unavailable' } } }) },
     agent: args => new Promise((resolve, reject) => { reverse.push({ args, resolve, reject }); args.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }); }),
     apiGenerator: args => new Promise((resolve, reject) => { generation.push({ args, resolve, reject }); args.signal.addEventListener('abort', () => reject(new Error('API 已取消')), { once: true }); }),

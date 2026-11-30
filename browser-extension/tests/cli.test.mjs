@@ -267,7 +267,7 @@ test("CLI routes authenticate, reject command injection, serialize against tasks
   const { manager: cli, setVersion } = mockManager({ run: async () => { await new Promise(resolve => { releaseUpdate = resolve; }); setVersion("0.2.0"); } });
   let modelBusy = true;
   const models = { get busy() { return modelBusy; }, selectedModel: null, close() {} };
-  const app = await createBridge({ dataDir: dir, models, cli, compatibility, allowShutdown: true });
+  const app = await createBridge({ dataDir: dir, agentOverrides: { codex: { models, cli } }, compatibility, allowShutdown: true });
   app.server.listen(0, "127.0.0.1");
   await once(app.server, "listening");
   t.after(async () => { releaseUpdate?.(); app.server.closeAllConnections(); await new Promise(resolve => app.server.close(resolve)); });
@@ -291,7 +291,7 @@ test("health stays responsive during CLI discovery and exposes the cached indepe
   const dir = await directory(t);
   let releaseDiscovery, checks = 0;
   const cli = createCliManager({ inspect: () => new Promise(resolve => { releaseDiscovery = resolve; }), latest: async () => { checks++; return "0.2.0"; } });
-  const app = await createBridge({ dataDir: dir, cli, compatibility, models: { close() {} } });
+  const app = await createBridge({ dataDir: dir, compatibility, agentOverrides: { codex: { cli, models: { close() {} } } } });
   app.server.listen(0, "127.0.0.1");
   await once(app.server, "listening");
   t.after(async () => { app.server.closeAllConnections(); await new Promise(resolve => app.server.close(resolve)); });
@@ -329,7 +329,7 @@ test("bridge upgrade wiring awaits model reset and resets sessions after refresh
   t.mock.method(globalThis, "fetch", (url, options) => String(url).startsWith("https://registry.npmjs.org/")
     ? Promise.resolve({ ok: true, json: async () => ({ version: "0.2.0" }) }) : fetchOriginal(url, options));
   let rejectRefresh, resets = 0;
-  const app = await createBridge({ dataDir: join(dir, "data"), compatibility, models: { reset: () => new Promise((_, reject) => { rejectRefresh = reject; }), close() {} },
+  const app = await createBridge({ dataDir: join(dir, "data"), compatibility, agentOverrides: { codex: { models: { reset: () => new Promise((_, reject) => { rejectRefresh = reject; }), close() {} } } },
     sessions: { resetReader() { resets++; }, close() {} } });
   app.server.listen(0, "127.0.0.1");
   await once(app.server, "listening");

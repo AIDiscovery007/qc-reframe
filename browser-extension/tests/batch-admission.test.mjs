@@ -28,8 +28,8 @@ async function setup(t) {
   const models = { busy: false, selectedModel: "test", selection: () => ({ model: "test" }), invalidate: async () => {}, close() {} };
   const manager = () => ({ busy: false, status: async () => ({}), close() {} });
   const app = await createBridge({
-    dataDir: dir, skillPath, models, piModels: models,
-    cli: manager(), piCli: manager(), sessions: { busy: false, close() {} },
+    dataDir: dir, skillPath,
+    agentOverrides: { codex: { models, cli: manager() }, pi: { models, cli: manager() } }, sessions: { busy: false, close() {} },
     compatibility: { getCompatibility: async () => ({}), snapshot: () => ({}) },
     generationContext: async () => ({ model: "image-test", provider: "fixture", codexGeneration: true }),
     agent: async args => { reverse.push(args); return result; },
