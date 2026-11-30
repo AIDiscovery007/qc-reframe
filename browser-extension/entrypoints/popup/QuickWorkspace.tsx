@@ -1,5 +1,5 @@
 import { generationSizeDescription, inheritedGenerationSize } from "../../lib/generation-size";
-import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, orderedImageIds, referenceLabel } from "../../lib/creation-modes.mjs";
+import { isGenericStyle, LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, orderedImageIds, referenceLabel } from "../../lib/creation-modes.mjs";
 import RecoveryAction from "./RecoveryAction";
 import { taskRecovery } from "../../lib/recovery";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -94,7 +94,7 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
     {multi ? <div className="quick-handoff"><span>{mode === "session" ? "会话创作在工作台继续" : "多图编排在工作台继续"}</span><button className="primary" disabled={uploading} onClick={onWorkspace}>打开工作台<Icon name="arrow" /></button></div> : selection ? <div className="quick-compose">
       {mode === "reenact" && <div className="quick-compose-head"><SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="身材重建：仍让主体进入模板画面，画风与外观改取主体图" value={variant} disabled={locked} onChange={e => void saveInput(() => onVariant(e.target.value as ReenactVariant))}>{(Object.keys(reenactVariants) as ReenactVariant[]).map(key => <option key={key} value={key}>{reenactVariants[key]}</option>)}</SelectField></div>}
       <textarea aria-label="任务指令" rows={2} value={instruction} disabled={locked} onChange={e => onInstruction(e.target.value)} />
-      <div className="quick-submit"><span role="status">{status || (mode === "style" && !subject ? "添加主体图后可逆向并生图" : stale ? "输入已修改" : job?.status === "cancelled" ? "已取消" : "")}</span><div className="quick-submit-actions">
+      <div className="quick-submit"><span role="status">{status || (isGenericStyle(mode, !!subject) ? "添加主体图后可逆向并生图" : stale ? "输入已修改" : job?.status === "cancelled" ? "已取消" : "")}</span><div className="quick-submit-actions">
         <button className="text-button" hidden={reverseRunning && continuous} disabled={!reverseRunning && !submitting && (reverseDisabled || uploading)} aria-disabled={reverseRunning ? cancelling : reverseDisabled || uploading} onClick={reverseRunning ? cancelling ? undefined : onCancel : reverseDisabled || uploading ? undefined : onReverse}>{reverseRunning ? cancelling ? "正在取消…" : "取消" : job?.result ? "更新提示词" : "仅逆向"}</button>
         <button className="primary" hidden={reverseRunning && !continuous} disabled={!reverseRunning && !submitting && (chainDisabled || uploading)} aria-disabled={reverseRunning ? cancelling : chainDisabled || uploading} onClick={reverseRunning ? cancelling ? undefined : onCancel : chainDisabled || uploading ? undefined : onGenerate}>{reverseRunning ? cancelling ? "正在取消…" : "取消" : <>逆向并生图<Icon name="arrow" /></>}</button>
       </div></div>

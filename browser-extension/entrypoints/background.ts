@@ -3,8 +3,8 @@ import { startReminderService } from "../lib/reminder-background";
 import { browser } from "wxt/browser";
 import { createServiceConnection } from "../lib/service-connection";
 import { createDraftStore } from "../lib/session-drafts";
-import { handoffContext, need, validateDraft, validEditRequest, validSubjects } from "../lib/message-validation";
-import { admitInput, admitReference, admitSubject, imageBytes, isCreationMode, LIMITS, parseImageDataUrl } from "../lib/creation-modes.mjs";
+import { handoffContext, need, validateDraft, validEditRequest } from "../lib/message-validation";
+import { admitInput, admitReference, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.mjs";
 import { admitAutoGeneration, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.mjs";
 import { isProjectId, isRequestId, isTaskId } from "../lib/ids.mjs";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE, type OperationType } from "../lib/operation-policy";
@@ -160,10 +160,9 @@ export default defineBackground(() => {
       ])) as { preferences?: Preferences; selection?: Selection };
       if (reenact && instruction !== undefined) reenact = { ...reenact, basePrompt: instruction };
       // Recreation and sessions use only the reference, so subject inputs are dropped rather than refused.
-      if (mode === "recreate" || mode === "session") reenact = undefined;
-      // Admit what the local service will receive, in its own words; the format check keeps malformed subject images on this side.
+      if (!takesSubject(mode)) reenact = undefined;
+      // Admit what the local service will receive, in its own words, so malformed inputs stay on this side.
       admitInput(mode, { instruction, reenact, sessionIds, referenceIndex }, { stage: "reverse" });
-      if (mode === "multi-reenact" && !validSubjects(reenact?.subjects)) throw new Error(`请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);
       if (mode === "multi-reenact") reenact = { subjects: reenact!.subjects!.map(({ id, subjectImage, role, detail }) => ({ id, subjectImage, role, detail })), basePrompt: reenact!.basePrompt };
       const current = projectId ? await projectReference(projectId, stored.preferences?.token || "") : undefined;
       if (inputRevision !== undefined && current && inputRevision !== (current.inputRevision || 0))
@@ -441,8 +440,10 @@ export default defineBackground(() => {
         admitSubject(imageBytes(message.subjectImage));
         need(parseImageDataUrl(message.subjectImage), "请上传有效的主体图");
       }
-      need(message.subjects === undefined || validSubjects(message.subjects) && message.subjectImage === undefined,
-        `请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);
+      if (message.subjects !== undefined) {
+        need(message.subjectImage === undefined, `请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);
+        admitSubjects(message.subjects);
+      }
       need(message.edit === undefined || validEditRequest(message.edit) && message.subjectImage === undefined && message.subjects === undefined,
         "无效的原图编辑参数");
       const subjects = message.subjects?.map(({ id, subjectImage, role, detail }: MultiSubject) => ({ id, subjectImage, role, detail }));

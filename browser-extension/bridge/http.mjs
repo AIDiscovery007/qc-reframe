@@ -1,5 +1,5 @@
 // Request parsing and image validation shared by every HTTP route.
-import { imageFormat, parseImageDataUrl } from "../lib/creation-modes.mjs";
+import { admitImageDataUrl } from "../lib/creation-modes.mjs";
 export const MAX_IMAGE = 8 * 1024 * 1024;
 export const MAX_BODY = 24 * 1024 * 1024;
 export const bad = (message, status = 400) =>
@@ -34,9 +34,12 @@ export async function readBody(req) {
 export function decodeImage(dataUrl) {
   if (typeof dataUrl !== "string" || dataUrl.length > MAX_BODY)
     throw bad("图片过大，最多 8 MB");
-  const image = parseImageDataUrl(dataUrl);
-  if (!image) throw bad(imageFormat(dataUrl) ? "图片编码无效，请重新上传" : "仅支持 PNG、JPEG、WebP 图片");
-  const bytes = Buffer.from(image.data, "base64");
+  const image = admitImageDataUrl(dataUrl);
+  return checkImage(Buffer.from(image.data, "base64"), image.format);
+}
+
+/** Image bytes, decoded now or read from storage, are within 8 MB and start as the format they claim; returns `{ bytes, extension }`. */
+export function checkImage(bytes, format) {
   if (!bytes.length || bytes.length > MAX_IMAGE)
     throw bad("图片为空或超过 8 MB");
   const signatures = {
@@ -48,8 +51,8 @@ export function decodeImage(dataUrl) {
       bytes.toString("ascii", 0, 4) === "RIFF" &&
       bytes.toString("ascii", 8, 12) === "WEBP",
   };
-  if (!signatures[image.format]) throw bad("图片内容与格式不匹配");
-  return { bytes, extension: image.format };
+  if (!signatures[format]) throw bad("图片内容与格式不匹配");
+  return { bytes, extension: format };
 }
 
 // Subjects arrive already admitted by lib/creation-modes.mjs; this only decodes their images.

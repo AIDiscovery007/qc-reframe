@@ -19,7 +19,7 @@ function validateProjects(body, allowed) {
 // Generation policies are shared with single tasks; the scheduler owns execution and
 // releases batchGenerationSettings on terminal persistence or service shutdown.
 export function createBatchAdmission({
-  batches, projects, runtime, agents, gate, storedImage, skillPath, requireFeature,
+  batches, projects, runtime, agents, gate, images, skillPath, requireFeature,
   generation, batchGenerationSettings, pluginInstructions,
 }) {
   const inspectProject = async item => {
@@ -28,7 +28,7 @@ export function createBatchAdmission({
     if (item.inputRevision !== project.inputRevision) throw bad("项目输入已更新，请重新预检", 409);
     if (batches.hasProject(project.id) || projects.get(project.id).jobs.some(job => runtime.has(job.id) || job.status === "running" || job.generations?.some(generation => runtime.has(generation.id) || generation.status === "running"))) throw bad("项目已有任务，请等待完成", 409);
     const input = projects.input(project.id, "recreate");
-    await storedImage(project);
+    await images.load(project);
     // The saved instruction must pass the reverse rules it will start under; dispatch admits it again (bridge/job-admission.mjs).
     admitInput("recreate", { instruction: input.instruction }, { stage: "reverse" });
     return { imageAsset: project.imageAsset, instruction: input.instruction, referenceIndex: 0, sourceUrl: project.sourceUrl, capture: project.capture, inputRevision: project.inputRevision };

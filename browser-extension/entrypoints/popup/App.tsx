@@ -4,6 +4,7 @@ import { chainTargetSize } from "../../lib/generation-size";
 import GenerationSizeFields from "./GenerationSizeFields";
 import GenerationModelField from "./GenerationModelField";
 import { validAspectRatio } from "../../lib/generation-request.mjs";
+import { takesSubject } from "../../lib/creation-modes.mjs";
 import { creationContext, emptyCreationState, createInputWriter, resolveCreation, viewScope } from "../../lib/creation-context";
 import RecoveryAction, { RecoveryContext } from "./RecoveryAction";
 import { taskRecovery, type RecoveryTarget } from "../../lib/recovery";
@@ -392,7 +393,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const generationPanel = job?.result ? <GenerationPanel modelControl={generationModelControl} generationModel={generationModel} pixelSize={magpie} key={`${job.id}:${magpie}`} onTargetSelected={() => setTargetGeneration(undefined)} targetGeneration={targetGeneration?.jobId === job.id ? targetGeneration.id : undefined} job={job} lang={lang} workspace={workspace} onAspectRatioChange={size => setChainSize({ key: drawerKey, pixelSize: false, size })} onImageSizeChange={size => setChainSize({ key: drawerKey, pixelSize: true, size })}
                   drawerOpen={drawerOpen} requestError={drawer.error} requestPending={drawer.pending}
                   onRequestState={(pending, error) => dispatchDrawer({ type: pending ? "request" : "settled", key: drawerKey, error })} versionNumber={modeJobs(preferences.mode).length - modeJobs(preferences.mode).findIndex(item => item.id === job.id)} actionsTarget={generationActions} disabledReason={workspace ? promptDraft ? "编辑未保存，请保存或取消提示词修改。" : needsPrompt ? reverseHint || genericHint || "输入已修改，请更新提示词。" : "" : ""} disabled={generationBlocked || !!subjectUnavailable[subjectKey(preferences.mode)] || !!promptDraft || (workspace && needsPrompt) || (job.mode === "multi-reenact" && multiStale)}
-                  subjectImage={(job.mode === "recreate" || job.mode === "session") ? undefined : subjectImage(job.mode)}
+                  subjectImage={takesSubject(job.mode) ? subjectImage(job.mode) : undefined}
                   inputPreview={multiPreview}
                   subjects={job.mode === "multi-reenact" ? multiSubjects : undefined}
                   onUpdate={(updated, image, subjects) => {

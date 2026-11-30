@@ -1,4 +1,4 @@
-import { LIMITS } from "./creation-modes.mjs";
+import { isGenericStyle, LIMITS, takesSubject } from "./creation-modes.mjs";
 import { requestedImageSize, validImageSizeRequest } from "./image-size.mjs";
 import { validAspectRatio } from "./generation-request.mjs";
 import { editRequested, validEditProfile, type EditRequest } from "./recreate-edit.mjs";
@@ -28,10 +28,10 @@ export function generationReadiness({ job, lang, disabled, subjectImage, subject
   const running = job.generations?.find(item => item.status === "running");
   const recovery = job.generations?.find(item => item.resultSavePending);
   const multi = job.mode === "multi-reenact";
-  const inputsReady = job.mode === "recreate" || job.mode === "session" || (multi
+  const inputsReady = !takesSubject(job.mode) || (multi
     ? !!subjects && subjects.length >= LIMITS.subjects.min && subjects.length <= LIMITS.subjects.max && subjects.every(item => !!item.subjectImage)
     : !!subjectImage);
-  const generic = job.mode === "style" && !job.reenact;
+  const generic = isGenericStyle(job.mode, !!job.reenact);
   const incomplete = /\[SUBJECT\]/i.test((lang === "zh" ? job.result?.promptZh : job.result?.promptEn) || "");
   const validRatio = validAspectRatio(aspectRatio);
   const validSize = pixelSize ? aspectRatio === undefined && validImageSizeRequest(imageSize) : imageSize === undefined && validRatio;
@@ -63,7 +63,7 @@ export function createGenerationSession(jobId: string, request: Request) {
       if (!active || input.job.id !== jobId || state.busy || input.requestPending || (cancel ? !readiness.running : !readiness.canGenerate)) return false;
       if (!cancel && input.edit !== undefined && !(readiness.editable && editRequested(input.edit))) return false;
       const epoch = lifecycle;
-      const subjectImage = !cancel && input.job.mode !== "recreate" && input.job.mode !== "session" ? input.subjectImage : undefined;
+      const subjectImage = !cancel && takesSubject(input.job.mode) ? input.subjectImage : undefined;
       const subjects = !cancel && readiness.multi ? input.subjects?.map(subject => ({ ...subject })) : undefined;
       const imageSize = input.pixelSize ? requestedImageSize(input.imageSize) : undefined;
       // 空白项表示「保持不变」，不发送。

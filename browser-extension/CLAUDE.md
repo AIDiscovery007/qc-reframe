@@ -60,13 +60,13 @@ node agent-tool/ui.mjs gate --tier browser             # 全部登记场景 + �
 - 请求链：UI → `lib/client.ts` → background → bridge（Bearer + Host/Origin 校验）。`lib/operation-policy.ts` 是请求来源、transport 与超时的共同目录。
 - `lib/creation-context.ts`：草稿/当前输入/历史快照的优先级，以及唯一的持久输入 writer（`inputRevision` CAS）。响应的上下文核对与 commit 必须在同一段同步代码中完成，中间不得 `await`。
 - `lib/generation-session.ts` + `lib/use-generation.ts`：工作台与快捷端共用的生图资格、提交和取消，改一处覆盖两端。
-- 界面、后台与 bridge 共用的请求规则：创作路径 `lib/creation-modes.mjs`（含图片 data URL 与字节上限）、生图要求 `lib/generation-request.mjs`、编号 `lib/ids.mjs`；提示逐字相同，不在调用处重写。
+- 界面、后台与 bridge 共用的请求规则：创作路径 `lib/creation-modes.mjs`（输入判断的唯一来源：路径输入、主体列表、图片 data URL 与字节上限、是否接受主体、通用风格能否生图、逆向意图与生图附图复查）、生图要求 `lib/generation-request.mjs`、编号 `lib/ids.mjs`；提示逐字相同，不在调用处重写。
 - `entrypoints/popup/App.tsx` 只是组合根（状态、布局、接线）。启动/轮询/交接/提醒以及打开项目、画廊作品的导航在 `lib/surface-sync.ts`，服务健康在 `service-health.ts`，渠道设置在 `generation-settings.ts`，项目输入与可见性在 `project-inputs.ts`、`project-visibility.ts`，逆向提交与取消在 `reverse-action.ts`，交接草稿在 `workspace-handoff.ts`；新规则放进这些 module 并直接导入测试，不从 App 源码提取闭包。
 
 **bridge（`bridge/*.mjs`）**
 - `server.mjs`：鉴权、Host/Origin、mutation lock 与装配；路由在 `routes/{service,projects,jobs}.mjs`（`(request, app) → handled`），请求体/图片解码在 `http.mjs`，批次泵在 `batch-scheduler.mjs`。无 Origin 的本机客户端（如未来 CLI）凭 `.local/config/token` 的 Bearer 访问同一接口。
 - `task-runtime.mjs`（占用/取消，最终保存后才释放）+ `task-records.mjs`（冻结快照、串行原子写入；任务 feed 只发布已提交快照；重启时把中断任务标记失败）。
-- `job-admission.mjs`（手动逆向与批次条目的任务受理，`server.mjs` 的 `launchJob` 只读受理记录执行）/ `batch-admission.mjs` / `generation-preparation.mjs`：受理时冻结素材、图序、Agent/模型、渠道配置与尺寸；之后的设置变化不影响已受理任务。
+- `job-admission.mjs`（手动逆向与批次条目的任务受理，`server.mjs` 的 `launchJob` 只读受理记录执行）/ `generation-admission.mjs`（手动与自动生图的生图受理，已保存主体按资产引用附加、不重新编码，`launchGeneration` 只读受理记录执行）/ `batch-admission.mjs` / `generation-preparation.mjs`：受理时冻结素材、图序、Agent/模型、渠道配置与尺寸；之后的设置变化不影响已受理任务。
 - `service-gate.mjs`：哪些操作不能同时进行（Agent CLI 安装更新、模型验证、进行中的任务）及唯一的报错；路由与受理 module 只调 `gate.assert(operation)`，不各写占用判断。
 - `images.mjs`：按 SHA256 内容寻址的不可变图片；`image-collection.mjs` 在门禁满足（无未提交记录、无占用、迁移完成）时才回收。
 - `agent-catalog.mjs` 是唯一的 Agent 定义（ID、名称、`*_BIN`、登录目录变量、按需加载的 adapter module）；`agents.mjs` 是逆向 Agent 注册表：`builtinAgents()` 按目录调用各 module 的 `createAgent()` 得到 adapter `{ id, label, models, cli?, run, compatibility? }`，`frozen(snapshot)` 按任务快照解析（缺字段为 Codex，未登记明确失败）。`agent.mjs` 与 Agent 无关，只调用 adapter 的 `run`；Codex adapter 在 `codex-agent.mjs`（`codex-rpc.mjs` app-server JSON-RPC，默认 `ephemeral` 线程），Pi 在 `pi-agent.mjs`，Claude Code 在 `claude-agent.mjs`（`claude -p` stream-json）；Pi 与 Claude Code 的 CLI 子进程（取消、超时、输出上限、逐行事件）共用 `agent-process.mjs`，Reframe 两个工具共用 `reframe-tools.mjs`（Claude Code 作为 MCP 服务启动，Pi 扩展映射到自己的工具接口，图片上限由任务清单指定）；`inspection.mjs` 提供逆向专用的只读图像取证工具。

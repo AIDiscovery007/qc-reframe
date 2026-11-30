@@ -1,7 +1,7 @@
 // 任务受理 Job Admission：手动逆向与批次条目启动前的检查与冻结。
 // 两个入口返回同一种受理记录，受理本身不写任何东西；server.mjs 的 launchJob 只读这份记录完成保存、当前版本与执行。
 import { readFile } from "node:fs/promises";
-import { admitInput } from "../lib/creation-modes.mjs";
+import { admitGeneration, admitInput } from "../lib/creation-modes.mjs";
 import { requestedImageSize } from "../lib/image-size.mjs";
 import { admitAutoGeneration } from "../lib/generation-request.mjs";
 import { isProjectId } from "../lib/ids.mjs";
@@ -30,7 +30,7 @@ import { bad, decodeImage, decodeSubjects, sourceUrlFor } from "./http.mjs";
  */
 export function createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, gate, skillPath, batchGenerationSettings }) {
   // An automatic generation is admitted with its reverse, so it cannot fail later on settings chosen after the start.
-  const admitGeneration = async (options, frozen, signal) => {
+  const freezeGeneration = async (options, frozen, signal) => {
     const { modelSettings, sizeSnapshot } = await generation.prepare(options, { frozen, signal });
     const admitted = { options: { ...structuredClone(options), imageSize: requestedImageSize(options.imageSize) }, modelSettings, sizeSnapshot };
     await generation.check(modelSettings, signal);
@@ -55,8 +55,8 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
       let autoGeneration;
       if (body.generation !== undefined) {
         admitAutoGeneration(body.generation);
-        if (body.mode === "style" && !body.reenact) throw bad("通用风格需要先补充主体图并重新逆向，才能生成图片");
-        autoGeneration = await admitGeneration(body.generation, undefined, signal);
+        admitGeneration(body.mode, !!body.reenact);
+        autoGeneration = await freezeGeneration(body.generation, undefined, signal);
       }
       const { bytes, extension } = decodeImage(body.image);
       // A reverse without a project brings its reference in; one with a project reuses the stored reference.
@@ -77,7 +77,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
         if (body.inputRevision !== undefined && body.inputRevision !== project.inputRevision) throw bad("项目输入已在其他窗口更新，请重新打开项目", 409);
         const source = body.referenceJobId === undefined ? project : jobs.get(body.referenceJobId);
         if (!source || (body.referenceJobId !== undefined && source.projectId !== project.id)) throw bad("历史参考图不属于当前项目");
-        const sourceBytes = body.referenceJobId === undefined ? await images.read(source.imageAsset) : decodeImage(await images.stored(source)).bytes;
+        const sourceBytes = body.referenceJobId === undefined ? await images.read(source.imageAsset) : (await images.load(source)).bytes;
         if (!bytes.equals(sourceBytes)) throw bad("参考图与项目不一致，请重新选择项目");
         // The project's reference is stored already; a history version may predate content addressing, so launch stores its bytes.
         if (body.referenceJobId === undefined) reference = { asset: project.imageAsset };
@@ -92,7 +92,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
         if (promptSourceJobId !== undefined) {
           const source = jobs.get(promptSourceJobId);
           if (!source?.result || source.status !== "completed") throw bad("参考 Prompt 的来源任务不存在或尚未完成");
-          if (!bytes.equals(decodeImage(await images.stored(source)).bytes)) throw bad("参考图与 Prompt 的来源不一致，请重新选择历史记录");
+          if (!bytes.equals((await images.load(source)).bytes)) throw bad("参考图与 Prompt 的来源不一致，请重新选择历史记录");
         }
         reenact = { basePrompt: admitted.instruction, ...(promptSourceJobId ? { promptSourceJobId } : {}), ...(admitted.variant ? { variant: admitted.variant } : {}) };
       }
@@ -115,11 +115,11 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
     async fromBatchItem(batch, item, { signal } = {}) {
       const { snapshot } = item;
       const { modelSettings, sizeSnapshot } = generation.restoreBatch(batch, batchGenerationSettings.get(batch.id) || batch.generationModelSettings);
-      const { bytes } = decodeImage(await images.stored(snapshot));
+      const { bytes } = await images.load(snapshot);
       gate.assert("task");
       const options = { language: batch.language, ...(batch.aspectRatio ? { aspectRatio: batch.aspectRatio } : {}), ...(batch.imageSize ? { imageSize: batch.imageSize } : {}) };
       validateGenerationOptions(options);
-      const autoGeneration = await admitGeneration(options, { modelSettings, sizeSnapshot }, signal);
+      const autoGeneration = await freezeGeneration(options, { modelSettings, sizeSnapshot }, signal);
       const admitted = admitInput("recreate", { instruction: snapshot.instruction, referenceIndex: snapshot.referenceIndex },
         { stage: "reverse", reference: { bytes: bytes.length, entering: false } });
       const project = projects.summary(item.projectId);

@@ -547,22 +547,24 @@ test("reruns the current or historical image with the explicitly selected mode",
   assert.notEqual(storage.selection.id, "current");
   assert.match((await send({ type: "alchemy:reference", id: "../../token" })).error, /无效/);
   assert.match((await send({ type: "alchemy:start", id: "current", mode: "style" })).error, /已变化/);
-  const reenact = { subjectImage: "subject-image", basePrompt: "edited prompt", promptSourceJobId: oldJob };
+  const reenact = { subjectImage: "data:image/png;base64,iVBORw==", basePrompt: "edited prompt", promptSourceJobId: oldJob };
   const replay = await send({ type: "alchemy:start", referenceJobId: oldJob, mode: "reenact", reenact });
   assert.equal(replay.value.job.mode, "reenact");
   assert.deepEqual(submitted[2].reenact, reenact);
   assert.equal(submitted[2].image, "historical-image");
-  assert.equal(replay.value.selection.reenact.subjectImage, "subject-image");
+  assert.equal(replay.value.selection.reenact.subjectImage, reenact.subjectImage);
   assert.equal(storage.selection.reenact, undefined);
   const withoutInputs = await send({ type: "alchemy:start", id: storage.selection.id, mode: "reenact" });
   assert.match(withoutInputs.error, /主体图/);
+  // A subject that is not an image is refused here in the local service's words, before it is sent.
+  assert.equal((await send({ type: "alchemy:start", referenceJobId: oldJob, mode: "reenact", reenact: { ...reenact, subjectImage: "subject-image" } })).error, "仅支持 PNG、JPEG、WebP 图片");
   assert.equal(submitted.length, 3);
-  const transfer = { subjectImage: "style-subject", basePrompt: "Keep the subject structure; transfer only rendering." };
+  const transfer = { subjectImage: "data:image/jpeg;base64,/9j/AA==", basePrompt: "Keep the subject structure; transfer only rendering." };
   const style = await send({ type: "alchemy:start", referenceJobId: oldJob, mode: "style", reenact: transfer });
   assert.equal(style.value.job.mode, "style");
   assert.deepEqual(submitted[3].reenact, transfer);
   assert.equal(submitted[3].image, "historical-image");
-  assert.equal(style.value.selection.reenact.subjectImage, "style-subject");
+  assert.equal(style.value.selection.reenact.subjectImage, transfer.subjectImage);
   assert.match((await send({ type: "alchemy:start", id: storage.selection.id, mode: "style", reenact: { basePrompt: "missing subject" } })).error, /主体图/);
   assert.equal(submitted.length, 4);
   const generic = await send({ type: "alchemy:start", id: storage.selection.id, mode: "style", instruction: "只提取配色" });
@@ -1096,6 +1098,10 @@ test("multi-image messages preserve order and roles, enforce image bounds and ke
     assert.ok((await send({ ...generate, subjects })).error);
     assert.ok((await send({ ...start, reenact: { subjects, basePrompt: "融合" } })).error);
   }
+  // Each invalid entry is named in the local service's own words, on a generation as on a reverse.
+  const unknownRole = [subjects[0], { ...subjects[1], role: "invalid" }];
+  assert.equal((await send({ ...generate, subjects: unknownRole })).error, "主体职责无效");
+  assert.equal((await send({ ...start, reenact: { subjects: unknownRole, basePrompt: "融合" } })).error, "主体职责无效");
   assert.ok((await send({ ...generate, subjectImage: subjects[0].subjectImage })).error);
   assert.ok((await send({ ...start, reenact: { subjects, basePrompt: "x".repeat(20001) } })).error);
   assert.equal(calls.length, 3, "invalid inputs must not reach the bridge");

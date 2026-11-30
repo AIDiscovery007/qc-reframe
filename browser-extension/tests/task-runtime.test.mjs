@@ -119,3 +119,28 @@ test("post-commit continuation retains occupancy and observes failed commits bef
     assert.equal(runtime.count, failed ? 0 : 1);
   }
 });
+
+test("user cancels a task: the step running now stops, whether the reverse, its pending automatic generation or the started one", async () => {
+  const saved = [];
+  const runtime = createTaskRuntime({ save: async job => saved.push(structuredClone(job)), onProgress: () => {}, onIdle: async () => {}, onFailure: async () => {} });
+  // Given a running reverse that will generate automatically, When the user cancels, Then both the reverse and the generation stop.
+  const reversing = { ...jobFor("a"), autoGeneration: { status: "pending" } };
+  const controller = runtime.reserve(reversing.id, reversing.projectId);
+  await runtime.cancelJob(reversing);
+  assert.equal(controller.signal.aborted, true);
+  assert.deepEqual([reversing.status, reversing.autoGeneration.status], ["cancelled", "cancelled"]);
+  // Given a completed reverse still preparing its automatic generation, Then only the generation is cancelled and saved.
+  const preparing = { ...jobFor("b"), status: "completed", autoGeneration: { status: "pending" } };
+  await runtime.cancelJob(preparing);
+  assert.deepEqual([preparing.status, preparing.autoGeneration.status, saved.at(-1).autoGeneration.status], ["completed", "cancelled", "cancelled"]);
+  // Given the automatic generation has started, Then that generation stops and the completed reverse is kept.
+  const generating = { ...jobFor("c"), status: "completed", autoGeneration: { status: "started", generationId: "g" }, generations: [{ id: "g", status: "running" }] };
+  const generation = runtime.reserve("g", generating.projectId);
+  await runtime.cancelJob(generating);
+  assert.equal(generation.signal.aborted, true);
+  assert.deepEqual([generating.status, generating.generations[0].status], ["completed", "cancelled"]);
+  // Failure branch: a task with nothing running is left as it is and not saved again.
+  const count = saved.length;
+  await runtime.cancelJob({ ...jobFor("d"), status: "failed" });
+  assert.equal(saved.length, count);
+});

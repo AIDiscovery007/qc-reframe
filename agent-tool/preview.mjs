@@ -32,7 +32,8 @@ const result = {
 };
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="400"><rect width="320" height="400" fill="#e8e1c9"/><circle cx="160" cy="175" r="95" fill="#5b6f4c"/><rect x="55" y="232" width="210" height="63" fill="#bb6c51"/></svg>';
-const image = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+// Rasterized like a real upload: the extension and the local service accept only PNG, JPEG and WebP images.
+const image = `data:image/png;base64,${(await sharp(Buffer.from(svg)).png().toBuffer()).toString("base64")}`;
 const gallery = Object.fromEntries(await Promise.all(["reference", "subject", "result"].map(async role => [role, `data:image/png;base64,${(await readFile(new URL(`../browser-extension/docs/gallery/watercolor-mug/${role}.png`, import.meta.url))).toString("base64")}`])));
 const person = `data:image/png;base64,${(await readFile(new URL("../browser-extension/docs/gallery/watercolor-portrait/subject.png", import.meta.url))).toString("base64")}`;
 // Optional local image pair for visual comparison only; never load project records or write assets.
