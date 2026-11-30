@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createReframeTools, serve } from "../bridge/claude-mcp.mjs";
+import { createReframeTools, serve } from "../bridge/reframe-tools.mjs";
 
 function session(handlers) {
   const input = new PassThrough(), output = new PassThrough(), replies = [];
@@ -23,11 +27,11 @@ function session(handlers) {
   return { send, reply, replies };
 }
 
-test("user's Claude task server answers only MCP tool requests and reports tool failures as tool errors", async () => {
+test("user's Agent tool server answers only MCP tool requests and reports tool failures as tool errors", async () => {
   // Given a task server with one tool that fails.
   const tools = [{ name: "probe", inputSchema: { type: "object" } }];
   const { send, reply, replies } = session({ tools, call: async () => { throw new Error("拒绝"); } });
-  // When Claude Code sends protocol, malformed and unknown requests.
+  // When the Agent sends protocol, malformed and unknown requests.
   send({ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" } });
   send({ id: 2, method: "ping" });
   send({ method: "notifications/initialized" });
@@ -43,14 +47,14 @@ test("user's Claude task server answers only MCP tool requests and reports tool 
   assert.equal(replies.length, 5);
 });
 
-test("user's cancelled Claude tool call stops without a late reply", async () => {
+test("user's cancelled Agent tool call stops without a late reply", async () => {
   // Given a tool call that waits for cancellation.
   let aborted;
   const { send, reply, replies } = session({ tools: [], call: (_name, _args, { signal }) => new Promise((_resolve, reject) => {
     signal.addEventListener("abort", () => { aborted = true; reject(new Error("cancelled")); });
   }) });
   send({ id: 7, method: "tools/call", params: { name: "slow", arguments: {} } });
-  // When Claude Code cancels it, Then the tool sees the abort and no reply is sent for that request.
+  // When the Agent cancels it, Then the tool sees the abort and no reply is sent for that request.
   await new Promise(resolve => setTimeout(resolve, 10));
   send({ method: "notifications/cancelled", params: { requestId: 7 } });
   send({ id: 8, method: "ping" });
@@ -59,16 +63,34 @@ test("user's cancelled Claude tool call stops without a late reply", async () =>
   assert.equal(replies.some(message => message.id === 7), false);
 });
 
-test("user's Claude task server refuses references outside the task and an unreadable task manifest", async () => {
+test("user's Agent tool server refuses references outside the task and an unreadable task manifest", async () => {
   // Given a task with one reference, When other paths or argument shapes are requested, Then they are refused.
   const { call } = createReframeTools({ images: [], references: { "references/a.md": "A" } });
   for (const args of [{ path: "references/b.md" }, { path: "references/a.md", extra: 1 }, null, ["references/a.md"]])
     await assert.rejects(call("alchemy_read_reference", args), /仅允许读取本次技能的参考文档/);
   await assert.rejects(call("Bash", {}), /未知工具/);
-  // Given no readable manifest, When Claude Code starts the server, Then it exits without exposing tools.
-  const server = fileURLToPath(new URL("../bridge/claude-mcp.mjs", import.meta.url));
+  // Given no readable manifest, When an Agent starts the server, Then it exits without exposing tools.
+  const server = fileURLToPath(new URL("../bridge/reframe-tools.mjs", import.meta.url));
   const started = spawnSync(process.execPath, [server, "/nonexistent/reframe-task.json"], { input: "", encoding: "utf8" });
   assert.equal(started.status, 1);
   assert.match(started.stderr, /无法读取 Reframe 任务资料/);
   assert.equal(started.stdout, "");
+});
+
+test("user's Agent inspects images only within the limits its task manifest names", async t => {
+  // Given a 40×30 task image.
+  const dir = await mkdtemp(join(tmpdir(), "reframe-tools-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const image = join(dir, "image.png");
+  await sharp({ create: { width: 40, height: 30, channels: 3, background: "red" } }).png().toFile(image);
+  const inspect = async limits => {
+    const { call } = createReframeTools({ images: [image], references: {}, ...(limits ? { limits } : {}) });
+    const [, picture] = await call("alchemy_inspect_image", { image: 1, scale: 2 });
+    return sharp(Buffer.from(picture.data, "base64")).metadata();
+  };
+  // When an Agent limited to 20 px per edge, and one with no limits, inspect the whole image at double scale.
+  const limited = await inspect({ maxEdge: 20, maxPixels: 4_000_000 }), open = await inspect();
+  // Then the limited Agent receives at most 20 px per edge, and the other the full enlargement.
+  assert.ok(Math.max(limited.width, limited.height) <= 20, `${limited.width}x${limited.height}`);
+  assert.deepEqual([open.width, open.height], [80, 60]);
 });

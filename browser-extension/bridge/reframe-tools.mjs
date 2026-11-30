@@ -1,5 +1,10 @@
-// Stdio MCP server that `claude -p --mcp-config` launches for one reverse task. It exposes only the task's
-// read-only image inspection and skill references from the private manifest; paths never come from tool arguments.
+/**
+ * Reframe's two tools for one reverse task, the same for every CLI Agent: read-only image inspection and skill reference
+ * reading over the task's private manifest (`taskResources`), so paths never come from tool arguments. An Agent that speaks
+ * MCP launches this file as a stdio server (`node reframe-tools.mjs <manifest>`); one with its own tool API registers
+ * `tools` and forwards to `call` (pi-extension.mjs). The manifest's `limits` cap inspection output for the Agent's
+ * image size limits; without them inspection uses Codex's.
+ */
 import { readFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -7,14 +12,15 @@ import { fileURLToPath } from "node:url";
 import { createImageInspection } from "./inspection.mjs";
 import { referenceToolSpec, readReference } from "./skill-resources.mjs";
 
-// Claude accepts at most 2000 px per edge when a request carries many images and about 5 MB of base64 per image.
-export const CLAUDE_IMAGE_LIMITS = { maxEdge: 2000, maxPixels: 4_000_000, maxBytes: 3_750_000 };
+/** The path an Agent launches as its MCP server, with the task manifest as the only argument. */
+export const toolServer = fileURLToPath(import.meta.url);
 
-export function createReframeTools({ images, references }) {
-  const inspection = createImageInspection(images, CLAUDE_IMAGE_LIMITS);
+/** `tools` are MCP tool definitions ({ name, title, description, inputSchema }); `call` returns MCP content items. */
+export function createReframeTools({ images, references, limits }) {
+  const inspection = createImageInspection(images, limits);
   const tools = [
-    { name: inspection.spec.name, description: inspection.spec.description.split("\nWhen called via functions.exec")[0], inputSchema: inspection.spec.inputSchema },
-    referenceToolSpec,
+    { name: inspection.spec.name, title: "检查输入图片", description: inspection.spec.description.split("\nWhen called via functions.exec")[0], inputSchema: inspection.spec.inputSchema },
+    { ...referenceToolSpec, title: "读取技能参考" },
   ];
   async function call(name, args, { signal } = {}) {
     signal?.throwIfAborted();
@@ -55,7 +61,7 @@ export function serve({ tools, call }, input = process.stdin, output = process.s
   return lines;
 }
 
-const main = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
+const main = (() => { try { return realpathSync(process.argv[1]) === realpathSync(toolServer); } catch { return false; } })();
 if (main) {
   try {
     const manifest = JSON.parse(await readFile(process.argv[2], "utf8"));

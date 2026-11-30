@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import sharp from "sharp";
 import { runPi, readPiCatalog } from "../bridge/pi-agent.mjs";
+import { createReframeTools } from "../bridge/reframe-tools.mjs";
 
 async function fixture(t, body) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-pi-test-"));
@@ -128,7 +129,7 @@ async function extensionFixture(t, blockImages = false) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-pi-tools-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await copyFile(new URL("../bridge/pi-extension.mjs", import.meta.url), join(dir, "extension.mjs"));
-  for (const name of ["inspection.mjs", "skill-resources.mjs"]) await symlink(fileURLToPath(new URL(`../bridge/${name}`, import.meta.url)), join(dir, name));
+  for (const name of ["inspection.mjs", "skill-resources.mjs", "reframe-tools.mjs"]) await symlink(fileURLToPath(new URL(`../bridge/${name}`, import.meta.url)), join(dir, name));
   const sdk = join(dir, "node_modules", "@earendil-works", "pi-coding-agent");
   await mkdir(sdk, { recursive: true });
   await writeFile(join(sdk, "package.json"), '{"type":"module","exports":"./index.js"}');
@@ -143,7 +144,8 @@ async function extensionFixture(t, blockImages = false) {
 test("user can inspect task images while Pi references remain restricted", async t => {
   // Given one synthetic image and an explicit snapshot of allowed skill references.
   // When the registered Pi tools inspect pixels, read references or receive invalid inputs.
-  // Then the tools return actual pixels and allowed text, rejecting other paths, image numbers and cancellation.
+  // Then Pi offers the same Reframe tools as every other Agent, returning actual pixels and allowed text and rejecting
+  // other paths, image numbers and cancellation.
   const { dir, manifest } = await extensionFixture(t);
   const previous = process.env.REFRAME_PI_MANIFEST;
   process.env.REFRAME_PI_MANIFEST = manifest;
@@ -151,6 +153,9 @@ test("user can inspect task images while Pi references remain restricted", async
   const tools = new Map();
   const { default: register } = await import(pathToFileURL(join(dir, "extension.mjs")));
   await register({ registerTool: tool => tools.set(tool.name, tool) });
+  const shared = createReframeTools(JSON.parse(await readFile(manifest, "utf8"))).tools;
+  assert.deepEqual([...tools.values()].map(({ name, label, description, parameters }) => ({ name, label, description, parameters })),
+    shared.map(({ name, title, description, inputSchema }) => ({ name, label: title, description, parameters: inputSchema })));
   assert.deepEqual([...tools.keys()], ["alchemy_inspect_image", "alchemy_read_reference"]);
   const result = await tools.get("alchemy_inspect_image").execute("1", { image: 1, bbox: { x: 1, y: 0, width: 2, height: 2 }, scale: 2 });
   assert.equal(result.content[1].type, "image");

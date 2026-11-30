@@ -102,7 +102,7 @@
 | `bridge/projects.mjs`、`bridge/images.mjs`、`bridge/storage.mjs` | 任务与项目持久化、共享图片存储、迁移与回收。 |
 | `bridge/task-runtime.mjs`、`bridge/task-records.mjs` | 独立任务占用/取消/收尾，任务快照有序原子保存、提交发布及重启恢复。 |
 | `bridge/agents.mjs` | 逆向 Agent 注册表：登记 adapter、持久化选择、按任务快照解析执行者；新增本机 Agent 在 `builtinAgents()` 登记。 |
-| `bridge/agent.mjs`、`bridge/codex-agent.mjs`、`bridge/codex-rpc.mjs`、`bridge/pi-agent.mjs`、`bridge/claude-agent.mjs`、`bridge/claude-mcp.mjs` | 与 Agent 无关的逆向输入、图片顺序与结果校验；Codex（app-server JSON-RPC）、Pi（子进程）与 Claude Code（`claude -p` 加本次任务的 MCP 工具）adapter。 |
+| `bridge/agent.mjs`、`bridge/codex-agent.mjs`、`bridge/codex-rpc.mjs`、`bridge/pi-agent.mjs`、`bridge/claude-agent.mjs`、`bridge/reframe-tools.mjs` | 与 Agent 无关的逆向输入、图片顺序与结果校验；Codex（app-server JSON-RPC）、Pi（子进程）与 Claude Code（`claude -p` 加本次任务的 MCP 工具）adapter；Pi 与 Claude Code 共用的 Reframe 工具（MCP 服务或映射到 Agent 自己的工具接口）。 |
 | `bridge/plugin-instructions.mjs`、`bridge/plugin-instructions.md`、`entrypoints/popup/PluginInstructionsSettings.tsx` | 插件指令（Reframe 自己的 AGENTS.md / CLAUDE.md）：内置逆向/设计师指令、用户覆盖的原子保存与 revision 校验、受理时冻结；设置中心「插件指令」编辑。 |
 | `bridge/sessions.mjs`、`entrypoints/workspace/SessionPicker.tsx` | 本机会话列表与整会话选择、正文过滤及私有快照；通过既有后台与 bridge 鉴权链路访问。 |
 | `bridge/inspection.mjs` | 逆向专用只读图像工具；仅按当次输入编号裁切、放大和取样，内存返回图像与元信息。 |

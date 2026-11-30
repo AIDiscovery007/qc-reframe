@@ -2,15 +2,15 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { createModelStore } from "./models.mjs";
 import { createClaudeCliManager, resolveClaudeExecutable } from "./claude-cli.mjs";
 import { taskResources, taskSystemPrompt } from "./skill-resources.mjs";
-import { CLAUDE_IMAGE_LIMITS } from "./claude-mcp.mjs";
+import { toolServer } from "./reframe-tools.mjs";
 import { runAgentProcess, withPrivateFolder, finalText, cliFailure } from "./agent-process.mjs";
 
-const server = fileURLToPath(new URL("./claude-mcp.mjs", import.meta.url));
+// Claude accepts at most 2000 px per edge when a request carries many images and about 5 MB of base64 per image.
+const CLAUDE_IMAGE_LIMITS = { maxEdge: 2000, maxPixels: 4_000_000, maxBytes: 3_750_000 };
 const TOOLS = ["mcp__reframe__alchemy_inspect_image", "mcp__reframe__alchemy_read_reference"];
 // Documented `claude -p` flags: no user/project settings, hooks, CLAUDE.md, plugins' MCP servers, skills or saved sessions.
 const isolation = ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--permission-prompts", "none", "--tools", ""];
@@ -110,14 +110,14 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
   const context = await claudeContext(env, signal);
   if (modelSettings.accountKey && modelSettings.accountKey !== context.accountKey) throw changed();
   return withPrivateFolder("reframe-claude-", async dir => {
-    const { references, skillText, manifest } = await taskResources(input, dir, { probe, label: "Claude Code" });
+    const { references, skillText, manifest } = await taskResources(input, dir, { probe, label: "Claude Code", limits: CLAUDE_IMAGE_LIMITS });
     const content = await messageContent(probe ? input.filter(item => item.type === "text") : input, signal);
     const system = probe ? instructions : [taskSystemPrompt({ instructions, skillText, references, readTool: TOOLS[1] }),
       `本次工具通过 MCP 提供：alchemy_inspect_image 即 ${TOOLS[0]}，alchemy_read_reference 即 ${TOOLS[1]}。`,
       schema ? `最终结果须符合以下 JSON Schema：${JSON.stringify(schema)}` : ""].join("\n\n");
     const systemPath = join(dir, "system.txt"), mcpPath = join(dir, "mcp.json");
     await writeFile(systemPath, system, { mode: 0o600 });
-    await writeFile(mcpPath, JSON.stringify({ mcpServers: { reframe: { type: "stdio", command: process.execPath, args: [server, manifest] } } }), { mode: 0o600 });
+    await writeFile(mcpPath, JSON.stringify({ mcpServers: { reframe: { type: "stdio", command: process.execPath, args: [toolServer, manifest] } } }), { mode: 0o600 });
     const args = [...stream, ...isolation, "--system-prompt-file", systemPath, "--model", modelSettings.model,
       ...(modelSettings.reasoningEffort ? ["--effort", modelSettings.reasoningEffort] : []),
       ...(probe ? [] : ["--mcp-config", mcpPath, "--allowedTools", TOOLS.join(",")]),
