@@ -52,7 +52,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
         try {
           const values = await request<Batch[]>({ type: "alchemy:batches" });
           if (!stopped && current === revision.current) { setBatches(values); setBatchError(""); active = values.some(batch => batch.items.some(item => item.status === "queued" || item.status === "running")); }
-        } catch (e) { if (!stopped && current === revision.current) setBatchError((e as Error).message === "Not found" ? "请重启本机服务以查看批量任务。" : (e as Error).message); }
+        } catch (e) { if (!stopped && current === revision.current) setBatchError((e as Error).message); }
       }
       try {
         const values = await query<Job[]>("/jobs");

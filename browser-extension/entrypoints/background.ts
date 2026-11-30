@@ -88,17 +88,12 @@ export default defineBackground(() => {
     changing = true;
     try { return await change(); } finally { changing = false; }
   };
-  // A local service older than a route answers "Not found"; tell the user what to do instead.
-  const olderService = (hint: string) => (error: unknown): never => {
-    throw (error as Error)?.message === "Not found" ? new Error(hint) : error;
-  };
   const waking = async <T>(task: Promise<T>) => { const value = await task; void reminders.wake(); return value; };
   // Most operations check their input, then make one call to the local service.
-  const forward = (call: (message: any) => BridgeCall | Promise<BridgeCall>, hint?: string) =>
+  const forward = (call: (message: any) => BridgeCall | Promise<BridgeCall>) =>
     async (message: any, { signal }: OperationContext) => {
       const [path, body] = await call(message);
-      const response = bridge(path, await token(), body, signal);
-      return hint ? response.catch(olderService(hint)) : response;
+      return bridge(path, await token(), body, signal);
     };
   const select = async (target: ImageTarget, tab: { id: number; windowId: number; url?: string }) => {
     let selection: Selection = {
@@ -149,7 +144,7 @@ export default defineBackground(() => {
   const senderTab = (tab: Tab | undefined) => ({ id: tab!.id!, windowId: tab!.windowId!, url: tab!.url });
   const reference = async (id: unknown, token: string) => {
     need(isTaskId(id), "无效任务");
-    return bridge<Selection>(`/jobs/${id}/reference`, token).catch(olderService("请重启本机服务 npm run bridge，以支持历史图片重新逆向。"));
+    return bridge<Selection>(`/jobs/${id}/reference`, token);
   };
   const projectReference = async (id: unknown, token: string) => {
     need(isProjectId(id), "无效项目");
@@ -199,7 +194,7 @@ export default defineBackground(() => {
   const drafts = createDraftStore();
   // Every upgrade status the user sees also updates the icon, so it never points out a release already handled.
   const upgradeRequest = async <T>(request: Promise<T>) => {
-    const status = await request.catch(olderService("当前本机服务不支持插件内升级（0.8.0 起支持），请按 README 手动更新。"));
+    const status = await request;
     void upgrades.seen(status).catch(console.error);
     return status;
   };
@@ -341,7 +336,7 @@ export default defineBackground(() => {
         && ["all", "portrait", "landscape", "square"].includes(ratio) && ["newest", "oldest"].includes(sort), "无效画廊查询");
       return [`/gallery?${new URLSearchParams({ offset: String(offset), limit: String(limit), search, ratio, sort,
         ...(projectId ? { projectId } : {}), ...await hiddenQuery() })}`];
-    }, "本机服务尚未启用作品画廊，请重启本机服务后重试。已有作品仍保存在本机。"),
+    }),
     "alchemy:set-project-hidden": async ({ ids, hidden }) => {
       need(Array.isArray(ids) && ids.length && ids.length <= 1000 && ids.every(isProjectId) && typeof hidden === "boolean", "请选择有效项目和隐藏状态");
       const result = await bridge("/projects/visibility", await token(), { ids, hidden });
@@ -477,8 +472,7 @@ export default defineBackground(() => {
     }),
     "alchemy:sessions-list": forward(({ searchTerm, cursor, archived, scope }) => ["/sessions/list", { searchTerm, cursor, archived, scope }]),
     "alchemy:sessions-index": forward(({ action }) => ["/sessions/index", { action }]),
-    "alchemy:service-restart": forward(() => ["/restart", {}],
-      `当前服务尚不支持插件内重启。请在插件目录运行 ${extensionChannel.commands.stop}，再运行 ${extensionChannel.commands.start}。`),
+    "alchemy:service-restart": forward(() => ["/restart", {}]),
     "alchemy:upgrade-status": async ({ check }) => {
       need(check === undefined || check === "auto" || check === "manual", "无效的检查方式");
       return upgradeRequest(bridge(`/upgrade${check ? `?check=${check}` : ""}`, await token()));

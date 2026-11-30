@@ -2,14 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { newerVersion } from "../lib/release-version.mjs";
 import {
-  upgradeHint, remindedVersion, waitForUpgrade, upgradeOutcomeMessage, markReopenAfterReload, reopenAfterReload, REOPEN_KEY,
+  upgradeHint, remindedVersion, serviceUpdateNotice, manualUpgradeText, MANUAL_UPGRADE_GUIDE, waitForUpgrade, upgradeOutcomeMessage, markReopenAfterReload, reopenAfterReload, REOPEN_KEY,
 } from "../lib/service-upgrade.ts";
 
 const status = (overrides = {}) => ({
   current: "0.8.0", install: "package", autoCheck: true, latest: null, checkedAt: null, checkError: null,
-  available: false, canUpgrade: false, reason: null, upgrading: false, lastResult: null, ...overrides,
+  available: false, canUpgrade: false, reason: null, upgrading: false, lastResult: null, skippedVersion: null, remind: true, ...overrides,
 });
-const release = version => ({ version, title: `v${version}`, url: `https://github.com/AIDiscovery007/qc-reframe/releases/tag/v${version}`, publishedAt: null });
+const release = version => ({ version, title: `v${version}`, url: `https://github.com/AIDiscovery007/qc-reframe/releases/tag/v${version}`, publishedAt: null, notes: [] });
 const ticket = { version: "0.9.0", startedAt: "2026-11-27T10:00:00.000Z" };
 const result = (outcome, stage = null, overrides = {}) => ({ version: "0.9.0", from: "0.8.0", outcome, stage, at: "2026-11-27T10:03:00.000Z", ...overrides });
 const scripted = replies => {
@@ -32,10 +32,8 @@ test("user is offered an upgrade only for a newer release, and a reload once the
   assert.equal(upgradeHint("0.8.0", status({ current: "0.9.0" })), "reload");
   assert.equal(upgradeHint("0.8.0", status({ current: "0.9.0", latest: release("1.0.0"), available: true })), "reload");
   assert.equal(upgradeHint("0.9.0", status()), undefined, "an extension newer than its service is not an upgrade");
-  // And a release the user skipped, or any release while automatic checks are off, is not pointed out; a service from
-  // before reminders existed sends no `remind` and keeps offering what is available.
+  // And a release the user skipped, or any release while automatic checks are off, is not pointed out.
   assert.equal(upgradeHint("0.8.0", status({ latest: release("0.9.0"), available: true, remind: false, skippedVersion: "0.9.0" })), undefined);
-  assert.equal(upgradeHint("0.8.0", status({ latest: release("0.9.0"), available: true, remind: true })), "available");
   assert.equal(newerVersion("0.10.0", "0.9.9"), true);
   assert.equal(newerVersion("1.0.0", "1.0.0"), false);
   for (const invalid of ["v1.0.0", "1.0", "01.0.0", "", undefined]) assert.equal(newerVersion(invalid, "0.0.1"), false);
@@ -49,11 +47,32 @@ test("user is reminded only of a release the service says to point out", () => {
   assert.equal(remindedVersion("0.8.0", undefined), null);
   assert.equal(remindedVersion("0.8.0", status({ latest: release("0.9.0"), available: true, remind: true })), "0.9.0");
   assert.equal(remindedVersion("0.8.0", status({ latest: release("0.9.0"), available: true, remind: false })), null);
-  // An older service sends no `remind` and cannot report the user's opt-out, so it never earns a background reminder.
-  assert.equal(remindedVersion("0.8.0", status({ latest: release("0.9.0"), available: true, autoCheck: false })), null);
-  assert.equal(remindedVersion("0.8.0", status({ latest: release("0.9.0"), available: true })), null);
   assert.equal(remindedVersion("0.8.0", status({ latest: release("0.8.0") })), null);
   assert.equal(remindedVersion("0.8.0", status({ current: "0.9.0", latest: release("1.0.0"), available: true, remind: true })), null);
+});
+
+// Scenario: user runs a newer extension against an older local service
+//   Given the version the service reports in its health
+//   When it is older than the extension
+//   Then one notice asks to upgrade the service in the connection settings; otherwise there is none
+test("user is told once that the local service is older than the extension", () => {
+  assert.deepEqual(serviceUpdateNotice("0.10.0", "0.9.1"),
+    { text: "本机服务 0.9.1 早于扩展 0.10.0，请先升级本机服务", action: "升级本机服务", section: "connection" });
+  for (const service of ["0.10.0", "0.10.1", null, undefined]) assert.equal(serviceUpdateNotice("0.10.0", service), undefined);
+});
+
+// Scenario: user runs the extension against a service from before in-extension upgrades
+//   Given a service older than 0.8.0, which cannot upgrade itself
+//   When the surface tells the user what to do
+//   Then the notice and the connection settings say to update it by hand and point to the upgrade guide; 0.8.0 and later upgrade in place
+test("user with a service from before in-extension upgrades is told to update it by hand", () => {
+  assert.deepEqual(serviceUpdateNotice("0.9.1", "0.7.2"),
+    { text: "本机服务 0.7.2 早于扩展 0.9.1，且不支持插件内升级，请手动更新本机服务", action: "查看更新方法", section: "connection" });
+  assert.equal(manualUpgradeText("0.7.2"),
+    "本机服务 0.7.2 不支持插件内升级（0.8.0 起支持）。完成任务后重新运行一键安装命令，源码安装则更新完整仓库并运行 npm run setup 与 npm start，再重新加载扩展。");
+  assert.equal(MANUAL_UPGRADE_GUIDE, "https://github.com/AIDiscovery007/qc-reframe/blob/main/browser-extension/docs/INSTALL_WITH_CODEX.md#日常启动升级和排错");
+  for (const service of ["0.8.0", "0.9.0", null, undefined]) assert.equal(manualUpgradeText(service), undefined);
+  assert.equal(serviceUpdateNotice("0.9.1", "0.8.0").action, "升级本机服务");
 });
 
 // Scenario: user waits while the upgrade runs

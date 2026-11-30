@@ -23,6 +23,8 @@ import useProjectLibrary from "./useProjectLibrary";
 import { useMotion } from "../../lib/use-motion";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { useUpgradeHint } from "../../lib/use-upgrade-hint";
+import { serviceUpdateNotice } from "../../lib/service-upgrade";
+import { browser } from "wxt/browser";
 import { useAgentDetection } from "../../lib/use-agent-detection";
 import { setupNotice } from "../../lib/agents";
 import { createPortal } from "react-dom";
@@ -131,9 +133,12 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const { connected, connectionText, cliBusy, cliStatus, modelBusy, reverseAgent, selectedModel } = service;
   const upgrade = useUpgradeHint(workspace && connected);
   const codexMissing = reverseAgent === "codex" && !!cliStatus && !cliStatus.installed;
-  const setupIncomplete = connected && (!selectedModel || codexMissing);
+  // Nothing beyond its version is read from an older service, so its notice replaces the setup checks.
+  const outdated = connected ? serviceUpdateNotice(browser.runtime.getManifest().version, service.serviceVersion) : undefined;
+  const setupIncomplete = connected && !outdated && (!selectedModel || codexMissing);
   const detectedCli = useAgentDetection(setupIncomplete && !settings, reverseAgent);
   const notice = setupNotice(detectedCli ?? (codexMissing ? { agent: "codex", label: "Codex", alternatives: [] } : undefined));
+  const banner = outdated ?? (setupIncomplete ? notice : undefined);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [channel, setChannel] = useState(initialGenerationChannel);
   const generationSettings = useRef<ReturnType<typeof createGenerationSettings> | undefined>(undefined);
@@ -217,7 +222,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     return () => { cancelled = true; };
   }, [preferences.paired, selection?.id, !!selection?.image, selection?.projectId]);
 
-  useEffect(() => pollServiceHealth({ ...env, generation: generationSettings.current!, project: projectSnapshot,
+  useEffect(() => pollServiceHealth({ ...env, extensionVersion: browser.runtime.getManifest().version, generation: generationSettings.current!, project: projectSnapshot,
     setStatus: patch => setService(value => ({ ...value, ...patch })),
     setPaired: () => setPreferences(value => value.paired ? value : { ...value, paired: true }),
     setActivity: activity => { setServiceBusy(activity.busy); setActiveCount(activity.active); setHiddenProjectIds(activity.hiddenProjectIds); },
@@ -474,9 +479,9 @@ export default function App({ embedded = false, workspace = false }: { embedded?
         <div className="error" role="alert">{connectionText} <RecoveryAction error={connectionText} /></div>
       )}
       {!settings && !embedded && !connected && connectionText !== initialServiceStatus.connectionText && <StartCommand />}
-      {setupIncomplete && !settings && <div className="model-notice">
-        <span>{notice.text}</span>
-        <button className="text-button" onClick={() => openRecovery(notice.section)}>{notice.action}</button>
+      {banner && !settings && <div className="model-notice">
+        <span>{banner.text}</span>
+        <button className="text-button" onClick={() => openRecovery(banner.section)}>{banner.action}</button>
       </div>}
 
       {(visibilityNotice || (!tasksOpen && visibilityError)) && <ProjectVisibilityToast notice={visibilityNotice} error={tasksOpen ? "" : visibilityError} busy={busy} containerRef={visibilityFeedback}
@@ -484,7 +489,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
         onUndo={() => { if (visibilityNotice) void setProjectsHidden(visibilityNotice.ids, !visibilityNotice.hidden, true).catch(error => setVisibilityError(error.message)); }} />}
       {workspace && sessionPicker === drawerKey && preferences.mode === "session" && <SessionPicker value={selectedSessions()} onClose={() => setSessionPicker(undefined)} onConfirm={inputs.chooseSessions} />}
       {workspace && newProjectOpen && <NewProject busy={busy} error={error} onClose={() => setNewProjectOpen(false)} onUpload={() => referenceInput.current?.click()} />}
-      {workspace && settings && <SettingsCenter section={settingsSection} onSectionChange={setSettingsSection} connected={connected} serviceBusy={serviceBusy} onClose={() => setSettings(false)} onConnected={() => setPreferences(value => ({ ...value, paired: true }))} onUpgradeStatus={upgrade.update} onSaveImageSettings={saveImageSettings} imageSettingsRevision={imageSettingsRevision} />}
+      {workspace && settings && <SettingsCenter section={settingsSection} onSectionChange={setSettingsSection} connected={connected} serviceVersion={service.serviceVersion} serviceBusy={serviceBusy} onClose={() => setSettings(false)} onConnected={() => setPreferences(value => ({ ...value, paired: true }))} onUpgradeStatus={upgrade.update} onSaveImageSettings={saveImageSettings} imageSettingsRevision={imageSettingsRevision} />}
       {tasksOpen && <TaskCenter workspace={workspace} visibilityError={visibilityError} unread={reminders.unread} onNoticeOpen={openNotice} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds} busy={busy} onToggleHidden={() => void toggleHiddenProjects()} onClose={() => setTasksOpen(false)} onUpdate={updateJob} onOpen={async (_projectId, _mode, jobId, generationId) => {
         await sync.current?.openTask(jobId, generationId);
       }} />}

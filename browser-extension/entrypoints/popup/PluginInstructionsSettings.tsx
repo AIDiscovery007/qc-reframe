@@ -23,7 +23,7 @@ export default function PluginInstructionsSettings() {
     if (busy.current) return;
     busy.current = true; setPending(kind); setError(""); setNotice("");
     try { await action(); }
-    catch (e) { if (alive.current) setError((e as Error).message === "Not found" ? "请更新并重启本机服务，以启用插件指令。" : (e as Error).message); }
+    catch (e) { if (alive.current) setError((e as Error).message); }
     finally { busy.current = false; if (alive.current) setPending(""); }
   };
   useEffect(() => {

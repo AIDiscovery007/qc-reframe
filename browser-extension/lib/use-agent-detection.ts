@@ -7,7 +7,7 @@ const MINUTE = 60_000;
 
 /**
  * While setup is incomplete, asks the service to detect every Agent CLI on this machine (local inspection, no update
- * checks) so the notice can name installed alternatives. The user switches; failures and older services give no hint.
+ * checks) so the notice can name installed alternatives. The user switches; failures give no hint.
  */
 export function useAgentDetection(enabled: boolean, agent: AgentId) {
   const [missing, setMissing] = useState<MissingAgentCli>();

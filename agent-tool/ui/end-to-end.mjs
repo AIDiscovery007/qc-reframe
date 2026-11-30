@@ -23,9 +23,8 @@ export async function checkGenerationReadiness(page, scenario) {
     };
   });
   const cases = [
-    ['provider missing', { generationModel: null }, false, true],
+    ['provider missing', { generationReady: false, generationModel: null }, false, true],
     ['provider ready', { generationModel: 'preview-image' }, false, false],
-    ['legacy health without generationModel', {}, false, false],
     ['model verification busy', { generationModel: 'preview-image', modelBusy: true }, true, true],
     ['CLI update busy', { generationModel: 'preview-image', cliBusy: true }, true, true],
     ['service disconnected', { generationModel: 'preview-image', serviceReady: false }, true, true],
@@ -67,7 +66,7 @@ export async function checkGenerationReadiness(page, scenario) {
 // Real Enter/Tab input; synthetic preview messages observe requests without replacing UI actions.
 export async function checkEndToEndKeyboard(page, scenario) {
   const checks = [], which = scenario.flowKeyboardCase, popup = scenario.surface === 'popup';
-  const legacy = which === 'legacy', failure = which.includes('failure'), moving = which.startsWith('tab'), switching = which.startsWith('project');
+  const failure = which.includes('failure'), moving = which.startsWith('tab'), switching = which.startsWith('project');
   const record = (target, expected, actual) => checks.push({ ruleId: 'UI-BEHAVIOR', target,
     status: JSON.stringify(actual) === JSON.stringify(expected) ? 'passed' : 'failed', expected, actual });
   const controls = popup ? '.quick-submit-actions' : '.canvas-primary-actions';
@@ -137,22 +136,14 @@ export async function checkEndToEndKeyboard(page, scenario) {
     await page.keyboard.press('Shift+Tab');
     record('native Shift+Tab reaches independent reverse after failure', true, await reverse.evaluate(node => node === document.activeElement));
   } else {
-    if (legacy) {
-      await page.getByText('本机服务尚未支持连续生图，本次已提交仅逆向', { exact: false }).first().waitFor();
-      record('legacy acceptance keeps reverse-only semantics with no automatic generation',
-        { status: 'running', automatic: false, generations: 0 }, await page.evaluate(async () => {
-          const { value } = await chrome.runtime.sendMessage({ type: 'alchemy:query', path: '/jobs/' + window.endToEndKeyboard.jobId });
-          return { status: value.status, automatic: !!value.autoGeneration, generations: value.generations?.length || 0 };
-        }));
-    }
     const cancel = page.getByRole('button', { name: popup ? '取消' : '取消流程', exact: true });
     await cancel.waitFor();
     record('the running cancel action retains keyboard focus', true, await cancel.evaluate(node => node === document.activeElement));
     await page.keyboard.press('Enter');
-    await page.waitForFunction(async legacy => {
+    await page.waitForFunction(async () => {
       const { value } = await chrome.runtime.sendMessage({ type: 'alchemy:query', path: '/jobs/' + window.endToEndKeyboard.jobId });
-      return legacy ? value?.status === 'cancelled' && !value.autoGeneration && !value.generations?.length : value?.autoGeneration?.status === 'cancelled';
-    }, legacy);
+      return value?.autoGeneration?.status === 'cancelled';
+    });
     await chain.waitFor();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     record('keyboard cancellation returns to the original action without BODY focus', true, await chain.evaluate(node => node === document.activeElement && !node.disabled));

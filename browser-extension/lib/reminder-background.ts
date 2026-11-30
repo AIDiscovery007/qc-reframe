@@ -133,7 +133,7 @@ export function startReminderService(bridge: typeof Bridge) {
       } while ((again || active) && !pending);
     } catch (error) {
       clearTimeout(flushTimer);
-      await browser.storage.local.set({ reminderConnectionError: (error as Error).message === 'Not found' ? '请更新并重启本机服务，以启用后台完成提醒。' : '本机服务连接中断，恢复后将同步任务结果。' });
+      await browser.storage.local.set({ reminderConnectionError: '本机服务连接中断，恢复后将同步任务结果。' });
     } finally { watching = false; if (again) void wake(); }
   };
   browser.runtime.onMessage.addListener((message, sender, reply) => {

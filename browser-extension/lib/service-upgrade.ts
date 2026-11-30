@@ -2,19 +2,20 @@
 // whether an upgrade may start; this module only reads its answers. Its one runtime import is the release version rules
 // it shares with the service, so tests still load it directly.
 import { newerVersion } from "./release-version.mjs";
+import type { RecoverySection } from "./codex-status";
 
 export type UpgradeStage = "download" | "verify" | "stop" | "replace" | "setup" | "start";
 export type UpgradeOutcome = "upgraded" | "rolled_back" | "failed";
-/** `notes` are the release page's section titles as plain text; older services send none. */
-export type UpgradeRelease = { version: string; title: string; url: string; publishedAt: string | null; notes?: string[] };
+/** `notes` are the release page's section titles as plain text. */
+export type UpgradeRelease = { version: string; title: string; url: string; publishedAt: string | null; notes: string[] };
 /** The installer's own record of its last run, written in the data folder before it exits. */
 export type UpgradeResult = { version: string; from: string | null; outcome: UpgradeOutcome; stage: UpgradeStage | null; at: string };
 export type UpgradeStatus = {
   current: string; install: "package" | "source"; autoCheck: boolean;
   latest: UpgradeRelease | null; checkedAt: string | null; checkError: string | null;
   available: boolean; canUpgrade: boolean; reason: string | null; upgrading: boolean; lastResult: UpgradeResult | null;
-  /** Not sent by older services: the release the user chose not to be reminded of, and whether the latest one is to be pointed out. */
-  skippedVersion?: string | null; remind?: boolean;
+  /** The release the user chose not to be reminded of, and whether the latest one is to be pointed out. */
+  skippedVersion: string | null; remind: boolean;
 };
 export type UpgradeTicket = { version: string; startedAt: string };
 export type UpgradeWait = { outcome: UpgradeOutcome; status: UpgradeStatus; result: UpgradeResult | null };
@@ -30,6 +31,10 @@ const STAGES: Record<UpgradeStage, string> = { download: "下载", verify: "校�
 const CHANGED: ReadonlySet<UpgradeStage> = new Set(["replace", "setup", "start"]);
 export const REOPEN_KEY = "upgradeReopenAt";
 const REOPEN_WINDOW = 120_000;
+// The first release whose service can upgrade itself from the extension.
+const IN_EXTENSION_UPGRADE = "0.8.0";
+/** How to update a service that cannot upgrade itself from the extension. */
+export const MANUAL_UPGRADE_GUIDE = "https://github.com/AIDiscovery007/qc-reframe/blob/main/browser-extension/docs/INSTALL_WITH_CODEX.md#日常启动升级和排错";
 
 
 /**
@@ -39,14 +44,30 @@ const REOPEN_WINDOW = 120_000;
 export function upgradeHint(extensionVersion: string, status: UpgradeStatus | undefined): "reload" | "available" | undefined {
   if (!status) return;
   if (newerVersion(status.current, extensionVersion)) return "reload";
-  if (status.available && status.remind !== false) return "available";
+  if (status.available && status.remind) return "available";
 }
 
 /** The release the icon and the system notification should point out, if any. */
 export function remindedVersion(extensionVersion: string, status: UpgradeStatus | undefined) {
-  // Unlike the sidebar hint, a background reminder needs the service's explicit `remind`: an older service sends none
-  // and cannot report that the user turned reminders off.
-  return status?.remind === true && upgradeHint(extensionVersion, status) === "available" ? status.latest?.version ?? null : null;
+  return upgradeHint(extensionVersion, status) === "available" ? status!.latest?.version ?? null : null;
+}
+
+/**
+ * Older local services are not supported: features the extension expects may be missing. Instead of guessing per
+ * feature, the surface reads nothing else from such a service and shows this one notice. A service that cannot upgrade
+ * itself is to be updated by hand, which the connection settings explain.
+ */
+export function serviceUpdateNotice(extensionVersion: string, serviceVersion: string | null | undefined): { text: string; action: string; section: RecoverySection } | undefined {
+  if (!newerVersion(extensionVersion, serviceVersion)) return;
+  if (manualUpgradeText(serviceVersion))
+    return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，且不支持插件内升级，请手动更新本机服务`, action: "查看更新方法", section: "connection" };
+  return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，请先升级本机服务`, action: "升级本机服务", section: "connection" };
+}
+
+/** For a service from before in-extension upgrades, how to update it by hand; such a service has no upgrade route to read. */
+export function manualUpgradeText(serviceVersion: string | null | undefined) {
+  if (!newerVersion(IN_EXTENSION_UPGRADE, serviceVersion)) return;
+  return `本机服务 ${serviceVersion} 不支持插件内升级（0.8.0 起支持）。完成任务后重新运行一键安装命令，源码安装则更新完整仓库并运行 npm run setup 与 npm start，再重新加载扩展。`;
 }
 
 /** True for a reply that has the shape of an upgrade status, so a stray reply cannot clear or set a reminder. */

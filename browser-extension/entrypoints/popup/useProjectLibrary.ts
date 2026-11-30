@@ -3,12 +3,8 @@ import { request } from "../../lib/client";
 import type { ProjectPage } from "../../lib/types";
 
 const empty: ProjectPage = { items: [], total: 0, page: 1, pageSize: 24, revision: "" };
-async function readPage(page: number, limit: number, q = "", status?: "unstarted") {
-  const value = await request<ProjectPage>({ type: "alchemy:projects", page, limit, q, status });
-  if (!value || !Array.isArray(value.items) || typeof value.revision !== "string")
-    throw new Error("请重启本机服务，以启用项目分页与缩略图。");
-  return value;
-}
+const readPage = (page: number, limit: number, q = "", status?: "unstarted") =>
+  request<ProjectPage>({ type: "alchemy:projects", page, limit, q, status });
 
 export default function useProjectLibrary(paired: boolean, open: boolean, workspace: boolean, revision: string, showHidden: boolean) {
   const [page, setPage] = useState(1);

@@ -45,11 +45,11 @@ node agent-tool/ui.mjs gate --tier browser --no-build   # 全部登记场景＋�
 
 ## 界面预览
 
-逆向 Agent 设置：`node agent-tool/ui.mjs verify --scenarios agent-settings-wide agent-settings-narrow agent-settings-legacy`。覆盖 Codex/Pi 卡片、独立模型目录、保存失败、重开与旧服务兼容，使用合成消息，不调用真实 CLI 或模型。
+逆向 Agent 设置：`node agent-tool/ui.mjs verify --scenarios agent-settings-wide agent-settings-narrow`。覆盖 Codex/Pi 卡片、独立模型目录、保存失败与重开，使用合成消息，不调用真实 CLI 或模型。
 
-生图 API 设置：`node agent-tool/ui.mjs verify --scenarios image-settings-wide image-settings-narrow image-settings-legacy`。复用生产设置组件，覆盖两种直连 API 与 Magpie、进入/重开自动加载、空目录/失败邻近提示、失效模型保留并禁止保存、地址/渠道/卸载迟到目录、保存失败、密钥不回显、清除和窄屏；仅合成消息，不访问真实凭据、供应商或项目。桥接与协议反例：`node --test browser-extension/tests/image-api-bridge.test.mjs browser-extension/tests/image-api.test.mjs browser-extension/tests/image-settings.test.mjs browser-extension/tests/magpie.test.mjs`，使用临时配置、合成图片与 stub，不调用真实模型。
+生图 API 设置：`node agent-tool/ui.mjs verify --scenarios image-settings-wide image-settings-narrow`。复用生产设置组件，覆盖两种直连 API 与 Magpie、进入/重开自动加载、空目录/失败邻近提示、失效模型保留并禁止保存、地址/渠道/卸载迟到目录、保存失败、密钥不回显、清除和窄屏；仅合成消息，不访问真实凭据、供应商或项目。桥接与协议反例：`node --test browser-extension/tests/image-api-bridge.test.mjs browser-extension/tests/image-api.test.mjs browser-extension/tests/image-settings.test.mjs browser-extension/tests/magpie.test.mjs`，使用临时配置、合成图片与 stub，不调用真实模型。
 
-插件指令：`node agent-tool/ui.mjs verify --scenarios plugin-instructions-failure plugin-instructions-narrow plugin-instructions-legacy`。覆盖内置指令载入、编辑后保存、保存失败保留草稿、重开持久、填入内置后恢复、窄屏无横向溢出与旧服务提示；只用合成消息，不调用真实模型。Node 反例：`node --test browser-extension/tests/plugin-instructions.test.mjs`。
+插件指令：`node agent-tool/ui.mjs verify --scenarios plugin-instructions-failure plugin-instructions-narrow`。覆盖内置指令载入、编辑后保存、保存失败保留草稿、重开持久、填入内置后恢复与窄屏无横向溢出；只用合成消息，不调用真实模型。Node 反例：`node --test browser-extension/tests/plugin-instructions.test.mjs`。
 
 渠道保存即时同步：`image-settings-sync-{codex-to-magpie,magpie-to-codex}-{manual,continuous,batch}` 与 `image-settings-sync-{stale-health,rapid-switch,reopen-draft,snapshot}` 共 10 个场景，沿用 `node agent-tool/ui.mjs verify --scenarios ID …`。覆盖保存及健康刷新期间禁提交、保存后立即使用新渠道尺寸、迟到响应隔离、重开后新草稿保留及已受理快照；只用合成消息，不调用真实模型。Node 时序反例：`node --test browser-extension/tests/image-settings-sync.test.mjs`。
 
@@ -68,7 +68,7 @@ Magpie 工作流：`node agent-tool/ui.mjs verify --scenarios magpie-workflows-m
 - 图片预览遮挡检查：`node agent-tool/ui.mjs verify --scenario example-image-viewer-portrait`（975×1034），另有 `example-image-viewer`（宽屏）、`example-image-viewer-narrow`（320×740）、`example-image-viewer-short`（320×360）、`example-image-viewer-result-short`（先640×740打开再缩小至640×360，恢复原尺寸检查焦点返回，只读结果）、`example-image-viewer-result-popup`（400×740 只读结果）。使用生产组件与合成数据，检查独立控制行、适配/缩放/平移/旋转及键盘返回；报告 `evidence.imageViewer` 含过程截图。运行后关闭临时页面，不应用旋转、不写真实项目；需要已有有效产物时使用 `--no-build`。`node --test agent-tool/ui/image-viewer.test.mjs` 验证旧浮层遮挡和裁剪失效负例，不触发构建；closed ShadowRoot 的共享 CSS fixture 只证明合成布局，不能代替真实内容面板验收。
 - 图片顺序行为场景：`ui.mjs verify --scenario image-order-paired`（双图改序/模式隔离/重开/请求）、`image-order-multi`（参考图中间/末尾与主体跨图移动）、`image-order-legacy`（旧历史编号与当前输入隔离）、`image-order-failed`（保存失败回滚）、`image-order-popup`（轻量窗口）、`image-label-workspace/popup`（五条路径的参考图称呼，主体重演与多图重演称参考模板）；`image-order-keyboard-new/history/failure/late` 为四个独立的 320px popup 场景，使用真实 Enter 触发改序，验证选中与焦点、失败和迟到响应；焦点移出使用工具 focus，外部项目切换使用公开消息与 popup 轮询，成功后观察一次 Tab，不代表完整键盘导航审计。各命令前加 `node agent-tool/`；可在有效构建指纹后加 `--no-build`。合成预览复用生产图片编号校验函数，但不证明真实 bridge 的任务冻结、失效保护或模型附件顺序；这些由隔离后端测试验证。
 - 默认任务指令图号：`ui.mjs verify --scenario image-instruction-default-paired` 验证改序、模式隔离、重开与提交；`image-instruction-legacy-paired` 验证精确旧默认迁移；`image-instruction-default-multi` 验证参考模板居中及主体增删编号。双图场景同时验证自定义文本原样保存和提交，三个场景均检查历史任务未改写；仅使用合成预览，不证明真实后端持久化或模型遵从。
-- 连续生图：`node agent-tool/ui.mjs verify --scenario end-to-end-workspace`；另有 `end-to-end-popup`（320px）、`end-to-end-cancel`、`end-to-end-phase-cancel`、`end-to-end-context`、`end-to-end-reverse-failed`、`end-to-end-generation-failed`、`end-to-end-popup-start-failed`（自动启动失败后重试比例）。验证一次提交、独立逆向、同提示词重复生图、语言比例、阶段取消、跨上下文及失败恢复；预览新增 `endToEndRegression`、`reverse=failed`、`reverseDelay` 等仅用于合成场景，不调用真实模型或写入真实项目。API持久化及服务重启另由后端隔离测试覆盖。真实键盘场景为 `end-to-end-keyboard-{workspace|popup}-{cancel|failure|tab|tab-failure|project|project-failure|legacy}`，使用 Playwright Enter/Tab 验证提交、取消、失败及迟到响应焦点，复用统一 runner；项目切换用公开消息或工作台导航 hash 触发，不代表点击提交期间被禁用的项目按钮，仍仅操作合成预览。
+- 连续生图：`node agent-tool/ui.mjs verify --scenario end-to-end-workspace`；另有 `end-to-end-popup`（320px）、`end-to-end-cancel`、`end-to-end-phase-cancel`、`end-to-end-context`、`end-to-end-reverse-failed`、`end-to-end-generation-failed`、`end-to-end-popup-start-failed`（自动启动失败后重试比例）。验证一次提交、独立逆向、同提示词重复生图、语言比例、阶段取消、跨上下文及失败恢复；预览新增 `endToEndRegression`、`reverse=failed`、`reverseDelay` 等仅用于合成场景，不调用真实模型或写入真实项目。API持久化及服务重启另由后端隔离测试覆盖。真实键盘场景为 `end-to-end-keyboard-{workspace|popup}-{cancel|failure|tab|tab-failure|project|project-failure}`，使用 Playwright Enter/Tab 验证提交、取消、失败及迟到响应焦点，复用统一 runner；项目切换用公开消息或工作台导航 hash 触发，不代表点击提交期间被禁用的项目按钮，仍仅操作合成预览。
 - 批量完整复刻：`node agent-tool/ui.mjs verify --scenario batch-recreate-mixed`；另有 `batch-recreate-retry`、`batch-recreate-late`、`batch-recreate-narrow`、`batch-recreate-keyboard`、`batch-recreate-history`、`batch-recreate-hidden`、`batch-recreate-all-accepted`、`batch-recreate-preflight-hidden`、`batch-recreate-retry-hidden`。验证全受理后的键盘焦点与 Tab 续行、预检在途/完成后外部隐藏及全隐藏零提交、包含开关恢复、隐藏后未知请求保持同键同体、批次之后手动生图仍可见、隐藏项目不被取消回包重新显示、预检失败、提交时部分拒绝、仅清受理选择、语言比例、同键重试、迟到预检、批次停止剩余与单项取消；键盘场景使用真实 Enter/Space/Tab/Escape 检查对话框焦点约束和返回；跨窗口隐藏通过公开消息模拟，并触发既有可见性轮询读取健康状态，不直接修改 React 状态。预览提供固定的 running/queued/rejected 响应及取消结果，不实现生产调度；不证明并发、持久化、服务重启、关闭工作台继续执行或真实模型成功，这些分别由后端隔离测试或实机验证覆盖。`batchPreviewDelay`/`batchStartDelay` 和 `batchRecreateRegression` 仅控制合成消息。
 - 批量操作栏响应式：`node agent-tool/ui.mjs verify --scenarios batch-toolbar-360 batch-toolbar-650 batch-toolbar-651 batch-toolbar-877 batch-toolbar-1440`。沿现有合成项目覆盖卡片/列表、隐藏范围、0/1/10/24项及取消选择；记录操作栏、按钮和内容区几何，检查文字完整、无底色、无横溢出及键盘焦点，保留各宽度截图。不调用模型或改真实项目。
 - 查询参数和界面场景见 [扩展预览文档](../browser-extension/README.md)。回归脚本仍位于 `browser-extension/tests/`；预览只负责加载。
@@ -124,7 +124,7 @@ node agent-tool/ui.mjs evidence --report /absolute/gate.json --sha256 DIGEST --r
 
 正常产品场景归最终gate统一执行。工具自测保留检查器代表正例及错误状态、隐藏/禁用动作、几何故障、取消、清理和来源漂移反例；不再逐一重复全部正常样例。只改产品时按风险选择工具测试，工具改动运行相关自测；最终产品回归和共享界面覆盖不因此减少。交付最少列明变更、定向复核、最终报告及可信摘要、未覆盖项、实际耗时/重跑原因；不为小样式改动扩建无需求的工具或复制日志全文。
 
-生图就绪回归：`node agent-tool/ui.mjs verify --scenario generation-readiness-workspace`，另有 `generation-readiness-workspace-narrow`、`generation-readiness-popup`。使用生产 React 界面和合成健康响应验证渠道缺配置、恢复、旧服务回退、模型验证中、CLI 更新中、断线及逆向模型缺失；工作台同时验证已选项目的批量入口。不访问真实服务或模型，不改 React 内部状态。
+生图就绪回归：`node agent-tool/ui.mjs verify --scenario generation-readiness-workspace`，另有 `generation-readiness-workspace-narrow`、`generation-readiness-popup`。使用生产 React 界面和合成健康响应验证渠道缺配置、恢复、模型验证中、CLI 更新中、断线及逆向模型缺失；工作台同时验证已选项目的批量入口。不访问真实服务或模型，不改 React 内部状态。
 
 插件内升级回归：`node agent-tool/ui.mjs verify --scenarios service-upgrade-available service-upgrade-failed service-upgrade-reload service-upgrade-blocked service-upgrade-check-failed service-upgrade-current service-upgrade-narrow`。使用生产 React 界面与合成升级状态，覆盖侧栏提示、确认与取消、升级后请求重新加载、回滚提示与重试、服务拒绝、检查失败、已是最新、关闭自动检查及窄屏。不访问 GitHub、不运行安装器、不真正重新加载扩展（预览只计数 `alchemy:extension-reload`）。
 
@@ -171,6 +171,6 @@ npm --prefix browser-extension test
 
 ### 设置页 Agent 联动与生图独立就绪
 
-`agent-settings-wide/narrow/legacy` 覆盖卡片保存失败、模型/强度验证成功与失效、同配置失败、请求失败、CLI互斥及旧恢复入口；CLI仅跟随顶部卡片。`agent-settings-layout-wide/narrow/360/956` 提供宽屏、320/360/956px分段截图，另有 loading/missing/failed/custom/updating/installing 状态；复用原 `settings-overflow` / `settings-focus` 故障注入。
+`agent-settings-wide/narrow` 覆盖卡片保存失败、模型/强度验证成功与失效、同配置失败、请求失败、CLI互斥及旧恢复入口；CLI仅跟随顶部卡片。`agent-settings-layout-wide/narrow/360/956` 提供宽屏、320/360/956px分段截图，另有 loading/missing/failed/custom/updating/installing 状态；复用原 `settings-overflow` / `settings-focus` 故障注入。
 
-`generation-readiness-workspace-ready`、`generation-readiness-popup-ready` 使用合成 health 验证无文字模型仍可提交和取消内置生图；workspace-blocked 验证显式未就绪优先，workspace-legacy / workspace-legacy-empty 覆盖旧字段兼容与无配置保护。使用统一 `ui.mjs verify --scenarios ID …`；fixture、来源指纹、截图与失败 trace 沿用原报告。只启动隔离预览，不安装/更新真实CLI、不读取凭据、不调用模型或改真实项目。
+`generation-readiness-workspace-ready`、`generation-readiness-popup-ready` 使用合成 health 验证无文字模型仍可提交和取消内置生图；workspace-blocked 验证显式未就绪优先。使用统一 `ui.mjs verify --scenarios ID …`；fixture、来源指纹、截图与失败 trace 沿用原报告。只启动隔离预览，不安装/更新真实CLI、不读取凭据、不调用模型或改真实项目。

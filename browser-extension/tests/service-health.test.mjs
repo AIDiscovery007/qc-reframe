@@ -11,7 +11,8 @@ function fixture({ projectId, health = [], projects = [], token = { current: 1 }
     query: async path => { assert.equal(path, '/health'); const next = health.shift(); if (next instanceof Error) throw next; return typeof next === 'function' ? next() : next; },
     request: async message => { state.requests.push(message); const next = projects.shift(); return typeof next === 'function' ? next() : next; },
     pollWhileVisible: callback => { poll = callback; return () => { poll = undefined; }; },
-    generation: { token: () => token.current, apply: (_health, seen) => seen === token.current, current: seen => seen === token.current },
+    extensionVersion: '0.9.1',
+    generation: { token: () => token.current, apply: (_health, seen) => { state.applied = true; return seen === token.current; }, current: seen => seen === token.current },
     ...refs,
     setStatus: patch => { state.status = { ...state.status, ...patch }; },
     setPaired: () => { state.paired = true; },
@@ -21,32 +22,40 @@ function fixture({ projectId, health = [], projects = [], token = { current: 1 }
   }, projectId);
   return { state, refs, token, stop, poll: () => poll() };
 }
-const ready = { ready: true, skill: 'alchemy', active: 0, model: 'gpt-image', agent: 'pi', projectsRevision: 'r1' };
+const ready = { version: '0.9.1', ready: true, serviceReady: true, skill: 'alchemy', active: 0, visibleActive: 0, hiddenProjectIds: [], model: 'gpt-image', agent: 'pi', projectsRevision: 'r1' };
 
-test('user sees the connected Agent and model, with fast polling only while the service is busy', async () => {
+test('user sees the connected service version, Agent and model, with fast polling only while the service is busy', async () => {
   // Given a paired service that is idle, then running one visible task.
   const f = fixture({ health: [ready, { ...ready, active: 2, visibleActive: 1, hiddenProjectIds: ['hidden'] }, { ...ready, cliBusy: true }] });
   // When the surface polls.
   assert.equal(await f.poll(), 10_000);
   // Then status, pairing and the idle delay are shown.
-  assert.deepEqual(f.state.status, { ...initialServiceStatus, connected: true, connectionText: '已连接 · alchemy', cliBusy: false, cliStatus: undefined, modelBusy: false, reverseAgent: 'pi', selectedModel: 'gpt-image' });
+  assert.deepEqual(f.state.status, { ...initialServiceStatus, connected: true, connectionText: '已连接 · alchemy', cliBusy: false, cliStatus: undefined, modelBusy: false, reverseAgent: 'pi', selectedModel: 'gpt-image', serviceVersion: '0.9.1' });
   assert.equal(f.state.paired, true);
   assert.equal(await f.poll(), 2000);
   assert.deepEqual(f.state.activity, { busy: true, active: 1, hiddenProjectIds: ['hidden'] });
   assert.equal(await f.poll(), 2000, 'a busy CLI also keeps the fast cadence');
 });
 
-test('user without the reverse skill or with an older bridge sees it named, not an empty library', async () => {
-  // Given health that lacks the skill and the project revision field.
-  const f = fixture({ projectId: 'A', health: [{ ready: false, skill: '', active: 0 }, { ready: false, skill: '', active: 0 }], projects: [{ id: 'A', revision: 'p1' }, { id: 'A', revision: 'p2' }] });
-  // When it polls twice.
-  await f.poll(); await f.poll();
-  // Then the missing skill and legacy revision are reported, the Agent defaults to Codex and the project is refetched every time.
+// Scenario: user runs the extension against an older local service
+//   Given a service older than the extension, whose health lacks the fields this extension reads
+//   When the surface polls
+//   Then it is shown as connected with its version, so the upgrade notice appears, and nothing else is read from it
+test('user with an older local service is shown its version for the upgrade notice, not a disconnected or broken surface', async () => {
+  const f = fixture({ projectId: 'A', health: [{ version: '0.3.3', ready: true, skill: 'alchemy', active: 0, model: 'gpt-image' }] });
+  assert.equal(await f.poll(), 10_000);
+  assert.deepEqual(f.state.status, { ...initialServiceStatus, connected: true, connectionText: '已连接 · 本机服务需升级', serviceVersion: '0.3.3' });
+  assert.equal(f.state.paired, true);
+  assert.deepEqual([f.state.applied, f.state.activity, f.state.dataRevision, f.state.requests.length], [undefined, undefined, undefined, 0]);
+});
+
+test('user without the reverse skill sees it named, not an empty library', async () => {
+  // Given health that lacks the skill.
+  const f = fixture({ health: [{ ...ready, ready: false, skill: '' }] });
+  // When it polls.
+  await f.poll();
+  // Then the missing skill is reported.
   assert.equal(f.state.status.connectionText, '未找到图片逆向技能');
-  assert.equal(f.state.status.reverseAgent, 'codex');
-  assert.equal(f.state.dataRevision, 'legacy');
-  assert.equal(f.state.requests.length, 2, 'a legacy bridge cannot tell whether projects changed');
-  assert.equal(f.state.requests[1].revision, 'p1', 'the saved project revision lets the bridge answer unchanged');
 });
 
 test('user keeps the open project until the bridge project revision moves', async () => {

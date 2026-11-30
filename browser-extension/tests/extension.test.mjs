@@ -1390,20 +1390,16 @@ test("user's cancel with a malformed task number is refused before reaching the 
   for (const id of ["job", "a_b", "1".repeat(37)]) assert.equal((await send(id)).error, "无效任务");
 });
 
-// Scenario: user's local service predates history re-reverse or the gallery
-//   Given a local service that answers "Not found" for those routes
-//   When the user opens a history input or the gallery
-//   Then the user is told to restart or update the service; other failures pass through unchanged
-test("user is told what to do when the local service predates history inputs or the gallery", async () => {
-  let error = "Not found";
-  const { handlers } = await background(async () => ({ ok: false, status: 404, json: async () => ({ error }) }));
+// Scenario: user's local service is older than the extension
+//   Given a local service that answers "Not found" for a route
+//   When the user opens a history input or the gallery, restarts the service or checks for upgrades
+//   Then the service's own answer reaches the user unchanged; the version notice, not each feature, asks for an upgrade
+test("user sees the local service's own answer for a missing route, never a per-feature guess", async () => {
+  const { handlers } = await background(async () => ({ ok: false, status: 404, json: async () => ({ error: "Not found" }) }));
   const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/workspace.html" }, resolve));
-  const history = { type: "alchemy:reference", id: "00000000-0000-0000-0000-000000000001" };
-  assert.match((await send(history)).error, /重启本机服务.*历史图片/);
-  assert.match((await send({ type: "alchemy:gallery" })).error, /尚未启用作品画廊/);
-  error = "服务忙";
-  assert.equal((await send(history)).error, "服务忙");
-  assert.equal((await send({ type: "alchemy:gallery" })).error, "服务忙");
+  for (const message of [{ type: "alchemy:reference", id: "00000000-0000-0000-0000-000000000001" }, { type: "alchemy:gallery" },
+    { type: "alchemy:service-restart" }, { type: "alchemy:upgrade-status" }])
+    assert.equal((await send(message)).error, "Not found", message.type);
 });
 
 test("legacy ensure-project restores the current project reference without duplicating composition in storage", async () => {
@@ -1539,15 +1535,6 @@ test("service restart uses only the authenticated fixed endpoint and rejects unt
   assert.deepEqual(JSON.parse(calls[0].options.body), {});
 });
 
-test("service restart explains an old bridge route and preserves actionable server failures", async () => {
-  let error = "Not found";
-  const { handlers } = await background(async () => ({ ok: false, json: async () => ({ error }) }));
-  const send = () => new Promise(resolve => handlers.message({ type: "alchemy:service-restart" }, { id: "test", url: "chrome-extension://test/popup.html" }, resolve));
-  assert.match((await send()).error, /npm stop.*npm start/);
-  error = "任务执行中，请等待完成";
-  assert.equal((await send()).error, error);
-});
-
 // Scenario: user checks for and starts an upgrade from the settings page
 //   Given the workspace or a web page asks the background about upgrades
 //   When the request comes from an extension page with valid input
@@ -1597,19 +1584,6 @@ test("user's upgrade requests reach only the fixed upgrade endpoints, from exten
     { type: "alchemy:upgrade-start" },
   ]) assert.match((await send(message)).error, /无效/);
   assert.equal(calls.length, before);
-});
-
-// Scenario: user's service predates in-extension upgrades
-//   Given a service without the upgrade route
-//   When the settings page asks for upgrade status
-//   Then the user is told how to update by hand; the service's own refusals pass through unchanged
-test("user is told to update by hand when the service predates in-extension upgrades", async () => {
-  let error = "Not found";
-  const { handlers } = await background(async () => ({ ok: false, status: 404, json: async () => ({ error }) }));
-  const send = type => new Promise(resolve => handlers.message({ type, version: "0.9.0" }, { id: "test", url: "chrome-extension://test/workspace.html" }, resolve));
-  assert.match((await send("alchemy:upgrade-status")).error, /0\.8\.0.*README/);
-  error = "请等待当前任务、模型验证或 Agent CLI 操作完成后再升级。";
-  assert.equal((await send("alchemy:upgrade-start")).error, error);
 });
 
 // Scenario: user finishes an upgrade by reloading the extension
