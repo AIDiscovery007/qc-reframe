@@ -1,6 +1,5 @@
-import { createReverseCancellation, deriveReverseAction, reverseRunning, reverseSubmission } from "../../lib/reverse-action";
-import { requestedImageSize, validImageSizeRequest } from "../../lib/image-size.mjs";
-import { LIMITS } from "../../lib/creation-modes.mjs";
+import { createReverseCancellation, deriveReverseAction, reverseRunning, submitReverse } from "../../lib/reverse-action";
+import { validImageSizeRequest } from "../../lib/image-size.mjs";
 import { chainTargetSize } from "../../lib/generation-size";
 import GenerationSizeFields from "./GenerationSizeFields";
 import GenerationModelField from "./GenerationModelField";
@@ -17,7 +16,7 @@ import { createGenerationSettings, initialGenerationChannel } from "../../lib/ge
 import { initialServiceStatus, pollServiceHealth } from "../../lib/service-health";
 import StartCommand from "./StartCommand";
 import { createSurfaceSync, type SurfaceSync, type SurfaceView } from "../../lib/surface-sync";
-import { hydrateProjectInput, hydrationDependencies, inputConflict, restoreJobReference } from "../../lib/project-inputs";
+import { hydrateProjectInput, hydrationDependencies, inputConflict, projectInputActions, restoreJobReference } from "../../lib/project-inputs";
 import { projectVisibilityActions, type VisibilityNotice } from "../../lib/project-visibility";
 import { downloadPromptMarkdown } from "../../lib/prompt-export";
 import useProjectLibrary from "./useProjectLibrary";
@@ -39,11 +38,11 @@ import TaskCenter from "./TaskCenter";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { query, readState, request, type UiState } from "../../lib/client";
-import type { Job, Mode, Project, ProjectSummary, SubjectInput, Selection, MultiSubject, AspectRatio, ReenactVariant } from "../../lib/types";
+import type { Job, Mode, Project, ProjectSummary, Selection, AspectRatio } from "../../lib/types";
 import ProjectHistory from "./ProjectHistory";
 import QuickWorkspace from "./QuickWorkspace";
 import MultiInputPreview from "./MultiInputPreview";
-import { adaptDefaultInstruction, defaultInstructions } from "../../lib/task-instruction";
+import { defaultInstructions } from "../../lib/task-instruction";
 import GenerationPanel from "./GenerationPanel";
 import Icon from "./Icon";
 import SelectField from "./SelectField";
@@ -171,7 +170,6 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     key: subjectKey(mode), version: modeJob(mode)?.id || "new", instruction: value });
   const multiContext = contextFor("multi-reenact");
   const multiSubjects = multiContext.subjects;
-  const multiPrompt = multiContext.instruction;
   const multiStale = multiContext.multiStale;
   const job = modeJob(preferences.mode);
   const displayImage = contextFor(preferences.mode).image;
@@ -264,83 +262,9 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     if (!workspace) { void openWorkspace("settings", section); return; }
     setSettingsSection(section); setSettings(true);
   };
-  const uploadReference = async (file?: File, create = true) => {
-    if (!file || busy) return;
-    const context = referenceContext.current, revision = selectionRevision.current;
-    setBusy(true); setError("");
-    try {
-      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 20 * 1024 * 1024)
-        throw new Error("请上传不超过 20 MB 的 PNG、JPEG 或 WebP 图片");
-      const image = await normalizeImage(file, LIMITS.referenceBytes);
-      if (context !== referenceContext.current || revision !== selectionRevision.current) return;
-      if (!create && selection?.projectId) {
-        // Normalization finishes before the input transaction acquires its busy state.
-        setBusy(false);
-        await applyReferenceUpload(image, preferences.mode, taskInstruction(preferences.mode));
-        return;
-      }
-      const next = await request<Selection>({ type: "alchemy:upload-reference", image });
-      if (context !== referenceContext.current || revision !== selectionRevision.current) throw new Error("当前输入已切换，请重新选择图片");
-      if (!workspace && next.projectId && selection) {
-        const key = `${next.projectId}:${preferences.mode}`;
-        dispatchCreation({ type: "edit", key, version: "new", instruction: taskInstruction(preferences.mode),
-          subjectImage: preferences.mode !== "recreate" && preferences.mode !== "session" ? subjectImage(preferences.mode) : undefined });
-      }
-      selectionRevision.current++;
-      setProjectMode(next.projectId, preferences.mode);
-      setSelection(next); setView("editor"); setNewProjectOpen(false);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
-  };
-  const saveInput = async (mode: Mode, image: string | undefined, instruction: string,
-    subject: string = subjectImage(mode), subjects: MultiSubject[] = multiSubjects, sessionIds = mode === "session" ? selectedSessions().map(item => item.id) : undefined,
-    referenceIndex = contextFor(mode).referenceIndex, onSaved?: () => void, variant = contextFor(mode).variant) => {
-    if (blocked || inputWriter.current!.pending || !selection?.projectId) throw new Error("当前无法修改图片，请稍后重试");
-    const revision = selectionRevision.current, context = referenceContext.current;
-    const subjectCount = mode === "multi-reenact" ? subjects.length : (mode === "style" || mode === "reenact") && subject ? 1 : 0;
-    referenceIndex = Math.min(referenceIndex, subjectCount);
-    instruction = adaptDefaultInstruction(instruction, mode, subjectCount, referenceIndex, variant);
-    setBusy(true);
-    try {
-      await inputWriter.current!.save({ selection, mode, referenceJobId: modeJob(mode)?.id,
-        image, instruction, subjectImage: subject, subjects, sessionIds,
-        referenceIndex, variant }, next => {
-        selectionRevision.current++;
-        dispatchCreation({ type: "adopt", selection: next, savedMode: mode });
-        setSelection(next); setError(""); setRefreshNonce(value => value + 1);
-        setView("editor");
-        onSaved?.();
-      });
-    } catch (error) {
-      if (revision === selectionRevision.current && context === referenceContext.current) setError((error as Error).message);
-      throw error;
-    } finally { setBusy(false); }
-  };
-  const applyReferenceUpload = (image: string, mode: Mode, instruction = taskInstruction(mode)) => saveInput(mode, image, instruction);
-  const applyReferenceRotation = async (image: string, mode: Mode, instruction?: string) => {
-    if (!displayImage) throw new Error("当前无法修改图片，请稍后重试");
-    await applyReferenceUpload(image, mode, instruction);
-  };
-  const changeSubject = (image: string) => saveInput(preferences.mode, displayImage, taskInstruction(preferences.mode), image);
-  // Saving the method swaps an unedited default instruction and marks the current prompt for regeneration.
-  const changeVariant = (variant: ReenactVariant) => saveInput("reenact", displayImage, taskInstruction("reenact"),
-    undefined, undefined, undefined, undefined, undefined, variant);
-  const changeSubjects = (subjects: MultiSubject[]) => saveInput("multi-reenact", displayImage, multiPrompt, "", subjects, undefined,
-    multiSubjects.slice(0, multiContext.referenceIndex).filter(item => subjects.some(next => next.id === item.id)).length);
-  const changeImageOrder = (referenceIndex: number, subjects = multiSubjects, onSaved?: () => void) => saveInput(preferences.mode,
-    displayImage, taskInstruction(preferences.mode), subjectImage(preferences.mode), subjects, undefined, referenceIndex, onSaved);
-  const swapImages = async (mode: "style" | "reenact" | "multi-reenact", instruction: string, subjectId?: string) => {
-    const image = mode === "multi-reenact" ? multiSubjects.find(item => item.id === subjectId)?.subjectImage : subjectImage(mode);
-    if (blocked || !displayImage || !image) return;
-    const revision = selectionRevision.current, context = referenceContext.current;
-    try {
-      const blob = await (await fetch(displayImage)).blob();
-      const subject = blob.size <= LIMITS.subjectBytes ? displayImage : await normalizeImage(blob, LIMITS.subjectBytes);
-      if (revision !== selectionRevision.current || context !== referenceContext.current) return;
-      await saveInput(mode, image, instruction, subject, multiSubjects.map(item => item.id === subjectId
-        ? { ...item, subjectImage: subject, role: "自动", detail: "" } : item));
-    } catch (e) { if (revision === selectionRevision.current) setError((e as Error).message || "无法互换图片，请重试"); }
-  };
+  const inputs = projectInputActions({ ...env, referenceContext, inputWriter: inputWriter.current, normalizeImage,
+    readImage: async url => (await fetch(url)).blob(), reloadProject: () => setRefreshNonce(value => value + 1) },
+    { selection, mode: preferences.mode, busy, blocked, context: contextFor });
   // Only refs and state setters are touched, so the canceller below may keep the first render's closure.
   const updateJob = (updated: Job) => {
     projectRevision.current++;
@@ -358,34 +282,6 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const startPending = useRef(false);
   const [continuousJobId, setContinuousJobId] = useState("");
   const [chainSize, setChainSize] = useState<{ key: string; pixelSize: boolean; size?: AspectRatio }>();
-  const start = async (mode: Mode = preferences.mode, reenact?: SubjectInput, generate = false) => {
-    if (!selection || !displayImage || !activeProject || blocked || startPending.current) return;
-    startPending.current = true;
-    const revision = selectionRevision.current, context = referenceContext.current;
-    const size = magpie ? requestedImageSize(targetSize) : targetSize;
-    setBusy(true);
-    setError("");
-    try {
-      const value = await request<{ selection: Selection; currentSelection: Selection; job: Job }>({
-        type: "alchemy:start", referenceIndex: contextFor(mode).referenceIndex, id: selection.id, projectId: activeProject.id, mode, reenact, instruction: taskInstruction(mode), ...(mode === "session" ? { sessionIds: selectedSessions().map(item => item.id) } : {}),
-        inputRevision: selection.inputRevision || 0, referenceJobId: modeJob(mode)?.id,
-        ...(generate ? { generation: { language: lang, ...(size ? magpie ? { imageSize: { ...size } } : { aspectRatio: { ...size } } : {}) } } : {}),
-      });
-      setReferences(items => ({ ...items, [value.job.id]: value.selection }));
-      updateJob(value.job);
-      if (revision !== selectionRevision.current || context !== referenceContext.current) return;
-      if (generate) setContinuousJobId(value.job.id);
-      selectionRevision.current++;
-      setSelection((current) => current?.id === selection.id ? value.currentSelection : current);
-      dispatchCreation({ type: "revision", projectId: activeProject.id, revision: value.currentSelection.inputRevision || 0 });
-      dispatchCreation({ type: "select", key: `${activeProject.id}:${mode}`, version: value.job.id });
-      setCopied(false);
-      if (generate && !value.job.autoGeneration) setError("本机服务尚未支持连续生图，本次已提交仅逆向。请在任务结束后重启服务；提示词完成后可单独生图。");
-    } catch (e) {
-      if (revision === selectionRevision.current && context === referenceContext.current) setError((e as Error).message);
-    }
-    finally { startPending.current = false; setBusy(false); }
-  };
   const showHistory = () => {
     setView(value => value === "history" ? "editor" : "history");
     setError("");
@@ -451,10 +347,9 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     blocked, generationBlocked, promptEditing: !!promptDraft,
     sizeValid: magpie ? validImageSizeRequest(targetSize) : validAspectRatio(targetSize) });
   const { instructionStale, genericPrompt, needsPrompt, subjectError, genericHint, reverseHint, reverseDisabled, chainDisabled } = reverseAction;
-  const reverse = (generate = false) => {
-    const submission = reverseSubmission(reverseAction, generate);
-    if (submission) void start(preferences.mode, submission.reenact, submission.generate);
-  };
+  const reverse = (generate = false) => void submitReverse({ ...env, referenceContext, starting: startPending, onJob: updateJob,
+    setContinuousJobId, setCopied }, { selection, project: activeProject, mode: preferences.mode, blocked, action: reverseAction,
+    context: contextFor(preferences.mode), generation: { language: lang, pixelSize: magpie, size: targetSize } }, generate);
 
   const versionSelector = modeJobs(preferences.mode).length > 0 && <SelectField className="version-select" label="" aria-label="提示词版本" value={job?.id || "new"} disabled={busy}
               onChange={(e) => { setCopied(false); dispatchCreation({ type: "select", key: `${activeProject!.id}:${preferences.mode}`, version: e.target.value }); }}>
@@ -518,7 +413,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
       {workspace && <aside id="workspace-sidebar" className="sidebar" aria-label="工作台导航">
         <div className="logo-row"><img src={logo} alt="QC-Reframe" /><div><strong>QC-Reframe</strong></div><button className="quiet-button sidebar-toggle" aria-label={sidebarCollapsed ? "展开项目栏" : "收起项目栏"} title={sidebarCollapsed ? "展开项目栏" : "收起项目栏"} aria-expanded={!sidebarCollapsed} aria-controls="workspace-sidebar" onClick={() => setSidebarExpanded(sidebarCollapsed)}><Icon name="sidebar" /></button></div>
         <button className="new-project" aria-label="新建项目" disabled={busy || !connected} onClick={() => { setError(""); setNewProjectOpen(true); }}><Icon name="plus" /><span>新建项目</span></button>
-        <input ref={referenceInput} hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传参考图新建项目" onChange={(e) => { void uploadReference(e.target.files?.[0]); e.target.value = ""; }} />
+        <input ref={referenceInput} hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传参考图新建项目" onChange={(e) => { void inputs.uploadReference(e.target.files?.[0]); e.target.value = ""; }} />
         <button className={`nav-action ${galleryOpen ? "active" : ""}`} aria-label="作品画廊" onClick={() => { setView("gallery"); setError(""); }}><Icon name="image" /><span>作品画廊</span></button>
         <button className={`nav-action ${historyOpen ? "active" : ""}`} aria-label="全部项目" disabled={busy || !connected} onClick={showHistory}><Icon name="grid" /><span>全部项目</span><span className="count">{library.recent.total}</span></button>
         <button className="nav-action" aria-label="任务中心" disabled={!connected} onClick={() => setTasksOpen(true)}><Icon name="clock" /><span>任务中心</span>{reminders.unread.length > 0 && <span className="reminder-dot" data-failed={reminders.unread.some(item => item.status === "failed")} role="img" aria-label={`${reminders.unread.length} 项结果未查看`} />}{activeCount > 0 && <span className="count">{activeCount}</span>}</button>
@@ -587,7 +482,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
       {(visibilityNotice || (!tasksOpen && visibilityError)) && <ProjectVisibilityToast notice={visibilityNotice} error={tasksOpen ? "" : visibilityError} busy={busy} containerRef={visibilityFeedback}
         onDismiss={() => { setVisibilityNotice(undefined); setVisibilityError(""); }}
         onUndo={() => { if (visibilityNotice) void setProjectsHidden(visibilityNotice.ids, !visibilityNotice.hidden, true).catch(error => setVisibilityError(error.message)); }} />}
-      {workspace && sessionPicker === drawerKey && preferences.mode === "session" && <SessionPicker value={selectedSessions()} onClose={() => setSessionPicker(undefined)} onConfirm={ids => saveInput("session", undefined, taskInstruction("session"), "", [], ids)} />}
+      {workspace && sessionPicker === drawerKey && preferences.mode === "session" && <SessionPicker value={selectedSessions()} onClose={() => setSessionPicker(undefined)} onConfirm={inputs.chooseSessions} />}
       {workspace && newProjectOpen && <NewProject busy={busy} error={error} onClose={() => setNewProjectOpen(false)} onUpload={() => referenceInput.current?.click()} />}
       {workspace && settings && <SettingsCenter section={settingsSection} onSectionChange={setSettingsSection} connected={connected} serviceBusy={serviceBusy} onClose={() => setSettings(false)} onConnected={() => setPreferences(value => ({ ...value, paired: true }))} onUpgradeStatus={upgrade.update} onSaveImageSettings={saveImageSettings} imageSettingsRevision={imageSettingsRevision} />}
       {tasksOpen && <TaskCenter workspace={workspace} visibilityError={visibilityError} unread={reminders.unread} onNoticeOpen={openNotice} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds} busy={busy} onToggleHidden={() => void toggleHiddenProjects()} onClose={() => setTasksOpen(false)} onUpdate={updateJob} onOpen={async (_projectId, _mode, jobId, generationId) => {
@@ -606,34 +501,34 @@ export default function App({ embedded = false, workspace = false }: { embedded?
         ) : workspace && selection ? <CanvasWorkspace onPromptRevealed={() => setTargetPrompt(undefined)} revealPrompt={targetPrompt?.jobId === job?.id ? targetPrompt?.request : undefined} contextKey={drawerKey} mode={preferences.mode}
           sessionTitle={selectedSessions().length === 1 ? selectedSessions()[0]!.title : selectedSessions().length ? `已选 ${selectedSessions().length} 个会话` : undefined} onSessions={() => setSessionPicker(drawerKey)}
           image={displayImage} subjectImage={subjectImage(preferences.mode)} subjects={multiSubjects}
-          referenceIndex={contextFor(preferences.mode).referenceIndex} onImageOrder={changeImageOrder}
+          referenceIndex={contextFor(preferences.mode).referenceIndex} onImageOrder={(referenceIndex, subjects) => inputs.save(preferences.mode, { referenceIndex, subjects })}
           selected={canvasSelections[subjectKey(preferences.mode)] || "reference"} onSelect={id => setCanvasSelections(items => ({ ...items, [subjectKey(preferences.mode)]: id }))}
           instruction={taskInstruction(preferences.mode)} onInstruction={value => changeInstruction(preferences.mode, value)}
           disabled={blocked || !!promptDraft} modeDisabled={busy || !draftReady} reverseDisabled={reverseDisabled} running={!!running} continuous={!!job?.autoGeneration || job?.id === continuousJobId} submitting={busy && startPending.current} cancelling={cancelling}
           status={reverseStatus || (promptDraft ? "编辑未保存" : reverseHint || genericHint || (preferences.mode === "session" && job?.sessionContext?.attachmentCount ? `会话含 ${job.sessionContext.attachmentCount} 个附件，未读取附件内容` : "") || (job?.status === "cancelled" ? "已取消" : ""))}
           error={referenceError || subjectError || selection.error || job?.error || job?.autoGeneration?.error} errorTaskId={!referenceError && !subjectError && !selection.error && job?.status === "failed" ? job.id : undefined} stale={instructionStale || (preferences.mode === "multi-reenact" && multiStale) || genericPrompt}
           hasPrompt={!!result} promptEditing={!!promptDraft} reduced={reduced} versions={versionSelector} actionsTarget={reverseActions}
-          onMode={saveMode} onSubject={changeSubject} variant={contextFor(preferences.mode).variant} onVariant={changeVariant}
+          onMode={saveMode} onSubject={image => inputs.save(preferences.mode, { subjectImage: image })} variant={contextFor(preferences.mode).variant} onVariant={variant => inputs.save("reenact", { variant })}
           onAvailability={available => setSubjectUnavailable(items => ({ ...items, [subjectKey(preferences.mode)]: !available }))}
-          onSubjects={changeSubjects}
-          onReference={image => applyReferenceUpload(image, preferences.mode, taskInstruction(preferences.mode))}
-          onReferenceRotate={image => applyReferenceRotation(image, preferences.mode, taskInstruction(preferences.mode))}
-          onSwap={id => { if (preferences.mode !== "recreate" && preferences.mode !== "session") void swapImages(preferences.mode, taskInstruction(preferences.mode), id); }}
+          onSubjects={inputs.changeSubjects}
+          onReference={image => inputs.save(preferences.mode, { image })}
+          onReferenceRotate={inputs.rotateReference}
+          onSwap={id => void inputs.swapImages(id)}
           onReverse={() => reverse()} onGenerate={() => reverse(true)} chainDisabled={chainDisabled} onCancel={cancel}
           onRetryReference={referenceError ? () => setReferenceErrors(items => { const next = { ...items }; delete next[job!.id]; return next; }) : undefined}
           prompt={result && job && <PromptEditor taskId={job.id} sheet result={result} draft={promptDraft} lang={lang} copied={copied} saving={!!savingPrompt} disabled={!connected} versionSelector={null} onExport={() => downloadPromptMarkdown(job)}
             onLanguage={setLang} onCopy={copy} onEdit={() => setPromptDrafts(items => ({ ...items, [job.id]: { promptZh: result.promptZh, promptEn: result.promptEn, negativePrompt: result.negativePrompt } }))}
             onDraft={draft => setPromptDrafts(items => ({ ...items, [job.id]: draft }))} onSave={savePrompt} onCancel={() => discardPrompt(job.id)} />}
         /> : !workspace ? <QuickWorkspace pixelSize={magpie} contextKey={drawerKey} revealPrompt={targetPrompt?.jobId === job?.id ? targetPrompt?.request : undefined} targetGeneration={targetGeneration?.jobId === job?.id ? targetGeneration?.id : undefined} selection={displaySelection} title={activeProject?.title} mode={preferences.mode}
-          referenceIndex={contextFor(preferences.mode).referenceIndex} onImageOrder={(index, onSaved) => changeImageOrder(index, undefined, onSaved)}
+          referenceIndex={contextFor(preferences.mode).referenceIndex} onImageOrder={(referenceIndex, onSaved) => inputs.save(preferences.mode, { referenceIndex, onSaved })}
           subject={subjectImage(preferences.mode)} instruction={taskInstruction(preferences.mode)} job={job}
           disabled={blocked || !!promptDraft} modeDisabled={busy || !draftReady} reverseDisabled={reverseDisabled}
           status={reverseStatus || reverseHint} stale={instructionStale || (preferences.mode === "multi-reenact" && multiStale)} cancelling={cancelling} copied={copied} lang={lang} versions={versionSelector}
-          onMode={saveMode} onSubject={changeSubject} variant={contextFor(preferences.mode).variant} onVariant={changeVariant}
+          onMode={saveMode} onSubject={image => inputs.save(preferences.mode, { subjectImage: image })} variant={contextFor(preferences.mode).variant} onVariant={variant => inputs.save("reenact", { variant })}
           onAvailability={available => setSubjectUnavailable(items => ({ ...items, [subjectKey(preferences.mode)]: !available }))}
-          onInstruction={value => changeInstruction(preferences.mode, value)} onReference={file => void uploadReference(file, false)}
-          onRotateReference={image => applyReferenceRotation(image, preferences.mode, taskInstruction(preferences.mode))}
-          onSwap={() => { if (preferences.mode !== "recreate" && preferences.mode !== "session") void swapImages(preferences.mode, taskInstruction(preferences.mode)); }}
+          onInstruction={value => changeInstruction(preferences.mode, value)} onReference={file => void inputs.replaceReference(file)}
+          onRotateReference={inputs.rotateReference}
+          onSwap={() => void inputs.swapImages()}
           onReverse={() => reverse()} onGenerate={() => reverse(true)} chainDisabled={chainDisabled} continuous={!!job?.autoGeneration || job?.id === continuousJobId} submitting={busy && startPending.current} onCancel={cancel} onCopy={copy} onLanguage={setLang} onWorkspace={() => void openWorkspace()} onUpdate={updateJob} onGenerationViewUpdate={revealGeneratedImage}
           generationHint={promptDraft ? "未保存的提示词请在工作台继续编辑" : instructionStale ? "输入已修改，请重新生成提示词" : reverseStatus || (!connected ? "请先连接服务" : !generationReady ? "请在工作台配置生图渠道" : "")}
           generationDisabled={generationBlocked || !!promptDraft || needsPrompt || !!subjectUnavailable[subjectKey(preferences.mode)]}
