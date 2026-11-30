@@ -5,10 +5,11 @@ const LIMIT = 2 * 1024 * 1024;
 
 /**
  * Snapshot of one task's local resources for CLI Agents that cannot read the skill themselves.
- * Writes `task.json` ({ images, references }) with mode 0600 into the private task directory; tools may read only
- * the listed images and reference names. Skill text plus references are capped at 2 MB.
+ * Writes `task.json` ({ images, references, limits? }) with mode 0600 into the private task directory for reframe-tools.mjs;
+ * tools may read only the listed images and reference names, and `limits` caps inspection output for the Agent's image
+ * size limits. Skill text plus references are capped at 2 MB.
  */
-export async function taskResources(input, dir, { probe = false, label }) {
+export async function taskResources(input, dir, { probe = false, label, limits }) {
   const images = probe ? [] : input.filter(item => item.type === "localImage").map(item => resolve(item.path));
   const references = {};
   const skillText = [];
@@ -38,7 +39,7 @@ export async function taskResources(input, dir, { probe = false, label }) {
     if (info?.isDirectory()) await collect(root, "references");
   }
   const manifest = join(dir, "task.json");
-  await writeFile(manifest, JSON.stringify({ images, references }), { mode: 0o600 });
+  await writeFile(manifest, JSON.stringify({ images, references, ...(limits ? { limits } : {}) }), { mode: 0o600 });
   return { images, references, skillText, manifest };
 }
 

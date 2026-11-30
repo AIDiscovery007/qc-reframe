@@ -102,7 +102,8 @@ test("user receives Claude Code results with ordered images, isolated flags, tas
   const sizes = await Promise.all([content[2], content[4]].map(block => sharp(Buffer.from(block.source.data, "base64")).metadata()));
   assert.deepEqual(sizes.map(({ width, height }) => [width, height]), [[2000, 500], [8, 6]]);
   assert.match(run.system, /只做图片分析[\s\S]*技能正文[\s\S]*references\/style\.md[\s\S]*mcp__reframe__alchemy_inspect_image/);
-  assert.deepEqual(run.manifest, { images: [wide, small], references: { "references/style.md": "风格参考" } });
+  assert.deepEqual(run.manifest, { images: [wide, small], references: { "references/style.md": "风格参考" },
+    limits: { maxEdge: 2000, maxPixels: 4_000_000, maxBytes: 3_750_000 } });
   const [initialized, listed, inspected, reference, refused] = run.served;
   assert.equal(initialized.result.serverInfo.name, "reframe");
   assert.deepEqual(listed.result.tools.map(tool => tool.name), ["alchemy_inspect_image", "alchemy_read_reference"]);

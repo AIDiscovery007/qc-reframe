@@ -68,5 +68,6 @@
 ## 接入新 Agent 只需一处定义
 
 - 本机服务认识的 Agent 改由一份目录定义（`bridge/agent-catalog.mjs`）：名称、可执行文件设置（如 `PI_BIN`）、登录与设置目录（如 `PI_CODING_AGENT_DIR`）和对应的 adapter。setup 保存的设置、浏览器按需启动时转交给服务的环境变量和服务装配的 Agent 都从这份目录得出，新增 Agent 不再逐处登记。
+- Reframe 的图片取证与技能资料两个工具改由 Pi 与 Claude Code 共用一份实现（`bridge/reframe-tools.mjs`，原 `claude-mcp.mjs`），支持 MCP 的新 Agent 可直接复用；两者的工具名称、说明与图片上限不变。
 - **浏览器唤醒的服务也使用自定义的 Pi 设置目录：** 运行 `npm run setup` 时设置了 `PI_CODING_AGENT_DIR` 的，Chrome 或 Codex 内置浏览器唤醒的服务现在也读取该目录里的 Pi 登录与模型；之前只有 `npm start` 启动的服务会读取，浏览器唤醒的服务回到默认目录。
 - **CLI 类故障按 Agent 打开 CLI 管理：** Pi 或 Claude Code 的 CLI 找不到、无法启动、输出格式无法识别，Pi 未加载 Reframe 图像工具，以及 Claude Code 无法读取登录状态时，失败任务的处理入口打开该 Agent 的 CLI 管理，不再依赖提示文案判断；提示文案不变。
