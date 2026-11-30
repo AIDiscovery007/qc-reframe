@@ -24,7 +24,7 @@
 | GenerationSizeFields | 原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。 | [browser-extension/entrypoints/popup/GenerationSizeFields.tsx](../../../browser-extension/entrypoints/popup/GenerationSizeFields.tsx) |
 | ImageGenerationSettings | 设置中的生图渠道、私有凭据及保存反馈。 | [browser-extension/entrypoints/popup/ImageGenerationSettings.tsx](../../../browser-extension/entrypoints/popup/ImageGenerationSettings.tsx) |
 | AgentCliSettings | 按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。 | [browser-extension/entrypoints/popup/AgentCliSettings.tsx](../../../browser-extension/entrypoints/popup/AgentCliSettings.tsx) |
-| AgentSettings | 设置中的原生 Agent 单选卡片，独立模型、失败保留与旧服务回退。 | [browser-extension/entrypoints/popup/AgentSettings.tsx](../../../browser-extension/entrypoints/popup/AgentSettings.tsx) |
+| AgentSettings | 设置中的原生 Agent 单选卡片，独立模型与失败保留。 | [browser-extension/entrypoints/popup/AgentSettings.tsx](../../../browser-extension/entrypoints/popup/AgentSettings.tsx) |
 | SelectField | 所有下拉框；保留原生键盘、禁用及 Escape 行为。 | [browser-extension/entrypoints/popup/SelectField.tsx](../../../browser-extension/entrypoints/popup/SelectField.tsx) |
 | ImagePreview / ImageViewer | 可放大图片；列表缩略图不开放预览，编辑输入才传旋转能力。 | [browser-extension/entrypoints/popup/ImagePreview.tsx](../../../browser-extension/entrypoints/popup/ImagePreview.tsx) |
 | QuickWorkspace | popup 与网页浮层的轻量创作，不复制工作台完整编辑能力。 | [browser-extension/entrypoints/popup/QuickWorkspace.tsx](../../../browser-extension/entrypoints/popup/QuickWorkspace.tsx) |
@@ -96,8 +96,6 @@
 | generation-readiness-workspace-ready | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=ready&generationDelay=60000 | generationReadinessRegression |
 | generation-readiness-popup-ready | popup 360×740 | /popup.html?state=alignment&mode=recreate&generationReadinessRegression=ready&generationDelay=60000 | generationReadinessRegression |
 | generation-readiness-workspace-blocked | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=blocked&generationDelay=60000 | generationReadinessRegression |
-| generation-readiness-workspace-legacy | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=legacy&generationDelay=60000 | generationReadinessRegression |
-| generation-readiness-workspace-legacy-empty | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=legacy-empty&generationDelay=60000 | generationReadinessRegression |
 | generation-actions | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200 | generationActionsRegression |
 | recreate-edit-submit | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=submit&generationDelay=1000&generationStartDelay=200 | recreateEditRegression |
 | recreate-edit-failed | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=failed&generationDelay=1000&generationStartDelay=200&generationStart=failed | recreateEditRegression |
@@ -106,14 +104,12 @@
 | generation-readiness-workspace-narrow | workspace 360×740 | /workspace.html?state=alignment&mode=recreate | generationReadiness |
 | generation-readiness-popup | popup 360×740 | /popup.html?state=alignment&mode=recreate | generationReadiness |
 | end-to-end-keyboard-workspace-cancel | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000 | endToEndKeyboard |
-| end-to-end-keyboard-workspace-legacy | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000&start=legacy | endToEndKeyboard |
 | end-to-end-keyboard-workspace-failure | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000&start=failed | endToEndKeyboard |
 | end-to-end-keyboard-workspace-tab | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000 | endToEndKeyboard |
 | end-to-end-keyboard-workspace-tab-failure | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000&start=failed | endToEndKeyboard |
 | end-to-end-keyboard-workspace-project | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000 | endToEndKeyboard |
 | end-to-end-keyboard-workspace-project-failure | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000&start=failed | endToEndKeyboard |
 | end-to-end-keyboard-popup-cancel | popup 320×740 | /popup.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000 | endToEndKeyboard |
-| end-to-end-keyboard-popup-legacy | popup 320×740 | /popup.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000&start=legacy | endToEndKeyboard |
 | end-to-end-keyboard-popup-failure | popup 320×740 | /popup.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000&start=failed | endToEndKeyboard |
 | end-to-end-keyboard-popup-tab | popup 320×740 | /popup.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000 | endToEndKeyboard |
 | end-to-end-keyboard-popup-tab-failure | popup 320×740 | /popup.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000&start=failed | endToEndKeyboard |
@@ -150,7 +146,6 @@
 | settings-recovery | workspace 1440×1000 | /workspace.html?state=library&settingsRegression=1 | settingsRegression |
 | plugin-instructions-failure | workspace 1440×1000 | /workspace.html?state=library&pluginInstructionsRegression=failure | pluginInstructionsRegression |
 | plugin-instructions-narrow | workspace 360×740 | /workspace.html?state=library&pluginInstructionsRegression=narrow | pluginInstructionsRegression |
-| plugin-instructions-legacy | workspace 1440×1000 | /workspace.html?state=library&pluginInstructionsRegression=legacy | pluginInstructionsRegression |
 | service-upgrade-available | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=available | upgradeRegression |
 | service-upgrade-failed | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=failed | upgradeRegression |
 | service-upgrade-reload | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=reload | upgradeRegression |
@@ -160,6 +155,7 @@
 | service-upgrade-found | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=found | upgradeRegression |
 | service-upgrade-skip | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=skip | upgradeRegression |
 | service-upgrade-narrow | workspace 320×740 | /workspace.html?state=library&upgradeRegression=narrow | upgradeRegression |
+| service-upgrade-outdated | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=outdated | upgradeRegression |
 | workspace-image-model-switch | workspace 1440×1000 | /workspace.html?state=projects&count=4&mode=style&workspaceImageModelRegression=switch&generationDelay=60000&reverseDelay=60000 | workspaceImageModelRegression |
 | workspace-image-model-empty | workspace 1440×1000 | /workspace.html?state=projects&count=4&mode=style&workspaceImageModelRegression=empty&generationDelay=60000&reverseDelay=60000 | workspaceImageModelRegression |
 | workspace-image-model-narrow | workspace 360×740 | /workspace.html?state=projects&count=4&mode=style&workspaceImageModelRegression=narrow&generationDelay=60000&reverseDelay=60000 | workspaceImageModelRegression |
@@ -185,7 +181,6 @@
 | magpie-workflows-batch-snapshot | workspace 1440×1000 | /workspace.html?state=library&count=4&mode=style&magpieWorkflowsRegression=batch-snapshot&generationDelay=1000&reverseDelay=300 | magpieWorkflowsRegression |
 | image-settings-wide | workspace 1440×1000 | /workspace.html?state=library&imageSettingsRegression=wide | imageSettingsRegression |
 | image-settings-narrow | workspace 360×740 | /workspace.html?state=library&imageSettingsRegression=narrow | imageSettingsRegression |
-| image-settings-legacy | workspace 1440×1000 | /workspace.html?state=library&imageSettingsRegression=legacy | imageSettingsRegression |
 | example-workspace-empty | workspace 1440×1000 | /workspace.html?state=empty | UI-EXAMPLE-STATE |
 | example-popup-empty | popup 400×740 | /popup.html?state=empty | UI-EXAMPLE-STATE |
 | example-input-loading | workspace 1440×1000 | /workspace.html?state=alignment&reference=pending&referenceDelay=60000 | UI-EXAMPLE-STATE |
@@ -214,7 +209,6 @@
 | agent-settings-layout-installing | workspace 320×740 | /workspace.html?state=library&settingsUi=installing&cli=installing | UI-EXAMPLE-STATE |
 | agent-settings-wide | workspace 1440×1000 | /workspace.html?state=library&agentSettingsRegression=wide | agentSettingsRegression |
 | agent-settings-narrow | workspace 320×740 | /workspace.html?state=library&agentSettingsRegression=narrow | agentSettingsRegression |
-| agent-settings-legacy | workspace 1440×1000 | /workspace.html?state=library&agentSettingsRegression=legacy | agentSettingsRegression |
 
 ## CSS 变量清单
 

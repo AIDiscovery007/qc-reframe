@@ -298,14 +298,14 @@ const server = createServer(async (req, res) => {
         let batchReplyLost=false;
         const batchAllAccepted=previewOptions.get('batchRecreateRegression')==='all-accepted';
         const batchItems=request=>request.projects.map(item=>({projectId:item.projectId,inputRevision:item.inputRevision,title:projects.find(p=>p.id===item.projectId)?.title||'已删除项目',eligible:batchAllAccepted||item.projectId!==projects[3]?.id,...(!batchAllAccepted&&item.projectId===projects[3]?.id?{error:'参考图缺失'}:{})}));
-        const service={service:'qc-alchemy',version:'0.3.2',managed:previewOptions.get('restart')!=='manual',canRestart:!['old','manual'].includes(previewOptions.get('restart')),instanceId:'preview-first'};
+        const service={service:'qc-alchemy',version:previewOptions.get('upgradeRegression')==='outdated'?'0.1.17':'0.3.2',managed:previewOptions.get('restart')!=='manual',canRestart:previewOptions.get('restart')!=='manual',instanceId:'preview-first'};
         let restartingUntil=0;
         // Synthetic upgrade states: the preview never contacts GitHub, runs an installer or reloads the extension.
         const upgradeFlow=previewOptions.get('upgradeRegression')||'current';
         const upgradeRelease={version:'0.1.19',title:'QC-Reframe v0.1.19',url:'https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.1.19',publishedAt:'2026-11-27T00:00:00.000Z',notes:['主动检查更新','新版本提醒']};
-        const upgrade={current:upgradeFlow==='reload'?'0.1.19':'0.1.18',install:'package',autoCheck:true,latest:['current','reload'].includes(upgradeFlow)?null:upgradeRelease,checkedAt:'2026-11-27T00:00:00.000Z',
-          checkError:upgradeFlow==='check-failed'?'无法检查更新：网络不可用或 GitHub 暂时无响应，请稍后重试。':null,available:['available','failed','blocked','narrow','skip'].includes(upgradeFlow),
-          canUpgrade:['available','failed','narrow','skip'].includes(upgradeFlow),reason:upgradeFlow==='blocked'?'请等待当前任务、模型验证或 Agent CLI 操作完成后再升级。':null,upgrading:false,lastResult:null,skippedVersion:null};
+        const upgrade={current:upgradeFlow==='reload'?'0.1.19':upgradeFlow==='outdated'?'0.1.17':'0.1.18',install:'package',autoCheck:true,latest:['current','reload'].includes(upgradeFlow)?null:upgradeRelease,checkedAt:'2026-11-27T00:00:00.000Z',
+          checkError:upgradeFlow==='check-failed'?'无法检查更新：网络不可用或 GitHub 暂时无响应，请稍后重试。':null,available:['available','failed','blocked','narrow','skip','outdated'].includes(upgradeFlow),
+          canUpgrade:['available','failed','narrow','skip','outdated'].includes(upgradeFlow),reason:upgradeFlow==='blocked'?'请等待当前任务、模型验证或 Agent CLI 操作完成后再升级。':null,upgrading:false,lastResult:null,skippedVersion:null};
         const remindUpgrade=()=>{upgrade.remind=upgrade.available&&upgrade.autoCheck&&upgrade.latest?.version!==upgrade.skippedVersion;};
         remindUpgrade();
         let connectionFailures=previewOptions.has('connectionRegression')?1:0;
@@ -331,8 +331,8 @@ const server = createServer(async (req, res) => {
         }
         let magpieSaveAttempts=0;
         const generationReadiness=previewOptions.get('generationReadinessRegression');
-        if(['ready','legacy-empty'].includes(generationReadiness)){models.selected=null;models.verifiedAt=undefined;}
-        const generationHealth=generationReadiness==='magpie'||magpieWorkflow?{generationReady:true,generationModel:magpieWorkflow?imageSettings.configs.magpie.model:'fixture/gpt-image-2',generationProvider:'magpie'}:generationReadiness==='ready'?{generationReady:true,generationModel:null}:generationReadiness==='blocked'?{generationReady:false,generationModel:'preview-image'}:generationReadiness==='legacy'?{generationModel:'preview-image'}:{};
+        if(generationReadiness==='ready'){models.selected=null;models.verifiedAt=undefined;}
+        const generationHealth=generationReadiness==='magpie'||magpieWorkflow?{generationReady:true,generationModel:magpieWorkflow?imageSettings.configs.magpie.model:'fixture/gpt-image-2',generationProvider:'magpie'}:generationReadiness==='blocked'?{generationReady:false,generationModel:'preview-image',generationProvider:'codex'}:{generationReady:true,generationModel:null,generationProvider:'codex'};
         const agents={selected:'codex',agents:[{id:'codex',label:'Codex',model:'preview-vision'},{id:'pi',label:'Pi',model:'preview/pi-model'}]};
         let piVerificationCount=0, piContextChanged=false;
         const piModels={verifiedAt:'2026-10-01T00:00:00.000Z',selected:'preview/pi-model',accountLabel:'Pi · 预览',models:[{model:'preview/pi-model',label:'Pi Model',isDefault:true,status:'verified',supportedReasoningEfforts:[]},{model:'preview/pi-draft',label:'Pi Draft Model',status:'unverified',supportedReasoningEfforts:[]}]};
@@ -527,18 +527,17 @@ const server = createServer(async (req, res) => {
           if(message.type==='alchemy:project-views')return {ok:true,value:JSON.parse(localStorage.getItem('preview-project-views')||'{}')};
           if(message.type==='alchemy:save-project-view'){const views=JSON.parse(localStorage.getItem('preview-project-views')||'{}');views[message.projectId]=message.view;localStorage.setItem('preview-project-views',JSON.stringify(views));return {ok:true};}
           if(message.type==='alchemy:state')return {ok:true,value:structuredClone({preferences:{paired:!!data.preferences.token,mode:data.preferences.mode,showHiddenProjects},selection:!showHiddenProjects&&projects.find(p=>p.id===data.selection?.projectId)?.hidden?undefined:data.selection})};
-          if(message.type==='alchemy:image-settings')return previewOptions.get('imageSettingsRegression')==='legacy'?{error:'Not found'}:{ok:true,value:structuredClone(imageSettings)};
+          if(message.type==='alchemy:image-settings')return {ok:true,value:structuredClone(imageSettings)};
           if(message.type==='alchemy:image-models') {
             if(workspaceImageModel)return {ok:true,value:{version:'fixture',models:[{id:'fixture/gpt-image-2',name:'GPT Image 2',inputImages:true},{id:'fixture/gemini-3-pro-image',name:'Gemini 3 Pro Image',inputImages:true}]}};
             const stale=message.baseUrl.endsWith(':3426');
             await new Promise(resolve=>setTimeout(resolve,stale?600:30));
             if(message.baseUrl.endsWith(':3427'))return {error:'Magpie 连接失败（预览）'};
             if(message.baseUrl.endsWith(':3428'))return {ok:true,value:{version:'fixture',models:[]}};
-            if(message.baseUrl.endsWith(':3430'))return {error:'Not found'};
             const removed=message.baseUrl.endsWith(':3429')&&++magpieChangingDirectoryReads>2;
             return {ok:true,value:{version:'fixture',models:[{id:stale?'old/image':removed?'fixture/replacement':imageSettingsSync?'fixture/gpt-image-2':'fixture/image',name:stale?'旧目录':'Fixture Image',inputImages:false}]}};
           }
-          if(message.type==='alchemy:plugin-instructions')return previewOptions.get('pluginInstructionsRegression')==='legacy'?{error:'Not found'}:{ok:true,value:structuredClone(pluginInstructions)};
+          if(message.type==='alchemy:plugin-instructions')return {ok:true,value:structuredClone(pluginInstructions)};
           if(message.type==='alchemy:plugin-instructions-save') {
             if(pluginSaveFailed){pluginSaveFailed=false;return {error:'插件指令保存失败（预览）'};}
             if(message.revision!==pluginInstructions.revision)return {error:'插件指令已在其他窗口更新，请重新载入后再保存。'};
@@ -553,8 +552,8 @@ const server = createServer(async (req, res) => {
             else if(value.provider!=='codex')imageSettings.configs[value.provider]={baseUrl:value.baseUrl,model:value.model,hasApiKey:value.clearApiKey?false:!!value.apiKey||imageSettings.configs[value.provider].hasApiKey};
             return {ok:true,value:structuredClone(imageSettings)};
           }
-          if(message.type==='alchemy:query'&&message.path==='/agents')return previewOptions.get('agentSettingsRegression')==='legacy'?{error:'Not found'}:{ok:true,value:structuredClone(agents)};
-          if(message.type==='alchemy:query'&&message.path==='/agents?detect=1')return previewOptions.get('agentSettingsRegression')==='legacy'?{error:'Not found'}:{ok:true,value:{...structuredClone(agents),agents:agents.agents.map(agent=>{const state=agent.id==='codex'?cli:piCli;return {...structuredClone(agent),cli:{installed:state.installed,version:state.version,source:state.source}};})}};
+          if(message.type==='alchemy:query'&&message.path==='/agents')return {ok:true,value:structuredClone(agents)};
+          if(message.type==='alchemy:query'&&message.path==='/agents?detect=1')return {ok:true,value:{...structuredClone(agents),agents:agents.agents.map(agent=>{const state=agent.id==='codex'?cli:piCli;return {...structuredClone(agent),cli:{installed:state.installed,version:state.version,source:state.source}};})}};
           if(message.type==='alchemy:agent-select'){
             await new Promise(resolve=>setTimeout(resolve,200));
             if(previewOptions.has('agentSettingsRegression')&&!agentSelectFailed){agentSelectFailed=true;return {error:'Agent 设置保存失败（预览）'};}
@@ -610,7 +609,7 @@ const server = createServer(async (req, res) => {
           }
           ${galleryMessages}
           if(message.type==='alchemy:generation-thumbnail')return {ok:true,value:{image:state==='alignment'?alignment[1].image:state==='gallery'?gallery.result:template,source:{kind:'generation',jobId:message.id,generationId:message.generationId}}};
-          if(message.type==='alchemy:query')return {ok:true,value:structuredClone(message.path==='/health'?{...service,...generationHealth,...((imageSettingsSync||workspaceImageModel)?{generationProvider:imageSettings.provider,generationReady:true,generationModel:imageSettings.provider==='magpie'?imageSettings.configs.magpie.model:'preview-image'}:{}),ready:true,serviceReady:true,skillReady:true,cli,hiddenProjectIds:projects.filter(p=>p.hidden).map(p=>p.id),visibleActive:visibleProjects().flatMap(p=>p.jobs).reduce((n,j)=>n+Number(j.status==='running')+(j.generations||[]).filter(g=>g.status==='running').length,0),projectsRevision:'preview-'+projectsRevision,skill:'alchemy · 预览',model:models.selected,modelBusy:models.verification?.status==='running',active:models.verification?.status==='running'?1:projects.some(p=>p.jobs.some(j=>j.status==='running'||j.generations?.some(g=>g.status==='running')))?1:0}:message.path==='/jobs'?visibleProjects().flatMap(p=>p.jobs):message.path==='/projects'?visibleProjects().map(summary):message.path.startsWith('/projects/')?structuredClone({...summary(projects.find(p=>p.id===message.path.split('/')[2])),jobs:projects.find(p=>p.id===message.path.split('/')[2]).jobs}):findJob(message.path.split('/')[2]))};
+          if(message.type==='alchemy:query')return {ok:true,value:structuredClone(message.path==='/health'?{...service,...generationHealth,...((imageSettingsSync||workspaceImageModel)?{generationProvider:imageSettings.provider,generationReady:true,generationModel:imageSettings.provider==='magpie'?imageSettings.configs.magpie.model:'preview-image'}:{}),agent:agents.selected,ready:true,serviceReady:true,skillReady:true,cli,hiddenProjectIds:projects.filter(p=>p.hidden).map(p=>p.id),visibleActive:visibleProjects().flatMap(p=>p.jobs).reduce((n,j)=>n+Number(j.status==='running')+(j.generations||[]).filter(g=>g.status==='running').length,0),projectsRevision:'preview-'+projectsRevision,skill:'alchemy · 预览',model:models.selected,modelBusy:models.verification?.status==='running',active:models.verification?.status==='running'?1:projects.some(p=>p.jobs.some(j=>j.status==='running'||j.generations?.some(g=>g.status==='running')))?1:0}:message.path==='/jobs'?visibleProjects().flatMap(p=>p.jobs):message.path==='/projects'?visibleProjects().map(summary):message.path.startsWith('/projects/')?structuredClone({...summary(projects.find(p=>p.id===message.path.split('/')[2])),jobs:projects.find(p=>p.id===message.path.split('/')[2]).jobs}):findJob(message.path.split('/')[2]))};
           if(message.type==='alchemy:delete-projects') {
             if(state==='delete-failed')return {error:'本机服务暂时不可用，请重试'};
             if(projects.some(p=>message.ids.includes(p.id)&&summary(p).busy))return {error:'所选项目仍在逆向或生图'};
@@ -635,7 +634,7 @@ const server = createServer(async (req, res) => {
             await new Promise(resolve=>setTimeout(resolve,Math.min(10000,Math.max(0,Number(previewOptions.get('startDelay'))||0))));
             if(previewOptions.get('start')==='failed')throw new Error('示例：逆向提交失败，请重试');
             const project=projects.find(p=>p.id===message.projectId);
-            const next={id:crypto.randomUUID(),model:models.selected,...(message.generation&&previewOptions.get('start')!=='legacy'?{autoGeneration:{...structuredClone(message.generation),...(magpieWorkflow||imageSettingsSync||workspaceImageModel?{provider:imageSettings.provider,generationModel:imageSettings.configs.magpie.model}:{}),status:'pending'}}:{}),projectId:project.id,mode:message.mode,status:'running',stage:'正在逆向…',createdAt:new Date().toISOString(),sourceUrl:project.sourceUrl,capture:'original',image:message.referenceJobId?findJob(message.referenceJobId).image:project.image||template,referenceIndex:message.referenceIndex,instruction:message.instruction,...(message.mode==='session'?{sessionContext:{sources:selectedSessionRows(message.sessionIds),capturedAt:new Date().toISOString(),hash:'preview-snapshot',messageCount:6,attachmentCount:0}}:{}),reenact:message.reenact?structuredClone(message.reenact):undefined};
+            const next={id:crypto.randomUUID(),model:models.selected,...(message.generation?{autoGeneration:{...structuredClone(message.generation),...(magpieWorkflow||imageSettingsSync||workspaceImageModel?{provider:imageSettings.provider,generationModel:imageSettings.configs.magpie.model}:{}),status:'pending'}}:{}),projectId:project.id,mode:message.mode,status:'running',stage:'正在逆向…',createdAt:new Date().toISOString(),sourceUrl:project.sourceUrl,capture:'original',image:message.referenceJobId?findJob(message.referenceJobId).image:project.image||template,referenceIndex:message.referenceIndex,instruction:message.instruction,...(message.mode==='session'?{sessionContext:{sources:selectedSessionRows(message.sessionIds),capturedAt:new Date().toISOString(),hash:'preview-snapshot',messageCount:6,attachmentCount:0}}:{}),reenact:message.reenact?structuredClone(message.reenact):undefined};
             project.jobs.unshift(next);project.inputs={...project.inputs,[message.mode]:{referenceIndex:message.referenceIndex,instruction:message.instruction,...structuredClone(message.reenact),...(message.mode==='session'?{sessions:selectedSessionRows(message.sessionIds)}:{})}};project.inputVersions={...project.inputVersions,[message.mode]:next.id};project.inputRevision=(project.inputRevision||0)+1;touch(project);const submittedSelection={...selection(project),jobId:next.id,reenact:structuredClone(message.reenact)};
             if(data.selection?.id===selectedAtStart)data.selection=submittedSelection;
             setTimeout(async()=>{

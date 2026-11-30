@@ -139,7 +139,7 @@ test('user is offered installed Agents only when the selected Agent CLI is detec
   assert.deepEqual(setupNotice(alone), { text: '未找到 Claude Code CLI，请先完成安装', action: '检查 Claude Code', section: 'claude-cli' });
   assert.deepEqual(setupNotice({ agent: 'codex', label: 'Codex', alternatives: [] }), { text: '未找到 Codex CLI，请先完成安装', action: '检查 Codex', section: 'cli' });
   assert.equal(setupNotice({ agent: 'local-cli', label: 'Local CLI', alternatives: [] }).section, 'models');
-  // Given an installed, undetected or stale selection, or an older service without detection, Then no CLI is claimed missing.
+  // Given an installed, undetected or stale selection, or no detection result, Then no CLI is claimed missing.
   for (const [value, selected] of [[{ ...catalog, selected: 'claude' }, 'claude'], [{ ...catalog, selected: 'pi' }, 'pi'], [catalog, 'pi'],
     [{ selected: 'codex', agents: [{ id: 'codex', label: 'Codex', model: null }] }, 'codex'], [undefined, 'codex']])
     assert.equal(missingAgentCli(value, selected), undefined);

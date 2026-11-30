@@ -23,6 +23,8 @@ import useProjectLibrary from "./useProjectLibrary";
 import { useMotion } from "../../lib/use-motion";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { useUpgradeHint } from "../../lib/use-upgrade-hint";
+import { serviceUpdateNotice } from "../../lib/service-upgrade";
+import { browser } from "wxt/browser";
 import { useAgentDetection } from "../../lib/use-agent-detection";
 import { setupNotice } from "../../lib/agents";
 import { createPortal } from "react-dom";
@@ -134,6 +136,8 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const setupIncomplete = connected && (!selectedModel || codexMissing);
   const detectedCli = useAgentDetection(setupIncomplete && !settings, reverseAgent);
   const notice = setupNotice(detectedCli ?? (codexMissing ? { agent: "codex", label: "Codex", alternatives: [] } : undefined));
+  // An older service explains whatever else is missing, so its notice comes first.
+  const banner = (connected ? serviceUpdateNotice(browser.runtime.getManifest().version, service.serviceVersion) : undefined) ?? (setupIncomplete ? notice : undefined);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [channel, setChannel] = useState(initialGenerationChannel);
   const generationSettings = useRef<ReturnType<typeof createGenerationSettings> | undefined>(undefined);
@@ -474,9 +478,9 @@ export default function App({ embedded = false, workspace = false }: { embedded?
         <div className="error" role="alert">{connectionText} <RecoveryAction error={connectionText} /></div>
       )}
       {!settings && !embedded && !connected && connectionText !== initialServiceStatus.connectionText && <StartCommand />}
-      {setupIncomplete && !settings && <div className="model-notice">
-        <span>{notice.text}</span>
-        <button className="text-button" onClick={() => openRecovery(notice.section)}>{notice.action}</button>
+      {banner && !settings && <div className="model-notice">
+        <span>{banner.text}</span>
+        <button className="text-button" onClick={() => openRecovery(banner.section)}>{banner.action}</button>
       </div>}
 
       {(visibilityNotice || (!tasksOpen && visibilityError)) && <ProjectVisibilityToast notice={visibilityNotice} error={tasksOpen ? "" : visibilityError} busy={busy} containerRef={visibilityFeedback}

@@ -15,9 +15,7 @@ export default function useGallery(filter: GalleryFilter, connected: boolean, re
   const epoch = useRef(0), pending = useRef(false);
   async function read(offset: number) {
     const { projectId, ...query } = filter;
-    const page = await request<GalleryPage>({ type: "alchemy:gallery", ...query, ...(projectId ? { projectId } : {}), offset, limit: 96 });
-    if (!page || !Array.isArray(page.items) || typeof page.revision !== "string") throw new Error("请重启本机服务，以启用作品画廊。");
-    return page;
+    return request<GalleryPage>({ type: "alchemy:gallery", ...query, ...(projectId ? { projectId } : {}), offset, limit: 96 });
   }
   useEffect(() => {
     const ticket = ++epoch.current;

@@ -38,7 +38,7 @@ export default function ImageGenerationSettings({ onSave, settingsRevision }: { 
         const value = await request<ImageSettings>({ type: "alchemy:image-settings" });
         if (!cancelled) { setSaved(value); if (!draftEdited.current) choose(value.provider, value, true); }
       } catch (e) {
-        if (!cancelled) setError((e as Error).message === "Not found" ? "请更新并重启本机服务，以启用 API 生图设置。" : (e as Error).message);
+        if (!cancelled) setError((e as Error).message);
       }
     })();
     return () => { cancelled = true; alive.current = false; revision.current++; };
@@ -62,7 +62,7 @@ export default function ImageGenerationSettings({ onSave, settingsRevision }: { 
       try {
         const value = await request<MagpieModels>({ type: "alchemy:image-models", baseUrl });
         if (alive.current && current === revision.current) setCatalog(value);
-      } catch (e) { if (alive.current && current === revision.current) setCatalogError((e as Error).message === "Not found" ? "请更新并重启本机服务，以启用 Magpie。" : (e as Error).message); }
+      } catch (e) { if (alive.current && current === revision.current) setCatalogError((e as Error).message); }
       finally { if (alive.current && current === revision.current) setChecking(false); }
     }, 200);
     // The check ends with its effect: a check queued just before a provider switch must not leave saving blocked.

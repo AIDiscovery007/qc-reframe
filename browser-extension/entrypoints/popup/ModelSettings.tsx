@@ -35,7 +35,7 @@ export default function ModelSettings({ serviceBusy, loginCommand, agent, agentL
     let cancelled = false;
     const load = serviceBusy ? query<ModelCatalog>(modelPath) : request<ModelCatalog>({ type: "alchemy:models-refresh", agent });
     void load.then((value) => { if (!cancelled) accept(value); }, (e) => {
-      if (!cancelled) setError(e.message === "Not found" ? "请重启本机服务，以启用模型选择。" : e.message);
+      if (!cancelled) setError(e.message);
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { mounted.current = false; cancelled = true; };
   }, [agent]);
@@ -93,7 +93,7 @@ export default function ModelSettings({ serviceBusy, loginCommand, agent, agentL
       {efforts.map((option) => <option key={option.reasoningEffort} value={option.reasoningEffort}>{option.reasoningEffort}{option.reasoningEffort === model?.defaultReasoningEffort ? " · 推荐" : ""}</option>)}
     </SelectField>
     </div>
-    {!loading && model && !efforts.length && <p className="fine">{agent === "codex" ? "当前服务未提供可选档位，请重启本机服务或检查 Codex 版本。" : "此模型使用默认推理强度。"}</p>}
+    {!loading && model && !efforts.length && <p className="fine">{agent === "codex" ? "当前 Codex 未提供可选档位，请检查 Codex 版本。" : "此模型使用默认推理强度。"}</p>}
     <button className="primary" disabled={serviceBusy || !draft.model} aria-disabled={loading || verifying || serviceBusy || !draft.model} onClick={() => void act("alchemy:model-verify")}>
       {verifying ? "正在验证…" : verified ? <><span aria-hidden="true">✓ </span>已验证</> : "验证并使用"}
     </button>

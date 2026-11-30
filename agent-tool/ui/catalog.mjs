@@ -18,7 +18,7 @@ export const components = [
   { name: 'GenerationSizeFields', source: popup + 'GenerationSizeFields.tsx', use: '原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。' },
   { name: 'ImageGenerationSettings', source: popup + 'ImageGenerationSettings.tsx', use: '设置中的生图渠道、私有凭据及保存反馈。' },
   { name: 'AgentCliSettings', source: popup + 'AgentCliSettings.tsx', use: '按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。' },
-  { name: 'AgentSettings', source: popup + 'AgentSettings.tsx', use: '设置中的原生 Agent 单选卡片，独立模型、失败保留与旧服务回退。' },
+  { name: 'AgentSettings', source: popup + 'AgentSettings.tsx', use: '设置中的原生 Agent 单选卡片，独立模型与失败保留。' },
   { name: 'SelectField', source: popup + 'SelectField.tsx', use: '所有下拉框；保留原生键盘、禁用及 Escape 行为。' },
   { name: 'ImagePreview / ImageViewer', source: popup + 'ImagePreview.tsx', use: '可放大图片；列表缩略图不开放预览，编辑输入才传旋转能力。' },
   { name: 'QuickWorkspace', source: popup + 'QuickWorkspace.tsx', use: 'popup 与网页浮层的轻量创作，不复制工作台完整编辑能力。' },
@@ -61,7 +61,7 @@ export const scenarios = [
   { id: 'popup', surface: 'popup', path: '/popup.html?state=alignment', viewport: { width: 400, height: 740 }, rules: ['UI-LAYOUT-QUICK', 'UI-IMAGE-PREVIEW'] },
   { id: 'popup-narrow', surface: 'popup', path: '/popup.html?state=alignment', viewport: { width: 320, height: 740 }, rules: ['UI-LAYOUT-QUICK', 'UI-IMAGE-PREVIEW'] },
   { id: 'popup-image-failed', surface: 'popup', path: '/popup.html?state=alignment', viewport: { width: 400, height: 740 }, prepare: 'image-failed', rules: ['UI-LAYOUT-QUICK', 'UI-IMAGE-PREVIEW'] },
-  ...[['workspace', 'magpie'], ['popup', 'magpie'], ['workspace', 'ready'], ['popup', 'ready'], ['workspace', 'blocked'], ['workspace', 'legacy'], ['workspace', 'legacy-empty']].map(([surface, state]) => ({
+  ...[['workspace', 'magpie'], ['popup', 'magpie'], ['workspace', 'ready'], ['popup', 'ready'], ['workspace', 'blocked']].map(([surface, state]) => ({
     id: `generation-readiness-${surface}-${state}`, surface,
     path: `/${surface}.html?state=alignment&mode=recreate&generationReadinessRegression=${state}&generationDelay=60000`,
     viewport: surface === 'popup' ? { width: 360, height: 740 } : wide, regression: 'generationReadinessRegression', rules: [],
@@ -77,9 +77,9 @@ export const scenarios = [
     viewport: surface === 'workspace' ? wide : { width: 360, height: 740 },
     regression: 'generationReadiness', generationReadiness: true, rules: [],
   })),
-  ...['workspace', 'popup'].flatMap(surface => ['cancel', 'legacy', 'failure', 'tab', 'tab-failure', 'project', 'project-failure'].map(flowKeyboardCase => ({
+  ...['workspace', 'popup'].flatMap(surface => ['cancel', 'failure', 'tab', 'tab-failure', 'project', 'project-failure'].map(flowKeyboardCase => ({
     id: `end-to-end-keyboard-${surface}-${flowKeyboardCase}`, surface,
-    path: `/${surface}.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000${flowKeyboardCase === 'legacy' ? '&start=legacy' : flowKeyboardCase.includes('failure') ? '&start=failed' : ''}`,
+    path: `/${surface}.html?state=alignment&mode=recreate&endToEndKeyboard=1&startDelay=4000&reverseDelay=60000${flowKeyboardCase.includes('failure') ? '&start=failed' : ''}`,
     viewport: surface === 'popup' ? { width: 320, height: 740 } : wide, regression: 'endToEndKeyboard', flowKeyboardCase, rules: [],
   }))),
   { id: 'end-to-end-popup-start-failed', surface: 'popup', path: '/popup.html?state=alignment&mode=recreate&endToEndRegression=popup-start-failed&generationDelay=1000', viewport: { width: 320, height: 740 }, regression: 'endToEndRegression', rules: [] },
@@ -110,8 +110,8 @@ export const scenarios = [
   })),
   { id: 'settings-recovery-narrow', surface: 'workspace', path: '/workspace.html?state=library&settingsRegression=1', viewport: { width: 320, height: 740 }, regression: 'settingsRegression', rules: [] },
   { id: 'settings-recovery', surface: 'workspace', path: '/workspace.html?state=library&settingsRegression=1', viewport: wide, regression: 'settingsRegression', rules: [] },
-  ...['failure', 'narrow', 'legacy'].map(variant => ({ id: `plugin-instructions-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&pluginInstructionsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'pluginInstructionsRegression', rules: [] })),
-  ...['available', 'failed', 'reload', 'blocked', 'check-failed', 'current', 'found', 'skip', 'narrow'].map(flow => ({
+  ...['failure', 'narrow'].map(variant => ({ id: `plugin-instructions-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&pluginInstructionsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'pluginInstructionsRegression', rules: [] })),
+  ...['available', 'failed', 'reload', 'blocked', 'check-failed', 'current', 'found', 'skip', 'narrow', 'outdated'].map(flow => ({
     id: `service-upgrade-${flow}`, surface: 'workspace', path: `/workspace.html?state=library&upgradeRegression=${flow}`,
     viewport: flow === 'narrow' ? { width: 320, height: 740 } : wide, regression: 'upgradeRegression', rules: [],
   })),
@@ -132,7 +132,7 @@ export const exampleScenarios = [
     path: `/${flow === 'quick' ? 'popup' : 'workspace'}.html?state=${flow.startsWith('batch') ? 'library' : 'projects'}&count=4&mode=style&magpieWorkflowsRegression=${flow}${flow === 'gemini-ratios' ? '&imageModel=fixture/gemini-3-pro-image' : flow === 'unknown-auto' ? '&imageModel=fixture/unknown' : ''}&generationDelay=1000&reverseDelay=300`,
     viewport: ['quick', 'custom', 'custom-invalid', 'gemini-ratios', 'unknown-auto', 'model-switch'].includes(flow) ? { width: 360, height: 740 } : wide, regression: 'magpieWorkflowsRegression', rules: [],
   })),
-  ...['wide', 'narrow', 'legacy'].map(variant => ({ id: `image-settings-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&imageSettingsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'imageSettingsRegression', example: 'image-settings', title: '生图渠道设置', states: ['saved', 'failure', 'narrow'], components: ['ImageGenerationSettings'], steps: '打开设置保存直连API与Magpie，检查连接失败、旧目录迟到、保存恢复、重开与密钥不回显。', rules: [] })),
+  ...['wide', 'narrow'].map(variant => ({ id: `image-settings-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&imageSettingsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'imageSettingsRegression', example: 'image-settings', title: '生图渠道设置', states: ['saved', 'failure', 'narrow'], components: ['ImageGenerationSettings'], steps: '打开设置保存直连API与Magpie，检查连接失败、旧目录迟到、保存恢复、重开与密钥不回显。', rules: [] })),
   { id: 'example-workspace-empty', title: '工作台新项目空态', surface: 'workspace', path: '/workspace.html?state=empty', viewport: wide, example: 'empty', states: ['empty'], components: ['CanvasWorkspace'], steps: '首次打开直接查看尚未选择参考图的工作台。' },
   { id: 'example-popup-empty', title: '轻量上传空态', surface: 'popup', path: '/popup.html?state=empty', viewport: { width: 400, height: 740 }, example: 'empty', states: ['empty'], components: ['QuickWorkspace'], steps: '查看上传入口；没有项目时不显示任务提交区。' },
   { id: 'example-input-loading', title: '参考图读取中', surface: 'workspace', path: '/workspace.html?state=alignment&reference=pending&referenceDelay=60000', viewport: wide, example: 'loading', states: ['loading', 'disabled'], components: ['CanvasWorkspace'], steps: '读取延迟60秒，检查原画布等待反馈与提交保护。' },
@@ -158,12 +158,12 @@ export const exampleScenarios = [
     states: [state, 'geometry', ...(['wide', 'narrow'].includes(state) ? ['keyboard', 'focus'] : [])],
     components: ['AgentSettings', 'AgentCliSettings', 'SelectField'], steps: '检查生产模型表单与CLI管理区的实际尺寸、可读反馈与长路径，分别留存截图；宽窄常态使用真实Space/Enter/Tab，验证卡片、模型验证成功和旧恢复入口焦点。仅合成消息。',
   })),
-  ...['wide', 'narrow', 'legacy'].map(variant => ({
-    id: `agent-settings-${variant}`, title: `逆向 Agent 设置 · ${variant === 'narrow' ? '窄屏' : variant === 'legacy' ? '旧服务' : '宽屏'}`,
+  ...['wide', 'narrow'].map(variant => ({
+    id: `agent-settings-${variant}`, title: `逆向 Agent 设置 · ${variant === 'narrow' ? '窄屏' : '宽屏'}`,
     surface: 'workspace', path: `/workspace.html?state=library&agentSettingsRegression=${variant}`,
     viewport: variant === 'narrow' ? { width: 320, height: 740 } : wide, example: 'agent-settings', regression: 'agentSettingsRegression',
-    states: variant === 'legacy' ? ['compatibility'] : ['failed', 'disabled', 'focus', ...(variant === 'narrow' ? ['narrow'] : [])],
-    components: ['AgentSettings', 'AgentCliSettings', 'SelectField'], steps: '自动打开插件模型：验证切换失败保留、独立模型、Pi安装失败重试/更新、模型与CLI互斥、管理目标恢复与迟到响应、重开恢复；旧服务回退原模型设置。仅使用合成消息。',
+    states: ['failed', 'disabled', 'focus', ...(variant === 'narrow' ? ['narrow'] : [])],
+    components: ['AgentSettings', 'AgentCliSettings', 'SelectField'], steps: '自动打开插件模型：验证切换失败保留、独立模型、Pi安装失败重试/更新、模型与CLI互斥、管理目标恢复与迟到响应、重开恢复。仅使用合成消息。',
   })),
 ].map(scenario => ({ ...scenario, rules: [scenario.example === 'image' || scenario.example === 'controls' ? 'UI-EXAMPLE-KEYBOARD' : 'UI-EXAMPLE-STATE', ...(scenario.example === 'image' ? ['UI-IMAGE-VIEWPORT'] : []), ...(['long', 'narrow-input', 'narrow-result'].includes(scenario.example) ? ['UI-LAYOUT-CANVAS'] : [])] }));
 scenarios.push(...exampleScenarios);

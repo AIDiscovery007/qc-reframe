@@ -100,7 +100,6 @@ export async function submitReverse(env: ReverseEnv, view: ReverseView, generate
     env.dispatchCreation({ type: "revision", projectId: project.id, revision: value.currentSelection.inputRevision || 0 });
     env.dispatchCreation({ type: "select", key: `${project.id}:${mode}`, version: value.job.id });
     env.setCopied(false);
-    if (generate && !value.job.autoGeneration) env.setError("本机服务尚未支持连续生图，本次已提交仅逆向。请在任务结束后重启服务；提示词完成后可单独生图。");
   } catch (error) { if (shown()) env.setError((error as Error).message); }
   finally { env.starting.current = false; env.setBusy(false); }
 }

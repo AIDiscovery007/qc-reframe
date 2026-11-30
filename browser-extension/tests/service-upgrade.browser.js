@@ -18,6 +18,7 @@ const confirmDialog = () => document.querySelector('dialog[aria-labelledby="upgr
 const reloads = () => Number(document.documentElement.dataset.previewExtensionReloads || 0);
 const sidebarHint = () => [...document.querySelectorAll(".connection-state .text-button")].find(item => ["新版本", "需重新加载"].includes(item.textContent));
 const highlights = () => [...(card()?.querySelectorAll(".settings-release-notes li") || [])].map(item => item.textContent);
+const outdatedNotice = () => [...document.querySelectorAll(".model-notice")].find(item => item.textContent.includes("早于扩展"));
 const openConnection = () => chrome.runtime.sendMessage({ type: "alchemy:open-workspace", view: "settings", section: "connection", context: { mode: "style" } });
 
 // Scenario: user upgrades from the settings page
@@ -58,12 +59,25 @@ try {
     await waitFor(() => sidebarHint(), "侧栏应提示新版本或重新加载");
     assert(sidebarHint().textContent === (flow === "reload" ? "需重新加载" : "新版本"), "侧栏提示文案不符");
     sidebarHint().click();
+  } else if (flow === "outdated") {
+    // Scenario: user runs the extension against an older local service
+    //   Given the service reports 0.1.17 while the extension is 0.1.18
+    //   When the workspace opens
+    //   Then one notice names both versions and its action opens the connection settings, where the upgrade is offered
+    await waitFor(outdatedNotice, "服务早于扩展时应提示升级本机服务");
+    assert(outdatedNotice().querySelector("span").textContent === "本机服务 0.1.17 早于扩展 0.1.18，部分功能不可用，请升级本机服务", "提示应写明两个版本");
+    outdatedNotice().querySelector("button").click();
   } else {
+    assert(!outdatedNotice(), "服务不早于扩展时不提示升级本机服务");
     await openConnection();
   }
   await waitFor(() => active() === "本机连接" && card(), "应打开本机连接设置");
   if (flow === "available" || flow === "narrow") await upgrade({ outcome: "upgraded" });
   else if (flow === "failed") await upgrade({ outcome: "rolled_back" });
+  else if (flow === "outdated") {
+    await waitFor(() => button("升级到 0.1.19") && !button("升级到 0.1.19").disabled, "本机连接应提供升级");
+    assert(card().querySelector(".settings-version-pair")?.textContent.replace(/\s/g, "") === "0.1.17→0.1.19", "应显示服务的当前版本");
+  }
   else if (flow === "reload") {
     await waitFor(() => status().includes("本机服务已是 0.1.19，扩展仍在运行 0.1.18"), "应说明扩展版本落后");
     assert(!button("升级到 0.1.19"), "需要重新加载时不应再提供升级");

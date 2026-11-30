@@ -34,7 +34,7 @@ export default function AgentCliSettings({ agent, label, serviceBusy, onBusyChan
         const value = await query<CliStatus>(`/cli/status${agentQuery(agent)}`);
         if (mounted.current && current === revision.current) { accept(value); setLoadError(""); }
       } catch (e) {
-        if (mounted.current && current === revision.current) setLoadError((e as Error).message === "Not found" ? "请更新并重启本机服务，以启用 Agent 管理。" : (e as Error).message);
+        if (mounted.current && current === revision.current) setLoadError((e as Error).message);
       }
       return 1500;
     };

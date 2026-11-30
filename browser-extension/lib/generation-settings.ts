@@ -1,6 +1,6 @@
 import type { ImageSettings } from "./types";
 
-export type GenerationHealth = { generationProvider?: string; generationReady?: boolean; generationModel?: string | null; model?: string };
+export type GenerationHealth = { generationProvider: string; generationReady: boolean; generationModel: string | null; model?: string };
 /** The image channel as the UI may act on it: only accepted health snapshots change it. */
 export type GenerationChannel = { magpie: boolean; model?: string; ready: boolean; pending: boolean; error: string; revision: number };
 export type ChannelToken = { readonly saving: boolean };
@@ -23,7 +23,7 @@ export function createGenerationSettings(io: {
     set({
       magpie: health.generationProvider === "magpie",
       model: health.generationModel || undefined,
-      ready: health.generationReady ?? !!(health.generationModel === undefined ? health.model : health.generationModel),
+      ready: health.generationReady,
       pending: false, error: "",
     });
     return true;

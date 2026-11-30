@@ -93,7 +93,7 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
 
   const copyPath = async () => {
     setCopyError("");
-    if (!imagePath) { setCopyError("请重启本机服务后复制图片路径。"); return; }
+    if (!imagePath) return;
     const revision = copyRevision.current;
     try {
       await navigator.clipboard.writeText(imagePath);

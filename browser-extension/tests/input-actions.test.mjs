@@ -262,13 +262,6 @@ test('user starting a reverse submits the shown input and opens the new version'
   }
 });
 
-test('user is told when the local service only accepted the reverse step', async () => {
-  // Given an older service without continuous generation, When the user reverses and generates, Then the reverse runs and the user learns why no image follows.
-  const ui = reverseFixture({ generate: true, request: async () => ({ selection: {}, currentSelection: projectA, job: { id: 'job-new', projectId: 'A' } }) });
-  await ui.submit();
-  assert.deepEqual(ui.state.errors, ['本机服务尚未支持连续生图，本次已提交仅逆向。请在任务结束后重启服务；提示词完成后可单独生图。']);
-});
-
 test('user starting a reverse twice or while it is disabled sends one request at most', async () => {
   // Given a pending submission, When the user clicks again, Then no second request is sent; Given a disabled action, Then nothing is sent.
   let finish;

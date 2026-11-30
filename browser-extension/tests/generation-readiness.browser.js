@@ -20,8 +20,8 @@ try {
   mode.dispatchEvent(new Event('change', { bubbles: true }));
   await wait(() => mode.value === 'recreate' && generate());
   if (scenario === 'blocked') await wait(() => button('更新提示词') && !button('更新提示词').disabled);
-  if (['blocked', 'legacy-empty'].includes(scenario)) {
-    assert(generate().disabled, '新服务明确未就绪或旧服务缺配置时禁止生图');
+  if (scenario === 'blocked') {
+    assert(generate().disabled, '服务明确未就绪时禁止生图');
     generate().click();
     await new Promise(resolve => setTimeout(resolve, 300));
     assert(!cancel(), '不可用状态不能发起任务');

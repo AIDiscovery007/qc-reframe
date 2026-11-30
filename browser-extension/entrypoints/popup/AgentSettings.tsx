@@ -8,7 +8,6 @@ export default function AgentSettings({ serviceBusy, recoveryAgent, loginCommand
   serviceBusy: boolean; recoveryAgent?: AgentId; loginCommand?: string; onSelected(): void;
 }) {
   const [catalog, setCatalog] = useState<AgentCatalog>();
-  const [legacy, setLegacy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [modelBusy, setModelBusy] = useState(false);
   const [cliBusy, setCliBusy] = useState(false);
@@ -23,7 +22,7 @@ export default function AgentSettings({ serviceBusy, recoveryAgent, loginCommand
     mounted.current = true;
     let cancelled = false;
     void query<AgentCatalog>("/agents").then(value => { if (!cancelled) setCatalog(value); }, e => {
-      if (!cancelled) e.message === "Not found" ? setLegacy(true) : setError(e.message);
+      if (!cancelled) setError(e.message);
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { mounted.current = false; cancelled = true; };
   }, []);
@@ -51,7 +50,7 @@ export default function AgentSettings({ serviceBusy, recoveryAgent, loginCommand
     </fieldset>}
     {(loading || serviceBusy || modelBusy || cliBusy) && <p className="fine agent-selection-status" role="status">{loading ? catalog ? "正在保存 Agent…" : "正在读取 Agent…" : "当前操作完成后可切换 Agent。"}</p>}
     {error && <div className="error" role="alert">{error}</div>}
-    {(catalog || legacy) && <ModelSettings key={`${agent}:${modelEpoch}`} agent={agent} agentLabel={label} serviceBusy={serviceBusy || loading || cliBusy} onBusyChange={setModelBusy} loginCommand={agent === "codex" ? loginCommand : undefined} />}
+    {catalog && <ModelSettings key={`${agent}:${modelEpoch}`} agent={agent} agentLabel={label} serviceBusy={serviceBusy || loading || cliBusy} onBusyChange={setModelBusy} loginCommand={agent === "codex" ? loginCommand : undefined} />}
     <div className="agent-management-target" ref={management} tabIndex={-1} role="group" aria-label={`${label} CLI 管理`}>
       {recoveryAgent && recoveryAgent !== agent && !loading && <p className="settings-info">要检查 {agentLabel(catalog, recoveryAgent)} CLI，请先选择上方的 {agentLabel(catalog, recoveryAgent)} 卡片。</p>}
       <AgentCliSettings key={agent} agent={agent} label={label} serviceBusy={serviceBusy || loading || modelBusy} onBusyChange={setCliBusy} onUpdated={() => setModelEpoch(value => value + 1)} />
