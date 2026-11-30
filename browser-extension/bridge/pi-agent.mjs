@@ -3,14 +3,15 @@ import { writeFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolvePiExecutable } from "./pi-cli.mjs";
+import { createModelStore } from "./models.mjs";
+import { createPiCliManager, resolvePiExecutable } from "./pi-cli.mjs";
 import { taskResources, taskSystemPrompt } from "./skill-resources.mjs";
-import { runAgentProcess, withPrivateFolder, finalText } from "./agent-process.mjs";
+import { runAgentProcess, withPrivateFolder, finalText, cliFailure } from "./agent-process.mjs";
 
 const extension = fileURLToPath(new URL("./pi-extension.mjs", import.meta.url));
 const isolation = ["--no-session", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-themes", "--no-approve", "--offline"];
 
-const missing = () => new Error("找不到 Pi CLI，请先安装 Pi 或配置 PI_BIN。");
+const missing = () => cliFailure("找不到 Pi CLI，请先安装 Pi 或配置 PI_BIN。");
 const changed = message => Object.assign(new Error(message), { modelContextChanged: true, recovery: "models" });
 // Pi routes extension stdout through its output guard to stderr.
 const TOOLS_READY = '{"type":"reframe_tools_ready"}';
@@ -27,6 +28,14 @@ async function invoke({ dir, args, rpc, executable, node, dataDir, env = process
     onStderr(tail, child) { if (!ready && tail.includes(TOOLS_READY)) { ready = true; onEvent({ type: "reframe_tools_ready" }, child); } } });
   const detail = stderr.replace(TOOLS_READY, "").trim();
   if (code && !rpc?.done) throw new Error(`Pi 执行失败${detail ? `：${detail.slice(-1200)}` : `（${code}）`}`);
+}
+
+/** Pi's model store and its CLI manager, which installs Pi when it is missing; see agent-catalog.mjs. */
+export async function createAgent({ cwd, dataDir, configDir }, { models, cli } = {}) {
+  models ||= await createModelStore({ dataDir: configDir, cwd, filename: "pi-model-settings.json",
+    readCatalog: dir => readPiCatalog(dir, dataDir), verify: options => verifyPiModel({ ...options, dataDir }) });
+  cli ||= createPiCliManager({ dataDir, onUpdated: () => models.reset() });
+  return { models, cli, run: runPi };
 }
 
 async function contextKey(dataDir) {
@@ -71,7 +80,7 @@ export async function runPi({ input, schema, cwd, signal, onProgress = () => {},
       } });
     signal?.throwIfAborted();
     if (!final || final.stopReason !== "stop") throw new Error(final?.stopReason === "length" ? "Pi 输出被截断，请重试。" : `Pi 未完成任务${final?.errorMessage ? `：${String(final.errorMessage).slice(0, 1200)}` : "。"}`);
-    if (!toolsReady) throw new Error("Pi 未加载 Reframe 图像工具，请更新 Pi 后重试。");
+    if (!toolsReady) throw cliFailure("Pi 未加载 Reframe 图像工具，请更新 Pi 后重试。");
     const expected = modelSettings.model.includes("/") ? modelSettings.model : `${modelSettings.provider}/${modelSettings.model}`;
     if (`${final.provider}/${final.model}` !== expected)
       throw changed("Pi 实际使用的模型与已选择模型不一致，请刷新模型列表并重新验证。");

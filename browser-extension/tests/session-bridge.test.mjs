@@ -23,8 +23,9 @@ async function setup(t, options = {}) {
   }) });
   async function start() {
     app = await createBridge({ dataDir: dir, skillPath, generationContext: async () => ({ model: 'mock', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }), sessions, sessionReadTimeoutMs: options.sessionReadTimeoutMs,
-      models: { busy: false, selection: () => ({ model: "mock", provider: "mock" }), invalidate: async () => {}, close() {} },
-      cli: { busy: false, close() {}, status: async () => ({}), check: options.cliCheck },
+      agentOverrides: { codex: {
+        models: { busy: false, selection: () => ({ model: "mock", provider: "mock" }), invalidate: async () => {}, close() {} },
+        cli: { busy: false, close() {}, status: async () => ({}), check: options.cliCheck } } },
       agent: async args => { calls.push(args); return options.agent ? options.agent(args) : result; },
       generator: async args => { generations.push(args); return { ...decodeImage(image) }; },
     });

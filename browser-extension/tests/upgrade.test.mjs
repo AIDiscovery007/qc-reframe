@@ -37,7 +37,7 @@ async function service(t, { gh, packaged = true, platform = "darwin", allowShutd
   const clock = { now: Date.parse("2026-12-01T09:00:00Z") };
   const spawned = [];
   const models = { busy: false, close() {}, selection: () => ({ model: "kept" }), list: async () => ({}), start: async () => ({}), refresh: async () => ({}) };
-  const app = await createBridge({ dataDir, skillPath: join(dataDir, "missing-skill"), extensionId: "", allowShutdown, models,
+  const app = await createBridge({ dataDir, skillPath: join(dataDir, "missing-skill"), extensionId: "", allowShutdown, agentOverrides: { codex: { models } },
     compatibility: { snapshot: () => ({}), getCompatibility: async () => ({}) },
     upgradeOptions: { releaseUrl: gh.url, timeoutMs: 300, packaged, platform, now: () => clock.now,
       spawnInstaller: async request => { spawned.push(request); return { exited: new Promise(() => {}) }; } } });

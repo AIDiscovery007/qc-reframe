@@ -4,10 +4,11 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { resolveClaudeExecutable } from "./claude-cli.mjs";
+import { createModelStore } from "./models.mjs";
+import { createClaudeCliManager, resolveClaudeExecutable } from "./claude-cli.mjs";
 import { taskResources, taskSystemPrompt } from "./skill-resources.mjs";
 import { CLAUDE_IMAGE_LIMITS } from "./claude-mcp.mjs";
-import { runAgentProcess, withPrivateFolder, finalText } from "./agent-process.mjs";
+import { runAgentProcess, withPrivateFolder, finalText, cliFailure } from "./agent-process.mjs";
 
 const server = fileURLToPath(new URL("./claude-mcp.mjs", import.meta.url));
 const TOOLS = ["mcp__reframe__alchemy_inspect_image", "mcp__reframe__alchemy_read_reference"];
@@ -18,7 +19,7 @@ const stream = ["-p", "--input-format", "stream-json", "--output-format", "strea
 // own namespace only login, provider and certificate settings reach the CLI (see SETTINGS_ENV).
 const childEnv = env => ({ ...Object.fromEntries(Object.entries(env).filter(([key]) => SETTINGS_ENV.has(key) || !/^(?:CLAUDE|AI_AGENT$|MCP_)/.test(key))),
   DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
-const missing = () => new Error("找不到 Claude Code CLI，请先安装 Claude Code 或配置 CLAUDE_BIN。");
+const missing = () => cliFailure("找不到 Claude Code CLI，请先安装 Claude Code 或配置 CLAUDE_BIN。");
 const changed = (message = "Claude Code 登录账号或本机程序已变化，请刷新模型列表并重新验证。") => Object.assign(new Error(message), { modelContextChanged: true, recovery: "models" });
 
 const invoke = ({ executable, env, ...options }) => runAgentProcess({ ...options, command: executable, env: childEnv(env), label: "Claude Code", missing });
@@ -52,7 +53,7 @@ async function claudeContext(env = process.env, signal) {
   if (!located) throw missing();
   const { stdout } = await invoke({ executable: located.executable, args: ["auth", "status", "--json"], cwd: tmpdir(), env, signal, timeoutMs: 15_000 });
   let status;
-  try { status = JSON.parse(stdout); } catch { throw new Error("Claude Code CLI 无法读取登录状态，请更新 CLI 后重试。"); }
+  try { status = JSON.parse(stdout); } catch { throw cliFailure("Claude Code CLI 无法读取登录状态，请更新 CLI 后重试。"); }
   if (!status || typeof status !== "object" || status.loggedIn !== true)
     throw Object.assign(new Error("Claude Code 未登录，请在终端运行 claude auth login 后刷新模型列表。"), { recovery: "models" });
   const info = await stat(located.resolved);
@@ -95,6 +96,13 @@ async function messageContent(input, signal) {
 
 // The API may answer with a dated snapshot of the requested id; any other model is a different model.
 const sameModel = (actual, expected) => actual === expected || (actual.startsWith(`${expected}-`) && /^\d{8}$/.test(actual.slice(expected.length + 1)));
+
+/** Claude Code's model store and its CLI manager, which updates only the native installer's launcher; see agent-catalog.mjs. */
+export async function createAgent({ cwd, configDir }, { models, cli } = {}) {
+  models ||= await createModelStore({ dataDir: configDir, cwd, filename: "claude-model-settings.json", readCatalog: readClaudeCatalog, verify: verifyClaudeModel });
+  cli ||= createClaudeCliManager({ onUpdated: () => models.reset() });
+  return { models, cli, run: runClaude };
+}
 
 export async function runClaude({ input = [], schema, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, env = process.env }) {
   signal?.throwIfAborted();

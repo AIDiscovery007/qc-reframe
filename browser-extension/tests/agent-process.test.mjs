@@ -53,9 +53,9 @@ test("user's Agent events arrive line by line, including a final line without a 
 });
 
 test("user sees an unreadable Agent line as a CLI format error, and an event the adapter refuses stops the CLI", async () => {
-  // Given a CLI that prints a line that is not JSON, Then the task asks to update the CLI.
+  // Given a CLI that prints a line that is not JSON, Then the task asks to update the CLI and leads to its management.
   await assert.rejects(runAgentProcess({ ...common, ...cli(`console.log("not json"); setInterval(() => {}, 1000);`), onEvent() {} }),
-    { message: "测试 Agent 输出格式无法识别，请更新 CLI 后重试。" });
+    { message: "测试 Agent 输出格式无法识别，请更新 CLI 后重试。", recovery: "cli" });
   // Given an adapter that refuses an event, Then the CLI stops and the adapter's own error is kept.
   const events = [];
   await assert.rejects(runAgentProcess({ ...common, ...cli(`console.log('{"n":1}'); console.log('{"n":2}'); setInterval(() => {}, 1000);`),
@@ -69,9 +69,9 @@ test("user sees a missing CLI and a CLI that cannot start as different errors", 
   t.after(() => rm(dir, { recursive: true, force: true }));
   const locked = join(dir, "locked");
   await writeFile(locked, "#!/bin/sh\n", { mode: 0o600 });
-  // When each one starts, Then the user is told to install it or to check its permissions.
-  await assert.rejects(runAgentProcess({ ...common, command: join(dir, "missing"), args: [] }), { message: "找不到测试 Agent CLI。" });
-  await assert.rejects(runAgentProcess({ ...common, command: locked, args: [] }), { message: "测试 Agent CLI 无法启动，请检查安装与执行权限。" });
+  // When each one starts, Then the user is told to install it or to check its permissions, both in its CLI management.
+  await assert.rejects(runAgentProcess({ ...common, command: join(dir, "missing"), args: [] }), { message: "找不到测试 Agent CLI。", recovery: "cli" });
+  await assert.rejects(runAgentProcess({ ...common, command: locked, args: [] }), { message: "测试 Agent CLI 无法启动，请检查安装与执行权限。", recovery: "cli" });
 });
 
 test("user's Agent without an event stream returns its output, its exit code and only the end of its error output", async () => {

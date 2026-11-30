@@ -16,10 +16,10 @@ async function setup(t, overrides = {}) {
   const models = modelStore('openai', 'codex-model'), piModels = modelStore('pi-provider', 'pi-model');
   const context = { provider: 'openai', model: 'codex-model', reasoningEffort: 'high', accountKey: 'fixture', codexGeneration: true };
   let unsupported = false, piUpdates = 0;
-  const options = { dataDir: dir, skillPath, models, piModels,
+  const options = { dataDir: dir, skillPath,
     generationContext: async () => ({ ...context }),
-    cli: { busy: false, status: async () => ({}), close() {} },
-    piCli: { busy: false, status: async () => ({}), update: async () => { piUpdates++; return {}; }, close() {} },
+    agentOverrides: { codex: { models, cli: { busy: false, status: async () => ({}), close() {} } },
+      pi: { models: piModels, cli: { busy: false, status: async () => ({}), update: async () => { piUpdates++; return {}; }, close() {} } } },
     compatibility: { snapshot: () => ({}), getCompatibility: async () => { features.push('codex'); return unsupported ? { features: { reverse: { status: 'unsupported', message: 'Codex reverse unavailable' } } } : {}; } },
     agent: args => new Promise((resolve, reject) => { reverse.push({ args, resolve, reject }); args.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }); }),
     generator: async args => { generation.push(args); return decodeImage(image); }, ...overrides };

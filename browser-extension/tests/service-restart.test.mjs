@@ -12,7 +12,7 @@ import { buildChannel } from '../lib/channel.mjs';
 async function fixture(t, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'reframe-restart-'));
   const models = { busy: false, close() {} }, cli = { busy: false, close() {} };
-  const app = await createBridge({ dataDir: dir, models, cli, allowShutdown: true, ...options });
+  const app = await createBridge({ dataDir: dir, agentOverrides: { codex: { models, cli } }, allowShutdown: true, ...options });
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   t.after(async () => { app.server.closeAllConnections(); app.server.close(); await rm(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${app.server.address().port}`;

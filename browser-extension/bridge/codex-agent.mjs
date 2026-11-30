@@ -1,4 +1,6 @@
 import { withCodex } from "./codex-rpc.mjs";
+import { createModelStore } from "./models.mjs";
+import { createCliManager } from "./cli.mjs";
 import { withPrivateFolder } from "./agent-process.mjs";
 import { createImageInspection } from "./inspection.mjs";
 import { assertModelContext, modelError, generationContextError } from "./model-context.mjs";
@@ -22,6 +24,22 @@ const referenceTool = references => ({
   spec: { type: "function", ...referenceToolSpec, description: `${referenceToolSpec.description}\nWhen called via functions.exec, pass the returned text to text().` },
   call: async args => ({ success: true, contentItems: [{ type: "inputText", text: readReference(references, args) }] }),
 });
+
+/**
+ * Codex reverses through its app-server, so the compatibility report gates it. Updating its CLI clears model trust, re-checks
+ * compatibility and restarts session reading, which Codex also hosts; see agent-catalog.mjs.
+ */
+export async function createAgent({ cwd, configDir, compatibility, resetSessions = () => {} }, { models, cli } = {}) {
+  models ||= await createModelStore({ dataDir: configDir, cwd });
+  cli ||= createCliManager({ onUpdated: async () => {
+    try {
+      await models.reset();
+      const report = await compatibility.getCompatibility({ force: true });
+      if (report.error) throw new Error(report.error);
+    } finally { resetSessions(); }
+  } });
+  return { models, cli, run: runCodex, compatibility: true };
+}
 
 /**
  * Codex app-server runner: one ephemeral read-only thread per call in a private folder, with Reframe's instructions in place

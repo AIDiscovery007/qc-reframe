@@ -20,10 +20,11 @@ async function setup(t, status = "supported", probe, overrides = {}) {
   const cliState = { installed: true, version: "0.1.0", updateAvailable: true };
   const app = await createBridge({ dataDir: dir, skillPath, generationContext: async () => ({ model: 'mock', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }),
     compatibility: { snapshot: () => structuredClone(report), getCompatibility: async options => { probes.push(options); return probe ? probe() : structuredClone(report); } },
+    agentOverrides: { codex: {
     cli: { busy: false, close() {}, peek: () => cliState, status: async () => cliState, check: async () => { calls.push("cli-check"); return cliState; } },
     models: { busy: false, selectedModel: "mock", close() {}, selection: () => ({ model: "mock", provider: "mock" }), invalidate: async () => {},
       list: async () => { calls.push("models-list"); return { models: [] }; },
-      refresh: async () => { calls.push("models-refresh"); return {}; }, start: async () => { calls.push("models-verify"); return {}; } },
+      refresh: async () => { calls.push("models-refresh"); return {}; }, start: async () => { calls.push("models-verify"); return {}; } } } },
     sessions: { busy: false, close() {}, resetReader() { calls.push("sessions-reset"); },
       list: async () => { calls.push("sessions-list"); return { data: [], nextCursor: null }; },
       index: async action => { calls.push(`index-${action}`); return { state: "empty" }; } },

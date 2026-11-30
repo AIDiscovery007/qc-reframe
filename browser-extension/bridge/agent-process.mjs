@@ -18,6 +18,7 @@ const MAX_RESULT = 1024 * 1024;
  * - `onStderr(tail, child)` sees the newest 16 KB of error output whenever more arrives.
  * - `input` is written to stdin, which is then closed unless `endInput` is false; a CLI that exits before reading it is not a failure.
  * - `label` names the Agent in errors; `missing()` builds the error for a CLI that does not exist.
+ * - A CLI that is missing, cannot start or prints unreadable output fails with `recovery: "cli"`, leading to its CLI management.
  * - Resolves `{ code, stdout, stderr }` with the exit code (null when a signal ended it); what the code means is the caller's to decide.
  */
 export async function runAgentProcess({ command, args, cwd, env, input, endInput = true, signal, timeoutMs, maxOutput = MAX_OUTPUT, onEvent, onStderr, label, missing }) {
@@ -37,7 +38,7 @@ export async function runAgentProcess({ command, args, cwd, env, input, endInput
     const deliver = text => {
       if (!text.trim()) return;
       let event;
-      try { event = JSON.parse(text); } catch { return new Error(`${label} 输出格式无法识别，请更新 CLI 后重试。`); }
+      try { event = JSON.parse(text); } catch { return cliFailure(`${label} 输出格式无法识别，请更新 CLI 后重试。`); }
       try { onEvent(event, child); } catch (error) { return error; }
     };
     child.stdout.setEncoding("utf8");
@@ -60,7 +61,7 @@ export async function runAgentProcess({ command, args, cwd, env, input, endInput
       if (onStderr && !failure) { try { onStderr(stderr, child); } catch (error) { stop(error); } }
     });
     child.stdin.on("error", error => { if (error.code !== "EPIPE") stop(error); });
-    child.on("error", error => { failure ||= error.code === "ENOENT" ? missing() : new Error(`${label} CLI 无法启动，请检查安装与执行权限。`); });
+    child.on("error", error => { failure ||= error.code === "ENOENT" ? cliFailure(missing()) : cliFailure(`${label} CLI 无法启动，请检查安装与执行权限。`); });
     child.on("close", code => {
       clearTimeout(timer); clearTimeout(killTimer);
       signal?.removeEventListener("abort", abort);
@@ -71,6 +72,9 @@ export async function runAgentProcess({ command, args, cwd, env, input, endInput
     if (endInput) child.stdin.end(input); else child.stdin.write(input);
   });
 }
+
+/** A failure fixed in the Agent's CLI management: a message, or an error to mark. */
+export const cliFailure = failure => Object.assign(typeof failure === "string" ? new Error(failure) : failure, { recovery: "cli" });
 
 /** Runs `action(dir)` in a fresh empty folder outside any project, so an Agent finds no project instructions, skills or settings; removed once it settles. */
 export async function withPrivateFolder(prefix, action) {

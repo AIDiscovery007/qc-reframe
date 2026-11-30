@@ -82,19 +82,26 @@ flowchart TD
 
 ## 逆向 Agent
 
-`bridge/agents.mjs` 是逆向 Agent 的 seam。`createAgentRegistry({ dataDir, adapters })` 校验并登记 adapter，持久化当前选择（`agent-settings.json`，原子替换），向界面提供 `view()` 目录（ID、名称、当前模型、是否可安装及最近一次检测到的 CLI 安装情况），`detect()` 供 `GET /agents?detect=1` 在本机检查所有 adapter 的 CLI（只看安装与版本，不查询更新），未检测或检测失败为 `null`（未知），不等同于未安装；并以 `frozen(snapshot)` 按任务冻结的 `modelSettings.agent` 解析执行者：缺少字段按 `LEGACY_AGENT`（Codex）解释，未登记 ID 明确失败，不回退到当前选择。`builtinAgents()` 装配现有 Codex、Pi 与 Claude Code adapter；新增本机 Agent 只需在此登记一个对象：
+`bridge/agents.mjs` 是逆向 Agent 的 seam。`createAgentRegistry({ dataDir, adapters })` 校验并登记 adapter，持久化当前选择（`agent-settings.json`，原子替换），向界面提供 `view()` 目录（ID、名称、当前模型、是否可安装及最近一次检测到的 CLI 安装情况），`detect()` 供 `GET /agents?detect=1` 在本机检查所有 adapter 的 CLI（只看安装与版本，不查询更新），未检测或检测失败为 `null`（未知），不等同于未安装；并以 `frozen(snapshot)` 按任务冻结的 `modelSettings.agent` 解析执行者：缺少字段按 `LEGACY_AGENT`（Codex）解释，未登记 ID 明确失败，不回退到当前选择。Agent 只在 `bridge/agent-catalog.mjs` 定义一次：ID、名称、指定可执行文件的环境变量（`bin`，setup 保存，各种启动方式都传给服务）、CLI 登录与设置目录的环境变量（`config`，浏览器按需启动器转交，setup 不保存）和按需加载的 adapter module。`builtinAgents()` 按目录顺序加载各 module 的 `createAgent(context, override)`，`service-control.mjs` 的 `runtimeKeys`/`launcherKeys` 也由目录派生，因此新增本机 Agent 是一条目录项加一个 adapter module：
 
 ```js
-{ id: "my-agent", label: "My Agent", models, cli?, run, compatibility? }
-// run({ input, schema, instructions, cwd, dataDir, signal, onProgress, modelSettings }) → { text }
+// agent-catalog.mjs
+{ id: "my-agent", label: "My Agent", bin: "MY_AGENT_BIN", config: ["MY_AGENT_HOME"], load: () => import("./my-agent.mjs") }
+// my-agent.mjs
+export async function createAgent({ cwd, dataDir, configDir, compatibility, resetSessions }, { models, cli } = {}) {
+  return { models, cli?, run, compatibility? };
+}
+// run({ input, schema, instructions, cwd, dataDir, signal, onProgress, modelSettings, probe }) → { text }
 // models：createModelStore 实例（目录、验证、选择、busy、close）；cli 可选，提供 install 时界面显示安装入口
 ```
+
+`override` 是 `createBridge({ agentOverrides: { [id]: { models?, cli? } } })` 传入的替身，测试以此替换模型存储或 CLI 管理，生产为空。CLI 缺失、无法启动或输出无法识别等需要处理 CLI 的失败由 `agent-process.mjs` 的 `cliFailure` 标记 `recovery: "cli"`，任务记录与界面据此打开该 Agent 的 CLI 管理，不依赖文案。`tests/agent-contract.test.mjs` 对目录中每个 Agent 检查这份合同（目录唯一、设置键被保存与转交、按目录装配、CLI 缺失时指向 CLI 管理），新增 Agent 自动纳入。
 
 `bridge/agent.mjs` 只构造 Alchemy 输入、图片顺序和输出合同，再调用冻结 adapter 的 `run`，不认识具体 Agent。图片取证工具由各 adapter 按本次输入的图片自行提供（Codex 为 dynamic tool，Pi 为扩展工具，Claude Code 为 MCP 工具），都复用 `inspection.mjs`。`reverseInstructions()` 把受理时冻结的插件指令接在 Reframe 逆向规则之后、放进 `<plugin-instructions>` 边界并声明其优先级低于本次任务指令；三个 adapter 都以这段 `instructions` 构造系统提示，因此插件指令覆盖全部 Agent 与路径，不进入用户输入项。`plugin-instructions.mjs` 读取随插件分发的 `plugin-instructions.md` 与私有覆盖 `config/plugin-instructions.md`，`GET/POST /plugin-instructions` 仅供扩展使用，保存在服务 mutation lock 内按 revision 拒绝旧版本并原子替换。`codex-agent.mjs` 是 Codex adapter（app-server JSON-RPC，也供模型验证与 Codex 内置生图复用）；`models.mjs` 为每个 adapter 独立保存模型选择，切换不改动全局 CLI 设置或凭据。扩展端 `lib/agents.ts` 只校验 ID 格式并构造 `?agent=` 查询，支持哪些 Agent 由 bridge 注册表决定；界面名称来自目录，不再硬编码 Codex/Pi。设置未完成（未选模型或 Codex 缺失）时，`lib/use-agent-detection.ts` 请求检测；`missingAgentCli`/`setupNotice` 只在所选 Agent 的 CLI 被检测为缺失时列出已安装的其他 Agent，由用户在卡片上切换，不自动改变选择。
 
 Codex 逆向、内置生图与模型验证在每次新建、结束即删除的私有空目录中运行（`agent-process.mjs` 的 `withPrivateFolder`，Pi 与 Claude Code 的任务和模型目录同样如此）。`thread/start` 以 `baseInstructions` 替换 Codex 自带的基础提示词，内容只有 Reframe 任务说明和所选路径的技能快照；参考资料经 `alchemy_read_reference` 按快照内的名称读取，不再发送 skill 输入项。`config` 只为本次线程叠加 `ISOLATION`：不读项目 AGENTS.md，不附权限、环境、协作模式与 Apps 说明，关闭技能目录、网页搜索、子 Agent、插件、Apps、浏览器、hooks、shell 及其启动时的 shell 环境快照、文件看图与向用户提问，生图只在内置生图线程开启，并把当前生效配置里的每个 MCP server 设为 `enabled: false`（按表写入，名称可含点）；不写 `~/.codex`。CLI 没有开关的部分仍会进入上下文：用户全局 `~/.codex/AGENTS.md`，以及模型目录固定的 code-mode 工具（`exec`/`wait`、apply_patch、时钟、MCP 资源列表等；sandbox 只读，且没有可用的 MCP server）。模型目录也在私有目录读取，使账号上下文与逆向一致，不受 bridge 目录的项目设置影响。内置生图的 `baseInstructions` 只有 Reframe 生图规则，输入只有已确认提示词、排除项和按受理顺序的图片，不发送 skill 输入项，也不提供 Reframe 工具；生图的账号与模型上下文同样在私有目录读取。兼容性检查要求 `thread/start` 支持 `baseInstructions`，缺失时禁用逆向与内置生图，模型列表不受影响。
 
-`bridge/agent-process.mjs` 是 Pi 与 Claude Code 共用的 CLI 子进程 module：一次 `runAgentProcess` 从启动到进程退出才结束，取消、超时、128 MB 输出上限、无法解析的输出行或 adapter 回调抛错都先 SIGTERM、1.5 秒后 SIGKILL，并只报告第一个失败；stdout 按行解析为 JSON 事件（含末尾无换行的一行），没有事件回调时原样返回；stderr 只保留最后 16 KB；进程提前退出导致的 stdin EPIPE 不算失败。取消、超时、超限、格式无法识别与无法启动的提示按 adapter 名称套用同一模板；退出码交给 adapter 判断，可执行文件定位与环境变量也留在 adapter。
+`bridge/agent-process.mjs` 是 Pi 与 Claude Code 共用的 CLI 子进程 module：一次 `runAgentProcess` 从启动到进程退出才结束，取消、超时、128 MB 输出上限、无法解析的输出行或 adapter 回调抛错都先 SIGTERM、1.5 秒后 SIGKILL，并只报告第一个失败；stdout 按行解析为 JSON 事件（含末尾无换行的一行），没有事件回调时原样返回；stderr 只保留最后 16 KB；进程提前退出导致的 stdin EPIPE 不算失败。取消、超时、超限、格式无法识别与无法启动的提示按 adapter 名称套用同一模板，后两者与可执行文件缺失都标记 `recovery: "cli"`；退出码交给 adapter 判断，可执行文件定位与环境变量也留在 adapter。
 
 `bridge/pi-agent.mjs` 管理 Pi 的参数、RPC 交互、工具就绪信号、模型目录与错误；`pi-extension.mjs` 只开放本次图片取证及技能资料读取。图片操作复用 `inspection.mjs`，没有第二套裁切规则。Pi 不提供 Codex 的 OS sandbox，因此通过禁用默认工具、个人扩展和上下文文件限制模型可调用能力；该限制不声称隔离 CLI 自身或模型服务。
 
@@ -214,7 +221,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 `/health` 返回安装目录 `installDir`；服务使用的数据目录不是该安装自己的 `.local`（如经 `ALCHEMY_DATA_DIR` 指定）时，另返回 `dataDir`。后台把两者从健康数据中剥离，单独存入 trusted local storage，仅经 `alchemy:start-command`（扩展页面、message transport）生成 `cd '<目录>' && npm start`；有 `dataDir` 时命令带 `ALCHEMY_DATA_DIR='<数据目录>'`，在新终端粘贴也会打开同一份数据，数据目录无法安全显示时不给命令。content 与网页面板不能读取。服务离线且启动器不可用时，工作台、轻量端和「本机连接」显示这条可复制命令；旧服务未返回目录时退回通用说明。
 
-`npm run setup` 对已存在配置目录的浏览器（macOS 的 Chrome 与 Codex）注册 `com.qc.reframe` 按需启动器，共用数据目录下的 `runtime/native-launcher`；其他安装已占用的注册只报告跳过，不覆盖；注册指向的启动器文件已不存在时视为失效安装，注册（不含撤销）可替换。`start` 与启动器共用 `manage.mjs` 的启动流程；判断端口上是谁、数据目录是否已被另一个服务使用、复用还是替换以及停止服务，都在 `scripts/service-control.mjs`（`createServiceControl`，测试注入 `fetch`）：`/health` 接受本安装令牌即视为本安装服务，同版本复用，托管的其他版本（包括回滚后仍在运行的较新版本）在预检和启动锁之后经 `/shutdown` 停止再启动；服务忙（任务、批次、模型验证、会话读取或 Agent CLI 操作）时 `/shutdown`、`/restart`、升级与切换 Agent 都由服务占用 gate 拒绝，旧服务保持运行。停止与重启以同一顺序结束：先答复等待中的任务 feed，再停止监听，此后的响应带 `Connection: close`，进程随即退出。setup 保存、启动器与服务共用的安装设置键（`runtimeKeys`）也只在 `service-control.mjs` 登记。`scripts/package-runtime.mjs` 把已构建扩展、bridge、服务脚本与 Alchemy skill 打成带 `runtime-package.json` 标记的 Release 运行包；`setup` 识别该标记后只执行 `npm ci --omit=dev --ignore-scripts`，不重新构建。`scripts/install.sh` 下载运行包并按 `SHA256SUMS` 校验，只写入空目录、已有运行包安装或带 `.qc-reframe-install-pending` 标记的未完成替换（标记在复制完成前一直保留，中断后可重跑），升级时先停止本安装服务、只替换运行包所含条目，保留 `.local/` 与其他文件。
+`npm run setup` 对已存在配置目录的浏览器（macOS 的 Chrome 与 Codex）注册 `com.qc.reframe` 按需启动器，共用数据目录下的 `runtime/native-launcher`；其他安装已占用的注册只报告跳过，不覆盖；注册指向的启动器文件已不存在时视为失效安装，注册（不含撤销）可替换。`start` 与启动器共用 `manage.mjs` 的启动流程；判断端口上是谁、数据目录是否已被另一个服务使用、复用还是替换以及停止服务，都在 `scripts/service-control.mjs`（`createServiceControl`，测试注入 `fetch`）：`/health` 接受本安装令牌即视为本安装服务，同版本复用，托管的其他版本（包括回滚后仍在运行的较新版本）在预检和启动锁之后经 `/shutdown` 停止再启动；服务忙（任务、批次、模型验证、会话读取或 Agent CLI 操作）时 `/shutdown`、`/restart`、升级与切换 Agent 都由服务占用 gate 拒绝，旧服务保持运行。停止与重启以同一顺序结束：先答复等待中的任务 feed，再停止监听，此后的响应带 `Connection: close`，进程随即退出。setup 保存、启动器与服务共用的安装设置键（`runtimeKeys`）与浏览器启动器转交给服务的环境变量（`launcherKeys`）也只在 `service-control.mjs` 登记，其中 Agent 相关的键由 `bridge/agent-catalog.mjs` 派生。`scripts/package-runtime.mjs` 把已构建扩展、bridge、服务脚本与 Alchemy skill 打成带 `runtime-package.json` 标记的 Release 运行包；`setup` 识别该标记后只执行 `npm ci --omit=dev --ignore-scripts`，不重新构建。`scripts/install.sh` 下载运行包并按 `SHA256SUMS` 校验，只写入空目录、已有运行包安装或带 `.qc-reframe-install-pending` 标记的未完成替换（标记在复制完成前一直保留，中断后可重跑），升级时先停止本安装服务、只替换运行包所含条目，保留 `.local/` 与其他文件。
 
 ## 开发版与发行版
 

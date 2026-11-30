@@ -28,7 +28,7 @@ async function setup(t, skipMigration = false) {
     jobs.push(job);
   }
   if (skipMigration) await writeFile(join(dir, `${randomUUID()}.json`), "damaged unrelated record");
-  const app = await createBridge({ dataDir: dir, models: { close() {} }, cli: { close() {} } });
+  const app = await createBridge({ dataDir: dir, agentOverrides: { codex: { models: { close() {} }, cli: { close() {} } } } });
   app.server.listen(0, "127.0.0.1");
   await once(app.server, "listening");
   t.after(async () => { const closed = new Promise(resolve => app.server.close(resolve)); app.server.closeAllConnections(); await closed; await rm(dir, { recursive: true, force: true }); });
