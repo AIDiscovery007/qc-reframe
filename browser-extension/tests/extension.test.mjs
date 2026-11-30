@@ -1342,6 +1342,70 @@ test("existing project edits preserve identity, authenticate CAS and store only 
   assert.equal(handlers.message(message, { ...sender, id: "other" }, () => assert.fail("untrusted update")), undefined);
 });
 
+// Scenario: user starts a second change to the selected image or project while one is still saving
+//   Given an uploaded reference image is still being saved
+//   When the user picks another image, uploads again, opens, creates, deletes or edits a project, or starts a reverse
+//   Then each is refused with the same message, nothing more reaches the local service, and the next change works once the first is done
+test("user's second image or project change is refused with one message until the first is saved", async () => {
+  const projectId = "a".repeat(64), image = "data:image/png;base64,iVBORw==", calls = [];
+  let finish;
+  const { handlers, chrome } = await background(async url => {
+    calls.push(String(url));
+    if (String(url).endsWith("/projects") && !finish) await new Promise(resolve => { finish = resolve; });
+    return { ok: true, json: async () => String(url).endsWith("/projects") ? { id: projectId } : { id: "reference", projectId, image, inputRevision: 1 } };
+  });
+  const storage = { preferences: { token: "secret" }, selection: { id: "selected", projectId, image, inputRevision: 1 } };
+  chrome.storage.local.get = async () => storage;
+  chrome.storage.local.set = async value => { Object.assign(storage, value); };
+  const page = { id: "test", url: "chrome-extension://test/workspace.html" };
+  const web = { id: "test", frameId: 0, url: "https://example.com/", tab: { id: 1, windowId: 1, url: "https://example.com/" } };
+  const send = (message, sender = page) => new Promise(resolve => handlers.message(message, sender, resolve));
+  const upload = send({ type: "alchemy:upload-reference", image });
+  await new Promise(resolve => setImmediate(resolve));
+  const pending = calls.length;
+  const refused = [];
+  for (const [message, sender] of [
+    [{ type: "alchemy:select", target: { src: "https://example.com/image.png" } }, web],
+    [{ type: "alchemy:upload-reference", image }],
+    [{ type: "alchemy:open-project", id: projectId }],
+    [{ type: "alchemy:ensure-project", id: "selected" }],
+    [{ type: "alchemy:delete-projects", ids: [projectId] }],
+    [{ type: "alchemy:update-project-input", projectId, expectedRevision: 1, mode: "style", instruction: "edited" }],
+    [{ type: "alchemy:start", id: "selected", mode: "recreate", projectId }],
+  ]) refused.push((await send(message, sender)).error);
+  assert.deepEqual(new Set(refused), new Set(["正在处理图片，请稍后重试"]), refused.join(" / "));
+  assert.equal(calls.length, pending, "refused changes reach nothing");
+  finish();
+  assert.equal((await upload).ok, true);
+  assert.equal((await send({ type: "alchemy:open-project", id: projectId })).ok, true);
+});
+
+// Scenario: user cancels a reverse with a malformed task number
+//   Given a page sends a cancel for something that is not a task number
+//   When the background receives it
+//   Then it is refused as an invalid task and the local service is never asked
+test("user's cancel with a malformed task number is refused before reaching the local service", async () => {
+  const { handlers } = await background(() => assert.fail("malformed cancel must not reach the service"));
+  const send = id => new Promise(resolve => handlers.message({ type: "alchemy:cancel", id }, { id: "test", url: "chrome-extension://test/popup.html" }, resolve));
+  for (const id of ["job", "a_b", "1".repeat(37)]) assert.equal((await send(id)).error, "无效任务");
+});
+
+// Scenario: user's local service predates history re-reverse or the gallery
+//   Given a local service that answers "Not found" for those routes
+//   When the user opens a history input or the gallery
+//   Then the user is told to restart or update the service; other failures pass through unchanged
+test("user is told what to do when the local service predates history inputs or the gallery", async () => {
+  let error = "Not found";
+  const { handlers } = await background(async () => ({ ok: false, status: 404, json: async () => ({ error }) }));
+  const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/workspace.html" }, resolve));
+  const history = { type: "alchemy:reference", id: "00000000-0000-0000-0000-000000000001" };
+  assert.match((await send(history)).error, /重启本机服务.*历史图片/);
+  assert.match((await send({ type: "alchemy:gallery" })).error, /尚未启用作品画廊/);
+  error = "服务忙";
+  assert.equal((await send(history)).error, "服务忙");
+  assert.equal((await send({ type: "alchemy:gallery" })).error, "服务忙");
+});
+
 test("legacy ensure-project restores the current project reference without duplicating composition in storage", async () => {
   const projectId = "c".repeat(64), calls = [];
   let fail = false;
