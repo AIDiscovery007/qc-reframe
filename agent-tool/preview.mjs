@@ -298,12 +298,12 @@ const server = createServer(async (req, res) => {
         let batchReplyLost=false;
         const batchAllAccepted=previewOptions.get('batchRecreateRegression')==='all-accepted';
         const batchItems=request=>request.projects.map(item=>({projectId:item.projectId,inputRevision:item.inputRevision,title:projects.find(p=>p.id===item.projectId)?.title||'已删除项目',eligible:batchAllAccepted||item.projectId!==projects[3]?.id,...(!batchAllAccepted&&item.projectId===projects[3]?.id?{error:'参考图缺失'}:{})}));
-        const service={service:'qc-alchemy',version:previewOptions.get('upgradeRegression')==='outdated'?'0.1.17':'0.3.2',managed:previewOptions.get('restart')!=='manual',canRestart:previewOptions.get('restart')!=='manual',instanceId:'preview-first'};
+        const service={service:'qc-alchemy',version:{outdated:'0.9.17',manual:'0.7.2'}[previewOptions.get('upgradeRegression')]||'0.9.18',managed:previewOptions.get('restart')!=='manual',canRestart:previewOptions.get('restart')!=='manual',instanceId:'preview-first'};
         let restartingUntil=0;
         // Synthetic upgrade states: the preview never contacts GitHub, runs an installer or reloads the extension.
         const upgradeFlow=previewOptions.get('upgradeRegression')||'current';
-        const upgradeRelease={version:'0.1.19',title:'QC-Reframe v0.1.19',url:'https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.1.19',publishedAt:'2026-11-27T00:00:00.000Z',notes:['主动检查更新','新版本提醒']};
-        const upgrade={current:upgradeFlow==='reload'?'0.1.19':upgradeFlow==='outdated'?'0.1.17':'0.1.18',install:'package',autoCheck:true,latest:['current','reload'].includes(upgradeFlow)?null:upgradeRelease,checkedAt:'2026-11-27T00:00:00.000Z',
+        const upgradeRelease={version:'0.9.19',title:'QC-Reframe v0.9.19',url:'https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.9.19',publishedAt:'2026-11-27T00:00:00.000Z',notes:['主动检查更新','新版本提醒']};
+        const upgrade={current:upgradeFlow==='reload'?'0.9.19':upgradeFlow==='outdated'?'0.9.17':'0.9.18',install:'package',autoCheck:true,latest:['current','reload'].includes(upgradeFlow)?null:upgradeRelease,checkedAt:'2026-11-27T00:00:00.000Z',
           checkError:upgradeFlow==='check-failed'?'无法检查更新：网络不可用或 GitHub 暂时无响应，请稍后重试。':null,available:['available','failed','blocked','narrow','skip','outdated'].includes(upgradeFlow),
           canUpgrade:['available','failed','narrow','skip','outdated'].includes(upgradeFlow),reason:upgradeFlow==='blocked'?'请等待当前任务、模型验证或 Agent CLI 操作完成后再升级。':null,upgrading:false,lastResult:null,skippedVersion:null};
         const remindUpgrade=()=>{upgrade.remind=upgrade.available&&upgrade.autoCheck&&upgrade.latest?.version!==upgrade.skippedVersion;};
@@ -371,7 +371,7 @@ const server = createServer(async (req, res) => {
           const messages=new Set(),disconnects=new Set();let closed=false;
           return {onMessage:{addListener:fn=>messages.add(fn),removeListener:fn=>messages.delete(fn)},onDisconnect:{addListener:fn=>disconnects.add(fn),removeListener:fn=>disconnects.delete(fn)},
             disconnect:()=>{closed=true;},postMessage:message=>{if(!allowsOperation(operationFor(message?.type),requestSource,'port')){messages.forEach(fn=>fn({error:'无效请求'}));return;}void chrome.runtime.sendMessage(message).then(value=>{if(!closed)messages.forEach(fn=>fn(value));},error=>{if(!closed)messages.forEach(fn=>fn({error:error.message}));});}};
-        },id:'preview',getManifest:()=>({name:'QC-Reframe preview',version:'0.1.18'}),onMessage:{addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn)},sendMessage:async(message)=>{
+        },id:'preview',getManifest:()=>({name:'QC-Reframe preview',version:'0.9.18'}),onMessage:{addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn)},sendMessage:async(message)=>{
           const operation=operationFor(message?.type);
           if(operation&&!allowsOperation(operation,requestSource))return {error:'无效请求'};
           if(message.type==='alchemy:batch-preview') {
@@ -488,16 +488,18 @@ const server = createServer(async (req, res) => {
           }
           if(message.type==='alchemy:upload-reference'){if(new URLSearchParams(location.search).get('swap')==='failed')return {error:'互换失败（预览），请重试'};let p=projects.find(p=>(p.image||template)===message.image);if(!p){p={id:crypto.randomUUID(),title:'上传的参考图',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),sourceUrl:'',capture:'original',jobs:[],image:message.image};projects.unshift(p);touch(p);}data.selection={...selection(p),image:message.image};return {ok:true,value:data.selection};}
           if(['alchemy:upgrade-status','alchemy:upgrade-settings','alchemy:upgrade-start','alchemy:extension-reload'].includes(message.type)){
+            // A service before 0.8.0 has no upgrade route.
+            if(upgradeFlow==='manual'&&message.type!=='alchemy:extension-reload')return {error:'Not found'};
             if(message.type==='alchemy:extension-reload'){document.documentElement.dataset.previewExtensionReloads=String(Number(document.documentElement.dataset.previewExtensionReloads||0)+1);return {ok:true};}
             if(message.type==='alchemy:upgrade-settings'){if('autoCheck' in message)upgrade.autoCheck=message.autoCheck;if('skippedVersion' in message)upgrade.skippedVersion=message.skippedVersion;}
             if(message.type==='alchemy:upgrade-status'&&message.check==='manual'){await new Promise(resolve=>setTimeout(resolve,300));upgrade.checkedAt=new Date().toISOString();
               if(upgradeFlow==='found')Object.assign(upgrade,{latest:upgradeRelease,available:true,canUpgrade:true});}
             if(message.type==='alchemy:upgrade-start'){
               const startedAt=new Date().toISOString(),failed=upgradeFlow==='failed';
-              Object.assign(upgrade,{upgrading:true,canUpgrade:false,reason:'正在升级到 0.1.19，完成后本机服务会自动重新启动。'});
-              setTimeout(()=>{Object.assign(upgrade,{upgrading:false,reason:null,canUpgrade:failed,available:failed,current:failed?'0.1.18':'0.1.19',
-                lastResult:{version:'0.1.19',from:'0.1.18',outcome:failed?'rolled_back':'upgraded',stage:failed?'setup':null,at:new Date().toISOString()}});remindUpgrade();},1200);
-              return {ok:true,value:{version:'0.1.19',startedAt}};
+              Object.assign(upgrade,{upgrading:true,canUpgrade:false,reason:'正在升级到 0.9.19，完成后本机服务会自动重新启动。'});
+              setTimeout(()=>{Object.assign(upgrade,{upgrading:false,reason:null,canUpgrade:failed,available:failed,current:failed?'0.9.18':'0.9.19',
+                lastResult:{version:'0.9.19',from:'0.9.18',outcome:failed?'rolled_back':'upgraded',stage:failed?'setup':null,at:new Date().toISOString()}});remindUpgrade();},1200);
+              return {ok:true,value:{version:'0.9.19',startedAt}};
             }
             remindUpgrade();
             return {ok:true,value:structuredClone(upgrade)};

@@ -156,6 +156,7 @@
 | service-upgrade-skip | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=skip | upgradeRegression |
 | service-upgrade-narrow | workspace 320×740 | /workspace.html?state=library&upgradeRegression=narrow | upgradeRegression |
 | service-upgrade-outdated | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=outdated | upgradeRegression |
+| service-upgrade-manual | workspace 1440×1000 | /workspace.html?state=library&upgradeRegression=manual | upgradeRegression |
 | workspace-image-model-switch | workspace 1440×1000 | /workspace.html?state=projects&count=4&mode=style&workspaceImageModelRegression=switch&generationDelay=60000&reverseDelay=60000 | workspaceImageModelRegression |
 | workspace-image-model-empty | workspace 1440×1000 | /workspace.html?state=projects&count=4&mode=style&workspaceImageModelRegression=empty&generationDelay=60000&reverseDelay=60000 | workspaceImageModelRegression |
 | workspace-image-model-narrow | workspace 360×740 | /workspace.html?state=projects&count=4&mode=style&workspaceImageModelRegression=narrow&generationDelay=60000&reverseDelay=60000 | workspaceImageModelRegression |

@@ -31,6 +31,10 @@ const STAGES: Record<UpgradeStage, string> = { download: "下载", verify: "校�
 const CHANGED: ReadonlySet<UpgradeStage> = new Set(["replace", "setup", "start"]);
 export const REOPEN_KEY = "upgradeReopenAt";
 const REOPEN_WINDOW = 120_000;
+// The first release whose service can upgrade itself from the extension.
+const IN_EXTENSION_UPGRADE = "0.8.0";
+/** How to update a service that cannot upgrade itself from the extension. */
+export const MANUAL_UPGRADE_GUIDE = "https://github.com/AIDiscovery007/qc-reframe/blob/main/browser-extension/docs/INSTALL_WITH_CODEX.md#日常启动升级和排错";
 
 
 /**
@@ -50,11 +54,20 @@ export function remindedVersion(extensionVersion: string, status: UpgradeStatus 
 
 /**
  * Older local services are not supported: features the extension expects may be missing. Instead of guessing per
- * feature, the surface reads nothing else from such a service and shows this one notice.
+ * feature, the surface reads nothing else from such a service and shows this one notice. A service that cannot upgrade
+ * itself is to be updated by hand, which the connection settings explain.
  */
 export function serviceUpdateNotice(extensionVersion: string, serviceVersion: string | null | undefined): { text: string; action: string; section: RecoverySection } | undefined {
   if (!newerVersion(extensionVersion, serviceVersion)) return;
+  if (manualUpgradeText(serviceVersion))
+    return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，且不支持插件内升级，请手动更新本机服务`, action: "查看更新方法", section: "connection" };
   return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，请先升级本机服务`, action: "升级本机服务", section: "connection" };
+}
+
+/** For a service from before in-extension upgrades, how to update it by hand; such a service has no upgrade route to read. */
+export function manualUpgradeText(serviceVersion: string | null | undefined) {
+  if (!newerVersion(IN_EXTENSION_UPGRADE, serviceVersion)) return;
+  return `本机服务 ${serviceVersion} 不支持插件内升级（0.8.0 起支持）。完成任务后重新运行一键安装命令，源码安装则更新完整仓库并运行 npm run setup 与 npm start，再重新加载扩展。`;
 }
 
 /** True for a reply that has the shape of an upgrade status, so a stray reply cannot clear or set a reminder. */

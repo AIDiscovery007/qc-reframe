@@ -5,7 +5,7 @@ import { pollWhileVisible } from "../../lib/visible-poll";
 import { showMotionDialog } from "../../lib/motion-dialog";
 import { logo } from "../../lib/brand";
 import {
-  upgradeHint, upgradeOutcomeMessage, waitForUpgrade, type UpgradeStatus, type UpgradeTicket,
+  manualUpgradeText, MANUAL_UPGRADE_GUIDE, upgradeHint, upgradeOutcomeMessage, waitForUpgrade, type UpgradeStatus, type UpgradeTicket,
 } from "../../lib/service-upgrade";
 
 type Phase = "idle" | "starting" | "waiting" | "reloading";
@@ -13,8 +13,13 @@ const DAY = 24 * 3_600_000;
 const extensionVersion = browser.runtime.getManifest().version;
 const date = (value: string) => new Date(value).toLocaleString();
 
-/** Checks GitHub for a newer release and upgrades this installation in place; the service decides what is allowed. */
-export default function ServiceUpgrade({ connected, busy, onStatus }: { connected: boolean; busy: boolean; onStatus?(status: UpgradeStatus): void }) {
+/**
+ * Checks GitHub for a newer release and upgrades this installation in place; the service decides what is allowed.
+ * A service from before in-extension upgrades is not asked; the card says how to update it by hand.
+ */
+export default function ServiceUpgrade({ connected, serviceVersion, busy, onStatus }: {
+  connected: boolean; serviceVersion?: string | null; busy: boolean; onStatus?(status: UpgradeStatus): void;
+}) {
   const [status, setStatus] = useState<UpgradeStatus>();
   const [loadError, setLoadError] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -31,6 +36,7 @@ export default function ServiceUpgrade({ connected, busy, onStatus }: { connecte
   const report = useRef(onStatus);
   report.current = onStatus;
   const accept = (next: UpgradeStatus) => { setStatus(next); setLoadError(""); report.current?.(next); };
+  const manual = connected ? manualUpgradeText(serviceVersion) : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,7 +44,7 @@ export default function ServiceUpgrade({ connected, busy, onStatus }: { connecte
     return () => controller.abort();
   }, []);
   useEffect(() => {
-    if (!connected) { if (!pending.current) setStatus(undefined); return; }
+    if (!connected || manual) { if (!pending.current) setStatus(undefined); return; }
     let cancelled = false;
     const stop = pollWhileVisible(async () => {
       if (!pending.current) {
@@ -48,7 +54,7 @@ export default function ServiceUpgrade({ connected, busy, onStatus }: { connecte
       return 5000;
     });
     return () => { cancelled = true; stop(); };
-  }, [connected]);
+  }, [connected, manual]);
   useEffect(() => {
     if (!confirming) return;
     const close = showMotionDialog(dialog.current!);
@@ -116,6 +122,7 @@ export default function ServiceUpgrade({ connected, busy, onStatus }: { connecte
     : phase === "waiting" ? `正在升级到 ${target}：下载、校验并替换文件，本机服务会短暂停止。关闭设置后升级仍会继续。`
     : phase === "reloading" ? `已升级到 ${target}，正在重新加载扩展…`
     : !connected ? "连接本机服务后可检查更新。"
+    : manual ? manual
     : !status ? loadError || "正在读取版本信息…"
     : hint === "reload" ? `本机服务已是 ${status.current}，扩展仍在运行 ${extensionVersion}。重新加载扩展以完成升级。`
     : status.available && status.reason ? status.reason
@@ -128,6 +135,7 @@ export default function ServiceUpgrade({ connected, busy, onStatus }: { connecte
     <div className="settings-update-top"><strong>QC-Reframe 版本</strong>{status?.available && <span className="settings-chip attention">新版本</span>}</div>
     {status && <div className="settings-version-pair">{status.available && latest ? <><span>{status.current}</span><span>→</span><strong>{latest.version}</strong></> : <strong>{status.current}</strong>}</div>}
     <p className="settings-operation-status" role="status">{message}</p>
+    {manual && !running && <div className="settings-cli-actions"><a className="text-button" href={MANUAL_UPGRADE_GUIDE} target="_blank" rel="noreferrer">查看升级说明</a></div>}
     {notes.length > 0 && <div className="settings-release-notes"><strong>更新内容</strong><ul>{notes.map(note => <li key={note}>{note}</li>)}</ul></div>}
     {status && <div className="settings-cli-actions">
       {hint === "reload" ? <button className="primary" disabled={running} onClick={() => void reload()}>重新加载扩展</button>

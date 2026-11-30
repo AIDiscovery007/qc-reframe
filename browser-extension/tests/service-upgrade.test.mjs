@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { newerVersion } from "../lib/release-version.mjs";
 import {
-  upgradeHint, remindedVersion, serviceUpdateNotice, waitForUpgrade, upgradeOutcomeMessage, markReopenAfterReload, reopenAfterReload, REOPEN_KEY,
+  upgradeHint, remindedVersion, serviceUpdateNotice, manualUpgradeText, MANUAL_UPGRADE_GUIDE, waitForUpgrade, upgradeOutcomeMessage, markReopenAfterReload, reopenAfterReload, REOPEN_KEY,
 } from "../lib/service-upgrade.ts";
 
 const status = (overrides = {}) => ({
@@ -59,6 +59,20 @@ test("user is told once that the local service is older than the extension", () 
   assert.deepEqual(serviceUpdateNotice("0.10.0", "0.9.1"),
     { text: "本机服务 0.9.1 早于扩展 0.10.0，请先升级本机服务", action: "升级本机服务", section: "connection" });
   for (const service of ["0.10.0", "0.10.1", null, undefined]) assert.equal(serviceUpdateNotice("0.10.0", service), undefined);
+});
+
+// Scenario: user runs the extension against a service from before in-extension upgrades
+//   Given a service older than 0.8.0, which cannot upgrade itself
+//   When the surface tells the user what to do
+//   Then the notice and the connection settings say to update it by hand and point to the upgrade guide; 0.8.0 and later upgrade in place
+test("user with a service from before in-extension upgrades is told to update it by hand", () => {
+  assert.deepEqual(serviceUpdateNotice("0.9.1", "0.7.2"),
+    { text: "本机服务 0.7.2 早于扩展 0.9.1，且不支持插件内升级，请手动更新本机服务", action: "查看更新方法", section: "connection" });
+  assert.equal(manualUpgradeText("0.7.2"),
+    "本机服务 0.7.2 不支持插件内升级（0.8.0 起支持）。完成任务后重新运行一键安装命令，源码安装则更新完整仓库并运行 npm run setup 与 npm start，再重新加载扩展。");
+  assert.equal(MANUAL_UPGRADE_GUIDE, "https://github.com/AIDiscovery007/qc-reframe/blob/main/browser-extension/docs/INSTALL_WITH_CODEX.md#日常启动升级和排错");
+  for (const service of ["0.8.0", "0.9.0", null, undefined]) assert.equal(manualUpgradeText(service), undefined);
+  assert.equal(serviceUpdateNotice("0.9.1", "0.8.0").action, "升级本机服务");
 });
 
 // Scenario: user waits while the upgrade runs
