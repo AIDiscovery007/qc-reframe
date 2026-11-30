@@ -1,5 +1,5 @@
 import type { CreationState } from "./creation-context";
-import type { RecoverySection } from "./codex-status";
+import type { RecoveryTarget } from "./recovery";
 import type { Job, Mode, MultiSubject, Selection } from "./types";
 
 export type PromptDraft = Pick<NonNullable<Job["result"]>, "promptZh" | "promptEn" | "negativePrompt">;
@@ -43,14 +43,14 @@ export function createWorkspaceOpener(io: {
   setError(value: string): void;
 }) {
   let pending = false;
-  return async ({ blocked, view, section, context, draft }: {
-    blocked: boolean; view?: "tasks" | "settings"; section?: RecoverySection; context: WorkspaceContext; draft: WorkspaceDraft;
+  return async ({ blocked, view, target, context, draft }: {
+    blocked: boolean; view?: "tasks" | "settings"; target?: RecoveryTarget; context: WorkspaceContext; draft: WorkspaceDraft;
   }) => {
     if (pending) return;
     if (blocked) { io.setError("正在处理当前输入，请完成后再打开工作台"); return; }
     pending = true;
     io.setBusy(true); io.setError("");
-    try { await io.request({ type: "alchemy:open-workspace", view, section, context, draft }); }
+    try { await io.request({ type: "alchemy:open-workspace", view, section: target?.section, agent: target?.agent, context, draft }); }
     catch (e) { io.setError((e as Error).message); }
     finally { pending = false; io.setBusy(false); }
   };

@@ -1,4 +1,4 @@
-import type { CliStatus } from "./codex-status";
+import type { CliStatus } from "./agent-cli";
 import { newerVersion } from "./release-version.mjs";
 import type { ChannelToken, GenerationHealth } from "./generation-settings";
 import type { Project } from "./types";

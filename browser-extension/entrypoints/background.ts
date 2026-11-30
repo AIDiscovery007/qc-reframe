@@ -14,6 +14,7 @@ import { splitStartLocation, startCommand, startLocationKey } from "../lib/start
 import { extensionChannel } from "../lib/extension-channel";
 import { agentQuery, isAgentId } from "../lib/agents";
 import { markReopenAfterReload, reopenAfterReload } from "../lib/service-upgrade";
+import { recoveryTargetFrom } from "../lib/recovery";
 import { startUpgradeReminder } from "../lib/upgrade-reminder";
 import type {
   ImageTarget,
@@ -254,7 +255,9 @@ export default defineBackground(() => {
     },
     "alchemy:open-workspace": async (message, { surface, tab }) => {
       need(message.view === undefined || ["tasks", "settings"].includes(message.view), "无效工作台页面");
-      need(message.section === undefined || message.view === "settings" && ["cli", "pi-cli", "claude-cli", "models", "generation", "connection"].includes(message.section), "无效设置页面");
+      const linked = message.section !== undefined || message.agent !== undefined;
+      const target = linked ? recoveryTargetFrom(message.section, message.agent) : undefined;
+      need(!linked || message.view === "settings" && !!target, "无效设置页面");
       const { preferences, selection } = await stored();
       const id = crypto.randomUUID();
       // Explicit UI context wins over another view's global selection and mode.
@@ -264,7 +267,7 @@ export default defineBackground(() => {
       const savedView = !message.context && viewKey ? (await browser.storage.local.get(viewKey) as Record<string, { mode?: Mode }>)[viewKey] : undefined;
       const context = handoffContext(message.context ?? { mode: viewKey ? savedView?.mode || "style" : preferences?.mode || "style", selection: selection || null });
       await drafts.store(`workspace:${id}`, { ...context, draft, createdAt: Date.now() }, message.draft ? `quick:${surface}` : undefined);
-      try { await openWorkspace(new URLSearchParams({ handoff: id, ...(message.view ? { view: message.view } : {}), ...(message.section ? { section: message.section } : {}) }), tab?.id); }
+      try { await openWorkspace(new URLSearchParams({ handoff: id, ...(message.view ? { view: message.view } : {}), ...(target ? { section: target.section } : {}), ...(target?.agent ? { agent: target.agent } : {}) }), tab?.id); }
       catch (error) { await drafts.consume(`workspace:${id}`); throw error; }
     },
     "alchemy:workspace-handoff": async message => {
