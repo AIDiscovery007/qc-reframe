@@ -1887,7 +1887,14 @@ test("recovery opens the requested settings section with the unsaved workspace d
     assert.equal(url.searchParams.get("agent"), agent ?? null);
     assert.deepEqual(sessionStorage["workspace:" + url.searchParams.get("handoff")].draft.instructions, draft.instructions);
   }
-  for (const input of [{ view: "settings", section: "invalid" }, { view: "settings", section: "pi-cli" }, { view: "settings", section: "cli", agent: "Bad Agent" },
+  // An old popup's per-Agent CLI section opens that Agent's CLI management.
+  for (const [section, agent] of [["pi-cli", "pi"], ["claude-cli", "claude"]]) {
+    assert.equal((await send({ type: "alchemy:open-workspace", view: "settings", section })).ok, true);
+    const url = new URL(tabs.at(-1).url);
+    assert.equal(url.searchParams.get("section"), "cli");
+    assert.equal(url.searchParams.get("agent"), agent);
+  }
+  for (const input of [{ view: "settings", section: "invalid" }, { view: "settings", section: "pi-cli", agent: "claude" }, { view: "settings", section: "cli", agent: "Bad Agent" },
     { view: "settings", agent: "pi" }, { section: "cli" }, { view: "tasks", section: "models" }])
     assert.match((await send({ type: "alchemy:open-workspace", ...input })).error, /无效/);
 });

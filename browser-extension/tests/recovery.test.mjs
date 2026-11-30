@@ -62,8 +62,11 @@ test("user's settings link opens only a known section and a well-formed Agent", 
   assert.deepEqual(recoveryTargetFrom("cli", "cursor"), { section: "cli", agent: "cursor" });
   assert.deepEqual(recoveryTargetFrom("cli", null), { section: "cli" });
   assert.deepEqual(recoveryTargetFrom("generation", undefined), { section: "generation" });
-  // Then old per-Agent section ids, unknown sections and malformed Agents are refused.
-  for (const [section, agent] of [["pi-cli", null], ["claude-cli", undefined], ["storage", null], ["cli", "Bad Agent"], ["models", 7], [undefined, "pi"]])
+  // Given an old link that named the Agent in its section, Then it still opens that Agent's CLI management.
+  assert.deepEqual(recoveryTargetFrom("pi-cli", null), { section: "cli", agent: "pi" });
+  assert.deepEqual(recoveryTargetFrom("claude-cli", undefined), { section: "cli", agent: "claude" });
+  // Then unknown sections, malformed Agents and an old section paired with an Agent are refused.
+  for (const [section, agent] of [["storage", null], ["cli", "Bad Agent"], ["models", 7], [undefined, "pi"], ["pi-cli", "claude"]])
     assert.equal(recoveryTargetFrom(section, agent), undefined, `${section}:${agent}`);
 });
 

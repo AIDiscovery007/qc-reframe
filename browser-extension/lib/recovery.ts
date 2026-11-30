@@ -40,8 +40,15 @@ export function recoveryTarget(message = "", { agent, recovery }: RecoverySource
 /** What a failed task's record knows: its Agent, Codex for records from before Agent selection, and the service's recovery. */
 export const taskRecovery = (job: { agent?: AgentId; recovery?: unknown }): RecoverySource => ({ agent: job.agent ?? LEGACY_AGENT, recovery: job.recovery });
 
-/** A target read from a workspace link or handoff message; anything but a known section and a well-formed Agent is refused. */
+/** Section ids of links and handoffs from before recovery named its Agent separately. */
+const legacyCli: Readonly<Record<string, AgentId>> = { "pi-cli": "pi", "claude-cli": "claude" };
+
+/**
+ * A target read from a workspace link or handoff message; anything but a known section and a well-formed Agent is refused.
+ * An old per-Agent CLI section opens that Agent's CLI management.
+ */
 export function recoveryTargetFrom(section: unknown, agent: unknown): RecoveryTarget | undefined {
+  if (typeof section === "string" && Object.hasOwn(legacyCli, section)) return agent == null ? { section: "cli", agent: legacyCli[section] } : undefined;
   if (!isSection(section) || (agent != null && !isAgentId(agent))) return;
   return agent == null ? { section } : { section, agent };
 }

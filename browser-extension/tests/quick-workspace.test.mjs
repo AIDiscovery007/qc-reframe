@@ -269,8 +269,8 @@ test('live workspace handoff merges drafts, routes settings/tasks, and ignores s
   assert.equal(state.inputRevisions.project, 0);
   assert.equal(state.instructions['other:style:new'], 'keep me'); assert.equal(state.instructions['project:reenact:new'], 'incoming');
   assert.equal(state.subjects.other, 'image'); assert.equal(state.versions['other:style'], 'old'); assert.equal(state.versions['project:reenact'], 'new');
-  // A recovery link for one Agent's CLI keeps that Agent; an old per-Agent id or no section opens the models settings.
-  for (const [params, target] of [[{ section: 'cli', agent: 'cursor' }, { section: 'cli', agent: 'cursor' }], [{ section: 'pi-cli' }, { section: 'models' }], [{}, { section: 'models' }]]) {
+  // A recovery link for one Agent's CLI keeps that Agent, an old per-Agent id opens that Agent's CLI, and no section opens the models settings.
+  for (const [params, target] of [[{ section: 'cli', agent: 'cursor' }, { section: 'cli', agent: 'cursor' }], [{ section: 'pi-cli' }, { section: 'cli', agent: 'pi' }], [{ section: 'storage' }, { section: 'models' }], [{}, { section: 'models' }]]) {
     await ui.navigateHandoff(new URLSearchParams({ handoff: 'one', view: 'settings', ...params }));
     assert.deepEqual(state.target, target);
   }
