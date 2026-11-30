@@ -137,6 +137,20 @@ test("user receives Cursor results from a private home, config and workspace tha
   await assert.rejects(access(run.env.HOME), { code: "ENOENT" });
 });
 
+test("user receives Cursor's answer when it updates its todo list before or after answering", darwin, async t => {
+  // Given Cursor keeps a todo list around its answer.
+  const { dir, withConfig } = await fixture(t);
+  const pictures = await images(dir);
+  const settings = { ...selected, accountKey: await accountKey(withConfig()) };
+  const todo = id => ["started", "completed"].map(subtype => ({ type: "tool_call", subtype, call_id: id, session_id: "s", tool_call: { updateTodosToolCall: { args: { todos: [{ content: "分析图片", status: "completed" }] } } } }));
+  const finished = { type: "result", subtype: "success", is_error: false, duration_ms: 1, result: "", session_id: "s" };
+  const attempt = events => runCursor({ env: withConfig({ events }), input: [{ type: "text", text: "任务" }, ...pictures], schema: { type: "object" }, modelSettings: settings });
+  // When it answers and then marks its todos complete, or narrates a todo update before answering.
+  // Then the answer is what returns, not an empty result or the narration.
+  assert.equal((await attempt([init(), ...inspected(1, 2), said('{"title":"完成"}'), ...todo("t1"), finished])).text, '{"title":"完成"}');
+  assert.equal((await attempt([init(), ...inspected(1, 2), said("更新待办。"), ...todo("t2"), ...answer()])).text, '{"title":"完成"}');
+});
+
 test("user's Cursor task stops when an image was never inspected, another tool is called or the answer is not JSON", darwin, async t => {
   // Given each broken Cursor session, When the task runs, Then it fails with an explicit reason instead of a guessed answer.
   const { dir, withConfig } = await fixture(t);

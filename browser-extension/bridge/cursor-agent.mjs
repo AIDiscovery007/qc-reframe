@@ -131,7 +131,9 @@ export async function runCursor({ input = [], schema, signal, onProgress = () =>
     const args = ["-p", "--output-format", "stream-json", "--trust", "--workspace", session.workspace, "--model", modelSettings.model,
       ...(probe ? [] : ["--approve-mcps"]), prompt];
     const inspected = new Set();
-    let init, result, answer = "";
+    // Text before a tool call is narration; the answer is what Cursor says after its last tool call. A todo update after the
+    // answer is still bookkeeping, so the text said before it is kept as the answer.
+    let init, result, answer = "", beforeBookkeeping = "";
     onProgress({ stage: "Cursor 正在读取图片分析规则…", model: modelSettings.model });
     const { code, stderr } = await invoke({ executable: context.executable, args, cwd: session.workspace, env: session.env, signal, timeoutMs: probe ? 90_000 : 600_000,
       onEvent(event) {
@@ -141,10 +143,13 @@ export async function runCursor({ input = [], schema, signal, onProgress = () =>
             throw changed("Cursor 实际使用的模型与已选择模型不一致，请刷新模型列表并重新验证。");
         }
         if (event.type === "tool_call") {
-          // Text before a tool call is narration; the answer is what Cursor says after its last tool call.
-          answer = "";
           const call = toolName(event.tool_call);
-          if (BOOKKEEPING.has(call.kind)) return;
+          if (BOOKKEEPING.has(call.kind)) {
+            if (answer.trim()) beforeBookkeeping = answer;
+            answer = "";
+            return;
+          }
+          answer = beforeBookkeeping = "";
           if (probe || call.kind !== "mcpToolCall" || call.server !== SERVER || !TOOLS.includes(call.tool))
             throw new Error("Cursor 调用了预期之外的工具，已停止任务；请更新插件或 CLI 后重试。");
           const image = call.args.image;
@@ -169,7 +174,7 @@ export async function runCursor({ input = [], schema, signal, onProgress = () =>
     for (let image = 1; image <= count; image++)
       if (!inspected.has(image)) throw new Error("Cursor 未查看全部输入图片，已停止任务；请重试或换用其他模型。");
     // `result.result` joins every assistant message of the run, so the answer comes from the messages after the last tool call.
-    let text = answer.trim();
+    let text = answer.trim() || beforeBookkeeping.trim();
     finalText(text, "Cursor");
     if (schema) text = jsonText(text);
     signal?.throwIfAborted();
