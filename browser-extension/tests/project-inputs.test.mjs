@@ -337,7 +337,10 @@ test("user's 完整复刻 reverse refuses a subject instead of silently dropping
   assert.deepEqual(await failure(await request("/jobs", post({ image, mode: "recreate", reenact: { subjectImage: otherImage, basePrompt: "复刻" } }))), { status: 400, error: "完整复刻不接受主体图" });
   assert.deepEqual(await (await request("/projects")).json(), []);
   // Success branch: the same request without a subject starts.
-  assert.equal((await request("/jobs", post({ image, mode: "recreate", instruction: "复刻" }))).status, 202);
+  const started = await request("/jobs", post({ image, mode: "recreate", instruction: "复刻" }));
+  assert.equal(started.status, 202);
+  // Let the started task finish writing its records before cleanup removes the data directory.
+  await settled(request, (await started.json()).id);
 });
 
 test("missing project metadata recovers its stable identity and latest surviving job image", async t => {
