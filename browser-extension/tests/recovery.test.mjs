@@ -44,6 +44,7 @@ test("user's saved task errors from Codex, Pi and Claude Code keep their recover
     ["当前 Codex CLI 不支持接口", "cli"], ["模型列表读取失败，请登录", "models"], ["配对码不正确", "connection"],
     ["找不到 Alchemy 技能，请设置 ALCHEMY_SKILL_PATH", "connection"], ["Codex 账号、登录或提供方已变化（或 CLI 已更换），请刷新模型列表并重新验证。", "models"],
     ["Pi CLI 未安装，请安装后重试", "cli"], ["Pi 无法启动，请检查路径", "cli"], ["Pi 模型当前不可用", "models"], ["Pi 执行失败（1）", "models"],
+    ["Pi 未加载 Reframe 图像工具，请更新 Pi 后重试。", "cli"], ["Pi 认证或配置已更新，请刷新模型列表并重新验证。", "models"],
     ["找不到 Claude Code CLI，请先安装 Claude Code 或配置 CLAUDE_BIN。", "cli"], ["Claude Code 无法启动，请检查路径", "cli"],
     ["CLAUDE_BIN 指定的 Claude Code 不存在，请修正配置后重试。", "cli"], ["Claude Code CLI 无法读取登录状态，请更新 CLI 后重试。", "cli"],
     ["Claude Code 未登录，请在终端运行 claude auth login 后刷新模型列表。", "models"], ["Claude Code 无法使用所选模型，请刷新模型列表后重新选择。", "models"],

@@ -24,7 +24,8 @@ function section(message: string): RecoverySection | undefined {
   if (/刷新模型列表|重新验证|请先.*登录|账号|账户|额度|reasoning[._\s-]+effort/i.test(message)) return "models";
   if (/CLI|[A-Z][A-Z_]*_BIN\b|无法运行|无法启动|app-server|experimentalApi|method not found|Codex.*(?:版本|升级|更新|不支持|安装)/i.test(message)) return "cli";
   if (/模型|推理强度|登录|账号|账户|额度/.test(message)) return "models";
-  // Frozen wording of task failures saved before failures carried their recovery.
+  // Frozen wording of failures that carry no recovery, from Pi and Claude Code or from tasks saved before recovery was recorded.
+  if (/(?:Claude Code|\bPi\b).*(?:安装|版本|升级|更新|路径)/.test(message)) return "cli";
   if (/Claude Code|Pi|逆向 Agent/.test(message)) return "models";
 }
 
