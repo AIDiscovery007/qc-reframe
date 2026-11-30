@@ -367,3 +367,12 @@ test('user\'s first-connection detection inspects Pi locally without asking the 
   // Then only bounded local inspections ran and no release query started.
   assert.equal(inspections,2); assert.equal(calls,0); assert.equal(m.peek().version,'0.84.2'); m.close();
 });
+test('user sees Pi installs and updates in the same words as other Agent CLIs',async t=>{
+  // Given Pi is missing and a newer release follows its installation.
+  const f=await fixture(t);
+  // When the user installs Pi and later updates it.
+  const running=await f.m.install(); const installed=await settled(f.m); f.setVersion('0.86.0'); await f.m.update(); const updated=await settled(f.m);
+  // Then every stage reads like the other Agents' CLI management.
+  assert.equal(running.operation.stage,'正在安装 Pi…');
+  assert.deepEqual([installed.operation.stage,updated.operation.stage],['安装完成，请重新验证模型。','升级完成，请重新验证模型。']);
+});

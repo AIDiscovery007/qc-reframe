@@ -109,7 +109,7 @@ Codex 逆向、内置生图与模型验证在每次新建、结束即删除的�
 
 任务和排队批次冻结逆向 Agent/provider/model/推理参数与插件指令（批次视图不公开指令正文）；自动生图另冻结所选生图渠道、模型及 API 配置。两阶段仍由既有 Task Runtime 和 Batch Store 调度，取消、保存失败及重启恢复使用原规则。会话正文读取独立使用 Codex，只把既有显式快照交给所选逆向 Agent。
 
-CLI 管理由 `cli.mjs`、`pi-cli.mjs` 与 `claude-cli.mjs` 分别验证安装来源，复用固定参数的子进程执行器。`/cli/*?agent=<id>` 与 `/models?agent=<id>` 显式指定已登记的管理目标；省略时兼容 Codex。哪些操作不能同时进行只由 `bridge/service-gate.mjs` 判断：`gate.assert(operation)` 在操作开始时读取当时的占用（Agent CLI 安装更新、模型验证、进行中的工作），不能开始时以 409 给出该操作唯一的原因；路由与受理 module 不再各自比较占用谓词或手写报错。安装更新与任务、模型验证全局互斥，完成后只清除对应 Agent 的模型信任；Codex 更新还复查兼容性并重建会话读取器。
+CLI 管理由 `cli.mjs` 的 `createCliManager` 统一执行：检查更新、一键安装或升级、并发保护、复检、失败后清除模型信任与清理提示。`cli.mjs`（Codex）、`pi-cli.mjs` 与 `claude-cli.mjs` 只提供各自的 product：识别安装来源、查询版本、固定参数的升级方式，能安装缺失 CLI 的再提供 `canInstall`（目前只有 Pi）；新 Agent 接入 CLI 管理只写这一份 product，不另写状态机。`/cli/*?agent=<id>` 与 `/models?agent=<id>` 显式指定已登记的管理目标；省略时兼容 Codex。哪些操作不能同时进行只由 `bridge/service-gate.mjs` 判断：`gate.assert(operation)` 在操作开始时读取当时的占用（Agent CLI 安装更新、模型验证、进行中的工作），不能开始时以 409 给出该操作唯一的原因；路由与受理 module 不再各自比较占用谓词或手写报错。安装更新与任务、模型验证全局互斥，完成后只清除对应 Agent 的模型信任；Codex 更新还复查兼容性并重建会话读取器。
 
 Pi 新安装使用固定官方 npm 包、私有暂存目录和禁用生命周期脚本的安装参数；验证成功后原子替换当前安装指针。外部 npm 安装先核对包身份、真实入口和运行时；具备原生自更新能力时调用原 CLI 的固定 `update --self --no-approve`，由 Pi 从自身安装位置确定原 prefix，不把资源包更新当作 CLI 升级。不支持原生自更新时仍仅允许已验证 npm manager 的原 prefix 更新。更新后复检路径、版本与 Reframe 接口；失败或取消时，已发生部分替换也须清除旧模型信任。App 或无法确认来源的安装不自动覆盖。Claude Code 只对官方安装器的 `~/.local/bin/claude` 入口（指向 `versions/<版本>`）运行固定的 `claude update`；npm、Homebrew、桌面 App 与自定义安装只显示原渠道的更新方式，并以 npm `stable` 标签作版本参考。管理操作不接受任意命令或路径，也不读取或复制登录凭据。设置中的管理目标独立于已保存的逆向 Agent；旧 `section=cli`、Pi 与 Claude Code 恢复入口只定位对应管理区域。
 

@@ -430,3 +430,66 @@ test("user's first-connection detection inspects the installed CLI without askin
   assert.equal(latest, 0);
   assert.equal(manager.peek().version, "0.100.0");
 });
+
+function installableManager({ applied = false, matches = true, cleanup } = {}) {
+  let installed = false;
+  const calls = [], resets = [];
+  const manager = createCliManager({
+    inspect: async () => installed ? { installed: true, version: "1.0.0", executable: "/tool/bin/tool", source: "managed" }
+      : { installed: false, version: null, executable: null, source: "missing", reason: "未找到本机 Tool CLI。" },
+    latest: async () => "1.0.0",
+    onUpdated: async () => { resets.push(true); },
+    product: { name: "Tool", url: "https://example.invalid/tool", command: () => null, loginCommand: executable => executable,
+      comparisonReference: () => undefined, message: installation => installation?.reason || "安装后重新验证模型。",
+      canInstall: installation => !installation.installed,
+      async upgrade(_run, target, options) {
+        calls.push({ target, ...options });
+        options.report({ changed: true });
+        installed = true;
+        if (applied) options.report({ applied: true });
+        options.report({ stage: "正在验证新版 Tool…" });
+        return { matches: installation => matches && installation.version === options.requested, cleanup };
+      } },
+  });
+  return { manager, calls, resets };
+}
+
+test("user installs a missing CLI through the shared manager when its product can install it", async () => {
+  // Given a missing CLI whose product can install it, and a product that cannot.
+  const { manager, calls, resets } = installableManager({ cleanup: async () => { throw new Error("cache busy"); } });
+  const { manager: plain } = mockManager();
+  // When the user checks eligibility and installs it.
+  const before = await manager.status();
+  await manager.install();
+  const after = await settled(manager);
+  // Then only the installable product offers installation, the checked release is installed and models are rechecked once.
+  assert.equal(before.canInstall, true);
+  assert.equal(plain.install, undefined);
+  assert.equal("canInstall" in await plain.status(), false);
+  assert.deepEqual(calls.map(({ install, requested }) => [install, requested]), [[true, "1.0.0"]]);
+  assert.equal(after.installed, true);
+  assert.equal(after.canInstall, false);
+  assert.equal(resets.length, 1);
+  assert.equal(after.operation.status, "completed");
+  assert.equal(after.operation.stage, "安装完成，请重新验证模型。");
+  assert.match(after.operation.cleanupWarning, /Tool 已安装.*清理/);
+  await assert.rejects(manager.install(), /安装/);
+  manager.close();
+  plain.close();
+});
+
+test("user's CLI install that fails its recheck still discards model trust and says how far it got", async () => {
+  for (const applied of [false, true]) {
+    // Given an installable CLI whose result does not match the requested release, before or after taking effect.
+    const { manager, resets } = installableManager({ applied, matches: false });
+    // When the user installs it.
+    await manager.install();
+    const state = await settled(manager);
+    // Then the failure says whether the new CLI is in place, and model trust is discarded either way.
+    assert.equal(state.operation.status, "failed");
+    assert.equal(state.operation.stage, applied ? "Tool 已安装，复检未完成" : "Tool 安装未完成");
+    assert.match(state.operation.error, /安装后的 Tool 路径或版本不符合预期/);
+    assert.equal(resets.length, 1);
+    manager.close();
+  }
+});

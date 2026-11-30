@@ -96,7 +96,7 @@
 | `lib/reverse-action.ts`、`lib/workspace-handoff.ts`、`lib/prompt-export.ts` | 逆向资格、提交参数与按任务取消锁；交接草稿组装与串行打开工作台；按冻结图序导出提示词。 |
 | `lib/generation-session.ts`、`lib/use-generation.ts` | 工作台与快捷界面共用的生图资格、提交、取消和资源读取，以及 React adapter。 |
 | `lib/operation-policy.ts` | UI 请求来源、通信方式及超时的共同目录；不能替代发送方、参数与 HTTP 鉴权。 |
-| `bridge/cli.mjs`、`bridge/pi-cli.mjs`、`bridge/claude-cli.mjs` | 分别识别 Codex/Pi/Claude Code 安装来源、版本与更新，复用固定参数的进程执行器；安装更新与模型验证和任务全局互斥。 |
+| `bridge/cli.mjs`、`bridge/pi-cli.mjs`、`bridge/claude-cli.mjs` | `cli.mjs` 的共用 CLI 管理器负责检查、安装升级、复检与清理；各文件只提供 Codex/Pi/Claude Code 的安装来源识别、版本查询与升级方式，复用固定参数的进程执行器；安装更新与模型验证和任务全局互斥。 |
 | `bridge/server.mjs`、`bridge/routes/`、`bridge/http.mjs` | 本机 HTTP 服务装配、鉴权与 mutation lock；路由按服务/项目/任务拆分，请求体与图片解码集中在 http.mjs。 |
 | `bridge/batch-scheduler.mjs` | 批次公开视图与空闲时启动下一项的调度泵。 |
 | `bridge/projects.mjs`、`bridge/images.mjs`、`bridge/storage.mjs` | 任务与项目持久化、共享图片存储、迁移与回收。 |
