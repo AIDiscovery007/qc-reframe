@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { bad } from "./http.mjs";
+import { newerVersion, parseVersion } from "../lib/release-version.mjs";
 
 // The only source of upgrade information. The check sends a fixed request: no user data, cookies or tokens.
 export const RELEASE_URL = "https://api.github.com/repos/AIDiscovery007/qc-reframe/releases/latest";
@@ -9,7 +10,6 @@ const RELEASE_PAGE = "https://github.com/AIDiscovery007/qc-reframe/releases/tag/
 const HOUR = 3600_000;
 const MINUTE = 60_000;
 const MAX_RESPONSE = 1024 * 1024;
-const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 const OUTCOMES = ["upgraded", "rolled_back", "failed"];
 const STAGES = ["download", "verify", "stop", "replace", "setup", "start"];
 // Release pages end with these fixed sections (see Contribution.md); they are not what is new in the release.
@@ -18,14 +18,6 @@ const NOTES = 6, NOTE_LENGTH = 60;
 // Installer options that only the user may set by hand, and service variables the next service must not inherit.
 const DROPPED_ENV = /^(QC_REFRAME_|ALCHEMY_(MANAGED|RESTART_ID|CHANNEL|DATA_DIR|PORT)$)/;
 
-const parseVersion = value => { const match = typeof value === "string" && VERSION.exec(value); return match ? match.slice(1).map(Number) : null; };
-/** True when `a` is a strictly newer release version than `b`. */
-export function newerVersion(a, b) {
-  const left = parseVersion(a), right = parseVersion(b);
-  if (!left || !right) return false;
-  for (let index = 0; index < 3; index++) if (left[index] !== right[index]) return left[index] > right[index];
-  return false;
-}
 const isoTime = value => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 const untrusted = () => Object.assign(new Error("untrusted release"), { untrusted: true });
 

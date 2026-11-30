@@ -1,5 +1,7 @@
 // What the extension needs to offer and follow an in-extension upgrade of a release installation. The service decides
-// whether an upgrade may start; this module only reads its answers. No runtime imports, so tests load it directly.
+// whether an upgrade may start; this module only reads its answers. Its one runtime import is the release version rules
+// it shares with the service, so tests still load it directly.
+import { newerVersion } from "./release-version.mjs";
 
 export type UpgradeStage = "download" | "verify" | "stop" | "replace" | "setup" | "start";
 export type UpgradeOutcome = "upgraded" | "rolled_back" | "failed";
@@ -22,7 +24,6 @@ export type ReopenStorage = {
   remove(key: string): Promise<void>;
 };
 
-const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 const LOG = ".local/logs/upgrade.log";
 const STAGES: Record<UpgradeStage, string> = { download: "下载", verify: "校验", stop: "停止旧服务", replace: "替换文件", setup: "初始化", start: "启动新服务" };
 // Stages after which the installer has already touched the installation.
@@ -30,14 +31,6 @@ const CHANGED: ReadonlySet<UpgradeStage> = new Set(["replace", "setup", "start"]
 export const REOPEN_KEY = "upgradeReopenAt";
 const REOPEN_WINDOW = 120_000;
 
-const parse = (value: unknown) => { const match = typeof value === "string" && VERSION.exec(value); return match ? match.slice(1).map(Number) : null; };
-/** True when `a` is a strictly newer release version than `b`. */
-export function newerVersion(a: unknown, b: unknown) {
-  const left = parse(a), right = parse(b);
-  if (!left || !right) return false;
-  for (let index = 0; index < 3; index++) if (left[index] !== right[index]) return left[index]! > right[index]!;
-  return false;
-}
 
 /**
  * A service newer than the running extension needs a reload before anything else; otherwise a newer release is pointed

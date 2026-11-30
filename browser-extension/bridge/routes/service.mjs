@@ -6,7 +6,9 @@ import { LEGACY_AGENT } from "../agents.mjs";
 /** Service status, sessions, Agent/model/CLI management, image settings and service lifecycle routes. Returns true when the request was handled. */
 export async function serviceRoutes(request, app) {
   const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { root, version, channel, dataDir, startDataDir, skillPath, instanceId, restartId, allowShutdown, restart, server, state, agents, codexHost, compatibility, requireFeature, cliBusy, codexBusy, imageSettings, pluginInstructions, magpieInspector, sessions, projects, batches, runtime, taskFeed, upgrade } = app;
+  const { root, version, channel, dataDir, startDataDir, skillPath, instanceId, restartId, allowShutdown, restart, server, state, agents, codexHost, compatibility, requireFeature, cliBusy, codexBusy, serviceBusy, imageSettings, pluginInstructions, magpieInspector, sessions, projects, batches, runtime, taskFeed, upgrade } = app;
+  // Stopping and restarting end the same way: answer task-feed reads now instead of after their wait, then stop listening.
+  const close = () => { taskFeed.close(); server.close(); server.closeIdleConnections(); };
   if (req.method === "GET" && path === "/health") {
     validateQuery(["includeHidden"]);
     // The service manager polls readiness passively; only client health checks refresh CLI state.
@@ -95,7 +97,7 @@ export async function serviceRoutes(request, app) {
   if (req.method === "POST" && path === "/agents/select") {
     const body = await readBody(req);
     if (!body || Object.keys(body).some(key => key !== "agent")) throw bad("无效 Agent 设置");
-    if (codexBusy() || cliBusy()) throw bad("请等待当前任务完成，再切换 Agent。", 409);
+    if (serviceBusy()) throw bad("请等待当前任务完成，再切换 Agent。", 409);
     json(200, await agents.select(body.agent)); return true;
   }
   if (req.method === "GET" && path === "/models") {
@@ -165,7 +167,7 @@ export async function serviceRoutes(request, app) {
   }
   if (req.method === "POST" && path === "/restart") {
     if (!allowShutdown || !restart) throw bad("此服务不支持插件内重启。请在原终端停止，再在插件目录运行 npm start。", 409);
-    if (codexBusy() || cliBusy()) throw bad("任务、模型验证或 Agent CLI 操作执行中，请等待完成后再重启。", 409);
+    if (serviceBusy()) throw bad("任务、模型验证或 Agent CLI 操作执行中，请等待完成后再重启。", 409);
     const nextRestartId = randomUUID();
     let commit;
     try { commit = await restart({ root, dataDir, port: server.address().port, instanceId, restartId: nextRestartId, skillPath }); }
@@ -175,9 +177,7 @@ export async function serviceRoutes(request, app) {
     const finishRestart = () => {
       if (committed) return;
       committed = true;
-      taskFeed.close();
-      server.close();
-      server.closeIdleConnections();
+      close();
       commit();
     };
     res.once("finish", finishRestart);
@@ -187,11 +187,10 @@ export async function serviceRoutes(request, app) {
     return true;
   }
   if (req.method === "POST" && path === "/shutdown" && allowShutdown) {
-    if (codexBusy() || cliBusy()) throw bad("任务或 Agent CLI 安装更新执行中，请等待完成后再停止服务。", 409);
+    if (serviceBusy()) throw bad("任务或 Agent CLI 安装更新执行中，请等待完成后再停止服务。", 409);
     state.shuttingDown = true;
     json(200, { stopped: true });
-    server.close();
-    server.closeIdleConnections();
+    close();
     return true;
   }
   return false;

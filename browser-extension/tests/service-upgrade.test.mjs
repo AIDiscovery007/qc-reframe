@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { newerVersion } from "../lib/release-version.mjs";
 import {
-  newerVersion, upgradeHint, remindedVersion, waitForUpgrade, upgradeOutcomeMessage, markReopenAfterReload, reopenAfterReload, REOPEN_KEY,
+  upgradeHint, remindedVersion, waitForUpgrade, upgradeOutcomeMessage, markReopenAfterReload, reopenAfterReload, REOPEN_KEY,
 } from "../lib/service-upgrade.ts";
 
 const status = (overrides = {}) => ({

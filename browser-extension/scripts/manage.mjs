@@ -9,8 +9,8 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { storagePaths, ensureStorage, migrateStorage, moveLegacyFile, readStoredConfig, rotateServiceLog } from "../bridge/storage.mjs";
 import { connectionOrigins } from "../bridge/connection.mjs";
-import { readServiceRecord } from "../bridge/service-record.mjs";
 import { channels, serviceChannel } from "../lib/channel.mjs";
+import { createServiceControl, runtimeKeys } from "./service-control.mjs";
 import { registerInstalledLaunchers, registerLauncher, serveNative } from "./native-host.mjs";
 
 // `npm run dev:*` passes --dev; the dev launcher passes ALCHEMY_CHANNEL=dev. Either way the rest of argv keeps its positions.
@@ -25,9 +25,8 @@ const dataDir = resolve(process.env.ALCHEMY_DATA_DIR || join(root, ".local"));
 const paths = storagePaths(dataDir);
 const configFile = paths.settings;
 const port = Number(process.env.ALCHEMY_PORT || channel.port);
-const url = `http://127.0.0.1:${port}`;
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-const runtimeKeys = ["CODEX_BIN", "PI_BIN", "CLAUDE_BIN", "ALCHEMY_SKILL_PATH", "ALCHEMY_EXTENSION_ID"];
+const { url, token, probe, assertDataDirFree, runningService, stop: stopService } = createServiceControl({ dataDir, port, channel, version });
 const sleep = (ms, signal) => delay(ms, undefined, { signal });
 const readable = async path => { try { await access(path); return true; } catch { return false; } };
 const cliCommand = path => process.platform === "win32" ? `& '${path.replaceAll("'", "''")}'` : `'${path.replaceAll("'", "'\"'\"'")}'`;
@@ -79,68 +78,8 @@ async function doctor(env, maintenance = false) {
   return env;
 }
 
-async function token() {
-  return (await readStoredConfig(dataDir, "token"))?.trim() || "";
-}
-
-const EXITING = Symbol("exiting");
-const DROPPED = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED"]);
-
-/**
- * The service's health, or null once the port refuses connections. With `exiting`, for a service already asked to stop, a
- * dropped connection returns EXITING: an exiting service may drop a connection it accepted instead of refusing it.
- */
-async function probe(signal, { exiting = false } = {}) {
-  signal?.throwIfAborted();
-  let response;
-  try {
-    const timeout = AbortSignal.timeout(1500);
-    response = await fetch(`${url}/health`, { headers: { Authorization: `Bearer ${await token()}`, "X-Reframe-Probe": "passive" }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, redirect: "error" });
-  } catch (error) {
-    signal?.throwIfAborted();
-    if (error.cause?.code === "ECONNREFUSED") return null;
-    if (exiting && DROPPED.has(error.cause?.code)) return EXITING;
-    throw new Error(`无法确认 ${url} 的状态，未启动或停止任何现有服务。`);
-  }
-  if (!response.ok) throw new Error(`端口 ${port} 已被其他服务或另一份 QC-Reframe 安装占用，未改动现有服务。`);
-  const health = await response.json();
-  if (health.service !== "qc-alchemy") throw new Error(`端口 ${port} 已占用；可能是旧版服务，请先从原终端停止它。`);
-  // Services before the dev channel report none, and they were all the release.
-  const running = channels[health.channel] || channels.release;
-  if (running !== channel) throw new Error(`端口 ${port} 正运行同一数据目录的${running.shortName}服务，未改动它。请先运行 ${running.commands.stop}，或换用默认端口。`);
-  return health;
-}
-
-// One service per data folder: a service of the other channel, or on another port, may already serve this folder.
-// It answers with this folder's token, which proves it is ours to report; it is never stopped from here.
-async function assertDataDirFree(signal) {
-  const record = await readServiceRecord(paths.runtime);
-  if (!record || record.port === port) return;
-  let health;
-  try {
-    const timeout = AbortSignal.timeout(1500);
-    const response = await fetch(`http://127.0.0.1:${record.port}/health`, { headers: { Authorization: `Bearer ${await token()}`, "X-Reframe-Probe": "passive" }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, redirect: "error" });
-    if (response.ok) health = await response.json();
-  } catch { signal?.throwIfAborted(); }
-  if (health?.service !== "qc-alchemy") return;
-  const running = channels[health.channel] || channels.release;
-  throw new Error(`数据目录 ${dataDir} 正由${running.shortName}服务（端口 ${record.port}）使用，同一数据目录同时只能运行一个服务。请先运行 ${running.commands.stop}${record.port === running.port ? "" : `（带 ALCHEMY_PORT=${record.port}）`}，再重试。`);
-}
-
 function connectionInfo() {
   console.log(`\n服务：${channel.shortName} ${url}\n扩展目录：${join(root, channel.outputDir)}\n数据目录：${dataDir}\n连接：从上述目录加载的扩展会自动连接，无需填写配对码。\n首次加载说明：${join(root, "docs/INSTALL_WITH_CODEX.md")}\n检查：${commands.status}　停止：${commands.stop}`);
-}
-
-// A service that answered probe() holds this installation's token. Same version: reuse it.
-// Older managed version: replace it after preflight, so a failed check leaves it running.
-function runningService(existing) {
-  if (!existing) return "absent";
-  if (existing.version !== version) {
-    if (!existing.managed) throw new Error(`已运行 ${existing.version}，当前文件为 ${version}。此服务由原终端启动，请在原终端按 Ctrl+C 停止后再运行 ${commands.start}。`);
-    return "outdated";
-  }
-  if (!existing.ready) throw new Error("服务已运行，但 Alchemy skill 未就绪。请先停止服务并运行 npm run doctor。");
-  return "current";
 }
 
 async function start(env, { signal, automatic = false } = {}) {
@@ -159,7 +98,7 @@ async function start(env, { signal, automatic = false } = {}) {
     const existing = await probe(signal);
     const state = runningService(existing);
     if (state === "current") return reuse();
-    if (state === "outdated") {
+    if (state === "replace") {
       if (!automatic) console.log(`停止旧版本服务 ${existing.version}，启动 ${version}…`);
       // The service refuses to stop while tasks run, so an upgrade never interrupts work.
       try { await stopService(signal); }
@@ -167,17 +106,6 @@ async function start(env, { signal, automatic = false } = {}) {
     }
     await launch(env, { signal, quiet: automatic });
   } finally { await release(); }
-}
-
-async function stopService(signal) {
-  const timeout = AbortSignal.timeout(5000);
-  const response = await fetch(`${url}/shutdown`, {
-    method: "POST", headers: { Authorization: `Bearer ${await token()}` }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  const value = await response.json();
-  if (!response.ok) throw new Error(value.error || "停止失败");
-  for (let i = 0; i < 20; i++) { if (!await probe(signal, { exiting: true })) return; await sleep(100, signal); }
-  throw new Error("停止请求已发送，但服务尚未退出，请检查 npm run status。");
 }
 
 // Hold the startup lock from preflight through handoff; neither path reacquires it.
