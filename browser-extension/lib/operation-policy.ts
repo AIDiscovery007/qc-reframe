@@ -5,7 +5,8 @@ const connected = { source: "ui", transport: "port" } as const;
 const session = { source: "extension", transport: "port" } as const;
 
 // This catalog describes UI requests, not notifications or reminder messages.
-export const uiOperations: Readonly<Record<string, Operation>> = {
+// The background answers each one with exactly one handler, keyed by OperationType.
+export const uiOperations = {
   "alchemy:batch-preview": session,
   "alchemy:batch-start": session,
   "alchemy:batches": { source: "extension", transport: "message" },
@@ -68,10 +69,11 @@ export const uiOperations: Readonly<Record<string, Operation>> = {
   "alchemy:select": { source: "content", transport: "message" },
   "alchemy:collect": { source: "content", transport: "message" },
   "alchemy:panel-load": { source: "content", transport: "message" },
-};
+} as const satisfies Readonly<Record<string, Operation>>;
+export type OperationType = keyof typeof uiOperations;
 
 export function operationFor(type: unknown): Operation | undefined {
-  return typeof type === "string" && Object.hasOwn(uiOperations, type) ? uiOperations[type] : undefined;
+  return typeof type === "string" && Object.hasOwn(uiOperations, type) ? uiOperations[type as OperationType] : undefined;
 }
 
 // One-shot requests remain accepted for older extension pages. A port may only

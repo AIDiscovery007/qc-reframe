@@ -162,7 +162,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 网页端分两段加载：`entrypoints/content.ts` 只含选图、悬浮菜单、液态表面与收集反馈，注入每个 http(s) 页面；React 面板是独立 unlisted script `entrypoints/page-panel.ts`。用户首次打开面板时，content 发送 `alchemy:panel-load`，后台仅对发起请求的标签页顶层 frame 调用 `scripting.executeScript` 注入 `/page-panel.js`，脚本运行在同一 isolated world，通过 `lib/page-panel.ts` 的 realm 共享 symbol 登记挂载函数。注入失败时面板关闭并提示刷新网页；页面无法自行加载该文件（不列入 web_accessible_resources）。
 
-扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯格式校验（主体列表、原图编辑、草稿大小等）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。生图要求（`lib/generation-request.mjs` 的 `admitGenerationRequest`、自动生图的 `admitAutoGeneration`）、图片 data URL 与字节上限（`creation-modes.mjs` 的 `parseImageDataUrl`、`imageBytes`、`admitReference`、`admitSubject`）以及项目、任务、批量请求编号（`lib/ids.mjs`）同样由后台与 bridge 共用，提示逐字相同；渠道尺寸规则与图片文件头仍只在 bridge（`generation-preparation.mjs`、`http.mjs`）检查。完整复刻与会话创作的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留消息路由、选图与任务编排。
+扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯格式校验（主体列表、原图编辑、草稿大小等）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。生图要求（`lib/generation-request.mjs` 的 `admitGenerationRequest`、自动生图的 `admitAutoGeneration`）、图片 data URL 与字节上限（`creation-modes.mjs` 的 `parseImageDataUrl`、`imageBytes`、`admitReference`、`admitSubject`）以及项目、任务、批量请求编号（`lib/ids.mjs`）同样由后台与 bridge 共用，提示逐字相同；渠道尺寸规则与图片文件头仍只在 bridge（`generation-preparation.mjs`、`http.mjs`）检查。完整复刻与会话创作的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留选图、任务编排和一张操作表：`operation-policy.ts` 目录里的每个操作恰好对应一个 handler（按 `OperationType` 类型检查，漏写或多写都无法编译），port 与单次消息、右键菜单和后台自身打开工作台都经同一个 `dispatch`。多数操作是「校验参数，再调用一次 bridge」（`forward`）；改动所选图片或项目的操作（选图、上传或替换参考图、保存项目输入、打开、确保或删除项目、逆向）一次只运行一个，并发时统一提示「正在处理图片，请稍后重试」；旧版本服务对新路由返回 `Not found` 时，历史图片重新逆向、插件内升级、插件内重启与作品画廊各给出固定的处理提示（`olderService`）。
 
 `lib/operation-policy.ts` 是 UI 请求来源和 transport 的共同目录，供 client、background、bridge 超时与 preview 使用。慢输入请求和会话请求使用 port，后台仍验证扩展 ID、URL、frame 及具体消息参数；会话读取仅允许扩展页面。为了旧页面兼容，保留允许操作的单次消息处理及 callback 响应。
 
@@ -186,7 +186,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 创作路径的输入、上限、图序与旧记录解释 | `creation-modes.test.mjs` 按表逐条断言提示与边界；`project-inputs.test.mjs`、`bridge.test.mjs` 每类规则在各路由保留一个 HTTP 接线用例 |
 | 生图要求、图片大小与编号 | `generation-request.test.mjs`、`ids.test.mjs`、`creation-modes.test.mjs` 断言规则、提示与边界；`project-hidden-messages.test.mjs` 验证后台在访问 bridge 前给出同样的提示，`bridge.test.mjs` 保留 HTTP 接线 |
 | CAS、空输入、旧记录 | `project-inputs.test.mjs` 与项目恢复测试 |
-| 发送方及慢请求 | `operation-policy.test.mjs` 与构建后的 `extension.test.mjs` |
+| 发送方及慢请求、操作表（改图并发、无效任务编号、旧服务提示） | `operation-policy.test.mjs` 与构建后的 `extension.test.mjs` |
 | 插件指令内置/覆盖/清空、冻结与注入边界 | `plugin-instructions.test.mjs`（store 与 `runAgent`）；`bridge.test.mjs`、`batches.test.mjs` 验证任务与批次冻结；`plugin-instructions.browser.js` 验证设置界面 |
 | 逆向 Agent 登记、选择与旧快照 | `agents.test.mjs` 的注册表 interface；`extension.test.mjs` 验证扩展只校验 ID 格式 |
 | 网页浮层与按需面板 | `content-collection.test.mjs`（按需加载、失败提示）；`extension.test.mjs`（bundle 拆分、仅顶层 frame 注入） |
