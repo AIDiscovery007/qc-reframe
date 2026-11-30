@@ -107,7 +107,7 @@ async function spawnDetached({ command, args, env, cwd, log }) {
  * release; downloading, signature and checksum verification, replacement and rollback belong to scripts/install.sh.
  */
 export async function createUpgradeService({
-  root, current, channel, paths, port, allowShutdown, busy,
+  root, current, channel, paths, port, allowShutdown, blocked,
   releaseUrl = RELEASE_URL, timeoutMs = 10_000, now = Date.now, platform = process.platform,
   packaged, spawnInstaller = spawnDetached,
 }) {
@@ -153,8 +153,7 @@ export async function createUpgradeService({
     if (!packaged || channel.name !== "release") return `此服务从源码仓库运行，请用 git pull 更新后运行 ${channel.commands.setup}。`;
     if (!["darwin", "linux"].includes(platform)) return "插件内升级目前只支持 macOS 和 Linux，请按 README 手动更新。";
     if (!allowShutdown) return "此服务在终端前台运行，无法在插件内升级。请在该终端按 Ctrl+C 停止，再运行 npm start 后重试。";
-    if (busy()) return "请等待当前任务、模型验证或 Agent CLI 操作完成后再升级。";
-    return null;
+    return blocked();
   };
 
   const lastResult = async () => {

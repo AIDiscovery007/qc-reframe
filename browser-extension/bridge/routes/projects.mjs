@@ -8,7 +8,7 @@ import { isProjectId } from "../../lib/ids.mjs";
 /** Project, gallery, batch and task-feed routes. Returns true when the request was handled. */
 export async function projectRoutes(request, app) {
   const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { state, cliBusy, sessions, projects, batches, batchAdmission, publicBatch, cancelJob, jobs, runtime, images, thumbnails, gallery, saveSubjects, generationOutputs, imageCollection, taskFeed } = app;
+  const { state, gate, sessions, projects, batches, batchAdmission, publicBatch, cancelJob, jobs, runtime, images, thumbnails, gallery, saveSubjects, generationOutputs, imageCollection, taskFeed } = app;
   if (req.method === "GET" && path === "/gallery") {
     validateQuery(["offset", "limit", "search", "projectId", "ratio", "sort", "includeHidden"]);
     const integer = (key, fallback, minimum, maximum) => {
@@ -125,7 +125,7 @@ export async function projectRoutes(request, app) {
     if (body.referenceJobId !== undefined && jobs.get(body.referenceJobId)?.projectId !== project.id) throw bad("历史参考图不属于当前项目");
     const input = { instruction: admitted.instruction, ...(admitted.variant ? { variant: admitted.variant } : {}) };
     if (body.mode === "session") {
-      if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
+      gate.assert("agent");
       const ids = sessionIds(body.sessionIds ?? []);
       try { input.sessions = ids.length ? await readSessions(signal => sessions.metadata(ids, signal)) : []; }
       catch (error) { throw error.status ? error : bad("无法读取所选会话，请刷新后重试", 503); }

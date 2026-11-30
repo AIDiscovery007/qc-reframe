@@ -28,11 +28,7 @@ import { bad, decodeImage, decodeSubjects, sourceUrlFor } from "./http.mjs";
  * - `becomesCurrent`: whether the job becomes its project's current version for the mode
  * - `pinCurrent?`: otherwise, the job to record as current, so the new job does not take over as the newest of the mode
  */
-export function createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, cliBusy, skillPath, batchGenerationSettings }) {
-  const assertIdle = () => {
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
-    if (agents.busy) throw bad("正在验证模型，请稍候", 409);
-  };
+export function createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, gate, skillPath, batchGenerationSettings }) {
   // An automatic generation is admitted with its reverse, so it cannot fail later on settings chosen after the start.
   const admitGeneration = async (options, frozen, signal) => {
     const { modelSettings, sizeSnapshot } = await generation.prepare(options, { frozen, signal });
@@ -55,7 +51,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
 
   return {
     async fromRequest(body, { readSessions, signal } = {}) {
-      assertIdle();
+      gate.assert("task");
       let autoGeneration;
       if (body.generation !== undefined) {
         admitAutoGeneration(body.generation);
@@ -70,7 +66,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
         const ids = sessionIds(body.sessionIds, true);
         try { selectedSessions = await readSessions(signal => sessions.metadata(ids, signal)); }
         catch (error) { throw error.status ? error : bad("无法读取所选会话，请刷新后重试", 503); }
-        if (agents.busy) throw bad("正在验证模型，请稍候", 409);
+        gate.assert("task");
       }
       let project, reference = { bytes, extension };
       if (body.projectId !== undefined) {
@@ -120,7 +116,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
       const { snapshot } = item;
       const { modelSettings, sizeSnapshot } = generation.restoreBatch(batch, batchGenerationSettings.get(batch.id) || batch.generationModelSettings);
       const { bytes } = decodeImage(await images.stored(snapshot));
-      assertIdle();
+      gate.assert("task");
       const options = { language: batch.language, ...(batch.aspectRatio ? { aspectRatio: batch.aspectRatio } : {}), ...(batch.imageSize ? { imageSize: batch.imageSize } : {}) };
       validateGenerationOptions(options);
       const autoGeneration = await admitGeneration(options, { modelSettings, sizeSnapshot }, signal);
