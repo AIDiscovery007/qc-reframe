@@ -45,7 +45,7 @@ export default function PluginInstructionsSettings() {
   return <section aria-labelledby={`${id}-title`} className="plugin-instructions">
     <h3 id={`${id}-title`}>插件指令</h3>
     <p id={`${id}-help`} className="fine">相当于 Reframe 自己的 AGENTS.md / CLAUDE.md。每次逆向都会附加给所选 Agent，引导观察角度与专业用词；本次任务指令优先。</p>
-    <InlineHelp label="生效范围">适用于全部逆向 Agent 与逆向路径，不用于生图。提交任务时冻结，修改只影响之后提交的任务。插件指令不能改变工具权限、图片顺序或输出格式。清空后逆向不附加插件指令。</InlineHelp>
+    <InlineHelp label="生效范围">适用于 Codex、Claude Code 与 Pi 的全部逆向路径，不用于生图。提交任务时冻结，修改只影响之后提交的任务。插件指令不能改变工具权限、图片顺序或输出格式。清空后逆向不附加插件指令。</InlineHelp>
     {saved && <p className="fine">当前：{current}{dirty ? " · 有未保存的修改" : ""}</p>}
     <form onSubmit={event => { event.preventDefault(); if (dirty) void save(); }}>
       <textarea aria-labelledby={`${id}-title`} aria-describedby={`${id}-help ${id}-count`} spellCheck={false} rows={16}
