@@ -8,7 +8,7 @@ import { isProjectId } from "../../lib/ids.mjs";
 /** Project, gallery, batch and task-feed routes. Returns true when the request was handled. */
 export async function projectRoutes(request, app) {
   const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { state, gate, sessions, projects, batches, batchAdmission, publicBatch, cancelJob, jobs, runtime, images, thumbnails, gallery, saveSubjects, generationOutputs, imageCollection, taskFeed } = app;
+  const { state, gate, sessions, projects, batches, batchAdmission, publicBatch, jobs, runtime, images, thumbnails, gallery, generationOutputs, imageCollection, taskFeed } = app;
   if (req.method === "GET" && path === "/gallery") {
     validateQuery(["offset", "limit", "search", "projectId", "ratio", "sort", "includeHidden"]);
     const integer = (key, fallback, minimum, maximum) => {
@@ -68,7 +68,7 @@ export async function projectRoutes(request, app) {
       if (body.projectId ? item.projectId !== body.projectId : item.status !== 'queued') continue;
       if (item.status === 'running') {
         const job = jobs.get(item.jobId);
-        if (job) await cancelJob(job);
+        if (job) await runtime.cancelJob(job);
         else Object.assign(item, { status: 'cancelled', stage: '已取消' });
       } else if (item.status === 'queued') Object.assign(item, { status: 'cancelled', stage: '已取消' });
     }
@@ -130,7 +130,7 @@ export async function projectRoutes(request, app) {
       try { input.sessions = ids.length ? await readSessions(signal => sessions.metadata(ids, signal)) : []; }
       catch (error) { throw error.status ? error : bad("无法读取所选会话，请刷新后重试", 503); }
     }
-    if (admitted.subjects) input.subjects = await saveSubjects(decodeSubjects(admitted.subjects));
+    if (admitted.subjects) input.subjects = await images.putSubjects(decodeSubjects(admitted.subjects));
     else if (admitted.subjectImage !== undefined) input.subjectAsset = await images.put(decodeImage(admitted.subjectImage));
     input.referenceIndex = admitted.referenceIndex;
     if (projects.summary(project.id)?.inputRevision !== body.expectedRevision) throw bad("项目输入已在其他窗口更新，请重新打开项目", 409);

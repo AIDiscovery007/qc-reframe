@@ -1,6 +1,6 @@
 // 创作路径 Creation Mode：五条路径各自接受哪些输入、上限、图序，以及旧记录缺字段时的解释。
 // UI、扩展后台、本机服务与合成预览共用这一份规则；本文件只做纯计算，不依赖 Node 或浏览器 API，也不导入其他文件（预览把它整份嵌入脚本）。
-// 图片的 data URL 格式在此识别、按 base64 长度计算字节数；文件头由解码方（bridge/http.mjs decodeImage）检查。
+// 图片的 data URL 格式在此识别与受理、按 base64 长度计算字节数；文件头由解码方（bridge/http.mjs decodeImage）检查。
 
 export const CREATION_MODES = Object.freeze(["style", "recreate", "reenact", "multi-reenact", "session"]);
 
@@ -52,6 +52,13 @@ export function parseImageDataUrl(value) {
   return BASE64.test(data) ? { format, data } : undefined;
 }
 
+/** An image the user sends: a PNG, JPEG or WebP data URL with padded base64, or a refusal in the user's words. Each image kind keeps its own size limit. */
+export function admitImageDataUrl(value) {
+  const image = parseImageDataUrl(value);
+  if (!image) throw fail(imageFormat(value) ? "图片编码无效，请重新上传" : "仅支持 PNG、JPEG、WebP 图片");
+  return image;
+}
+
 /** Records of a mode this version does not know (left by a rollback or a newer version) stay on disk untouched; callers skip them. */
 export const isCreationMode = value => typeof value === "string" && Object.hasOwn(SUBJECTS, value);
 
@@ -59,6 +66,17 @@ export const isCreationMode = value => typeof value === "string" && Object.hasOw
 export function subjectShape(mode, hasSubject) {
   const kind = isCreationMode(mode) ? SUBJECTS[mode] : "none";
   return kind === "optional" ? (hasSubject ? "one" : "none") : kind;
+}
+
+/** 路径是否接受主体图：完整复刻与会话创作只用参考图，其余路径可带或需要主体。 */
+export const takesSubject = mode => isCreationMode(mode) && SUBJECTS[mode] !== "none";
+
+/** 提取风格不带主体逆向时只得到通用风格提示词：可以复制，不能生图。 */
+export const isGenericStyle = (mode, hasSubject) => isCreationMode(mode) && SUBJECTS[mode] === "optional" && !hasSubject;
+
+/** 生图前（手动或逆向后自动）：通用风格提示词需要先补充主体并重新逆向。 */
+export function admitGeneration(mode, hasSubject) {
+  if (isGenericStyle(mode, hasSubject)) throw fail("通用风格需要先补充主体图并重新逆向，才能生成图片");
 }
 
 /** A reference entering storage (new project, replaced reference, start without a project) is at most 4 MB; stored ones are never rechecked. */
@@ -71,11 +89,67 @@ export function admitSubject(bytes) {
   if (bytes > LIMITS.subjectBytes) throw fail("主体图最多 2 MB，请压缩后重试");
 }
 
+function admitSubjectImage(value) {
+  if (typeof value !== "string") throw fail("主体图片无效");
+  admitSubject(imageBytes(value));
+  admitImageDataUrl(value);
+}
+
+/**
+ * A subject list on its own, wherever it is checked: 2–6 subjects (`min` lowers the floor for a saved draft), unique ids, known roles,
+ * text details, and images that are PNG, JPEG or WebP data URLs of at most 2 MB. `pending` lets a draft kept in the extension hold
+ * an entry whose image is still "" (not yet chosen); the local service never stores one.
+ * Throws one message per rule; returns the entries with only the fields this module rules on and trimmed details.
+ */
+export function admitSubjects(subjects, { min = LIMITS.subjects.min, pending = false } = {}) {
+  if (!Array.isArray(subjects) || subjects.length < min || subjects.length > LIMITS.subjects.max)
+    throw fail(`多图重演需要 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张主体图`);
+  const ids = new Set();
+  for (const item of subjects) {
+    if (!item || typeof item.id !== "string" || !SUBJECT_ID.test(item.id) || ids.has(item.id)) throw fail("主体编号无效或重复");
+    ids.add(item.id);
+    if (!LIMITS.roles.includes(item.role)) throw fail("主体职责无效");
+    if (typeof item.detail !== "string") throw fail("补充要求必须是文本");
+    if (item.detail.length > LIMITS.detail) throw fail(`补充要求最多 ${LIMITS.detail} 字符`);
+  }
+  for (const { subjectImage } of subjects) if (!pending || subjectImage !== "") admitSubjectImage(subjectImage);
+  return subjects.map(({ id, role, detail, subjectImage }) => ({ id, role, detail: detail.trim(), subjectImage }));
+}
+
 /** 参考图的称呼：主体进入其画面的路径称参考模板，其余称参考图。 */
 export const referenceLabel = mode => mode === "reenact" || mode === "multi-reenact" ? "参考模板" : "参考图";
 
 /** 生成方式只属于主体重演；缺省为主体进入模板画面。 */
 export const acceptsVariant = (mode, value) => value === undefined || (value === "figure" && mode === "reenact");
+
+/** 请求或已冻结任务里的生成方式不属于该路径时，用同一句话拒绝。 */
+export function admitVariant(mode, value) {
+  if (!acceptsVariant(mode, value)) throw fail("生成方式无效，仅主体重演可选身材重建");
+}
+
+/**
+ * 逆向按哪种意图分析图片：会话创作、多图重演、身材重建、主体重演、提取风格带主体（保留结构只换画法）、完整复刻、通用风格。
+ * Agent adapter 按这个名称取图注；新增路径或生成方式只改这里和图注表。
+ */
+export function reverseIntent(mode, { hasSubject = false, variant } = {}) {
+  if (!isCreationMode(mode)) throw fail("无效逆向模式");
+  if (mode === "reenact") return variant === "figure" ? "figure" : "reenact";
+  if (mode === "multi-reenact") return "multi";
+  if (mode === "style") return hasSubject ? "paired" : "style";
+  return mode;
+}
+
+/**
+ * What a generation attaches, as each channel checks it again where it runs; returns the problem in the user's words, or undefined.
+ * `reference` and `subject` say whether each is attached; `subjectPaths` are a subject list's files and `subjects` its entries.
+ */
+export function attachmentProblem(mode, { reference, subject, subjectPaths, subjects }) {
+  const anySubject = !!(subject || subjectPaths || subjects);
+  if (mode === "session" && (!reference || anySubject)) return "会话创作需要一张风格参考图，不接受主体图";
+  if (mode === "recreate" && anySubject) return "完整复刻不接受主体图";
+  if (subjectPaths && (!reference || subjectPaths.length < LIMITS.subjects.min || subjectPaths.length > LIMITS.subjects.max || subjectPaths.length !== subjects?.length))
+    return "多图任务缺少主体图快照";
+}
 
 // Each stage receives its own request shape; read the fields this module rules on.
 function requestFields(stage, body) {
@@ -105,22 +179,25 @@ function requestFields(stage, body) {
  * Admit one request for a path at a stage, before anything is stored or any Agent runs.
  * - stage "input": a saved draft (POST /projects/:id/input); nothing is required, the instruction is kept as typed.
  * - stage "reverse": a reverse request (POST /jobs); legacy `reenact.basePrompt` counts as the instruction, which is trimmed.
- * - stage "generate": the effective inputs of a generation, with stored subjects filled in by the caller where the path uses them.
+ * - stage "generate": the inputs a generation attaches. `stored` is how many subject images the job kept for its path (0, 1 or its list);
+ *   they stand in when none are sent and, like a stored reference, are not rechecked.
  * `reference.entering` is true only when the reference is new to the project; stored references are not rechecked.
+ * Subject images are admitted here as data URLs (format and size); their file headers are checked when they are decoded.
  * Throws `Error` with `status: 400` and one message per rule. Returns the normalized fields.
  */
-export function admitInput(mode, body, { stage, reference = { bytes: 0, entering: false } } = {}) {
+export function admitInput(mode, body, { stage, reference = { bytes: 0, entering: false }, stored = 0 } = {}) {
   if (!isCreationMode(mode)) throw fail("无效逆向模式");
   const label = MODE_LABELS[mode], kind = SUBJECTS[mode];
   const fields = requestFields(stage, body ?? {});
-  const shape = subjectShape(mode, fields.hasSubject);
+  const standIn = stage === "generate" && !fields.offersSubject ? stored : 0;
+  const shape = subjectShape(mode, fields.hasSubject || standIn > 0);
 
   if (kind === "none" && fields.offersSubject) throw fail(`${label}不接受主体图`);
   if ((kind === "one" || kind === "optional") && fields.offersMany) throw fail(`${label}不接受多张主体图`);
   if (kind === "many" && fields.offersSingle) throw fail("多图重演请使用主体列表");
   if (mode !== "session" && fields.offersSessions) throw fail(`${label}不接受会话输入`);
   if (mode !== "recreate" && fields.offersEdit) throw fail(`${label}不支持原图编辑`);
-  if (!acceptsVariant(mode, fields.variant)) throw fail("生成方式无效，仅主体重演可选身材重建");
+  admitVariant(mode, fields.variant);
 
   let { instruction } = fields;
   if (fields.instructionNull || (fields.instructionRequired || sent(instruction)) && typeof instruction !== "string") throw fail("任务指令必须是文本");
@@ -128,40 +205,26 @@ export function admitInput(mode, body, { stage, reference = { bytes: 0, entering
   if (stage === "reverse") instruction = instruction?.trim();
 
   let subjectImage, subjects;
-  if (shape === "many") {
-    subjects = fields.subjects ?? (fields.draft ? [] : undefined);
-    if (!Array.isArray(subjects) || subjects.length < (fields.draft ? 0 : LIMITS.subjects.min) || subjects.length > LIMITS.subjects.max)
-      throw fail(`多图重演需要 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张主体图`);
-  } else if (shape === "one") {
+  if (shape === "many" && !standIn) subjects = admitSubjects(fields.subjects ?? (fields.draft ? [] : undefined), { min: fields.draft ? 0 : LIMITS.subjects.min });
+  else if (shape === "one" && !standIn) {
     subjectImage = fields.subjectImage === "" ? undefined : fields.subjectImage;
     if (subjectImage === undefined && !fields.draft) throw fail(`${label}需要主体图`);
+    if (subjectImage !== undefined) admitSubjectImage(subjectImage);
   }
   if (stage === "reverse" && (shape !== "none" || mode === "session") && !instruction) throw fail(`${label}需要任务指令`);
 
-  const ids = new Set();
-  for (const item of subjects ?? []) {
-    if (!item || typeof item.id !== "string" || !SUBJECT_ID.test(item.id) || ids.has(item.id)) throw fail("主体编号无效或重复");
-    ids.add(item.id);
-    if (!LIMITS.roles.includes(item.role)) throw fail("主体职责无效");
-    if (typeof item.detail !== "string") throw fail("补充要求必须是文本");
-    if (item.detail.length > LIMITS.detail) throw fail(`补充要求最多 ${LIMITS.detail} 字符`);
-  }
-  const images = subjects ? subjects.map(item => item.subjectImage) : subjectImage !== undefined ? [subjectImage] : [];
-  if (images.some(value => typeof value !== "string")) throw fail("主体图片无效");
-
   if (reference.entering) admitReference(reference.bytes);
-  const sizes = images.map(imageBytes);
-  sizes.forEach(admitSubject);
-  if (sizes.reduce((total, bytes) => total + bytes, reference.bytes) > LIMITS.totalBytes) throw fail("全部图片合计最多 16 MB，请压缩后重试");
+  const images = subjects ? subjects.map(item => item.subjectImage) : subjectImage !== undefined ? [subjectImage] : [];
+  if (images.reduce((total, image) => total + imageBytes(image), reference.bytes) > LIMITS.totalBytes) throw fail("全部图片合计最多 16 MB，请压缩后重试");
 
-  const subjectCount = images.length;
+  const subjectCount = images.length + standIn;
   const referenceIndex = body?.referenceIndex === undefined ? 0 : body.referenceIndex;
   if (!Number.isInteger(referenceIndex) || referenceIndex < 0 || referenceIndex > subjectCount) throw fail("参考图顺序无效，请重新调整图片顺序");
   return {
     mode, shape, subjectCount, referenceIndex,
     ...(instruction !== undefined ? { instruction } : {}),
     ...(subjectImage !== undefined ? { subjectImage } : {}),
-    ...(subjects ? { subjects: subjects.map(({ id, role, detail, subjectImage }) => ({ id, role, detail: detail.trim(), subjectImage })) } : {}),
+    ...(subjects ? { subjects } : {}),
     ...(fields.variant ? { variant: fields.variant } : {}),
   };
 }

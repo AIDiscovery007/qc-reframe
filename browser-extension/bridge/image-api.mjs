@@ -2,7 +2,7 @@ import { validImageSize } from '../lib/image-size.mjs';
 import { magpieBaseUrl, magpieHeaders } from './magpie.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import sharp from 'sharp';
-import { LIMITS, orderImages } from '../lib/creation-modes.mjs';
+import { attachmentProblem, orderImages } from '../lib/creation-modes.mjs';
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 30 * 1024 * 1024;
@@ -73,11 +73,8 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     if (typeof prompt !== 'string' || !prompt.trim() || /\[SUBJECT\]/i.test(prompt)) throw failure('请先补充主体并重新逆向，再生成图片');
     if (aspectRatio && (!Number.isInteger(aspectRatio.width) || !Number.isInteger(aspectRatio.height) || aspectRatio.width < 1 || aspectRatio.height < 1 || aspectRatio.width > 10000 || aspectRatio.height > 10000))
       throw failure('生图宽高比例无效');
-    if (mode === 'session' && (!imagePath || subjectImagePath || subjectImagePaths || subjects))
-      throw failure('会话创作需要一张风格参考图，不接受主体图');
-    if (mode !== 'recreate' && subjectImagePaths && (!imagePath || subjectImagePaths.length < LIMITS.subjects.min || subjectImagePaths.length > LIMITS.subjects.max || subjectImagePaths.length !== subjects?.length))
-      throw failure('多图任务缺少主体图快照');
-    if (mode === 'recreate' && (subjectImagePath || subjectImagePaths || subjects)) throw failure('完整复刻不接受主体图');
+    const attachment = attachmentProblem(mode, { reference: imagePath, subject: subjectImagePath, subjectPaths: subjectImagePaths, subjects });
+    if (attachment) throw failure(attachment);
     // 完整复刻：文生图不附图；原图编辑只附原图作为编辑底图。
     const order = mode === 'recreate' ? { images: imagePath ? [imagePath] : [], subjectNumbers: [], referenceIndex: 0 } : orderImages(imagePath, subjectImagePaths || (subjectImagePath ? [subjectImagePath] : []), referenceIndex);
     let text = `${prompt}${negativePrompt ? `\n\n排除项 / Negative prompt:\n${negativePrompt}` : ''}`;

@@ -117,9 +117,11 @@ Pi 新安装使用固定官方 npm 包、私有暂存目录和禁用生命周期
 
 ## Bridge 装配
 
-`bridge/server.mjs` 只负责启动恢复、鉴权与 Host/Origin 校验、mutation lock、逆向启动（`launchJob`）及各模块装配。路由按职责拆分到 `bridge/routes/`：`service.mjs`（健康、会话、Agent/模型/CLI 管理、生图设置、重启）、`projects.mjs`（项目、图库、批次、任务 feed）、`jobs.mjs`（任务读取、提示词、生图与文件操作）。每个路由模块签名为 `(request, app) → handled`，`app` 是 server 显式传入的依赖集合，没有全局状态。`bridge/http.mjs` 拥有请求体读取、图片与主体解码及错误映射；五条创作路径接受哪些输入、各项上限、图序与旧记录解释由纯 module `lib/creation-modes.mjs` 拥有：逆向受理、批次预检、项目输入保存与生图在写入或运行 Agent 前调用 `admitInput`（只有新进入的参考图检查 4 MB，已保存的不再复查），读取旧任务与输入用 `readSnapshot`，`agent.mjs`、`generation.mjs`、`image-api.mjs` 用 `orderImages` 编号附图，下游的防御检查复用它的谓词与 `LIMITS`；`bridge/batch-scheduler.mjs` 拥有批次公开视图与空闲时启动下一项的泵，停止条件由 server 注入。
+`bridge/server.mjs` 只负责启动恢复、鉴权与 Host/Origin 校验、mutation lock、逆向启动（`launchJob`）、生图启动（`launchGeneration`）及各模块装配。路由按职责拆分到 `bridge/routes/`：`service.mjs`（健康、会话、Agent/模型/CLI 管理、生图设置、重启）、`projects.mjs`（项目、图库、批次、任务 feed）、`jobs.mjs`（任务读取、提示词、生图与文件操作）。每个路由模块签名为 `(request, app) → handled`，`app` 是 server 显式传入的依赖集合，没有全局状态。`bridge/http.mjs` 拥有请求体读取、图片文件头检查（`checkImage`）、主体解码及错误映射；五条创作路径接受哪些输入、各项上限、图序与旧记录解释由纯 module `lib/creation-modes.mjs` 拥有，它是输入判断的唯一来源：逆向受理、批次预检、项目输入保存与生图在写入或运行 Agent 前调用 `admitInput`（只有新进入的参考图检查 4 MB，已保存的不再复查；`stored` 计入代替发送的已保存主体），主体列表（`admitSubjects`，草稿可为空或待上传）、图片 data URL 的格式与编码（`admitImageDataUrl`）、生成方式（`admitVariant`）、路径是否接受主体（`takesSubject`）、通用风格能否生图（`isGenericStyle`/`admitGeneration`）都在这里判断；读取旧任务与输入用 `readSnapshot`，`agent.mjs` 按 `reverseIntent` 选择任务说明，`agent.mjs`、`generation.mjs`、`image-api.mjs` 用 `orderImages` 编号附图，生图渠道发送前的附图复查用 `attachmentProblem`，提示与受理时相同；`bridge/batch-scheduler.mjs` 拥有批次公开视图与空闲时启动下一项的泵，停止条件由 server 注入。
 
 `bridge/job-admission.mjs` 拥有任务受理：手动 POST `/jobs`（`fromRequest`）与批次条目（`fromBatchItem`）返回同一种受理记录，冻结路径输入、项目与参考图、Agent 与模型、插件指令、自动生图设置、任务编号，以及新版本是否成为项目当前版本（`becomesCurrent`/`pinCurrent`）。受理不写任何东西；`launchJob` 只读这份记录保存图片与任务、记录当前版本，再运行 Agent 与自动生图。两个入口从受理到启动都持有 mutation lock，受理时读到的项目状态在启动时仍然成立。手动启动的检查、提示与顺序不变；批次条目使用受理时保存的参考图资产、任务指令、Agent、插件指令、生图设置与任务编号，只在输入版本与参考图都未变化时成为当前版本，启动时只复查 CLI 与模型验证状态、项目是否存在、生图渠道与技能文件。
+
+`bridge/generation-admission.mjs` 拥有生图受理，与任务受理同形：手动 POST `/jobs/:id/generations` 与逆向后的自动生图都经 `admit(job, body, options)` 返回一份记录，冻结语言、提示词与排除项、原图编辑、比例、渠道配置与尺寸、图序、参考图路径以及主体。受理只读不写；任务已保存的主体与多图主体按资产引用附加，只读一次确认仍存在，不重新编码或复查；本次发送的主体解码一次，由 `launchGeneration` 保存。`launchGeneration` 只读这份记录保存主体、写入 generation、保留运行占用并执行。自动生图沿用逆向受理时冻结的渠道、尺寸与提示词快照。
 
 bridge 只接受本机 Host；带 Origin 的请求必须是已批准的扩展 Origin，不带 Origin 的本机客户端（例如后续 CLI）凭 `.local/config/token`（`0600`）中的 Bearer token 调用同一 HTTP interface，不需要另一套服务。
 
@@ -127,7 +129,7 @@ bridge 只接受本机 Host；带 Origin 的请求必须是已批准的扩展 Or
 
 `bridge/generation-preparation.mjs` 统一独立生图、连续流程及批次的渠道选择、Codex context 读取、渠道尺寸校验、尺寸快照与依赖检查。`prepare` 为新请求选择配置并计算快照；已受理配置及尺寸直接复用，`restoreBatch` 保留旧批次尺寸的既有解释并检查凭据快照，不重新归一化。Magpie 舍入算法仍归 `lib/image-size.mjs`。`check` 按原配置复查目录或 Codex 生图能力；原 Magpie 模型下架时自动生图失败，保留已提交提示词，不读取当前渠道替代，也不创建 generation。
 
-选项校验与准备、依赖检查分开，保留各入口的校验顺序：批次预检没有语言字段，同键受理恢复先于当前依赖检查；手动生图先检查任务和提示词资格，在准备之后验证图片，再检查依赖、保存主体并保留运行占用。Codex context 异步读取后重新检查取消、CLI 和模型验证状态。HTTP 与任务编排继续拥有素材、图序、提示词、取消检查及提交点，准备模块不写入输入或调度任务。
+选项校验与准备、依赖检查分开，保留各入口的校验顺序：批次预检没有语言字段，同键受理恢复先于当前依赖检查；手动生图先检查任务和提示词资格，在准备之前按路径规则受理主体（含 data URL 格式与编码），在准备之后解码并检查图片文件头，再检查依赖；保存主体与保留运行占用在受理之后由 `launchGeneration` 完成。Codex context 异步读取后重新检查取消、CLI 和模型验证状态。HTTP 与任务编排继续拥有素材、图序、提示词、取消检查及提交点，准备模块不写入输入或调度任务。
 
 Magpie 是新增 API 网关入口，`magpie.mjs` 只负责本机地址规范化、应用身份与只读目录，不实现厂商路由。`/image-models` 仅供扩展页面连接：验证 `/api/hello`，读取 `/v1/models`，筛选 kind=image 且 output 包含 image，返回有限安全字段。禁止远程地址、地址内凭据与重定向；目录大小和耗时有界。健康状态与受理共用配置完整性规则，Magpie 无需供应商 Key；受理时确认完整模型仍在生图目录，失败不自动选其他模型。
 
@@ -171,7 +173,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 网页端分两段加载：`entrypoints/content.ts` 只含选图、悬浮菜单、液态表面与收集反馈，注入每个 http(s) 页面；React 面板是独立 unlisted script `entrypoints/page-panel.ts`。用户首次打开面板时，content 发送 `alchemy:panel-load`，后台仅对发起请求的标签页顶层 frame 调用 `scripting.executeScript` 注入 `/page-panel.js`，脚本运行在同一 isolated world，通过 `lib/page-panel.ts` 的 realm 共享 symbol 登记挂载函数。注入失败时面板关闭并提示刷新网页；页面无法自行加载该文件（不列入 web_accessible_resources）。
 
-扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯格式校验（主体列表、原图编辑、草稿大小等）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。生图要求（`lib/generation-request.mjs` 的 `admitGenerationRequest`、自动生图的 `admitAutoGeneration`）、图片 data URL 与字节上限（`creation-modes.mjs` 的 `parseImageDataUrl`、`imageBytes`、`admitReference`、`admitSubject`）以及项目、任务、批量请求编号（`lib/ids.mjs`）同样由后台与 bridge 共用，提示逐字相同；渠道尺寸规则与图片文件头仍只在 bridge（`generation-preparation.mjs`、`http.mjs`）检查。完整复刻与会话创作的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留选图、任务编排和一张操作表：`operation-policy.ts` 目录里的每个操作恰好对应一个 handler（按 `OperationType` 类型检查，漏写或多写都无法编译），port 与单次消息、右键菜单和后台自身打开工作台都经同一个 `dispatch`。多数操作是「校验参数，再调用一次 bridge」（`forward`）；改动所选图片或项目的操作（选图、上传或替换参考图、保存项目输入、打开、确保或删除项目、逆向）一次只运行一个，并发时统一提示「正在处理图片，请稍后重试」；旧版本服务对新路由返回 `Not found` 时，历史图片重新逆向、插件内升级、插件内重启与作品画廊各给出固定的处理提示（`olderService`）。
+扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯格式校验（原图编辑、草稿大小等；草稿的主体列表按 `admitSubjects` 判断）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。生图要求（`lib/generation-request.mjs` 的 `admitGenerationRequest`、自动生图的 `admitAutoGeneration`）、主体列表、图片 data URL 与字节上限（`creation-modes.mjs` 的 `admitSubjects`、`admitImageDataUrl`、`admitReference`、`admitSubject`）以及项目、任务、批量请求编号（`lib/ids.mjs`）同样由后台与 bridge 共用，提示逐字相同；渠道尺寸规则与图片文件头仍只在 bridge（`generation-preparation.mjs`、`http.mjs`）检查。不接受主体的路径（`takesSubject` 为否：完整复刻与会话创作）的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留选图、任务编排和一张操作表：`operation-policy.ts` 目录里的每个操作恰好对应一个 handler（按 `OperationType` 类型检查，漏写或多写都无法编译），port 与单次消息、右键菜单和后台自身打开工作台都经同一个 `dispatch`。多数操作是「校验参数，再调用一次 bridge」（`forward`）；改动所选图片或项目的操作（选图、上传或替换参考图、保存项目输入、打开、确保或删除项目、逆向）一次只运行一个，并发时统一提示「正在处理图片，请稍后重试」；本机服务版本早于扩展时，界面只给出一条先升级本机服务的提示（`lib/service-upgrade.ts` 的 `serviceUpdateNotice`），各操作不再分别解释旧服务的 `Not found`。
 
 `lib/operation-policy.ts` 是 UI 请求来源和 transport 的共同目录，供 client、background、bridge 超时与 preview 使用。慢输入请求和会话请求使用 port，后台仍验证扩展 ID、URL、frame 及具体消息参数；会话读取仅允许扩展页面。为了旧页面兼容，保留允许操作的单次消息处理及 callback 响应。
 
@@ -191,6 +193,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 完整复刻原图编辑与参考比例 | `recreate-edit.test.mjs`（共享规则、Agent 解析、消息形状、会话资格）；`bridge.test.mjs`、`image-api-bridge.test.mjs`、`image-api.test.mjs` 验证受理、附图与比例；`recreate-edit.browser.js` 验证弹窗与模式切换 |
 | 执行、取消、保存失败与重启 | `task-runtime.test.mjs`、`task-records.test.mjs`，现有 server/storage 集成测试 |
 | 任务受理（手动与批次条目） | `job-admission.test.mjs` 直接调用 `fromRequest`/`fromBatchItem`，使用真实项目、图片与设置 store；`bridge.test.mjs`、`batches.test.mjs` 验证 HTTP 接线与启动 |
+| 生图受理（手动与自动生图） | `generation-admission.test.mjs` 直接调用 `admit`，使用真实图片与设置 store，断言已保存主体按引用附加、受理不写盘、各项拒绝的提示与顺序；`bridge.test.mjs`、`image-api-bridge.test.mjs` 验证 HTTP 接线与执行 |
 | 批次预检、受理、同键恢复与响应丢失 | `batch-admission.test.mjs`、`batches.test.mjs` 的真实 HTTP 与临时磁盘集成测试 |
 | 创作路径的输入、上限、图序与旧记录解释 | `creation-modes.test.mjs` 按表逐条断言提示与边界；`project-inputs.test.mjs`、`bridge.test.mjs` 每类规则在各路由保留一个 HTTP 接线用例 |
 | 生图要求、图片大小与编号 | `generation-request.test.mjs`、`ids.test.mjs`、`creation-modes.test.mjs` 断言规则、提示与边界；`project-hidden-messages.test.mjs` 验证后台在访问 bridge 前给出同样的提示，`bridge.test.mjs` 保留 HTTP 接线 |

@@ -1,5 +1,4 @@
-import type { MultiSubject } from "./types";
-import { imageBytes, isCreationMode, LIMITS, parseImageDataUrl } from "./creation-modes.mjs";
+import { admitSubjects, isCreationMode } from "./creation-modes.mjs";
 import { isProjectId } from "./ids.mjs";
 import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.mjs";
 
@@ -10,14 +9,10 @@ import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.mjs";
 export function need(ok: unknown, reason: string): asserts ok {
   if (!ok) throw new Error(reason);
 }
-const validSubjectImage = (image: unknown) => imageBytes(image) <= LIMITS.subjectBytes && !!parseImageDataUrl(image);
-export const validSubjects = (subjects: unknown, minimum: number = LIMITS.subjects.min): subjects is MultiSubject[] => Array.isArray(subjects)
-  && subjects.length >= minimum && subjects.length <= LIMITS.subjects.max
-  && subjects.every(subject => subject && typeof subject === "object" && !Array.isArray(subject)
-    && typeof subject.id === "string" && /^[\w-]{1,100}$/.test(subject.id)
-    && (validSubjectImage(subject.subjectImage) || minimum === 0 && subject.subjectImage === "") && LIMITS.roles.includes(subject.role)
-    && typeof subject.detail === "string" && subject.detail.length <= LIMITS.detail)
-  && new Set(subjects.map(subject => subject.id)).size === subjects.length;
+// A multi-image draft kept in the extension follows the subject list rule, with fewer subjects and entries still waiting for their image.
+const validDraftSubjects = (subjects: unknown) => {
+  try { admitSubjects(subjects, { min: 0, pending: true }); return true; } catch { return false; }
+};
 
 // 原图编辑的形状检查；修改项是否属于当前提示词版本由本机服务判断。
 export const validEditRequest = (edit: unknown): edit is EditRequest => !!edit && typeof edit === "object" && !Array.isArray(edit)
@@ -33,7 +28,7 @@ export const validateDraft = (draft: any) => {
   if (draft !== undefined && (typeof draft !== "object" || draft === null || Array.isArray(draft) || new TextEncoder().encode(JSON.stringify(draft)).length > 8 * 1024 * 1024))
     throw new Error("草稿过大，请在工作台保存后重试");
   if (draft?.multiSubjectDrafts !== undefined && (!draft.multiSubjectDrafts || typeof draft.multiSubjectDrafts !== "object" || Array.isArray(draft.multiSubjectDrafts)
-    || Object.values(draft.multiSubjectDrafts).some(subjects => !validSubjects(subjects, 0))))
+    || Object.values(draft.multiSubjectDrafts).some(subjects => !validDraftSubjects(subjects))))
     throw new Error("多图草稿无效，请重新选择主体图");
 };
 export const handoffContext = (context: any) => {

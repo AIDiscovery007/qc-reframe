@@ -1,4 +1,4 @@
-import { LIMITS } from "./creation-modes.mjs";
+import { acceptsVariant, isGenericStyle, LIMITS, subjectShape } from "./creation-modes.mjs";
 import { viewScope, type CreationAction, type resolveCreation } from "./creation-context.ts";
 import { requestedImageSize } from "./image-size.mjs";
 import type { AspectRatio, Job, Mode, Project, Selection, SubjectInput } from "./types";
@@ -17,9 +17,9 @@ export function deriveReverseAction({ mode, context, hasSelection, referenceErro
 }) {
   const { job, image, subjectImage, subjects, instruction, subjectError } = context;
   const instructionStale = context.instructionStale || context.orderStale || context.variantStale;
-  const genericPrompt = !!job?.result && mode === "style" && !job.reenact;
+  const genericPrompt = !!job?.result && isGenericStyle(mode, !!job.reenact);
   const needsPrompt = !job?.result || instructionStale || (mode === "multi-reenact" && context.multiStale) || genericPrompt;
-  const genericHint = mode === "style" && !subjectImage ? "添加主体图后可逆向并生图；也可仅逆向通用风格" : "";
+  const genericHint = isGenericStyle(mode, !!subjectImage) ? "添加主体图后可逆向并生图；也可仅逆向通用风格" : "";
   const reverseHint = !hasSelection ? "先选择一张参考图。" : referenceError ? "历史参考图不可用，请重新上传参考图。" : !image ? "等待参考图读取完成。"
     : subjectError ? subjectError
     : subjectUnavailable ? "主体图尚未就绪，请完成上传。"
@@ -29,11 +29,12 @@ export function deriveReverseAction({ mode, context, hasSelection, referenceErro
     : !instruction.trim() ? "填写任务指令后可生成提示词。"
     : "";
   const reverseDisabled = blocked || !!reverseHint || promptEditing;
-  const chainDisabled = reverseDisabled || generationBlocked || (mode === "style" && !subjectImage) || !sizeValid;
+  const chainDisabled = reverseDisabled || generationBlocked || isGenericStyle(mode, !!subjectImage) || !sizeValid;
   let reenact: SubjectInput | undefined;
-  if (mode === "multi-reenact") reenact = { subjects, basePrompt: instruction };
-  else if ((mode === "style" || mode === "reenact") && subjectImage)
-    reenact = { subjectImage, basePrompt: instruction, ...(mode === "reenact" && context.variant === "figure" ? { variant: "figure" as const } : {}) };
+  const shape = subjectShape(mode, !!subjectImage);
+  if (shape === "many") reenact = { subjects, basePrompt: instruction };
+  else if (shape === "one" && subjectImage)
+    reenact = { subjectImage, basePrompt: instruction, ...(context.variant === "figure" && acceptsVariant(mode, "figure") ? { variant: "figure" as const } : {}) };
   return { instructionStale, genericPrompt, needsPrompt, subjectError, genericHint, reverseHint, reverseDisabled, chainDisabled, reenact };
 }
 

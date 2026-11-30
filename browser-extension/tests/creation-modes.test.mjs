@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CREATION_MODES, LIMITS, MODE_LABELS, VARIANT_LABELS, isCreationMode, subjectShape, acceptsVariant, admitInput, admitReference, admitSubject, parseImageDataUrl, imageFormat, imageBytes, orderImages, orderedImageIds, moveImage, referenceLabel, readSnapshot } from "../lib/creation-modes.mjs";
+import { CREATION_MODES, LIMITS, MODE_LABELS, VARIANT_LABELS, isCreationMode, subjectShape, acceptsVariant, admitInput, admitReference, admitSubject, parseImageDataUrl, imageFormat, imageBytes, orderImages, orderedImageIds, moveImage, referenceLabel, readSnapshot,
+  admitImageDataUrl, admitSubjects, admitVariant, attachmentProblem, reverseIntent, takesSubject, isGenericStyle, admitGeneration } from "../lib/creation-modes.mjs";
 
 // A base64 data URL that decodes to exactly `bytes` bytes, without allocating the bytes themselves.
 const dataUrl = bytes => "data:image/png;base64," + "A".repeat(Math.floor(bytes / 3) * 4) + ["", "AA==", "AAA="][bytes % 3];
@@ -239,4 +240,89 @@ test("user's images are read as PNG, JPEG or WebP data URLs sized by their decod
     assert.equal(imageBytes(value), 0);
     if (!String(value).startsWith("data:image/png;base64,")) assert.equal(imageFormat(value), undefined);
   }
+});
+
+test("user's subject list is judged by one rule wherever it is checked, drafts included", () => {
+  // Given a subject list, When the extension checks it before a generation or the local service admits it, Then one rule answers in the same words.
+  assert.deepEqual(admitSubjects([subject("a"), subject("b", { detail: " 保留 ", extra: true })]),
+    [{ id: "a", role: "自动", detail: "", subjectImage: image }, { id: "b", role: "自动", detail: "保留", subjectImage: image }]);
+  const cases = [
+    [null, "多图重演需要 2–6 张主体图"],
+    [[subject("a")], "多图重演需要 2–6 张主体图"],
+    [Array.from({ length: 7 }, (_, i) => subject(String(i))), "多图重演需要 2–6 张主体图"],
+    [[subject("a"), subject("a")], "主体编号无效或重复"],
+    [[subject("a"), subject("b", { role: "invalid" })], "主体职责无效"],
+    [[subject("a"), subject("b", { subjectImage: "file:///private/image.png" })], "仅支持 PNG、JPEG、WebP 图片"],
+    [[subject("a"), subject("b", { subjectImage: "data:image/png;base64,abc" })], "图片编码无效，请重新上传"],
+    [[subject("a"), subject("b", { subjectImage: dataUrl(LIMITS.subjectBytes + 1) })], "主体图最多 2 MB，请压缩后重试"],
+  ];
+  for (const [subjects, message] of cases) {
+    assert.throws(() => admitSubjects(subjects), { message, status: 400 });
+    rejects("multi-reenact", { reenact: { subjects, basePrompt: "融合" } }, reverse, message);
+    rejects("multi-reenact", { subjects }, generate, message);
+  }
+  // A single subject image follows the same image rules.
+  rejects("reenact", { instruction: "i", reenact: { subjectImage: "data:image/gif;base64,AAAA" } }, reverse, "仅支持 PNG、JPEG、WebP 图片");
+  rejects("style", { instruction: "", subjectImage: "data:image/png;base64,AAAAA" }, input, "图片编码无效，请重新上传");
+  // A draft kept in the extension may hold fewer subjects and entries still waiting for their image.
+  assert.equal(admitSubjects([subject("a", { subjectImage: "" })], { min: 0, pending: true }).length, 1);
+  assert.deepEqual(admitSubjects([], { min: 0, pending: true }), []);
+  // Failure branch: an input saved to the local service cannot hold an entry without its image.
+  assert.throws(() => admitSubjects([subject("a", { subjectImage: "" })], { min: 0 }), { message: "仅支持 PNG、JPEG、WebP 图片" });
+  rejects("multi-reenact", { instruction: "", subjects: [subject("a", { subjectImage: "" })] }, input, "仅支持 PNG、JPEG、WebP 图片");
+});
+
+test("user's image is read as a data URL in the same words by the extension and the local service", () => {
+  // Given an image the user sends, When it is admitted, Then its format and base64 text come back.
+  assert.deepEqual(admitImageDataUrl("data:image/jpeg;base64,AAAA"), { format: "jpeg", data: "AAAA" });
+  // Failure branch: another format and a broken encoding are named apart.
+  for (const value of ["data:image/gif;base64,AAAA", "https://example.com/a.png", "", undefined, 1])
+    assert.throws(() => admitImageDataUrl(value), { message: "仅支持 PNG、JPEG、WebP 图片", status: 400 });
+  for (const value of ["data:image/png;base64,abc", "data:image/png;base64,AA AA", "data:image/webp;base64,"])
+    assert.throws(() => admitImageDataUrl(value), { message: "图片编码无效，请重新上传", status: 400 });
+});
+
+test("user's path decides whether it takes a subject and whether its prompt can generate", () => {
+  // Given each path, Then 完整复刻 and 会话创作 take no subject and the others may.
+  assert.deepEqual(CREATION_MODES.map(takesSubject), [true, false, true, true, false]);
+  assert.equal(takesSubject("body"), false);
+  // A 提取风格 prompt made without a subject is generic: it can be copied, not generated.
+  assert.deepEqual(CREATION_MODES.map(mode => isGenericStyle(mode, false)), [true, false, false, false, false]);
+  assert.equal(isGenericStyle("style", true), false);
+  assert.throws(() => admitGeneration("style", false), { message: "通用风格需要先补充主体图并重新逆向，才能生成图片", status: 400 });
+  for (const mode of CREATION_MODES) assert.doesNotThrow(() => admitGeneration(mode, true));
+});
+
+test("user's reverse is analysed with the intent of its path, subject and generation method", () => {
+  // Given each path with and without a subject, When the Agent is briefed, Then one intent names how the images are read.
+  assert.deepEqual(CREATION_MODES.map(mode => [reverseIntent(mode), reverseIntent(mode, { hasSubject: true })]),
+    [["style", "paired"], ["recreate", "recreate"], ["reenact", "reenact"], ["multi", "multi"], ["session", "session"]]);
+  assert.equal(reverseIntent("reenact", { hasSubject: true, variant: "figure" }), "figure");
+  // A frozen task's method is refused by the same rule a request is.
+  assert.doesNotThrow(() => admitVariant("reenact", "figure"));
+  assert.throws(() => admitVariant("multi-reenact", "figure"), { message: "生成方式无效，仅主体重演可选身材重建", status: 400 });
+  assert.throws(() => reverseIntent("body"), { message: "无效逆向模式" });
+});
+
+test("user's generation attachments are checked again by every channel in one set of words", () => {
+  // Given what a generation attaches, When a channel runs it, Then each path's attachments are accepted.
+  const ok = [
+    ["session", { reference: true }],
+    ["recreate", { reference: false }],
+    ["recreate", { reference: true }],
+    ["reenact", { reference: true, subject: true }],
+    ["multi-reenact", { reference: true, subjectPaths: ["a", "b"], subjects: two }],
+  ];
+  for (const [mode, attached] of ok) assert.equal(attachmentProblem(mode, attached), undefined, mode);
+  // Failure branch: each wrong attachment is named.
+  const problems = [
+    ["session", { reference: false }, "会话创作需要一张风格参考图，不接受主体图"],
+    ["session", { reference: true, subject: true }, "会话创作需要一张风格参考图，不接受主体图"],
+    ["recreate", { reference: true, subjects: two }, "完整复刻不接受主体图"],
+    ["recreate", { reference: true, subjectPaths: ["a"] }, "完整复刻不接受主体图"],
+    ["multi-reenact", { reference: false, subjectPaths: ["a", "b"], subjects: two }, "多图任务缺少主体图快照"],
+    ["multi-reenact", { reference: true, subjectPaths: ["a"], subjects: two }, "多图任务缺少主体图快照"],
+    ["multi-reenact", { reference: true, subjectPaths: Array(7).fill("a"), subjects: Array(7).fill(two[0]) }, "多图任务缺少主体图快照"],
+  ];
+  for (const [mode, attached, message] of problems) assert.equal(attachmentProblem(mode, attached), message, `${mode} ${JSON.stringify(attached)}`);
 });

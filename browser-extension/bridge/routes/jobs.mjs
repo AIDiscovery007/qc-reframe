@@ -1,12 +1,12 @@
 import { readFile, lstat } from "node:fs/promises";
 import sharp from "sharp";
 import { bad, readBody } from "../http.mjs";
-import { readSnapshot } from "../../lib/creation-modes.mjs";
+import { readSnapshot, takesSubject } from "../../lib/creation-modes.mjs";
 
 /** Reverse task and generation routes; POST /jobs itself stays with the request preamble because it is probed before the mutation lock. Returns true when the request was handled. */
 export async function jobRoutes(request, app) {
   const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { jobs, save, projects, runtime, images, thumbnails, storedImage, restoreSubjects, startGeneration, cancelJob, generationOutputs, imageAction } = app;
+  const { jobs, save, projects, runtime, images, thumbnails, startGeneration, generationOutputs, imageAction } = app;
   if (req.method === "GET" && path === "/jobs") {
     validateQuery(["includeHidden"]);
     const showHidden = includeHidden();
@@ -49,11 +49,12 @@ export async function jobRoutes(request, app) {
     }
     if (req.method === "GET" && generationMatch[3] === "reference") {
       if (job.mode === "multi-reenact") {
-        json(200, { image: await storedImage(job), subjects: await restoreSubjects(generation.subjects), referenceIndex: readSnapshot(generation).referenceIndex });
+        json(200, { image: await images.stored(job), subjects: await images.storedSubjects(generation.subjects), referenceIndex: readSnapshot(generation).referenceIndex });
         return true;
       }
-      if (!["recreate", "session"].includes(job.mode) && !generation.subjectAsset && !generation.subjectExtension) throw bad("此生图记录没有保存主体图快照", 404);
-      json(200, { image: await storedImage(["recreate", "session"].includes(job.mode) ? job : generation, !["recreate", "session"].includes(job.mode)), referenceIndex: readSnapshot(generation).referenceIndex });
+      const subject = takesSubject(job.mode);
+      if (subject && !generation.subjectAsset && !generation.subjectExtension) throw bad("此生图记录没有保存主体图快照", 404);
+      json(200, { image: await images.stored(subject ? generation : job, subject), referenceIndex: readSnapshot(generation).referenceIndex });
       return true;
     }
     const fileAction = req.method === "POST" && ["open", "reveal"].includes(generationMatch[3]);
@@ -103,13 +104,13 @@ export async function jobRoutes(request, app) {
     const job = jobs.get(idMatch[1]);
     if (!job) throw bad("任务不存在", 404);
     if (req.method === "GET" && idMatch[2] === "/reference") {
-      const image = await storedImage(job);
+      const image = await images.stored(job);
       let reenact, subjectError, generationSubjectImage;
       const latestSubjects = job.generations?.findLast((item) => item.subjects);
       if (job.mode === "multi-reenact") {
         const subjects = latestSubjects?.subjects || job.reenact?.subjects;
         reenact = { ...job.reenact, subjects: (subjects || []).map(({ subjectAsset, ...item }) => ({ ...item, subjectImage: "" })) };
-        try { reenact.subjects = await restoreSubjects(subjects); }
+        try { reenact.subjects = await images.storedSubjects(subjects); }
         catch (error) {
           if (error.status !== 404) throw error;
           subjectError = error.message;
@@ -117,7 +118,7 @@ export async function jobRoutes(request, app) {
       } else if (job.reenact) {
         reenact = { ...job.reenact, subjectImage: "" };
         try {
-          reenact.subjectImage = await storedImage(job, true);
+          reenact.subjectImage = await images.stored(job, true);
         } catch (error) {
           if (error.status !== 404) throw error;
           subjectError = error.message;
@@ -125,7 +126,7 @@ export async function jobRoutes(request, app) {
       }
       const latestSubject = job.generations?.findLast((item) => /^[\da-f-]{36}$/.test(item.id) && ["png", "jpeg", "webp"].includes(item.subjectExtension));
       if (latestSubject) {
-        try { generationSubjectImage = await storedImage(latestSubject, true); }
+        try { generationSubjectImage = await images.stored(latestSubject, true); }
         catch (error) {
           if (error.status !== 404) throw error;
           generationSubjectImage = "";
@@ -136,7 +137,7 @@ export async function jobRoutes(request, app) {
       return true;
     }
     if (req.method === "POST" && idMatch[2] === "/cancel") {
-      await cancelJob(job);
+      await runtime.cancelJob(job);
       json(200, job);
       return true;
     }

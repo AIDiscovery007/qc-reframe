@@ -1,4 +1,4 @@
-import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, moveImage, orderedImageIds, referenceLabel } from "../../lib/creation-modes.mjs";
+import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, moveImage, orderedImageIds, referenceLabel, takesSubject } from "../../lib/creation-modes.mjs";
 import { createPortal } from "react-dom";
 import RecoveryAction from "../popup/RecoveryAction";
 import type { RecoverySource } from "../../lib/recovery";
@@ -44,7 +44,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const settingsPanel = useRef<HTMLDivElement>(null);
   const current = mode === "multi-reenact" ? subjects.find(item => item.id === selected) : undefined;
-  const isSubject = (mode !== "recreate" && mode !== "session") && (mode === "multi-reenact" ? !!current : selected === "subject");
+  const isSubject = takesSubject(mode) && (mode === "multi-reenact" ? !!current : selected === "subject");
   const currentImage = isSubject ? current?.subjectImage ?? subjectImage : image;
   const index = current ? subjects.indexOf(current) : -1;
   const label = isSubject ? current ? `主体 ${index + 1}` : "主体图" : referenceLabel(mode);
@@ -131,7 +131,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
             : !isSubject ? <LoadingPlaceholder active={!error}>{error || "正在读取参考图…"}</LoadingPlaceholder>
             : <button className="canvas-upload" disabled={locked} onClick={() => choose(current?.id || "subject")}><Icon name="plus" />上传{label}</button>}
         </div>
-        <div className="canvas-filmstrip" role="group" aria-label="图片图条" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); target.current = mode === "multi-reenact" ? "add" : (mode === "recreate" || mode === "session") ? "reference" : "subject"; void readFiles([...event.dataTransfer.files]); }}>
+        <div className="canvas-filmstrip" role="group" aria-label="图片图条" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); target.current = mode === "multi-reenact" ? "add" : !takesSubject(mode) ? "reference" : "subject"; void readFiles([...event.dataTransfer.files]); }}>
           {imageIds.map((id, i) => {
             const item = subjects.find(item => item.id === id), ref = id === "reference";
             const src = ref ? image : mode === "multi-reenact" ? item?.subjectImage : subjectImage;
@@ -154,8 +154,8 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
         </SelectField>}
         <span className="canvas-tool-divider" />
         <button className="quiet-button" disabled={locked} aria-label={currentImage ? "替换当前图片" : "上传当前图片"} title={currentImage ? "替换当前图片" : "上传当前图片"} onClick={() => choose(isSubject ? current?.id || "subject" : "reference")}><Icon name="image" /><span>{currentImage ? "替换" : "上传"}</span></button>
-        {(mode !== "recreate" && mode !== "session") && <button className="quiet-button canvas-icon-tool" aria-label="互换主体与参考" title="互换主体与参考" disabled={locked || !image || (mode === "multi-reenact" ? !current?.subjectImage : !subjectImage)} onClick={() => onSwap(current?.id)}><Icon name="swap" /></button>}
-        {(mode !== "recreate" && mode !== "session") && <button className="quiet-button canvas-icon-tool" aria-label="移除主体" title="移除主体" disabled={locked || !isSubject} onClick={() => void remove()}><Icon name="trash" /></button>}
+        {takesSubject(mode) && <button className="quiet-button canvas-icon-tool" aria-label="互换主体与参考" title="互换主体与参考" disabled={locked || !image || (mode === "multi-reenact" ? !current?.subjectImage : !subjectImage)} onClick={() => onSwap(current?.id)}><Icon name="swap" /></button>}
+        {takesSubject(mode) && <button className="quiet-button canvas-icon-tool" aria-label="移除主体" title="移除主体" disabled={locked || !isSubject} onClick={() => void remove()}><Icon name="trash" /></button>}
         {imageIds.length > 1 && <><button className="quiet-button canvas-icon-tool" aria-label="图片前移" title="图片前移" disabled={locked || imageIndex <= 0} onClick={() => void reorder(-1)}>←</button><button className="quiet-button canvas-icon-tool" aria-label="图片后移" title="图片后移" disabled={locked || imageIndex < 0 || imageIndex === imageIds.length - 1} onClick={() => void reorder(1)}>→</button></>}
         {mode === "multi-reenact" && <button ref={settingsTrigger} className="quiet-button canvas-icon-tool" aria-label="主体设置" title="主体设置" aria-expanded={settings} disabled={locked || !current} onClick={() => setSettings(!settings)}><Icon name="settings" /></button>}
         {versions && <><span className="canvas-tool-divider" /><div className="canvas-versions">{versions}</div></>}

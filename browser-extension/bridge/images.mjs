@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, lstat, readFile, writeFile, rename, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { recordFilePattern } from "./storage.mjs";
-import { bad, decodeImage } from "./http.mjs";
+import { bad, checkImage } from "./http.mjs";
 
 const assetPattern = /^[a-f0-9]{64}\.(png|jpeg|webp)$/;
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -105,30 +105,36 @@ export async function createImageStore(dataDir, recordsDir = dataDir) {
     return entries;
   }
   /**
-   * A record's reference (or subject) image as a validated data URL, or as its file path.
-   * Records from before content addressing keep their file under their own id. A missing image is a 404 the user can act on.
+   * A record's reference (or subject) image, checked like an upload: `{ bytes, extension, path, asset? }`.
+   * Records from before content addressing keep their file under their own id and have no asset. A missing image is a 404 the user can act on.
    */
-  async function stored(record, subject = false, asPath = false) {
+  async function load(record, subject = false) {
     const asset = record[subject ? "subjectAsset" : "imageAsset"];
     if (asset !== undefined) {
-      try {
-        const bytes = await read(asset);
-        const image = `data:image/${asset.split(".")[1]};base64,${bytes.toString("base64")}`;
-        decodeImage(image);
-        return asPath ? path(asset) : image;
-      } catch (error) { if (error.code !== "ENOENT") throw error; }
+      try { return { ...checkImage(await read(asset), asset.split(".")[1]), path: path(asset), asset }; }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
     } else {
       const old = await legacy(`${record.id}${subject ? "-subject" : ""}`);
-      if (old) {
-        const image = `data:image/${old.extension};base64,${old.bytes.toString("base64")}`;
-        decodeImage(image);
-        return asPath ? old.file : image;
-      }
+      if (old) return { ...checkImage(old.bytes, old.extension), path: old.file };
     }
     throw bad(subject ? "这条记录的主体图已不存在，请重新上传主体图。" : "这条历史记录的原图已不存在，请回到网页重新选择图片。", 404);
   }
+  /** A record's stored subject list, each entry checked like `load`; a record that kept fewer than two kept no list (404). */
+  async function loadSubjects(subjects) {
+    if (!Array.isArray(subjects) || subjects.length < 2) throw bad("此记录没有保存多图主体快照", 404);
+    return Promise.all(subjects.map(async ({ id, role, detail, subjectAsset }) => ({ id, role, detail, ...await load({ subjectAsset }, true) })));
+  }
+  const dataUrl = ({ bytes, extension }) => `data:image/${extension};base64,${bytes.toString("base64")}`;
   return {
-    put, read, path, assetFor, generationPath, legacy, stored,
+    put, read, path, assetFor, generationPath, legacy, load, loadSubjects,
+    /** A record's reference (or subject) image as a data URL for the extension. */
+    stored: async (record, subject = false) => dataUrl(await load(record, subject)),
+    /** A stored subject list as the extension sends it: `{ id, role, detail, subjectImage }`. */
+    storedSubjects: async subjects => (await loadSubjects(subjects)).map(({ id, role, detail, ...image }) => ({ id, role, detail, subjectImage: dataUrl(image) })),
+    /** Keep subjects for a record: stored ones by their asset, decoded ones stored now. */
+    putSubjects: subjects => Promise.all(subjects.map(async ({ id, role, detail, subjectAsset, bytes, extension }) => ({
+      id, role, detail, subjectAsset: subjectAsset ?? await put({ bytes, extension }),
+    }))),
     async migrate() {
       // A damaged record may still own images. Leave all legacy files intact in that case.
       let all;

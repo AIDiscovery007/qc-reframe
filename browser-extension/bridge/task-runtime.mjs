@@ -2,6 +2,12 @@
 export function createTaskRuntime({ save, onProgress, onIdle, onFailure }) {
   const controllers = new Map();
   let readers = 0;
+  async function cancel(job, task = job) {
+    if (task.status !== "running") return;
+    Object.assign(task, { status: "cancelled", stage: "已取消" });
+    controllers.get(task.id)?.controller.abort();
+    await save(job);
+  }
   return {
     get count() { return controllers.size; },
     get busy() { return controllers.size > 0 || readers > 0; },
@@ -20,11 +26,20 @@ export function createTaskRuntime({ save, onProgress, onIdle, onFailure }) {
       return controller;
     },
     release(id) { controllers.delete(id); },
-    async cancel(job, task = job) {
-      if (task.status !== "running") return;
-      Object.assign(task, { status: "cancelled", stage: "已取消" });
-      controllers.get(task.id)?.controller.abort();
-      await save(job);
+    cancel,
+    /**
+     * Cancel what a job is doing now: its pending automatic generation (and the reverse still running before it),
+     * the automatic generation once started, or else the reverse itself.
+     */
+    async cancelJob(job) {
+      const auto = job.autoGeneration;
+      if (auto?.status === "pending") {
+        auto.status = "cancelled";
+        if (job.status === "running") await cancel(job); else await save(job);
+      } else if (auto?.status === "started") {
+        const generation = job.generations?.find(item => item.id === auto.generationId);
+        if (generation) await cancel(job, generation);
+      } else await cancel(job);
     },
     async run(job, task, { execute, modelSettings, completedStage, failedStage, onSettled, onSaveFailure }) {
       const { controller } = controllers.get(task.id);

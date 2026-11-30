@@ -1,5 +1,5 @@
 import type { Mode, ReenactVariant } from "./types";
-import { orderedImageIds } from "./creation-modes.mjs";
+import { LIMITS, orderedImageIds, subjectShape, takesSubject } from "./creation-modes.mjs";
 
 export const defaultInstructions: Record<Mode, string> = {
   session: "提取参考图的风格，结合所选会话的完整上下文，生成符合本次创作目标的图片提示词。",
@@ -29,7 +29,7 @@ const managedDefaults = Object.fromEntries(Object.keys(defaultInstructions).map(
   const mode = key as Mode, variants: (ReenactVariant | undefined)[] = mode === "reenact" ? ["template", "figure"] : [undefined];
   const texts = new Set(variants.map(variant => baseInstruction(mode, variant)));
   for (const variant of variants)
-    for (let count = 0; count <= (mode === "multi-reenact" ? 6 : mode === "style" || mode === "reenact" ? 1 : 0); count++)
+    for (let count = 0; count <= (subjectShape(mode, true) === "many" ? LIMITS.subjects.max : takesSubject(mode) ? 1 : 0); count++)
       for (let index = 0; index <= count; index++) texts.add(numberedDefaultInstruction(mode, count, index, variant));
   return [mode, texts];
 })) as Record<Mode, Set<string>>;

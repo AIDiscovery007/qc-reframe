@@ -1,12 +1,10 @@
-import { editPrompt, normalizeEditRequest } from "../lib/recreate-edit.mjs";
-import { referenceRatio } from "./reference-ratio.mjs";
-import { createGenerationPreparation, validateGenerationOptions } from "./generation-preparation.mjs";
+import { createGenerationPreparation } from "./generation-preparation.mjs";
+import { createGenerationAdmission } from "./generation-admission.mjs";
 import { createImageCollection } from "./image-collection.mjs";
 import { createBatchStore } from "./batches.mjs";
 import { createBatchScheduler } from "./batch-scheduler.mjs";
 import { createBatchAdmission } from "./batch-admission.mjs";
 import { createJobAdmission } from "./job-admission.mjs";
-import { admitInput, readSnapshot, subjectShape } from "../lib/creation-modes.mjs";
 import { createSessionStore } from "./sessions.mjs";
 import { prepareRestart } from "./restart.mjs";
 import { createTaskFeed } from "./task-feed.mjs";
@@ -40,7 +38,7 @@ import { createServiceGate } from "./service-gate.mjs";
 import { serviceRoutes } from "./routes/service.mjs";
 import { projectRoutes } from "./routes/projects.mjs";
 import { jobRoutes } from "./routes/jobs.mjs";
-import { bad, readBody, decodeImage, decodeSubjects } from "./http.mjs";
+import { bad, readBody } from "./http.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -115,17 +113,7 @@ export async function createBridge({
     taskFeed.update(committed);
   } });
   const { jobs, save } = records;
-  const storedImage = images.stored;
-  const restoreSubjects = async (subjects) => {
-    if (!Array.isArray(subjects) || subjects.length < 2) throw bad("此记录没有保存多图主体快照", 404);
-    return Promise.all(subjects.map(async ({ id, subjectAsset, role, detail }) => ({
-      id, role, detail, subjectImage: await storedImage({ subjectAsset }, true),
-    })));
-  };
-  const saveSubjects = (subjects) => Promise.all(subjects.map(async ({ id, role, detail, bytes, extension }) => ({
-    id, role, detail, subjectAsset: await images.put({ bytes, extension }),
-  })));
-  projects = await createProjectStore({ dataDir: paths.records, legacyDir: dataDir, jobs, images, saveJob: save, batchBusy: id => !!batches?.hasProject(id), onBatchCleanup: () => batches.reload(), readReference: async (id) => decodeImage(await storedImage(jobs.get(id))) });
+  projects = await createProjectStore({ dataDir: paths.records, legacyDir: dataDir, jobs, images, saveJob: save, batchBusy: id => !!batches?.hasProject(id), onBatchCleanup: () => batches.reload(), readReference: id => images.load(jobs.get(id)) });
   for (const job of jobs.values()) taskFeed.update(job);
   const gallery = createGalleryStore({ projects, images });
   const runtime = createTaskRuntime({ save, onProgress: job => projects.updateJob(job),
@@ -139,56 +127,17 @@ export async function createBridge({
     await previous;
     return release;
   };
-  const startGeneration = async (job, body, { modelSettings, promptResult = job.result, automatic = false, sizeSnapshot, signal } = {}) => {
-    if (job.generations?.some(item => item.resultSavePending)) throw bad("已有生成图片尚未保存，请先重试保存，避免重复请求模型。", 409);
-    if (job.status !== "completed" || !job.result) throw bad("请先完成提示词逆向", 409);
-    if (job.mode === "style" && !job.reenact) throw bad("通用风格需要先补充主体图并重新逆向，才能生成图片");
-    if (!automatic && job.autoGeneration?.status === "pending") throw bad("这条提示词正在准备自动生图，请等待完成或取消", 409);
-    gate.assert("task");
-    if (job.generations?.some((item) => item.status === "running" || runtime.has(item.id)))
-      throw bad("这条提示词仍在生图，请等待完成或取消", 409);
-    validateGenerationOptions(body);
-    const { aspectRatio } = body;
-    // Admit what this generation will attach: the subjects sent now, else the ones the prompt was made with.
-    const shape = subjectShape(job.mode, !!job.reenact);
-    const effective = { subjectImage: body.subjectImage, subjects: body.subjects, edit: body.edit, referenceIndex: readSnapshot(job).referenceIndex };
-    if (shape === "many" && body.subjects === undefined) effective.subjects = await restoreSubjects(job.reenact?.subjects);
-    if (shape === "one" && body.subjectImage === undefined) effective.subjectImage = await storedImage(job, true);
-    // Only a subject list can approach the total limit, so only it reads the stored reference size.
-    const admitted = admitInput(job.mode, effective, { stage: "generate", reference: { bytes: shape === "many" ? (await images.read(job.imageAsset)).length : 0, entering: false } });
-    const { referenceIndex } = admitted;
-    // 原图编辑 freezes the user's changes and assembles its own prompt; the reverse prompt would only ask for a copy.
-    const edit = body.edit !== undefined ? normalizeEditRequest(promptResult.editProfile, body.edit) : undefined;
-    const negativePrompt = edit ? "" : promptResult.negativePrompt;
-    let prompt = edit ? editPrompt(promptResult.editProfile, edit, body.language) : body.language === "zh" ? promptResult.promptZh : promptResult.promptEn;
-    if (!prompt?.trim() || /\[SUBJECT\]/i.test(prompt)) throw bad("提示词仍缺少主体，请补充后重新逆向");
-    if (aspectRatio) prompt += body.language === "zh"
-      ? `\n\n用户指定的输出画面宽高比例：${aspectRatio.width}:${aspectRatio.height}（宽:高）。此比例要求优先于原提示词及参考图中的画幅要求。请调整构图和背景以适应该比例，保持主体自然比例，不拉伸或压缩主体。`
-      : `\n\nUser-requested output aspect ratio: ${aspectRatio.width}:${aspectRatio.height} (width:height). This ratio takes priority over framing requirements in the original prompt and reference images. Adapt the composition and background to this ratio while preserving natural subject proportions; do not stretch or compress the subject.`;
-    ({ modelSettings, sizeSnapshot } = await generation.prepare(body, {
-      frozen: modelSettings ? { modelSettings, sizeSnapshot } : undefined, signal,
-    }));
-    const imageSize = sizeSnapshot?.submittedImageSize || undefined;
-    const imagePath = job.mode === "recreate" && !edit ? undefined : await storedImage(job, false, true);
-    // 完整复刻的「自动」比例跟随参考图；Magpie 的自动仍交给网关默认尺寸。
-    const referenceAspectRatio = job.mode === "recreate" && !aspectRatio && modelSettings.imageProvider !== "magpie"
-      ? await referenceRatio(imagePath || await storedImage(job, false, true).catch(error => { if (error.status === 404) return undefined; throw error; })) : undefined;
-    if (referenceAspectRatio) prompt += body.language === "zh"
-      ? `\n\n输出画面宽高比例与${edit ? "图 1 " : "参考图"}一致：${referenceAspectRatio.width}:${referenceAspectRatio.height}（宽:高）。`
-      : `\n\nMatch the aspect ratio of ${edit ? "image 1" : "the reference"}: ${referenceAspectRatio.width}:${referenceAspectRatio.height} (width:height).`;
-    const decodedSubjects = admitted.subjects && decodeSubjects(admitted.subjects);
-    if (decodedSubjects && JSON.stringify(decodedSubjects.map(subject => subject.id)) !== JSON.stringify(job.reenact?.subjects?.map(subject => subject.id)))
-      throw bad("主体图片顺序已变化，请重新生成提示词");
-    const subject = admitted.subjectImage !== undefined ? decodeImage(admitted.subjectImage) : undefined;
-    await generation.check(modelSettings, signal);
+  // Launch an admitted generation (bridge/generation-admission.mjs): store the images sent with it, reserve it, persist it on its job, then run it.
+  const launchGeneration = async (job, record, { automatic = false, signal } = {}) => {
+    const { modelSettings, sizeSnapshot, imageSize, language, prompt, negativePrompt, aspectRatio, referenceAspectRatio, edit, imagePath, referenceIndex } = record;
     const id = randomUUID();
-    const subjectAsset = subject ? await images.put(subject) : undefined;
+    const subjectAsset = record.subject && (record.subject.asset ?? await images.put(record.subject));
     const subjectImagePath = subjectAsset ? images.path(subjectAsset) : undefined;
-    const subjects = decodedSubjects ? await saveSubjects(decodedSubjects) : undefined;
+    const subjects = record.subjects && await images.putSubjects(record.subjects);
     const subjectImagePaths = subjects?.map((item) => images.path(item.subjectAsset));
     signal?.throwIfAborted();
     const controller = runtime.reserve(id, job.projectId);
-    const next = { id, referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: modelSettings.imageProvider ? "正在连接生图 API…" : "正在连接 Codex 生图…", createdAt: new Date().toISOString(), language: body.language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(subject ? { subjectExtension: subject.extension, subjectAsset } : {}), ...(subjects ? { subjects } : {}) };
+    const next = { id, referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: modelSettings.imageProvider ? "正在连接生图 API…" : "正在连接 Codex 生图…", createdAt: new Date().toISOString(), language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects } : {}) };
     job.generations ||= [];
     job.generations.push(next);
     if (automatic) Object.assign(job.autoGeneration, { status: "started", generationId: id });
@@ -218,6 +167,7 @@ export async function createBridge({
     });
     return job;
   };
+  const startGeneration = async (job, body, options = {}) => launchGeneration(job, await generationAdmission.admit(job, body, options), options);
   // Launch an admitted record (bridge/job-admission.mjs): store its images, persist the job, record the project's
   // current version, then run the Agent and any automatic generation. It reads nothing the record does not carry.
   const launchJob = async (record, { assertSessionRequestActive, signal } = {}) => {
@@ -226,7 +176,7 @@ export async function createBridge({
     const projectId = record.projectId ?? (await projects.register(reference, { sourceUrl: record.sourceUrl, capture: record.capture })).id;
     const imageAsset = reference.asset ?? await images.put(reference);
     const subjectAsset = record.subject ? await images.put(record.subject) : undefined;
-    const reenact = record.reenact && { ...record.reenact, ...(record.subjects ? { subjects: await saveSubjects(record.subjects) } : {}) };
+    const reenact = record.reenact && { ...record.reenact, ...(record.subjects ? { subjects: await images.putSubjects(record.subjects) } : {}) };
     if (selectedSessions) assertSessionRequestActive();
     signal?.throwIfAborted();
     const id = record.jobId || randomUUID();
@@ -313,20 +263,12 @@ export async function createBridge({
     port: () => app.server.address().port, ...upgradeOptions });
   batches = await createBatchStore(join(paths.records, 'batches.json'), ids => { taskFeed.touch(); projects.touch(ids); });
   const generation = createGenerationPreparation({ imageSettings, generationContext, gate, magpieInspector, requireFeature });
+  const generationAdmission = createGenerationAdmission({ images, runtime, generation, gate });
   const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, gate, skillPath, batchGenerationSettings });
   const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, generationOutputs, jobs, acquireMutation });
   const batchAdmission = createBatchAdmission({
-    batches, projects, runtime, agents, gate, storedImage, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
+    batches, projects, runtime, agents, gate, images, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
   });
-  const cancelJob = async job => {
-    if (job.autoGeneration?.status === 'pending') {
-      job.autoGeneration.status = 'cancelled';
-      if (job.status === 'running') await runtime.cancel(job); else await save(job);
-    } else if (job.autoGeneration?.status === 'started') {
-      const generation = job.generations?.find(item => item.id === job.autoGeneration.generationId);
-      if (generation) await runtime.cancel(job, generation);
-    } else await runtime.cancel(job);
-  };
   const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, acquireMutation,
     stopped: () => state.shuttingDown || state.deletionFailed, idle: () => !(cliBusy() || agents.busy || runtime.reading || sessions.busy) });
   const publicBatch = scheduler.view;
@@ -334,7 +276,7 @@ export async function createBridge({
   await imageCollection.collect();
 
   // Everything the route modules may use; `server` is attached once created.
-  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cancelJob, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, restoreSubjects, root, runtime, startDataDir, save, saveSubjects, sessions, skillPath, startGeneration, state, storedImage, taskFeed, thumbnails, upgrade, version };
+  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, root, runtime, startDataDir, save, sessions, skillPath, startGeneration, state, taskFeed, thumbnails, upgrade, version };
   const server = createServer(async (req, res) => {
     const submission = new AbortController();
     const abortSubmission = () => submission.abort(bad("请求已取消", 499));

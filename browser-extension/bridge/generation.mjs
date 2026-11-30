@@ -1,7 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
-import { LIMITS, orderImages } from "../lib/creation-modes.mjs";
+import { attachmentProblem, orderImages } from "../lib/creation-modes.mjs";
 import { runCodex } from "./codex-agent.mjs";
 import { withPrivateFolder } from "./agent-process.mjs";
 import { withCodex } from "./codex-rpc.mjs";
@@ -16,9 +16,8 @@ export async function readGenerationSettings({ signal }) {
 
 export function generationInput({ mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt }) {
   if (!prompt?.trim() || /\[SUBJECT\]/i.test(prompt)) throw new Error("请先补充主体并重新逆向，再生成图片。");
-  if (mode === "session" && (!imagePath || subjectImagePath || subjectImagePaths || subjects)) throw new Error("会话创作需要一张风格参考图，不接受主体图");
-  if (mode === "recreate" && (subjectImagePath || subjectImagePaths || subjects)) throw new Error("完整复刻不接受主体图");
-  if (subjectImagePaths && (!imagePath || subjectImagePaths.length < LIMITS.subjects.min || subjectImagePaths.length > LIMITS.subjects.max || subjectImagePaths.length !== subjects?.length)) throw new Error("多图任务缺少主体图快照");
+  const attachment = attachmentProblem(mode, { reference: imagePath, subject: subjectImagePath, subjectPaths: subjectImagePaths, subjects });
+  if (attachment) throw new Error(attachment);
   const order = orderImages(imagePath, subjectImagePaths || (subjectImagePath ? [subjectImagePath] : []), referenceIndex);
   return [
     { type: "text", text: "请按已确认的提示词直接生成一张图片。" +
