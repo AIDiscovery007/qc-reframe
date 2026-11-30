@@ -1,5 +1,4 @@
 import type { AgentId } from "./agents";
-export type RecoverySection = "cli" | "pi-cli" | "claude-cli" | "models" | "generation" | "connection";
 export type Compatibility = {
   checkedAt?: string | null;
   error?: string;
@@ -16,20 +15,6 @@ export type CliStatus = {
   compatibility?: Compatibility;
   operation?: { status: "running" | "completed" | "failed"; stage: string; error?: string; startedAt: string; finishedAt?: string } | null;
 };
-
-// Historical task errors are persisted as text; recovery must also work after reload.
-export function recoverySection(message = ""): RecoverySection | undefined {
-  if (/Codex 内置生图/.test(message)) return "cli";
-  if (/生图 API|API Key|生图渠道|Gemini/.test(message)) return "generation";
-  if (/Claude Code.*(?:CLI|安装|版本|升级|更新|无法运行|无法启动|路径)|CLAUDE_BIN/i.test(message)) return "claude-cli";
-  if (/Claude Code/.test(message)) return "models";
-  if (/Pi.*(?:CLI|安装|版本|升级|更新|无法运行|无法启动|路径)/i.test(message)) return "pi-cli";
-  if (/Pi|逆向 Agent/.test(message)) return "models";
-  if (/本机服务|配对码|图片逆向技能|ALCHEMY_SKILL_PATH/.test(message)) return "connection";
-  if (/刷新模型列表|重新验证|请先.*登录|账号|账户|额度|reasoning[._\s-]+effort/i.test(message)) return "models";
-  if (/CLI|Codex.*(?:版本|升级|更新|不支持|无法运行|无法启动|安装)|app-server|experimentalApi|method not found/i.test(message)) return "cli";
-  if (/模型|推理强度|登录|账号|账户|额度/.test(message)) return "models";
-}
 
 export function cliLabel(cli: CliStatus) {
   if (cli.operation?.status === "running") return cli.operation.stage || "正在更新";

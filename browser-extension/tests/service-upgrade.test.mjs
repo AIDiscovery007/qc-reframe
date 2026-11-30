@@ -57,7 +57,7 @@ test("user is reminded only of a release the service says to point out", () => {
 //   Then one notice asks to upgrade the service in the connection settings; otherwise there is none
 test("user is told once that the local service is older than the extension", () => {
   assert.deepEqual(serviceUpdateNotice("0.10.0", "0.9.1"),
-    { text: "本机服务 0.9.1 早于扩展 0.10.0，请先升级本机服务", action: "升级本机服务", section: "connection" });
+    { text: "本机服务 0.9.1 早于扩展 0.10.0，请先升级本机服务", action: "升级本机服务", target: { section: "connection" } });
   for (const service of ["0.10.0", "0.10.1", null, undefined]) assert.equal(serviceUpdateNotice("0.10.0", service), undefined);
 });
 
@@ -67,7 +67,7 @@ test("user is told once that the local service is older than the extension", () 
 //   Then the notice and the connection settings say to update it by hand and point to the upgrade guide; 0.8.0 and later upgrade in place
 test("user with a service from before in-extension upgrades is told to update it by hand", () => {
   assert.deepEqual(serviceUpdateNotice("0.9.1", "0.7.2"),
-    { text: "本机服务 0.7.2 早于扩展 0.9.1，且不支持插件内升级，请手动更新本机服务", action: "查看更新方法", section: "connection" });
+    { text: "本机服务 0.7.2 早于扩展 0.9.1，且不支持插件内升级，请手动更新本机服务", action: "查看更新方法", target: { section: "connection" } });
   assert.equal(manualUpgradeText("0.7.2"),
     "本机服务 0.7.2 不支持插件内升级（0.8.0 起支持）。完成任务后重新运行一键安装命令，源码安装则更新完整仓库并运行 npm run setup 与 npm start，再重新加载扩展。");
   assert.equal(MANUAL_UPGRADE_GUIDE, "https://github.com/AIDiscovery007/qc-reframe/blob/main/browser-extension/docs/INSTALL_WITH_CODEX.md#日常启动升级和排错");

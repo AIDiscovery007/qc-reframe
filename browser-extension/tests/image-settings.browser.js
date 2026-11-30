@@ -13,7 +13,7 @@ try {
   await open(); await wait(section);
   await wait(() => !section().querySelector('select').disabled);
   assert(section().querySelector('select').value === 'codex', '旧配置默认 Codex');
-  assert(!section().querySelector('.model-settings') && !section().textContent.includes('验证并使用') && !section().textContent.includes('管理 Codex CLI'), '内置生图不展示文字模型配置或管理入口');
+  assert(!section().querySelector('.model-settings') && !section().textContent.includes('验证并使用') && !/管理 (?:Codex|Agent) CLI/.test(section().textContent), '内置生图不展示文字模型配置或管理入口');
   fill(section().querySelector('select'), 'openai'); await wait(() => input('url'));
   fill(input('url'), 'https://images.example/v1'); fill(input(), 'fixture-image'); fill(input('password'), 'fixture-secret');
   section().querySelector('.primary').click();

@@ -133,15 +133,16 @@ test('user is offered installed Agents only when the selected Agent CLI is detec
   // Given Codex missing, Pi unknown and Claude Code installed, When the notice is built, Then only Claude Code is offered.
   const found = missingAgentCli(catalog, 'codex');
   assert.deepEqual(found, { agent: 'codex', label: 'Codex', alternatives: ['Claude Code'] });
-  assert.deepEqual(setupNotice(found), { text: '未找到 Codex CLI，本机已安装 Claude Code，可在插件模型中切换', action: '切换 Agent', section: 'models' });
+  assert.deepEqual(setupNotice(found), { text: '未找到 Codex CLI，本机已安装 Claude Code，可在插件模型中切换', action: '切换 Agent', target: { section: 'models' } });
   // Given no other installed Agent, Then the missing CLI points to its own management section.
   const alone = missingAgentCli({ selected: 'claude', agents: [agent('codex', 'Codex', missing), agent('claude', 'Claude Code', missing)] }, 'claude');
-  assert.deepEqual(setupNotice(alone), { text: '未找到 Claude Code CLI，请先完成安装', action: '检查 Claude Code', section: 'claude-cli' });
-  assert.deepEqual(setupNotice({ agent: 'codex', label: 'Codex', alternatives: [] }), { text: '未找到 Codex CLI，请先完成安装', action: '检查 Codex', section: 'cli' });
-  assert.equal(setupNotice({ agent: 'local-cli', label: 'Local CLI', alternatives: [] }).section, 'models');
+  assert.deepEqual(setupNotice(alone), { text: '未找到 Claude Code CLI，请先完成安装', action: '检查 Claude Code', target: { section: 'cli', agent: 'claude' } });
+  assert.deepEqual(setupNotice({ agent: 'codex', label: 'Codex', alternatives: [] }), { text: '未找到 Codex CLI，请先完成安装', action: '检查 Codex', target: { section: 'cli', agent: 'codex' } });
+  // Given an Agent the extension has no special case for, Then its own CLI management opens too.
+  assert.deepEqual(setupNotice({ agent: 'local-cli', label: 'Local CLI', alternatives: [] }).target, { section: 'cli', agent: 'local-cli' });
   // Given an installed, undetected or stale selection, or no detection result, Then no CLI is claimed missing.
   for (const [value, selected] of [[{ ...catalog, selected: 'claude' }, 'claude'], [{ ...catalog, selected: 'pi' }, 'pi'], [catalog, 'pi'],
     [{ selected: 'codex', agents: [{ id: 'codex', label: 'Codex', model: null }] }, 'codex'], [undefined, 'codex']])
     assert.equal(missingAgentCli(value, selected), undefined);
-  assert.deepEqual(setupNotice(undefined), { text: '先为 QC-Reframe 选择并验证模型', action: '选择模型', section: 'models' });
+  assert.deepEqual(setupNotice(undefined), { text: '先为 QC-Reframe 选择并验证模型', action: '选择模型', target: { section: 'models' } });
 });
