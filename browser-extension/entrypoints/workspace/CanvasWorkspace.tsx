@@ -1,6 +1,7 @@
 import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, moveImage, orderedImageIds, referenceLabel } from "../../lib/creation-modes.mjs";
 import { createPortal } from "react-dom";
 import RecoveryAction from "../popup/RecoveryAction";
+import type { RecoverySource } from "../../lib/recovery";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Mode, MultiSubject, ReenactVariant } from "../../lib/types";
 import { normalizeImage } from "../../lib/image";
@@ -13,11 +14,11 @@ import ImagePreview from "../popup/ImagePreview";
 import PromptSheet from "./PromptSheet";
 import useEditorExpansion from "./useEditorExpansion";
 
-export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, stale, hasPrompt, promptEditing, reduced, versions, prompt, actionsTarget, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
+export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, errorSource, stale, hasPrompt, promptEditing, reduced, versions, prompt, actionsTarget, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
   revealPrompt?: number; onPromptRevealed?(): void; contextKey: string; mode: Mode; image?: string; subjectImage: string; subjects: MultiSubject[]; selected: string; onSelect(id: string): void;
   referenceIndex: number; onImageOrder(referenceIndex: number, subjects: MultiSubject[]): Promise<void>;
   instruction: string; disabled: boolean; modeDisabled: boolean; reverseDisabled: boolean; running: boolean; continuous: boolean; submitting: boolean; cancelling: boolean;
-  status?: string; error?: string; errorTaskId?: string; stale: boolean; hasPrompt: boolean; promptEditing: boolean; reduced: boolean;
+  status?: string; error?: string; errorTaskId?: string; errorSource?: RecoverySource; stale: boolean; hasPrompt: boolean; promptEditing: boolean; reduced: boolean;
   sessionTitle?: string; onSessions?(): void;
   versions: ReactNode; prompt: ReactNode; actionsTarget?: HTMLElement | null;
   onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant): void | Promise<void>;
@@ -170,7 +171,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
         <TaskInstruction value={instruction} disabled={disabled || uploading || promptEditing} onChange={onInstruction} />
         <div className="canvas-composer-bar">
         {hasPrompt && <button ref={trigger} className="quiet-button canvas-prompt-link" aria-label={sheetOpen ? "收起提示词" : "展开提示词"} aria-expanded={sheetOpen} aria-controls="workspace-prompt-sheet" onClick={() => { setSettings(false); setOpen(true); }}><Icon name={sheetOpen ? "chevronDown" : "edit"} /><span>{sheetOpen ? "收起" : "提示词"}</span><i className={stale ? "canvas-stale-dot" : "canvas-ready-dot"} /></button>}
-          <span data-reminder-task={!uploadError && error ? errorTaskId : undefined} className={uploadError || error ? "canvas-error" : ""} role={uploadError || error ? "alert" : "status"} title={uploadError || error || status}>{uploadError || error || (uploading ? "正在读取图片…" : status || (stale ? "提示词待更新" : ""))}<RecoveryAction error={uploadError || error} />{onRetryReference && <button className="text-button" onClick={onRetryReference}>重试</button>}</span>
+          <span data-reminder-task={!uploadError && error ? errorTaskId : undefined} className={uploadError || error ? "canvas-error" : ""} role={uploadError || error ? "alert" : "status"} title={uploadError || error || status}>{uploadError || error || (uploading ? "正在读取图片…" : status || (stale ? "提示词待更新" : ""))}<RecoveryAction error={uploadError || error} source={uploadError ? undefined : errorSource} />{onRetryReference && <button className="text-button" onClick={onRetryReference}>重试</button>}</span>
 
         </div>
       </div>

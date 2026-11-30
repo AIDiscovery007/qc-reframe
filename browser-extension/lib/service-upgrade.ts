@@ -2,7 +2,7 @@
 // whether an upgrade may start; this module only reads its answers. Its one runtime import is the release version rules
 // it shares with the service, so tests still load it directly.
 import { newerVersion } from "./release-version.mjs";
-import type { RecoverySection } from "./codex-status";
+import type { RecoveryTarget } from "./recovery";
 
 export type UpgradeStage = "download" | "verify" | "stop" | "replace" | "setup" | "start";
 export type UpgradeOutcome = "upgraded" | "rolled_back" | "failed";
@@ -57,11 +57,11 @@ export function remindedVersion(extensionVersion: string, status: UpgradeStatus 
  * feature, the surface reads nothing else from such a service and shows this one notice. A service that cannot upgrade
  * itself is to be updated by hand, which the connection settings explain.
  */
-export function serviceUpdateNotice(extensionVersion: string, serviceVersion: string | null | undefined): { text: string; action: string; section: RecoverySection } | undefined {
+export function serviceUpdateNotice(extensionVersion: string, serviceVersion: string | null | undefined): { text: string; action: string; target: RecoveryTarget } | undefined {
   if (!newerVersion(extensionVersion, serviceVersion)) return;
   if (manualUpgradeText(serviceVersion))
-    return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，且不支持插件内升级，请手动更新本机服务`, action: "查看更新方法", section: "connection" };
-  return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，请先升级本机服务`, action: "升级本机服务", section: "connection" };
+    return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，且不支持插件内升级，请手动更新本机服务`, action: "查看更新方法", target: { section: "connection" } };
+  return { text: `本机服务 ${serviceVersion} 早于扩展 ${extensionVersion}，请先升级本机服务`, action: "升级本机服务", target: { section: "connection" } };
 }
 
 /** For a service from before in-extension upgrades, how to update it by hand; such a service has no upgrade route to read. */

@@ -6,7 +6,7 @@ import GenerationModelField from "./GenerationModelField";
 import { validAspectRatio } from "../../lib/generation-request.mjs";
 import { creationContext, emptyCreationState, createInputWriter, resolveCreation, viewScope } from "../../lib/creation-context";
 import RecoveryAction, { RecoveryContext } from "./RecoveryAction";
-import type { RecoverySection } from "../../lib/codex-status";
+import { taskRecovery, type RecoveryTarget } from "../../lib/recovery";
 import ProjectVisibilityToast from "./ProjectVisibilityToast";
 import { ReminderToast, useTaskReminders } from "./TaskReminders";
 import type { TaskNotice } from "../../lib/task-reminders";
@@ -26,7 +26,7 @@ import { useUpgradeHint } from "../../lib/use-upgrade-hint";
 import { serviceUpdateNotice } from "../../lib/service-upgrade";
 import { browser } from "wxt/browser";
 import { useAgentDetection } from "../../lib/use-agent-detection";
-import { setupNotice } from "../../lib/agents";
+import { LEGACY_AGENT, setupNotice } from "../../lib/agents";
 import { createPortal } from "react-dom";
 import { normalizeImage } from "../../lib/image";
 import NewProject from "../workspace/NewProject";
@@ -35,7 +35,7 @@ import CanvasWorkspace from "../workspace/CanvasWorkspace";
 import PromptEditor from "../workspace/PromptEditor";
 import RecentProject from "../workspace/RecentProject";
 import ResultGallery from "../workspace/ResultGallery";
-import SettingsCenter, { type SettingsSection } from "./SettingsCenter";
+import SettingsCenter, { type SettingsTarget } from "./SettingsCenter";
 import TaskCenter from "./TaskCenter";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { useEffect, useReducer, useRef, useState } from "react";
@@ -122,7 +122,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
   const selectionRevision = useRef(0);
   const deletingProjects = useRef(false);
   const [settings, setSettings] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>();
+  const [settingsTarget, setSettingsTarget] = useState<SettingsTarget>();
   const [view, setView] = useState<SurfaceView>("editor");
   const historyOpen = view === "history", galleryOpen = view === "gallery";
   const library = useProjectLibrary(preferences.paired, historyOpen, workspace, dataRevision, showHidden);
@@ -159,7 +159,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     requestAnimationFrame: (callback: FrameRequestCallback) => requestAnimationFrame(callback),
     visibilityRevision, selectionRevision, projectRevision, deletingProjects, visibilityPending, visibilityFeedback,
     dispatchCreation, dispatchDrawer, setPreferences, setProjectModes, setProjectMode, setViewsReady, setSelection, setProject,
-    setPromptDrafts, setLang, setDraftReady, setDraftError, setError, setBusy, setSettings, setSettingsSection, setNewProjectOpen,
+    setPromptDrafts, setLang, setDraftReady, setDraftError, setError, setBusy, setSettings, setSettingsTarget, setNewProjectOpen,
     setView, setTasksOpen, setTargetGeneration, setTargetPrompt, setInputReload, setReferences,
     setReferenceErrors, setVisibilityError, setVisibilityNotice, setHiddenProjectIds, refresh: refreshLibrary,
   };
@@ -258,14 +258,14 @@ export default function App({ embedded = false, workspace = false }: { embedded?
 
   const workspaceOpener = useRef<ReturnType<typeof createWorkspaceOpener> | undefined>(undefined);
   workspaceOpener.current ??= createWorkspaceOpener({ request, setBusy, setError });
-  const openWorkspace = (view?: "tasks" | "settings", section?: RecoverySection) => workspaceOpener.current!({
+  const openWorkspace = (view?: "tasks" | "settings", target?: RecoveryTarget) => workspaceOpener.current!({
     blocked: busy || !!subjectUnavailable[subjectKey(preferences.mode)] || !!reading || (connected && loadingProject),
-    view, section, context: workspaceContext(preferences.mode, selection),
+    view, target, context: workspaceContext(preferences.mode, selection),
     draft: projectDraft(shownDraft(), selection?.projectId || selection?.id, activeProject?.jobs.map(item => item.id) || []),
   });
-  const openRecovery = (section: RecoverySection) => {
-    if (!workspace) { void openWorkspace("settings", section); return; }
-    setSettingsSection(section); setSettings(true);
+  const openRecovery = (target: RecoveryTarget) => {
+    if (!workspace) { void openWorkspace("settings", target); return; }
+    setSettingsTarget(target); setSettings(true);
   };
   const inputs = projectInputActions({ ...env, referenceContext, inputWriter: inputWriter.current, normalizeImage,
     readImage: async url => (await fetch(url)).blob(), reloadProject: () => setRefreshNonce(value => value + 1) },
@@ -424,8 +424,8 @@ export default function App({ embedded = false, workspace = false }: { embedded?
         <button className="nav-action" aria-label="任务中心" disabled={!connected} onClick={() => setTasksOpen(true)}><Icon name="clock" /><span>任务中心</span>{reminders.unread.length > 0 && <span className="reminder-dot" data-failed={reminders.unread.some(item => item.status === "failed")} role="img" aria-label={`${reminders.unread.length} 项结果未查看`} />}{activeCount > 0 && <span className="count">{activeCount}</span>}</button>
         <div className="sidebar-label">最近项目</div>
         <div className="project-nav">{recentProjects.map(item => <RecentProject key={item.id} project={item} currentMode={preferences.mode} active={!historyOpen && !galleryOpen && activeProject?.id === item.id} disabled={busy} onOpen={() => openProject(item)} />)}</div>
-        <div className="sidebar-bottom"><button className="nav-action" aria-label="设置中心" onClick={() => setSettings(true)}><Icon name="settings" /><span>设置中心</span></button><div className="connection-state"><i className={`online-dot ${connected ? "" : "offline"}`} />{connected ? "本机服务已连接" : "本机未连接"}{connected && upgrade.hint ? <button className="text-button" onClick={() => openRecovery("connection")}>{upgrade.hint === "reload" ? "需重新加载" : "新版本"}</button>
-          : connected && cliStatus?.updateAvailable && <button className="text-button" onClick={() => openRecovery("cli")}>{cliStatus.comparisonReference ? "版本参考" : "可更新"}</button>}</div></div>
+        <div className="sidebar-bottom"><button className="nav-action" aria-label="设置中心" onClick={() => setSettings(true)}><Icon name="settings" /><span>设置中心</span></button><div className="connection-state"><i className={`online-dot ${connected ? "" : "offline"}`} />{connected ? "本机服务已连接" : "本机未连接"}{connected && upgrade.hint ? <button className="text-button" onClick={() => openRecovery({ section: "connection" })}>{upgrade.hint === "reload" ? "需重新加载" : "新版本"}</button>
+          : connected && cliStatus?.updateAvailable && <button className="text-button" onClick={() => openRecovery({ section: "cli", agent: LEGACY_AGENT })}>{cliStatus.comparisonReference ? "版本参考" : "可更新"}</button>}</div></div>
       </aside>}
       <div className={workspace ? "workspace-main" : "compact-main"}>
       {workspace && !galleryOpen && <header className="workspace-head"><div><h1>{historyOpen ? "全部项目" : activeProject?.title || "新项目"}</h1></div><div className="head-actions">
@@ -481,7 +481,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
       {!settings && !embedded && !connected && connectionText !== initialServiceStatus.connectionText && <StartCommand />}
       {banner && !settings && <div className="model-notice">
         <span>{banner.text}</span>
-        <button className="text-button" onClick={() => openRecovery(banner.section)}>{banner.action}</button>
+        <button className="text-button" onClick={() => openRecovery(banner.target)}>{banner.action}</button>
       </div>}
 
       {(visibilityNotice || (!tasksOpen && visibilityError)) && <ProjectVisibilityToast notice={visibilityNotice} error={tasksOpen ? "" : visibilityError} busy={busy} containerRef={visibilityFeedback}
@@ -489,7 +489,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
         onUndo={() => { if (visibilityNotice) void setProjectsHidden(visibilityNotice.ids, !visibilityNotice.hidden, true).catch(error => setVisibilityError(error.message)); }} />}
       {workspace && sessionPicker === drawerKey && preferences.mode === "session" && <SessionPicker value={selectedSessions()} onClose={() => setSessionPicker(undefined)} onConfirm={inputs.chooseSessions} />}
       {workspace && newProjectOpen && <NewProject busy={busy} error={error} onClose={() => setNewProjectOpen(false)} onUpload={() => referenceInput.current?.click()} />}
-      {workspace && settings && <SettingsCenter section={settingsSection} onSectionChange={setSettingsSection} connected={connected} serviceVersion={service.serviceVersion} serviceBusy={serviceBusy} onClose={() => setSettings(false)} onConnected={() => setPreferences(value => ({ ...value, paired: true }))} onUpgradeStatus={upgrade.update} onSaveImageSettings={saveImageSettings} imageSettingsRevision={imageSettingsRevision} />}
+      {workspace && settings && <SettingsCenter target={settingsTarget} onTargetChange={setSettingsTarget} connected={connected} serviceVersion={service.serviceVersion} serviceBusy={serviceBusy} cliBusy={cliBusy} onClose={() => setSettings(false)} onConnected={() => setPreferences(value => ({ ...value, paired: true }))} onUpgradeStatus={upgrade.update} onSaveImageSettings={saveImageSettings} imageSettingsRevision={imageSettingsRevision} />}
       {tasksOpen && <TaskCenter workspace={workspace} visibilityError={visibilityError} unread={reminders.unread} onNoticeOpen={openNotice} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds} busy={busy} onToggleHidden={() => void toggleHiddenProjects()} onClose={() => setTasksOpen(false)} onUpdate={updateJob} onOpen={async (_projectId, _mode, jobId, generationId) => {
         await sync.current?.openTask(jobId, generationId);
       }} />}
@@ -511,7 +511,8 @@ export default function App({ embedded = false, workspace = false }: { embedded?
           instruction={taskInstruction(preferences.mode)} onInstruction={value => changeInstruction(preferences.mode, value)}
           disabled={blocked || !!promptDraft} modeDisabled={busy || !draftReady} reverseDisabled={reverseDisabled} running={!!running} continuous={!!job?.autoGeneration || job?.id === continuousJobId} submitting={busy && startPending.current} cancelling={cancelling}
           status={reverseStatus || (promptDraft ? "编辑未保存" : reverseHint || genericHint || (preferences.mode === "session" && job?.sessionContext?.attachmentCount ? `会话含 ${job.sessionContext.attachmentCount} 个附件，未读取附件内容` : "") || (job?.status === "cancelled" ? "已取消" : ""))}
-          error={referenceError || subjectError || selection.error || job?.error || job?.autoGeneration?.error} errorTaskId={!referenceError && !subjectError && !selection.error && job?.status === "failed" ? job.id : undefined} stale={instructionStale || (preferences.mode === "multi-reenact" && multiStale) || genericPrompt}
+          error={referenceError || subjectError || selection.error || job?.error || job?.autoGeneration?.error} errorTaskId={!referenceError && !subjectError && !selection.error && job?.status === "failed" ? job.id : undefined}
+          errorSource={!referenceError && !subjectError && !selection.error && job?.error ? taskRecovery(job) : undefined} stale={instructionStale || (preferences.mode === "multi-reenact" && multiStale) || genericPrompt}
           hasPrompt={!!result} promptEditing={!!promptDraft} reduced={reduced} versions={versionSelector} actionsTarget={reverseActions}
           onMode={saveMode} onSubject={image => inputs.save(preferences.mode, { subjectImage: image })} variant={contextFor(preferences.mode).variant} onVariant={variant => inputs.save("reenact", { variant })}
           onAvailability={available => setSubjectUnavailable(items => ({ ...items, [subjectKey(preferences.mode)]: !available }))}
