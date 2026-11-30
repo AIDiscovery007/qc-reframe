@@ -4,14 +4,16 @@ import ModelSettings from "./ModelSettings";
 import AgentCliSettings from "./AgentCliSettings";
 import { agentLabel, LEGACY_AGENT, type AgentCatalog, type AgentId } from "../../lib/agents";
 
-export default function AgentSettings({ serviceBusy, recoveryAgent, loginCommand, onSelected }: {
-  serviceBusy: boolean; recoveryAgent?: AgentId; loginCommand?: string; onSelected(): void;
+/** `manageCli` focuses the CLI management; `cliAgent` names the Agent it was opened for, the selected one without it. */
+export default function AgentSettings({ serviceBusy, manageCli, cliAgent, onSelected }: {
+  serviceBusy: boolean; manageCli: boolean; cliAgent?: AgentId; onSelected(): void;
 }) {
   const [catalog, setCatalog] = useState<AgentCatalog>();
   const [loading, setLoading] = useState(true);
   const [modelBusy, setModelBusy] = useState(false);
   const [cliBusy, setCliBusy] = useState(false);
   const [modelEpoch, setModelEpoch] = useState(0);
+  const [login, setLogin] = useState<{ agent: AgentId; command?: string }>();
   const management = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const mounted = useRef(false);
@@ -27,8 +29,8 @@ export default function AgentSettings({ serviceBusy, recoveryAgent, loginCommand
     return () => { mounted.current = false; cancelled = true; };
   }, []);
   useEffect(() => {
-    if (recoveryAgent) { management.current?.focus({ preventScroll: true }); management.current?.scrollIntoView({ block: "start" }); }
-  }, [recoveryAgent]);
+    if (manageCli) { management.current?.focus({ preventScroll: true }); management.current?.scrollIntoView({ block: "start" }); }
+  }, [manageCli, cliAgent]);
   const select = async (agent: AgentId) => {
     if (pending.current || loading || modelBusy || cliBusy || serviceBusy || catalog?.selected === agent) return;
     pending.current = true;
@@ -50,10 +52,11 @@ export default function AgentSettings({ serviceBusy, recoveryAgent, loginCommand
     </fieldset>}
     {(loading || serviceBusy || modelBusy || cliBusy) && <p className="fine agent-selection-status" role="status">{loading ? catalog ? "正在保存 Agent…" : "正在读取 Agent…" : "当前操作完成后可切换 Agent。"}</p>}
     {error && <div className="error" role="alert">{error}</div>}
-    {catalog && <ModelSettings key={`${agent}:${modelEpoch}`} agent={agent} agentLabel={label} serviceBusy={serviceBusy || loading || cliBusy} onBusyChange={setModelBusy} loginCommand={agent === "codex" ? loginCommand : undefined} />}
+    {catalog && <ModelSettings key={`${agent}:${modelEpoch}`} agent={agent} agentLabel={label} serviceBusy={serviceBusy || loading || cliBusy} onBusyChange={setModelBusy} loginCommand={login?.agent === agent ? login.command : undefined} />}
     <div className="agent-management-target" ref={management} tabIndex={-1} role="group" aria-label={`${label} CLI 管理`}>
-      {recoveryAgent && recoveryAgent !== agent && !loading && <p className="settings-info">要检查 {agentLabel(catalog, recoveryAgent)} CLI，请先选择上方的 {agentLabel(catalog, recoveryAgent)} 卡片。</p>}
-      <AgentCliSettings key={agent} agent={agent} label={label} serviceBusy={serviceBusy || loading || modelBusy} onBusyChange={setCliBusy} onUpdated={() => setModelEpoch(value => value + 1)} />
+      {manageCli && cliAgent && cliAgent !== agent && !loading && <p className="settings-info">要检查 {agentLabel(catalog, cliAgent)} CLI，请先选择上方的 {agentLabel(catalog, cliAgent)} 卡片。</p>}
+      <AgentCliSettings key={agent} agent={agent} label={label} serviceBusy={serviceBusy || loading || modelBusy} onBusyChange={setCliBusy} onUpdated={() => setModelEpoch(value => value + 1)}
+        onStatus={({ instructions }) => setLogin(value => value?.agent === agent && value.command === instructions?.loginCommand ? value : { agent, command: instructions?.loginCommand })} />
     </div>
   </div>;
 }

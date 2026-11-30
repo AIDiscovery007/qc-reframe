@@ -11,6 +11,17 @@
 - 扩展不再逐项兼容旧服务：之前读不到画廊、生图渠道、Magpie 模型目录、插件指令、Agent 列表、升级状态、任务参考图或重启接口时，各处分别提示「请更新并重启本机服务」；旧服务只受理逆向时提示「本次已提交仅逆向」；Agent 设置退回旧的模型设置。现在这些情况都直接显示本机服务返回的错误。
 - 健康数据不再按旧服务补默认值，例如缺少 `generationReady` 时不再按模型推断能否生图。
 
+## 恢复入口按 Agent 打开
+
+- 失败任务的恢复按钮打开运行该任务的 Agent：CLI 问题打开该 Agent 的 CLI 管理，账号与模型问题打开「插件模型」。本机服务为失败记录的恢复去向优先于报错文字；没有 Agent 的旧任务按 Codex 处理。之前只认 Codex、Pi、Claude Code 的报错措辞，其他 Agent 的 CLI 问题会打开 Codex CLI 管理。
+- 不属于某个任务的报错（例如刚提交时的失败）打开当前所选 Agent 的 CLI 管理。Codex 内置生图、Codex 会话和 Codex 接口的报错照旧打开 Codex CLI 管理。
+- CLI 恢复按钮改称「管理 Agent CLI」，Codex 仍为「管理 Codex CLI」；之前分别为「管理 Pi CLI」「管理 Claude Code CLI」。打开后标题仍显示对应 Agent 的名称；对象不是当前卡片时，照旧提示先选择对应卡片。
+- 报错含「Gemini」但不是 Gemini API 或 Gemini 生图时，不再打开「生图渠道」。
+- 缺少所选 Agent 的 CLI 且本机没有其他已安装 Agent 时，「检查 〈Agent〉」对任何 Agent 都打开它的 CLI 管理；之前 Codex、Pi、Claude Code 以外的 Agent 只打开「插件模型」。
+- 「在工作台管理模型与设置」只打开「插件模型」；之前会定位到 Codex CLI 管理，选中 Pi 或 Claude Code 时还提示先选择 Codex 卡片。
+- 模型验证提示登录时，Pi 和 Claude Code 也给出终端登录命令；之前只有 Codex 有。
+- 任一 Agent 的 CLI 安装或更新期间，「本机连接」的重启与升级都会禁用；之前只在 Codex 更新时禁用。设置中心也不再另外每 3 秒读取一次 Codex CLI 状态。
+
 ## 修复
 
 - **参考图 4 MB 上限只在参考图进入时检查：**
