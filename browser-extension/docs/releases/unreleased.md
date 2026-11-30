@@ -81,4 +81,14 @@
 - 本机服务认识的 Agent 改由一份目录定义（`bridge/agent-catalog.mjs`）：名称、可执行文件设置（如 `PI_BIN`）、登录与设置目录（如 `PI_CODING_AGENT_DIR`）和对应的 adapter。setup 保存的设置、浏览器按需启动时转交给服务的环境变量和服务装配的 Agent 都从这份目录得出，新增 Agent 不再逐处登记。
 - Reframe 的图片取证与技能资料两个工具改由 Pi 与 Claude Code 共用一份实现（`bridge/reframe-tools.mjs`，原 `claude-mcp.mjs`），支持 MCP 的新 Agent 可直接复用；两者的工具名称、说明与图片上限不变。
 - **浏览器唤醒的服务也使用自定义的 Pi 设置目录：** 运行 `npm run setup` 时设置了 `PI_CODING_AGENT_DIR` 的，Chrome 或 Codex 内置浏览器唤醒的服务现在也读取该目录里的 Pi 登录与模型；之前只有 `npm start` 启动的服务会读取，浏览器唤醒的服务回到默认目录。
+- **Pi 的安装与升级改由各 Agent 共用的 CLI 管理执行：** 检查更新、并发保护、复检、失败后清除模型信任和清理提示与 Codex、Claude Code 一致，新 Agent 接入 CLI 管理只需说明如何识别安装来源与如何升级。Pi 安装完成后不再立即重新查询最新版本。提示随之统一：
+
+  | 情况 | 之前 | 现在 |
+  | --- | --- | --- |
+  | Pi 升级进行中 | 正在更新 Pi… | 正在升级 Pi… |
+  | Pi 安装或升级完成 | Pi 已就绪，请重新验证模型。 | 安装完成，请重新验证模型。／升级完成，请重新验证模型。 |
+  | Pi 安装或升级失败 | Pi 安装或更新未完成；Pi 已安装，复检未完成 | Pi 安装未完成／Pi 升级未完成；Pi 已安装（或已升级），复检未完成 |
+  | Pi 检查更新失败 | 检查 Pi 更新失败，请检查网络后重试。 | 检查更新失败，请检查网络后重试。 |
+  | Pi 操作进行中再次请求 | Pi 正在安装或更新，请等待完成。 | Pi 正在安装，请等待完成。／Pi 正在升级，请等待完成。 |
+  | Codex、Claude Code 升级失败 | 升级未完成 | Codex 升级未完成／Claude Code 升级未完成 |
 - **CLI 类故障按 Agent 打开 CLI 管理：** Pi 或 Claude Code 的 CLI 找不到、无法启动、输出格式无法识别，Pi 未加载 Reframe 图像工具，以及 Claude Code 无法读取登录状态时，失败任务的处理入口打开该 Agent 的 CLI 管理，不再依赖提示文案判断；提示文案不变。

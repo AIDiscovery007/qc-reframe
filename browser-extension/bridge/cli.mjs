@@ -119,8 +119,14 @@ export async function latestRelease(source, fetcher = fetch) {
 }
 
 /**
- * What differs between managed CLIs: display name, docs, the fixed upgrade command and guidance.
+ * What differs between managed CLIs: display name, docs, the fixed upgrade command, guidance and how a new version is put in place.
  * Installation detection and version lookup are passed to the manager separately as `inspect` and `latest`.
+ * - upgrade(run, target, { env, signal, timeout, requested, install, report }) installs or upgrades to `requested`.
+ *   `report({ stage })` shows progress; `report({ changed: true })` says the CLI in use may have changed, so a failure still
+ *   discards model trust; `report({ applied: true })` says the new version is in place. It may return `matches(installation)`,
+ *   which decides whether the rediscovered CLI is the requested one (default: same path and source, a different version not
+ *   older than requested), and `cleanup()`, which runs after models refresh and whose failure is only a warning.
+ * - canInstall(installation), when present, lets the manager install a missing CLI through `upgrade` with `install: true`.
  */
 export const codexProduct = {
   name: "Codex",
@@ -142,7 +148,9 @@ export const codexProduct = {
 };
 
 export function createCliManager({ inspect = inspectCodex, run = runCliCommand, latest = latestRelease, onUpdated = async () => {}, now = Date.now, product = codexProduct } = {}) {
-  let installation, inspectedAt = 0, inspection, checking, checkedAt, latestVersion = null, checkError, operation, controller, lastAttempt = 0, closed = false;
+  let installation, inspectedAt = 0, inspection, checking, checkedAt, latestVersion = null, checkError, operation, controller, running, lastAttempt, closed = false;
+  const installable = typeof product.canInstall === "function";
+  const stamp = () => new Date(now()).toISOString();
   const view = () => {
     const command = product.command(installation);
     return { installed: installation?.installed || false, version: installation?.version || null,
@@ -154,13 +162,14 @@ export function createCliManager({ inspect = inspectCodex, run = runCliCommand, 
       ...(installation?.executable ? { loginCommand: product.loginCommand(installation.executable) } : {}),
       message: product.message(installation) },
     latestVersion, checkedAt, checkError, updateAvailable: newerVersion(latestVersion, installation?.version),
-    canUpdate: !!installation?.manager && !!installation.version && newerVersion(latestVersion, installation.version) && !controller,
-    operation };
+    canUpdate: !!installation?.manager && !!installation.version && newerVersion(latestVersion, installation.version) && !controller && !closed,
+    ...(installable ? { canInstall: !!installation && !installation.installed && !!product.canInstall(installation) && !controller && !closed } : {}),
+    operation: operation && { ...operation } };
   };
   const discover = async (force = false) => {
     if (!force && installation && now() - inspectedAt < 10_000) return;
     inspection ||= inspect().then(next => {
-      if (installation && (installation.executable !== next.executable || installation.source !== next.source)) { latestVersion = null; checkedAt = undefined; checkError = undefined; lastAttempt = 0; }
+      if (installation && (installation.executable !== next.executable || installation.source !== next.source)) { latestVersion = null; checkedAt = undefined; checkError = undefined; lastAttempt = undefined; }
       installation = next; inspectedAt = now();
     }).finally(() => { inspection = undefined; });
     await inspection;
@@ -170,9 +179,10 @@ export function createCliManager({ inspect = inspectCodex, run = runCliCommand, 
     const previousOperation = operation;
     checking ||= (async () => {
       if (rediscover) await discover(true);
-      if (!installation.installed || !installation.version) return view();
+      // A missing CLI is checked only when this manager can install it.
+      if (!installation.version && !(installable && !installation.installed)) return view();
       lastAttempt = now();
-      try { latestVersion = await latest(installation.source); checkedAt = new Date().toISOString(); checkError = undefined; }
+      try { latestVersion = await latest(installation.source); checkedAt = stamp(); checkError = undefined; }
       catch { checkError = "检查更新失败，请检查网络后重试。"; latestVersion = null; }
       return view();
     })().finally(() => { checking = undefined; });
@@ -180,12 +190,63 @@ export function createCliManager({ inspect = inspectCodex, run = runCliCommand, 
     if (rediscover && !controller && operation === previousOperation && operation?.status !== "running") operation = undefined;
     return view();
   };
+  const begin = async install => {
+    const verb = install ? "安装" : "升级";
+    if (closed) throw conflict("本机服务已停止，请重新启动后再试。");
+    if (controller) throw conflict(`${product.name} 正在${running}，请等待完成。`);
+    await check();
+    if (closed) throw conflict("本机服务已停止，请重新启动后再试。");
+    if (controller) throw conflict(`${product.name} 正在${running}，请等待完成。`);
+    if (!(install ? view().canInstall && latestVersion : view().canUpdate))
+      throw conflict(checkError || installation.reason || (install ? `当前无法安装 ${product.name}，请按安装说明处理。` : "当前没有可升级的版本，请先检查更新。"));
+    controller = new AbortController();
+    running = verb;
+    const signal = controller.signal, target = { ...installation }, requested = latestVersion, releaseCheck = { checkedAt, lastAttempt };
+    operation = { status: "running", stage: `正在${verb} ${product.name}…`, startedAt: stamp() };
+    void (async () => {
+      let refreshStarted = false, changed = false, applied = false;
+      const report = progress => {
+        if (progress.stage) operation.stage = progress.stage;
+        if (progress.changed || progress.applied) changed = true;
+        if (progress.applied) applied = true;
+      };
+      try {
+        const outcome = await product.upgrade(run, target, { env: target.managerEnv, signal, timeout: 10 * 60_000, requested, install, report }) || {};
+        operation.stage = `正在检查${verb}结果与刷新模型…`;
+        await discover(true);
+        const matches = outcome.matches ? outcome.matches(installation)
+          : installation.executable === target.executable && installation.source === target.source && !!installation.version && !newerVersion(requested, installation.version) && installation.version !== target.version;
+        if (!matches) throw new Error(`${verb}后的 ${product.name} 路径或版本不符合预期，请检查原安装；未切换到其他 CLI。`);
+        applied = true;
+        // The release check this operation started from still describes the CLI it produced, even at a new path.
+        latestVersion = requested; ({ checkedAt, lastAttempt } = releaseCheck); checkError = undefined;
+        refreshStarted = true;
+        await onUpdated();
+        if (outcome.cleanup) {
+          signal.throwIfAborted();
+          try { await outcome.cleanup(); }
+          catch (error) { if (signal.aborted) throw error; operation.cleanupWarning = `${product.name} 已${verb}，部分安装缓存或旧版本未能清理。`; }
+        }
+        operation = { ...operation, status: "completed", stage: `${verb}完成，请重新验证模型。`, finishedAt: stamp() };
+      } catch (error) {
+        // Package managers can fail after replacing files; discard model trust in that case too.
+        await discover(true).catch(() => {});
+        let recoveryError;
+        if (!refreshStarted && (changed || installation?.version !== target.version || installation?.executable !== target.executable)) {
+          try { await onUpdated(); } catch (failure) { recoveryError = failure; }
+        }
+        operation = { ...operation, status: "failed", stage: applied ? `${product.name} 已${verb}，复检未完成` : `${product.name} ${verb}未完成`,
+          error: `${error.message}${recoveryError ? `；复检失败：${recoveryError.message}` : ""}`, finishedAt: stamp() };
+      } finally { controller = undefined; running = undefined; }
+    })();
+    return view();
+  };
   return {
     get busy() { return !!controller; },
     peek: () => installation ? view() : null,
     async status() {
       if (!controller) await discover();
-      if (!closed && !controller && installation?.installed && installation.version && (!lastAttempt || now() - lastAttempt >= 86_400_000)) void check(false).catch(() => {});
+      if (!closed && !controller && installation?.installed && installation.version && (lastAttempt === undefined || now() - lastAttempt >= 86_400_000)) void check(false).catch(() => {});
       return view();
     },
     /** Local inspection only, for first-connection detection: never contacts the update service. */
@@ -194,41 +255,8 @@ export function createCliManager({ inspect = inspectCodex, run = runCliCommand, 
       return view();
     },
     check,
-    async update() {
-      if (closed) throw conflict("本机服务已停止，请重新启动后再试。");
-      if (controller) throw conflict(`${product.name} 正在升级，请等待完成。`);
-      await check();
-      if (closed) throw conflict("本机服务已停止，请重新启动后再试。");
-      if (controller) throw conflict(`${product.name} 正在升级，请等待完成。`);
-      if (!view().canUpdate) throw conflict(checkError || installation.reason || "当前没有可升级的版本，请先检查更新。");
-      controller = new AbortController();
-      const signal = controller.signal, target = { ...installation }, requestedVersion = latestVersion;
-      operation = { status: "running", stage: `正在升级 ${product.name}…`, startedAt: new Date().toISOString() };
-      void (async () => {
-        let refreshStarted = false, upgraded = false;
-        try {
-          await product.upgrade(run, target, { env: target.managerEnv, signal, timeout: 10 * 60_000 });
-          operation.stage = "正在检查升级结果与刷新模型…";
-          await discover(true);
-          if (installation.executable !== target.executable || installation.source !== target.source || !installation.version || newerVersion(requestedVersion, installation.version) || installation.version === target.version)
-            throw new Error(`升级后的 ${product.name} 路径或版本不符合预期，请检查原安装；未切换到其他 CLI。`);
-          upgraded = true;
-          refreshStarted = true;
-          await onUpdated();
-          operation = { ...operation, status: "completed", stage: "升级完成，请重新验证模型。", finishedAt: new Date().toISOString() };
-        } catch (error) {
-          // Package managers can fail after replacing files; discard model trust in that case too.
-          await discover(true).catch(() => {});
-          let recoveryError;
-          if (!refreshStarted && (installation?.version !== target.version || installation?.executable !== target.executable)) {
-            try { await onUpdated(); } catch (failure) { recoveryError = failure; }
-          }
-          operation = { ...operation, status: "failed", stage: upgraded ? `${product.name} 已升级，复检未完成` : "升级未完成",
-            error: `${error.message}${recoveryError ? `；复检失败：${recoveryError.message}` : ""}`, finishedAt: new Date().toISOString() };
-        } finally { controller = undefined; }
-      })();
-      return view();
-    },
+    update: () => begin(false),
+    ...(installable ? { install: () => begin(true) } : {}),
     close() { closed = true; controller?.abort(); },
   };
 }
