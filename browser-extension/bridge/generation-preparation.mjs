@@ -24,7 +24,7 @@ function generationSizeSnapshot(settings, value) {
 
 // Preparation does not admit tasks or write images. Callers keep eligibility checks
 // around these steps, and check dependencies only after their image validation.
-export function createGenerationPreparation({ imageSettings, generationContext, cliBusy, agents, magpieInspector, requireFeature }) {
+export function createGenerationPreparation({ imageSettings, generationContext, gate, magpieInspector, requireFeature }) {
   return {
     async prepare(body, { frozen, signal } = {}) {
       let modelSettings = frozen?.modelSettings;
@@ -32,8 +32,7 @@ export function createGenerationPreparation({ imageSettings, generationContext, 
         const selected = imageSettings.selection();
         modelSettings = selected.provider === "codex" ? await generationContext({ signal }) : { ...selected, imageProvider: selected.provider };
         signal?.throwIfAborted();
-        if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
-        if (agents.busy) throw bad("正在验证模型，请稍候", 409);
+        gate.assert("task");
       }
       validateGenerationSize(body, modelSettings);
       // An accepted snapshot, including legacy dimensions, is execution intent.

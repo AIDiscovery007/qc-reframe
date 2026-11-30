@@ -36,6 +36,7 @@ import { connectionOrigins } from "./connection.mjs";
 import { removeServiceRecord, writeServiceRecord } from "./service-record.mjs";
 import { serviceChannel } from "../lib/channel.mjs";
 import { createUpgradeService } from "./upgrade.mjs";
+import { createServiceGate } from "./service-gate.mjs";
 import { serviceRoutes } from "./routes/service.mjs";
 import { projectRoutes } from "./routes/projects.mjs";
 import { jobRoutes } from "./routes/jobs.mjs";
@@ -95,7 +96,7 @@ export async function createBridge({
   const batchGenerationSettings = new Map(); // Secrets live only until the accepted batch settles.
   const requireFeature = async feature => {
     const report = await compatibility.getCompatibility();
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
+    gate.assert("agent");
     assertFeatureSupported(report, feature);
   };
   await recoverProjectDeletion(paths.records, dataDir);
@@ -134,7 +135,6 @@ export async function createBridge({
   const runtime = createTaskRuntime({ save, onProgress: job => projects.updateJob(job),
     onIdle: async () => { scheduler.kick(); await imageCollection.onIdle(); }, onFailure: (settings, error) => settings?.imageProvider || settings?.codexGeneration ? Promise.resolve() : agents.frozen(settings).models.invalidate(settings, error) });
   const generationOutputs = createGenerationOutputs(images, { directory: join(dataDir, "generation-outputs"), recordsDir: paths.records });
-  const codexBusy = () => runtime.busy || !!batches?.active.length || agents.busy || sessions.busy;
   let mutationTail = Promise.resolve();
   const acquireMutation = async () => {
     const previous = mutationTail;
@@ -148,8 +148,7 @@ export async function createBridge({
     if (job.status !== "completed" || !job.result) throw bad("请先完成提示词逆向", 409);
     if (job.mode === "style" && !job.reenact) throw bad("通用风格需要先补充主体图并重新逆向，才能生成图片");
     if (!automatic && job.autoGeneration?.status === "pending") throw bad("这条提示词正在准备自动生图，请等待完成或取消", 409);
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
-    if (agents.busy) throw bad("正在验证模型，请稍候", 409);
+    gate.assert("task");
     if (job.generations?.some((item) => item.status === "running" || runtime.has(item.id)))
       throw bad("这条提示词仍在生图，请等待完成或取消", 409);
     validateGenerationOptions(body);
@@ -311,16 +310,17 @@ export async function createBridge({
   // Service-level flags that routes and the batch scheduler read and set.
   const state = { shuttingDown: false, deletionFailed: false, cliStarting: false };
   const cliBusy = () => state.cliStarting || agents.cliBusy;
-  // Work that stopping, restarting, upgrading or switching Agent must not cut short.
-  const serviceBusy = () => codexBusy() || cliBusy();
-  const upgrade = await createUpgradeService({ root, current: version, channel, paths, allowShutdown, busy: serviceBusy,
+  // Tasks, batches, session reads and model verifications: work a CLI change, stop, restart, upgrade or Agent switch must not cut short.
+  const working = () => runtime.busy || !!batches?.active.length || agents.busy || sessions.busy;
+  const gate = createServiceGate({ cliChanging: cliBusy, verifying: () => agents.busy, working });
+  const upgrade = await createUpgradeService({ root, current: version, channel, paths, allowShutdown, blocked: () => gate.blocked("upgrade"),
     port: () => app.server.address().port, ...upgradeOptions });
   batches = await createBatchStore(join(paths.records, 'batches.json'), ids => { taskFeed.touch(); projects.touch(ids); });
-  const generation = createGenerationPreparation({ imageSettings, generationContext, cliBusy, agents, magpieInspector, requireFeature });
-  const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, cliBusy, skillPath, batchGenerationSettings });
+  const generation = createGenerationPreparation({ imageSettings, generationContext, gate, magpieInspector, requireFeature });
+  const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, gate, skillPath, batchGenerationSettings });
   const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, generationOutputs, jobs, acquireMutation });
   const batchAdmission = createBatchAdmission({
-    batches, projects, runtime, agents, cliBusy, storedImage, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
+    batches, projects, runtime, agents, gate, storedImage, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
   });
   const cancelJob = async job => {
     if (job.autoGeneration?.status === 'pending') {
@@ -338,7 +338,7 @@ export async function createBridge({
   await imageCollection.collect();
 
   // Everything the route modules may use; `server` is attached once created.
-  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cancelJob, cliBusy, codexBusy, codexHost, serviceBusy, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, restoreSubjects, root, runtime, startDataDir, save, saveSubjects, sessions, skillPath, startGeneration, state, storedImage, taskFeed, thumbnails, upgrade, version };
+  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cancelJob, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, restoreSubjects, root, runtime, startDataDir, save, saveSubjects, sessions, skillPath, startGeneration, state, storedImage, taskFeed, thumbnails, upgrade, version };
   const server = createServer(async (req, res) => {
     const submission = new AbortController();
     const abortSubmission = () => submission.abort(bad("请求已取消", 499));
@@ -415,7 +415,7 @@ export async function createBridge({
         : /^\/jobs\/[\da-f-]{36}\/generations$/.test(path) ? (imageSettings.view().provider === "codex" ? "generation" : undefined)
         : ["/models/refresh", "/models/verify"].includes(path) && agents.get(query.get("agent") ?? LEGACY_AGENT).compatibility ? "models" : undefined;
       if (feature) {
-        if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
+        gate.assert("agent");
         const controller = new AbortController();
         const abort = () => controller.abort(bad("请求已取消", 499));
         res.once("close", abort);
@@ -466,7 +466,7 @@ export async function createBridge({
         }
         assertSessionRequestActive();
         if (state.shuttingDown || state.deletionFailed) throw bad("服务状态已变化，请重新打开项目后重试", 503);
-        if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
+        gate.assert("agent");
         return result;
       };
       const request = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive };

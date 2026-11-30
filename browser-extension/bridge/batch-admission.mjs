@@ -19,7 +19,7 @@ function validateProjects(body, allowed) {
 // Generation policies are shared with single tasks; the scheduler owns execution and
 // releases batchGenerationSettings on terminal persistence or service shutdown.
 export function createBatchAdmission({
-  batches, projects, runtime, agents, cliBusy, storedImage, skillPath, requireFeature,
+  batches, projects, runtime, agents, gate, storedImage, skillPath, requireFeature,
   generation, batchGenerationSettings, pluginInstructions,
 }) {
   const inspectProject = async item => {
@@ -35,8 +35,7 @@ export function createBatchAdmission({
   };
 
   const prepare = async (body, selected, signal) => {
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
-    if (agents.busy) throw bad("正在验证模型，请稍候", 409);
+    gate.assert("task");
     const modelSettings = agents.selection();
     const { modelSettings: generationModelSettings, sizeSnapshot } = await generation.prepare(body, { signal });
     await Promise.all([...(agents.get().compatibility ? [requireFeature("reverse")] : []), generation.check(generationModelSettings, signal), readFile(skillPath)]);

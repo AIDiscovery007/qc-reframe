@@ -10,6 +10,7 @@ import { createImageSettingsStore } from "../bridge/image-settings.mjs";
 import { createPluginInstructionsStore } from "../bridge/plugin-instructions.mjs";
 import { createGenerationPreparation } from "../bridge/generation-preparation.mjs";
 import { createJobAdmission } from "../bridge/job-admission.mjs";
+import { createServiceGate } from "../bridge/service-gate.mjs";
 import { decodeImage } from "../bridge/http.mjs";
 
 const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=";
@@ -23,18 +24,18 @@ async function setup(t) {
   const skillPath = join(dir, "SKILL.md");
   await writeFile(skillPath, "Synthetic test skill");
   const service = { cliBusy: false, model: "test" };
-  const cliBusy = () => service.cliBusy;
   const agents = { busy: false, selection: () => ({ agent: "codex", model: service.model, reasoningEffort: "low" }) };
+  const gate = createServiceGate({ cliChanging: () => service.cliBusy, verifying: () => agents.busy, working: () => false });
   const images = await createImageStore(dir);
   const jobs = new Map();
   const projects = await createProjectStore({ dataDir: dir, jobs, images });
   const pluginInstructions = await createPluginInstructionsStore({ dataDir: dir });
   const generation = createGenerationPreparation({ imageSettings: await createImageSettingsStore({ dataDir: dir }), generationContext: async () => codexImages,
-    cliBusy, agents, magpieInspector: async () => ({ models: [] }), requireFeature: async () => {} });
+    gate, magpieInspector: async () => ({ models: [] }), requireFeature: async () => {} });
   const admission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions: { metadata: async () => [] },
-    cliBusy, skillPath, batchGenerationSettings: new Map() });
+    gate, skillPath, batchGenerationSettings: new Map() });
   const files = async () => (await readdir(dir, { recursive: true })).sort();
-  return { admission, images, jobs, projects, pluginInstructions, service, files };
+  return { admission, agents, images, jobs, projects, pluginInstructions, service, files };
 }
 
 // The batch record as acceptance writes it: the project's inputs, Agent, plugin instruction and generation settings of that moment.
@@ -126,6 +127,15 @@ test("user's start waits while the Agent CLI installs", async t => {
   // When the user starts a reverse, Then it is refused until the install finishes.
   await assert.rejects(context.admission.fromRequest({ mode: "recreate", image }),
     { status: 409, message: "Agent CLI 正在安装或更新，请等待完成。" });
+});
+
+test("user's start waits while a model is verified", async t => {
+  // Given a model is being verified.
+  const context = await setup(t);
+  context.agents.busy = true;
+  // When the user starts a reverse, Then it is refused with the same wording as every other start.
+  await assert.rejects(context.admission.fromRequest({ mode: "recreate", image }),
+    { status: 409, message: "正在验证模型，请稍候。" });
 });
 
 test("user's queued batch item starts from what was accepted after the project and settings change", async t => {

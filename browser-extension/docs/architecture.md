@@ -102,7 +102,7 @@ Codex 逆向、内置生图与模型验证在每次新建、结束即删除的�
 
 任务和排队批次冻结逆向 Agent/provider/model/推理参数与插件指令（批次视图不公开指令正文）；自动生图另冻结所选生图渠道、模型及 API 配置。两阶段仍由既有 Task Runtime 和 Batch Store 调度，取消、保存失败及重启恢复使用原规则。会话正文读取独立使用 Codex，只把既有显式快照交给所选逆向 Agent。
 
-CLI 管理由 `cli.mjs`、`pi-cli.mjs` 与 `claude-cli.mjs` 分别验证安装来源，复用固定参数的子进程执行器。`/cli/*?agent=<id>` 与 `/models?agent=<id>` 显式指定已登记的管理目标；省略时兼容 Codex。安装更新与任务、模型验证全局互斥，完成后只清除对应 Agent 的模型信任；Codex 更新还复查兼容性并重建会话读取器。
+CLI 管理由 `cli.mjs`、`pi-cli.mjs` 与 `claude-cli.mjs` 分别验证安装来源，复用固定参数的子进程执行器。`/cli/*?agent=<id>` 与 `/models?agent=<id>` 显式指定已登记的管理目标；省略时兼容 Codex。哪些操作不能同时进行只由 `bridge/service-gate.mjs` 判断：`gate.assert(operation)` 在操作开始时读取当时的占用（Agent CLI 安装更新、模型验证、进行中的工作），不能开始时以 409 给出该操作唯一的原因；路由与受理 module 不再各自比较占用谓词或手写报错。安装更新与任务、模型验证全局互斥，完成后只清除对应 Agent 的模型信任；Codex 更新还复查兼容性并重建会话读取器。
 
 Pi 新安装使用固定官方 npm 包、私有暂存目录和禁用生命周期脚本的安装参数；验证成功后原子替换当前安装指针。外部 npm 安装先核对包身份、真实入口和运行时；具备原生自更新能力时调用原 CLI 的固定 `update --self --no-approve`，由 Pi 从自身安装位置确定原 prefix，不把资源包更新当作 CLI 升级。不支持原生自更新时仍仅允许已验证 npm manager 的原 prefix 更新。更新后复检路径、版本与 Reframe 接口；失败或取消时，已发生部分替换也须清除旧模型信任。App 或无法确认来源的安装不自动覆盖。Claude Code 只对官方安装器的 `~/.local/bin/claude` 入口（指向 `versions/<版本>`）运行固定的 `claude update`；npm、Homebrew、桌面 App 与自定义安装只显示原渠道的更新方式，并以 npm `stable` 标签作版本参考。管理操作不接受任意命令或路径，也不读取或复制登录凭据。设置中的管理目标独立于已保存的逆向 Agent；旧 `section=cli`、Pi 与 Claude Code 恢复入口只定位对应管理区域。
 
@@ -192,6 +192,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 网页浮层与按需面板 | `content-collection.test.mjs`（按需加载、失败提示）；`extension.test.mjs`（bundle 拆分、仅顶层 frame 注入） |
 | 示例与生产一致性 | `preview-contract.test.mjs`：运行实际 preview 脚本并与生产检索契约对照 |
 | 通道身份、数据目录占用与 `dev:*` 拒绝 | `dev-channel.test.mjs`（临时目录与 `ALCHEMY_APP_SUPPORT_DIR`） |
+| 服务占用 gate（哪些操作不能同时进行及原因） | `service-gate.test.mjs`（直接驱动占用状态：读取、开始任务、改 CLI 或模型、切换 Agent、重启、停止、升级）；`job-admission.test.mjs` 验证开始逆向时的报错 |
 | 服务启动、复用、替换与停止 | `service-control.test.mjs`（注入 `fetch`：端口归属、数据目录占用、复用或替换、停止等待与忙时拒绝）；`install.test.mjs` 以真实进程验证启动、停止与重启 |
 | 升级检查、受理与安装器回滚 | `upgrade.test.mjs`（模拟 GitHub 与固定安装器参数）、`runtime-package.test.mjs`（本机假 Release 的升级、签名与回滚） |
 | 扩展跟随升级与重新加载 | `service-upgrade.test.mjs` 直接导入 `lib/service-upgrade.ts`；`extension.test.mjs` 验证消息与 reload 后重新打开；`service-upgrade.browser.js` 验证卡片、主动检查与跳过 |
@@ -211,7 +212,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 `/health` 返回安装目录 `installDir`；服务使用的数据目录不是该安装自己的 `.local`（如经 `ALCHEMY_DATA_DIR` 指定）时，另返回 `dataDir`。后台把两者从健康数据中剥离，单独存入 trusted local storage，仅经 `alchemy:start-command`（扩展页面、message transport）生成 `cd '<目录>' && npm start`；有 `dataDir` 时命令带 `ALCHEMY_DATA_DIR='<数据目录>'`，在新终端粘贴也会打开同一份数据，数据目录无法安全显示时不给命令。content 与网页面板不能读取。服务离线且启动器不可用时，工作台、轻量端和「本机连接」显示这条可复制命令；旧服务未返回目录时退回通用说明。
 
-`npm run setup` 对已存在配置目录的浏览器（macOS 的 Chrome 与 Codex）注册 `com.qc.reframe` 按需启动器，共用数据目录下的 `runtime/native-launcher`；其他安装已占用的注册只报告跳过，不覆盖；注册指向的启动器文件已不存在时视为失效安装，注册（不含撤销）可替换。`start` 与启动器共用 `manage.mjs` 的启动流程；判断端口上是谁、数据目录是否已被另一个服务使用、复用还是替换以及停止服务，都在 `scripts/service-control.mjs`（`createServiceControl`，测试注入 `fetch`）：`/health` 接受本安装令牌即视为本安装服务，同版本复用，托管的其他版本（包括回滚后仍在运行的较新版本）在预检和启动锁之后经 `/shutdown` 停止再启动；服务忙（`serviceBusy`：任务、批次、模型验证、会话读取或 Agent CLI 操作）时 `/shutdown`、`/restart`、升级与切换 Agent 都拒绝，旧服务保持运行。停止与重启以同一顺序结束：先答复等待中的任务 feed，再停止监听，此后的响应带 `Connection: close`，进程随即退出。setup 保存、启动器与服务共用的安装设置键（`runtimeKeys`）也只在 `service-control.mjs` 登记。`scripts/package-runtime.mjs` 把已构建扩展、bridge、服务脚本与 Alchemy skill 打成带 `runtime-package.json` 标记的 Release 运行包；`setup` 识别该标记后只执行 `npm ci --omit=dev --ignore-scripts`，不重新构建。`scripts/install.sh` 下载运行包并按 `SHA256SUMS` 校验，只写入空目录、已有运行包安装或带 `.qc-reframe-install-pending` 标记的未完成替换（标记在复制完成前一直保留，中断后可重跑），升级时先停止本安装服务、只替换运行包所含条目，保留 `.local/` 与其他文件。
+`npm run setup` 对已存在配置目录的浏览器（macOS 的 Chrome 与 Codex）注册 `com.qc.reframe` 按需启动器，共用数据目录下的 `runtime/native-launcher`；其他安装已占用的注册只报告跳过，不覆盖；注册指向的启动器文件已不存在时视为失效安装，注册（不含撤销）可替换。`start` 与启动器共用 `manage.mjs` 的启动流程；判断端口上是谁、数据目录是否已被另一个服务使用、复用还是替换以及停止服务，都在 `scripts/service-control.mjs`（`createServiceControl`，测试注入 `fetch`）：`/health` 接受本安装令牌即视为本安装服务，同版本复用，托管的其他版本（包括回滚后仍在运行的较新版本）在预检和启动锁之后经 `/shutdown` 停止再启动；服务忙（任务、批次、模型验证、会话读取或 Agent CLI 操作）时 `/shutdown`、`/restart`、升级与切换 Agent 都由服务占用 gate 拒绝，旧服务保持运行。停止与重启以同一顺序结束：先答复等待中的任务 feed，再停止监听，此后的响应带 `Connection: close`，进程随即退出。setup 保存、启动器与服务共用的安装设置键（`runtimeKeys`）也只在 `service-control.mjs` 登记。`scripts/package-runtime.mjs` 把已构建扩展、bridge、服务脚本与 Alchemy skill 打成带 `runtime-package.json` 标记的 Release 运行包；`setup` 识别该标记后只执行 `npm ci --omit=dev --ignore-scripts`，不重新构建。`scripts/install.sh` 下载运行包并按 `SHA256SUMS` 校验，只写入空目录、已有运行包安装或带 `.qc-reframe-install-pending` 标记的未完成替换（标记在复制完成前一直保留，中断后可重跑），升级时先停止本安装服务、只替换运行包所含条目，保留 `.local/` 与其他文件。
 
 ## 开发版与发行版
 

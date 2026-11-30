@@ -6,7 +6,7 @@ import { LEGACY_AGENT } from "../agents.mjs";
 /** Service status, sessions, Agent/model/CLI management, image settings and service lifecycle routes. Returns true when the request was handled. */
 export async function serviceRoutes(request, app) {
   const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { root, version, channel, dataDir, startDataDir, skillPath, instanceId, restartId, allowShutdown, restart, server, state, agents, codexHost, compatibility, requireFeature, cliBusy, codexBusy, serviceBusy, imageSettings, pluginInstructions, magpieInspector, sessions, projects, batches, runtime, taskFeed, upgrade } = app;
+  const { root, version, channel, dataDir, startDataDir, skillPath, instanceId, restartId, allowShutdown, restart, server, state, agents, codexHost, compatibility, requireFeature, cliBusy, gate, imageSettings, pluginInstructions, magpieInspector, sessions, projects, batches, runtime, taskFeed, upgrade } = app;
   // Stopping and restarting end the same way: answer task-feed reads now instead of after their wait, then stop listening.
   const close = () => { taskFeed.close(); server.close(); server.closeIdleConnections(); };
   if (req.method === "GET" && path === "/health") {
@@ -57,14 +57,14 @@ export async function serviceRoutes(request, app) {
     return true;
   }
   if (req.method === "POST" && path === "/sessions/list") {
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
+    gate.assert("agent");
     const body = await readBody(req);
     try { json(200, await readSessions(signal => sessions.list(body, signal))); }
     catch (error) { throw error.status ? error : bad("无法读取本机 Codex 会话，请检查 CLI 后重试", 503); }
     return true;
   }
   if (req.method === "POST" && path === "/sessions/index") {
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
+    gate.assert("agent");
     const body = await readBody(req);
     if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => key !== "action") || !["refresh", "clear", "status"].includes(body.action)) throw bad("无效的索引操作");
     try { json(200, await readSessions(() => sessions.index(body.action), body.action === "refresh")); }
@@ -97,13 +97,13 @@ export async function serviceRoutes(request, app) {
   if (req.method === "POST" && path === "/agents/select") {
     const body = await readBody(req);
     if (!body || Object.keys(body).some(key => key !== "agent")) throw bad("无效 Agent 设置");
-    if (serviceBusy()) throw bad("请等待当前任务完成，再切换 Agent。", 409);
+    gate.assert("switchAgent");
     json(200, await agents.select(body.agent)); return true;
   }
   if (req.method === "GET" && path === "/models") {
     validateQuery(["agent"]);
     const { models: store, compatibility: gated } = agents.get(query.get("agent") ?? LEGACY_AGENT);
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
+    gate.assert("agent");
     if (gated) await requireFeature("models");
     try { json(200, await store.list()); } catch (error) { throw Object.assign(error, { status: error.status || 503 }); }
     return true;
@@ -120,9 +120,8 @@ export async function serviceRoutes(request, app) {
     }
     const body = await readBody(req);
     if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length) throw bad("Agent 管理操作不接受命令或路径参数。");
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
+    gate.assert(path === "/cli/check" ? "agent" : "maintain");
     if (path !== "/cli/check") {
-      if (codexBusy()) throw bad("已有任务或模型验证正在执行，请等待完成或取消。", 409);
       const action = path.endsWith("/install") ? "install" : "update";
       if (!manager[action]) throw bad("此 Agent 请按官方安装说明安装后重新检测。", 409);
       state.cliStarting = true;
@@ -142,8 +141,7 @@ export async function serviceRoutes(request, app) {
   if (req.method === "POST" && ["/models/refresh", "/models/verify"].includes(path)) {
     validateQuery(["agent"]);
     const store = agents.get(query.get("agent") ?? LEGACY_AGENT).models;
-    if (cliBusy()) throw bad("Agent CLI 正在安装或更新，请等待完成。", 409);
-    if (codexBusy()) throw bad("已有任务或模型验证正在执行，请等待完成或取消。", 409);
+    gate.assert("maintain");
     const body = await readBody(req);
     if (path.endsWith("/verify") && (typeof body.model !== "string" || body.model.length > 200)) throw bad("请选择有效模型");
     try { json(path.endsWith("/verify") ? 202 : 200, path.endsWith("/verify") ? await store.start(body.model, body.reasoningEffort) : await store.refresh()); }
@@ -167,7 +165,7 @@ export async function serviceRoutes(request, app) {
   }
   if (req.method === "POST" && path === "/restart") {
     if (!allowShutdown || !restart) throw bad("此服务不支持插件内重启。请在原终端停止，再在插件目录运行 npm start。", 409);
-    if (serviceBusy()) throw bad("任务、模型验证或 Agent CLI 操作执行中，请等待完成后再重启。", 409);
+    gate.assert("restart");
     const nextRestartId = randomUUID();
     let commit;
     try { commit = await restart({ root, dataDir, port: server.address().port, instanceId, restartId: nextRestartId, skillPath }); }
@@ -187,7 +185,7 @@ export async function serviceRoutes(request, app) {
     return true;
   }
   if (req.method === "POST" && path === "/shutdown" && allowShutdown) {
-    if (serviceBusy()) throw bad("任务或 Agent CLI 安装更新执行中，请等待完成后再停止服务。", 409);
+    gate.assert("stop");
     state.shuttingDown = true;
     json(200, { stopped: true });
     close();
