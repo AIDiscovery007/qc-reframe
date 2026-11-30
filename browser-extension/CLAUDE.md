@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概览
 
-QC-Reframe：Chrome MV3 扩展（WXT + React 19 + TypeScript）+ 本机 Node bridge（发行版 `127.0.0.1:43187`，开发版 `43197`）+ 随仓库分发的 `alchemy` 逆向技能。流程为「网页选图 → 本机 Agent（Codex、Pi、Claude Code 或 Cursor）逆向提示词 → 所选渠道生图（Codex 内置 / OpenAI 兼容 / Gemini / Magpie 本机网关）」。五条创作路径：`style`、`recreate`、`reenact`、`multi-reenact`、`session`。版本以 `package.json` 为准。
+QC-Reframe：Chrome MV3 扩展（WXT + React 19 + TypeScript）+ 本机 Node bridge（发行版 `127.0.0.1:43187`，开发版 `43197`）+ 随仓库分发的 `alchemy` 逆向技能。流程为「网页选图 → 本机 Agent（Codex、Pi 或 Claude Code）逆向提示词 → 所选渠道生图（Codex 内置 / OpenAI 兼容 / Gemini / Magpie 本机网关）」。五条创作路径：`style`、`recreate`、`reenact`、`multi-reenact`、`session`。版本以 `package.json` 为准。
 
 ## 先读规则
 
@@ -69,14 +69,14 @@ node agent-tool/ui.mjs gate --tier browser             # 全部登记场景 + �
 - `job-admission.mjs`（手动逆向与批次条目的任务受理，`server.mjs` 的 `launchJob` 只读受理记录执行）/ `batch-admission.mjs` / `generation-preparation.mjs`：受理时冻结素材、图序、Agent/模型、渠道配置与尺寸；之后的设置变化不影响已受理任务。
 - `service-gate.mjs`：哪些操作不能同时进行（Agent CLI 安装更新、模型验证、进行中的任务）及唯一的报错；路由与受理 module 只调 `gate.assert(operation)`，不各写占用判断。
 - `images.mjs`：按 SHA256 内容寻址的不可变图片；`image-collection.mjs` 在门禁满足（无未提交记录、无占用、迁移完成）时才回收。
-- `agent-catalog.mjs` 是唯一的 Agent 定义（ID、名称、`*_BIN`、登录目录变量、按需加载的 adapter module）；`agents.mjs` 是逆向 Agent 注册表：`builtinAgents()` 按目录调用各 module 的 `createAgent()` 得到 adapter `{ id, label, models, cli?, run, compatibility? }`，`frozen(snapshot)` 按任务快照解析（缺字段为 Codex，未登记明确失败）。`agent.mjs` 与 Agent 无关，只调用 adapter 的 `run`；Codex adapter 在 `codex-agent.mjs`（`codex-rpc.mjs` app-server JSON-RPC，默认 `ephemeral` 线程），Pi 在 `pi-agent.mjs`，Claude Code 在 `claude-agent.mjs`（`claude -p` stream-json），Cursor 在 `cursor-agent.mjs`（`cursor-agent -p` stream-json，仅 macOS）；CLI Agent 的子进程（取消、超时、输出上限、逐行事件）共用 `agent-process.mjs`，Reframe 两个工具共用 `reframe-tools.mjs`（Claude Code 与 Cursor 作为 MCP 服务启动，Pi 扩展映射到自己的工具接口，图片上限由任务清单指定）；`inspection.mjs` 提供逆向专用的只读图像取证工具。
+- `agent-catalog.mjs` 是唯一的 Agent 定义（ID、名称、`*_BIN`、登录目录变量、按需加载的 adapter module）；`agents.mjs` 是逆向 Agent 注册表：`builtinAgents()` 按目录调用各 module 的 `createAgent()` 得到 adapter `{ id, label, models, cli?, run, compatibility? }`，`frozen(snapshot)` 按任务快照解析（缺字段为 Codex，未登记明确失败）。`agent.mjs` 与 Agent 无关，只调用 adapter 的 `run`；Codex adapter 在 `codex-agent.mjs`（`codex-rpc.mjs` app-server JSON-RPC，默认 `ephemeral` 线程），Pi 在 `pi-agent.mjs`，Claude Code 在 `claude-agent.mjs`（`claude -p` stream-json）；Pi 与 Claude Code 的 CLI 子进程（取消、超时、输出上限、逐行事件）共用 `agent-process.mjs`，Reframe 两个工具共用 `reframe-tools.mjs`（Claude Code 作为 MCP 服务启动，Pi 扩展映射到自己的工具接口，图片上限由任务清单指定）；`inspection.mjs` 提供逆向专用的只读图像取证工具。
 - `storage.mjs` 管理 `.local/`（`config/ records/ images/ logs/ runtime/`）及旧布局迁移。
 
 ## 跨模块不变量
 
 - **兼容命名**：内部 `alchemy:*` 消息、`qc-alchemy` 服务标识、`ALCHEMY_*` 环境变量和 `alchemy` 技能名保留，禁止全仓机械改名。
 - **快照与旧数据**：在途和历史任务按提交时快照执行，不重算、不改写；旧记录缺少字段时保持旧解释（如图序为「主体在前、参考最后」、缺 Agent 视为 Codex）。存储改动须覆盖旧记录恢复与服务重启。
-- **逆向与生图上下文**：逆向只传 Reframe 任务说明、所选路径技能快照、本次图片、用户任务指令、插件指令（`bridge/plugin-instructions.mjs`，Reframe 自己的 AGENTS.md/CLAUDE.md，默认内置、可在设置中心覆盖、受理时冻结）与 Reframe 两个工具；Codex 内置生图只传 Reframe 生图规则、已确认提示词与排除项、按受理顺序的图片和内置 `image_gen`（不发送 imagegen skill）。都不加载用户或项目的 AGENTS.md/CLAUDE.md、技能、MCP、插件、hooks、记忆或宿主会话环境。Codex 两者都在私有空目录以 `baseInstructions` 运行（`ISOLATION`，生图线程另开 `image_generation`），Claude Code 过滤宿主会话环境变量；Cursor 在只链接钥匙串的私有 HOME 运行，锁住账号插件与内置技能下载目录，任何非 Reframe 工具调用即停止任务。
+- **逆向与生图上下文**：逆向只传 Reframe 任务说明、所选路径技能快照、本次图片、用户任务指令、插件指令（`bridge/plugin-instructions.mjs`，Reframe 自己的 AGENTS.md/CLAUDE.md，默认内置、可在设置中心覆盖、受理时冻结）与 Reframe 两个工具；Codex 内置生图只传 Reframe 生图规则、已确认提示词与排除项、按受理顺序的图片和内置 `image_gen`（不发送 imagegen skill）。都不加载用户或项目的 AGENTS.md/CLAUDE.md、技能、MCP、插件、hooks、记忆或宿主会话环境。Codex 两者都在私有空目录以 `baseInstructions` 运行（`ISOLATION`，生图线程另开 `image_generation`），Claude Code 过滤宿主会话环境变量。
 - **图片顺序**：新输入以 `referenceIndex=0` 将参考图设为图 1；逆向提示词、附图数组、取证编号与生图附图顺序必须一致。改序、改主体或改任务指令后须重新逆向。
 - **不静默回退**：模型、Agent、生图渠道不可用时明确失败，不自动重试、不回退到其他配置或全局默认模型。
 - **迟到响应**：前端按项目/模式/版本上下文与 revision 丢弃旧响应；失败保留原输入。

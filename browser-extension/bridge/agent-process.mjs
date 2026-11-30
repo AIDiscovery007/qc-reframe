@@ -19,16 +19,12 @@ const MAX_RESULT = 1024 * 1024;
  * - `input` is written to stdin, which is then closed unless `endInput` is false; a CLI that exits before reading it is not a failure.
  * - `label` names the Agent in errors; `missing()` builds the error for a CLI that does not exist.
  * - A CLI that is missing, cannot start or prints unreadable output fails with `recovery: "cli"`, leading to its CLI management.
- * - Arguments longer than the system lets a program start with (E2BIG) fail as a task that is too long, not as a broken CLI.
  * - Resolves `{ code, stdout, stderr }` with the exit code (null when a signal ended it); what the code means is the caller's to decide.
  */
 export async function runAgentProcess({ command, args, cwd, env, input, endInput = true, signal, timeoutMs, maxOutput = MAX_OUTPUT, onEvent, onStderr, label, missing }) {
   signal?.throwIfAborted();
   return new Promise((resolvePromise, reject) => {
-    let child;
-    // Node throws E2BIG at once instead of emitting "error".
-    try { child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] }); }
-    catch (error) { return reject(error.code === "E2BIG" ? new Error(`任务说明与技能资料过长，${label} 无法在一次调用中接收。`) : error); }
+    const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     let failure, buffer = "", stdout = "", stderr = "", bytes = 0, killTimer;
     const stop = error => {
       failure ||= error;

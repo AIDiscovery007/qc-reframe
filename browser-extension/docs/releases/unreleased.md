@@ -92,22 +92,3 @@
   | Pi 操作进行中再次请求 | Pi 正在安装或更新，请等待完成。 | Pi 正在安装，请等待完成。／Pi 正在升级，请等待完成。 |
   | Codex、Claude Code 升级失败 | 升级未完成 | Codex 升级未完成／Claude Code 升级未完成 |
 - **CLI 类故障按 Agent 打开 CLI 管理：** Pi 或 Claude Code 的 CLI 找不到、无法启动、输出格式无法识别，Pi 未加载 Reframe 图像工具，以及 Claude Code 无法读取登录状态时，失败任务的处理入口打开该 Agent 的 CLI 管理，不再依赖提示文案判断；提示文案不变。
-
-## 新增 Cursor 逆向 Agent（仅 macOS）
-
-- 「插件模型」新增 Cursor 卡片。沿用 Cursor CLI 自身的登录（`cursor-agent login`），模型列表来自 `cursor-agent models`，账号显示为「Cursor · 〈套餐〉」；验证后用于五条创作路径的逆向。Cursor 不能生图，会话来源仍使用 Codex。
-- **只带本次任务的上下文：** 每个任务一个 `cursor-agent -p` 进程，运行在只链接系统钥匙串的私有 HOME 和空工作区里，只使用系统 PATH，不加载用户的 Cursor 设置、规则、MCP 和技能。账号插件（例如 Gmail、Outlook）与 Cursor 内置技能的下载目录被锁为只读，不进入会话；内置的文件、终端和联网工具被拒绝。图片只能经 Reframe 的取证工具（MCP）查看；调用其他工具或没有查看全部输入图片时，任务停止并提示。
-- **核对实际模型：** Cursor 只报告模型的显示名，因此模型选择会记下所选模型的显示名，运行时不一致即停止。登录账号、`CURSOR_API_KEY` 或可执行文件变化后须重新验证模型。
-- **CLI 管理：** 官方安装器的入口可在插件内一键运行 `cursor-agent update`，最新版本由已登录的 `cursor-agent about` 提供；固定到版本文件或其他来源的安装只显示原渠道的更新方式。
-- 「插件指令」的生效范围改为「适用于全部逆向 Agent 与逆向路径」，之前列举 Codex、Claude Code 与 Pi。
-
-真实验证（Cursor CLI 2026.11.22，Free 套餐，Auto 模型）：读取模型目录 11.8 秒（274 个模型，默认 Auto），模型验证 24 秒；两张图的逆向 36 秒，依次查看图 1、图 2 后给出正确描述，会话里没有账号插件，进程结束后不留临时目录。
-
-已知限制：
-
-- 只在 macOS 上可用：Cursor 的登录在 macOS 上存于系统钥匙串，私有 HOME 只链接钥匙串即可沿用；其他系统上的登录无法这样带入隔离环境，选择 Cursor 会明确提示不支持。
-- Cursor CLI 每次启动约需 10 秒，比其他 Agent 慢。
-- Cursor CLI 只能从启动参数接收任务，任务说明与技能资料合计超过 512 KiB 时明确提示过长；其他 Agent 无此限制。
-- Free 套餐只验证了 Auto；其他模型能否调用 MCP 工具查看图片以验证和实际逆向为准。
-- Cursor 自带的核心工具目录仍会列给模型，但被权限拒绝，一旦调用任务即停止。
-- 隔离依赖 Cursor CLI 当前的目录布局与 stream-json 事件格式；CLI 更新改变这些行为时，任务会明确失败而不会带入用户上下文。
