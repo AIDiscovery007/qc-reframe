@@ -6,10 +6,11 @@
 
 后续待发布改动见 [unreleased](unreleased.md)。
 
-最新版本：[v0.9.1 · 主体重演新增身材重建、非人物主体与项目打开修复](v0.9.1.md)。
+最新版本：[v0.9.2 · 本机服务过旧统一提示、按 Agent 恢复与逐条错误提示](v0.9.2.md)。
 
 | 版本 | 更新内容 | 详情 |
 | --- | --- | --- |
+| 0.9.2 | 本机服务早于扩展时统一提示先升级、失败任务按运行它的 Agent 打开恢复入口、输入检查逐条提示且扩展与本机服务一致、Pi 安装升级并入共用 CLI 管理、刚打开的项目不再被晚到的同步切走 | [版本说明](v0.9.2.md) · [下载](https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.9.2) |
 | 0.9.1 | 主体重演新增身材重建生成方式、主体重演支持动物与物品等非人物主体、版本回退后含不认识记录的项目仍能打开 | [版本说明](v0.9.1.md) · [下载](https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.9.1) |
 | 0.9.0 | 设置中心检查更新与新版本提醒、完整复刻原图编辑、更易执行的复刻提示词与自动尺寸、按部位的外貌与朝向、认得出的角色地标与产品写出名字、生图渠道保存修复 | [版本说明](v0.9.0.md) · [下载](https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.9.0) |
 | 0.8.1 | Claude Code 逆向与 CLI 管理、本机 Agent CLI 检测、可自定义的插件指令、逆向与生图只带任务所需的上下文 | [版本说明](v0.8.1.md) · [下载](https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.8.1) |
