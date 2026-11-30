@@ -1,6 +1,7 @@
 import { LIMITS } from "./creation-modes.mjs";
-import type { resolveCreation } from "./creation-context";
-import type { Job, Mode, SubjectInput } from "./types";
+import { viewScope, type CreationAction, type resolveCreation } from "./creation-context.ts";
+import { requestedImageSize } from "./image-size.mjs";
+import type { AspectRatio, Job, Mode, Project, Selection, SubjectInput } from "./types";
 
 export function deriveReverseAction({ mode, context, hasSelection, referenceError, subjectUnavailable,
   blocked, generationBlocked, promptEditing, sizeValid }: {
@@ -40,6 +41,68 @@ export function deriveReverseAction({ mode, context, hasSelection, referenceErro
 export function reverseSubmission(action: ReturnType<typeof deriveReverseAction>, generate: boolean) {
   if (generate ? action.chainDisabled : action.reverseDisabled) return;
   return { reenact: action.reenact, generate };
+}
+
+type Ref<T> = { current: T };
+export type ReverseEnv = {
+  request<T>(message: Record<string, unknown>): Promise<T>;
+  referenceContext: { readonly current: object };
+  selectionRevision: Ref<number>;
+  /** Held from click to response, so a repeated click never sends a second request. */
+  starting: Ref<boolean>;
+  setBusy(value: boolean): void;
+  setError(value: string): void;
+  setReferences(update: (items: Record<string, Selection>) => Record<string, Selection>): void;
+  onJob(job: Job): void;
+  setSelection(update: (current: Selection | undefined) => Selection | undefined): void;
+  dispatchCreation(action: CreationAction): void;
+  setContinuousJobId(id: string): void;
+  setCopied(value: boolean): void;
+};
+export type ReverseView = {
+  selection?: Selection;
+  project?: Project;
+  mode: Mode;
+  blocked: boolean;
+  action: ReturnType<typeof deriveReverseAction>;
+  context: Pick<ReturnType<typeof resolveCreation>, "image" | "instruction" | "referenceIndex" | "sessions" | "job">;
+  /** Magpie takes the requested pixel size; other channels take the ratio. */
+  generation: { language: string; pixelSize: boolean; size?: AspectRatio };
+};
+
+/**
+ * Submits the shown input for reverse (and generation when asked). The job is always recorded in its project;
+ * the view opens it, or shows a failure, only while the user still sees the input it was started from.
+ */
+export async function submitReverse(env: ReverseEnv, view: ReverseView, generate = false) {
+  const submission = reverseSubmission(view.action, generate);
+  const { selection, project, mode, context } = view;
+  if (!submission || !selection || !context.image || !project || view.blocked || env.starting.current) return;
+  env.starting.current = true;
+  const shown = viewScope(env.referenceContext, env.selectionRevision);
+  const { language, pixelSize } = view.generation;
+  const size = pixelSize ? requestedImageSize(view.generation.size) : view.generation.size;
+  env.setBusy(true); env.setError("");
+  try {
+    const value = await env.request<{ selection: Selection; currentSelection: Selection; job: Job }>({
+      type: "alchemy:start", referenceIndex: context.referenceIndex, id: selection.id, projectId: project.id, mode,
+      reenact: submission.reenact, instruction: context.instruction,
+      ...(mode === "session" ? { sessionIds: context.sessions.map(item => item.id) } : {}),
+      inputRevision: selection.inputRevision || 0, referenceJobId: context.job?.id,
+      ...(generate ? { generation: { language, ...(size ? pixelSize ? { imageSize: { ...size } } : { aspectRatio: { ...size } } : {}) } } : {}),
+    });
+    env.setReferences(items => ({ ...items, [value.job.id]: value.selection }));
+    env.onJob(value.job);
+    if (!shown()) return;
+    if (generate) env.setContinuousJobId(value.job.id);
+    env.selectionRevision.current++;
+    env.setSelection(current => current?.id === selection.id ? value.currentSelection : current);
+    env.dispatchCreation({ type: "revision", projectId: project.id, revision: value.currentSelection.inputRevision || 0 });
+    env.dispatchCreation({ type: "select", key: `${project.id}:${mode}`, version: value.job.id });
+    env.setCopied(false);
+    if (generate && !value.job.autoGeneration) env.setError("本机服务尚未支持连续生图，本次已提交仅逆向。请在任务结束后重启服务；提示词完成后可单独生图。");
+  } catch (error) { if (shown()) env.setError((error as Error).message); }
+  finally { env.starting.current = false; env.setBusy(false); }
 }
 
 export const reverseRunning = (job?: Job) => job?.status === "running" || job?.autoGeneration?.status === "pending";
