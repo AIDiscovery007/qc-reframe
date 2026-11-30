@@ -192,6 +192,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 网页浮层与按需面板 | `content-collection.test.mjs`（按需加载、失败提示）；`extension.test.mjs`（bundle 拆分、仅顶层 frame 注入） |
 | 示例与生产一致性 | `preview-contract.test.mjs`：运行实际 preview 脚本并与生产检索契约对照 |
 | 通道身份、数据目录占用与 `dev:*` 拒绝 | `dev-channel.test.mjs`（临时目录与 `ALCHEMY_APP_SUPPORT_DIR`） |
+| 服务启动、复用、替换与停止 | `service-control.test.mjs`（注入 `fetch`：端口归属、数据目录占用、复用或替换、停止等待与忙时拒绝）；`install.test.mjs` 以真实进程验证启动、停止与重启 |
 | 升级检查、受理与安装器回滚 | `upgrade.test.mjs`（模拟 GitHub 与固定安装器参数）、`runtime-package.test.mjs`（本机假 Release 的升级、签名与回滚） |
 | 扩展跟随升级与重新加载 | `service-upgrade.test.mjs` 直接导入 `lib/service-upgrade.ts`；`extension.test.mjs` 验证消息与 reload 后重新打开；`service-upgrade.browser.js` 验证卡片、主动检查与跳过 |
 | 新版本提醒与图标 | `upgrade-reminder.test.mjs`（VM 与假 `browser`：闹钟、每版本一次通知、通知按钮、跳过失败、离线、权限拒绝）；`reminder-background.test.mjs` 验证图标优先级 |
@@ -210,7 +211,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 `/health` 返回安装目录 `installDir`；服务使用的数据目录不是该安装自己的 `.local`（如经 `ALCHEMY_DATA_DIR` 指定）时，另返回 `dataDir`。后台把两者从健康数据中剥离，单独存入 trusted local storage，仅经 `alchemy:start-command`（扩展页面、message transport）生成 `cd '<目录>' && npm start`；有 `dataDir` 时命令带 `ALCHEMY_DATA_DIR='<数据目录>'`，在新终端粘贴也会打开同一份数据，数据目录无法安全显示时不给命令。content 与网页面板不能读取。服务离线且启动器不可用时，工作台、轻量端和「本机连接」显示这条可复制命令；旧服务未返回目录时退回通用说明。
 
-`npm run setup` 对已存在配置目录的浏览器（macOS 的 Chrome 与 Codex）注册 `com.qc.reframe` 按需启动器，共用数据目录下的 `runtime/native-launcher`；其他安装已占用的注册只报告跳过，不覆盖；注册指向的启动器文件已不存在时视为失效安装，注册（不含撤销）可替换。`start` 与启动器共用 `manage.mjs` 的启动流程：`/health` 接受本安装令牌即视为本安装服务，同版本复用，托管的旧版本在预检和启动锁之后经 `/shutdown` 停止再启动，服务忙时 `/shutdown` 拒绝，旧服务保持运行。`scripts/package-runtime.mjs` 把已构建扩展、bridge、服务脚本与 Alchemy skill 打成带 `runtime-package.json` 标记的 Release 运行包；`setup` 识别该标记后只执行 `npm ci --omit=dev --ignore-scripts`，不重新构建。`scripts/install.sh` 下载运行包并按 `SHA256SUMS` 校验，只写入空目录、已有运行包安装或带 `.qc-reframe-install-pending` 标记的未完成替换（标记在复制完成前一直保留，中断后可重跑），升级时先停止本安装服务、只替换运行包所含条目，保留 `.local/` 与其他文件。
+`npm run setup` 对已存在配置目录的浏览器（macOS 的 Chrome 与 Codex）注册 `com.qc.reframe` 按需启动器，共用数据目录下的 `runtime/native-launcher`；其他安装已占用的注册只报告跳过，不覆盖；注册指向的启动器文件已不存在时视为失效安装，注册（不含撤销）可替换。`start` 与启动器共用 `manage.mjs` 的启动流程；判断端口上是谁、数据目录是否已被另一个服务使用、复用还是替换以及停止服务，都在 `scripts/service-control.mjs`（`createServiceControl`，测试注入 `fetch`）：`/health` 接受本安装令牌即视为本安装服务，同版本复用，托管的其他版本（包括回滚后仍在运行的较新版本）在预检和启动锁之后经 `/shutdown` 停止再启动；服务忙（`serviceBusy`：任务、批次、模型验证、会话读取或 Agent CLI 操作）时 `/shutdown`、`/restart`、升级与切换 Agent 都拒绝，旧服务保持运行。停止与重启以同一顺序结束：先答复等待中的任务 feed，再停止监听，此后的响应带 `Connection: close`，进程随即退出。setup 保存、启动器与服务共用的安装设置键（`runtimeKeys`）也只在 `service-control.mjs` 登记。`scripts/package-runtime.mjs` 把已构建扩展、bridge、服务脚本与 Alchemy skill 打成带 `runtime-package.json` 标记的 Release 运行包；`setup` 识别该标记后只执行 `npm ci --omit=dev --ignore-scripts`，不重新构建。`scripts/install.sh` 下载运行包并按 `SHA256SUMS` 校验，只写入空目录、已有运行包安装或带 `.qc-reframe-install-pending` 标记的未完成替换（标记在复制完成前一直保留，中断后可重跑），升级时先停止本安装服务、只替换运行包所含条目，保留 `.local/` 与其他文件。
 
 ## 开发版与发行版
 
@@ -218,7 +219,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 ## 插件内升级
 
-`bridge/upgrade.mjs` 是升级的唯一服务端 module，`routes/service.mjs` 只做装配：
+`bridge/upgrade.mjs` 是升级的唯一服务端 module，`routes/service.mjs` 只做装配；什么算发行版本号、哪个版本更新由 `lib/release-version.mjs` 判断，服务与扩展（`lib/service-upgrade.ts`）共用：
 
 - `GET /upgrade[?check=auto|manual]`：返回当前、最新、能否升级与原因、是否升级中和安装器的上次结果。`auto` 在开关打开且距上次检查满一小时时请求 GitHub，`manual` 每分钟最多一次，不带参数从不联网。最新版本带 `notes`：Release 正文中围栏外的二级标题去掉 Markdown 后的纯文本，排除「升级方式与数据」「验证与已知限制」，最多 6 条、每条 60 字符。状态另含 `skippedVersion` 与 `remind`（有新版本、开关打开且未跳过）。检查结果、开关与跳过的版本持久化在 `config/upgrade.json`。GitHub 请求只访问固定地址，拒绝重定向、超过 1 MB 的响应、预发布、草稿和与标签不一致的页面链接。
 - `POST /upgrade/settings` 每次只接受 `{autoCheck}` 或 `{skippedVersion}`（版本号或 `null`，只能跳过当前最新版本）；`POST /upgrade {version}` 返回 202 与 `{version, startedAt}`。受理前重新确认 GitHub 最新版本等于请求版本且高于当前版本，并检查运行包、平台、托管方式、通道与忙碌状态。随后以固定参数分离启动本安装的 `scripts/install.sh`（`QC_REFRAME_VERSION` 固定目标、`QC_REFRAME_REQUIRE_SIGNATURE=1`），输出写入 `logs/upgrade.log`。安装器运行期间，`server.mjs` 拒绝除 `/shutdown` 外的所有 POST。

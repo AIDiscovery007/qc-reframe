@@ -311,7 +311,9 @@ export async function createBridge({
   // Service-level flags that routes and the batch scheduler read and set.
   const state = { shuttingDown: false, deletionFailed: false, cliStarting: false };
   const cliBusy = () => state.cliStarting || agents.cliBusy;
-  const upgrade = await createUpgradeService({ root, current: version, channel, paths, allowShutdown, busy: () => codexBusy() || cliBusy(),
+  // Work that stopping, restarting, upgrading or switching Agent must not cut short.
+  const serviceBusy = () => codexBusy() || cliBusy();
+  const upgrade = await createUpgradeService({ root, current: version, channel, paths, allowShutdown, busy: serviceBusy,
     port: () => app.server.address().port, ...upgradeOptions });
   batches = await createBatchStore(join(paths.records, 'batches.json'), ids => { taskFeed.touch(); projects.touch(ids); });
   const generation = createGenerationPreparation({ imageSettings, generationContext, cliBusy, agents, magpieInspector, requireFeature });
@@ -336,7 +338,7 @@ export async function createBridge({
   await imageCollection.collect();
 
   // Everything the route modules may use; `server` is attached once created.
-  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cancelJob, cliBusy, codexBusy, codexHost, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, restoreSubjects, root, runtime, startDataDir, save, saveSubjects, sessions, skillPath, startGeneration, state, storedImage, taskFeed, thumbnails, upgrade, version };
+  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cancelJob, cliBusy, codexBusy, codexHost, serviceBusy, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, restoreSubjects, root, runtime, startDataDir, save, saveSubjects, sessions, skillPath, startGeneration, state, storedImage, taskFeed, thumbnails, upgrade, version };
   const server = createServer(async (req, res) => {
     const submission = new AbortController();
     const abortSubmission = () => submission.abort(bad("请求已取消", 499));
@@ -352,6 +354,8 @@ export async function createBridge({
     const json = (status, value) => {
       res.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8",
+        // A stopping service answers and lets go of the connection, so no kept-alive socket holds the process open.
+        ...(state.shuttingDown ? { Connection: "close" } : {}),
       });
       res.end(JSON.stringify(value));
     };

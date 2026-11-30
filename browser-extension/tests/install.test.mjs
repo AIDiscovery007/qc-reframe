@@ -610,6 +610,28 @@ test("managed shutdown requires authentication and refuses while a model task is
   await closed;
 });
 
+test("user's stop ends the service at once while the task center waits for updates", async t => {
+  // Given a managed service and a task center waiting on the task feed (it answers after 10 s without changes)
+  const dir = await mkdtemp(join(tmpdir(), "alchemy-shutdown-feed-"));
+  const app = await createBridge({ dataDir: dir, allowShutdown: true });
+  app.server.listen(0, "127.0.0.1");
+  await once(app.server, "listening");
+  const url = `http://127.0.0.1:${app.server.address().port}`;
+  const headers = { Authorization: `Bearer ${app.token}` };
+  t.after(async () => { app.server.closeAllConnections(); app.server.close(); await rm(dir, { recursive: true, force: true }); });
+  const { revision } = await (await fetch(`${url}/task-feed`, { headers })).json();
+  const waiting = fetch(`${url}/task-feed?revision=${encodeURIComponent(revision)}`, { headers });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  // When the user stops the service
+  const closed = once(app.server, "close");
+  const started = Date.now();
+  assert.equal((await fetch(`${url}/shutdown`, { method: "POST", headers })).status, 200);
+  // Then the waiting read is answered and the service closes well before the feed's own timeout
+  await closed;
+  assert.ok(Date.now() - started < 3000, `closed after ${Date.now() - started} ms`);
+  assert.equal((await waiting).status, 200);
+});
+
 test("plugin restart launches a new process on the same port with pairing, project inputs and runtime configuration intact", async t => {
   const { dir, env, run } = await installation(t);
   await run('start');

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import * as releaseVersion from "../lib/release-version.mjs";
 
 const compile = async path => ts.transpileModule(await readFile(new URL(path, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const reminderCode = await compile("../lib/upgrade-reminder.ts"), rulesCode = await compile("../lib/service-upgrade.ts");
@@ -34,7 +35,7 @@ async function harness({ local = { preferences: { token: "test-only" } }, reply 
     runtime: { getURL: path => `chrome-extension://test${path}` },
   };
   const rules = {};
-  runInNewContext(rulesCode, { exports: rules });
+  runInNewContext(rulesCode, { exports: rules, require: name => name === "./release-version.mjs" ? releaseVersion : undefined });
   const exports = {};
   runInNewContext(reminderCode, { exports, console: { error() {} }, require: name => name === "wxt/browser" ? { browser } : name === "./service-upgrade" ? rules : undefined });
   const bridge = async (path, token, body) => { calls.push(structuredClone({ path, token, body })); const value = reply(path, body); if (value instanceof Error) throw value; return value; };

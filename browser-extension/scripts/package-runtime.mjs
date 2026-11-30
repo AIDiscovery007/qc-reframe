@@ -10,7 +10,7 @@ import { EXTENSION_PUBLIC_KEY } from "../lib/extension-identity.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const runtimeArchive = "qc-reframe-runtime.tar.gz";
 // Everything `npm start`, setup and the launcher read at run time; the package test checks imports resolve.
-export const runtimeEntries = ["package.json", "package-lock.json", "bridge", "scripts/manage.mjs", "scripts/native-host.mjs",
+export const runtimeEntries = ["package.json", "package-lock.json", "bridge", "scripts/manage.mjs", "scripts/native-host.mjs", "scripts/service-control.mjs",
   "scripts/install.sh", ".agents/skills/alchemy", ".output/chrome-mv3", "docs/INSTALL_WITH_CODEX.md"];
 
 export async function packageRuntime(outputDir = join(root, ".output")) {
