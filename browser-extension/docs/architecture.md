@@ -46,10 +46,10 @@ flowchart TD
 
 | module | interface | 职责 |
 | --- | --- | --- |
-| `lib/surface-sync.ts` | `createSurfaceSync(env)` → `start / dispose / openNotice / openTask / navigateReminder / navigateHandoff / onHashChange` | 启动顺序为项目视图、初始 query 入口或快捷已保存草稿、提醒导航与轮询建立、最后消费 hash；Quick 的 ownContext 与全局选择变化；初始化完成前 toast 明确报错，任务中心则静默等待。 |
+| `lib/surface-sync.ts` | `createSurfaceSync(env)` → `start / dispose / openNotice / openTask / openProject / openWork / navigateReminder / navigateHandoff / onHashChange` | 启动顺序为项目视图、初始 query 入口或快捷已保存草稿、提醒导航与轮询建立、最后消费 hash；初始化完成前 toast 明确报错，任务中心则静默等待。改变打开项目的导航都在这里：`openProject`（项目列表/侧栏，丢弃已载入输入并重新水合，是陈旧窗口的显式恢复路径）；`openWork`（画廊，失败 reject 给画廊）与提醒共用同一段版本 commit。导航递增 selectionRevision，commit 后进入 ownContext：工作台不再采用全局选择，快捷端等全局选择变化才重新跟随，所以晚到的旧轮询不能覆盖刚打开的项目。页面视图为 `SurfaceView` 单值（`editor / history / gallery`）。 |
 | `lib/service-health.ts` | `pollServiceHealth(env, projectId)` → cleanup | 健康轮询（忙碌 2s、空闲 10s）、连接/Agent/模型状态，缺 `projectsRevision` 视为 legacy；项目 revision 变化才带已保存 revision 重取项目；`projectRevision` 防止旧轮询覆盖新的本地变更，生图设置 token 过期的读取整体丢弃。 |
 | `lib/generation-settings.ts` | `createGenerationSettings({ request, query, publish })` → `save / apply / token / current` | 渠道设置写入与健康轮询串行：写入替换 token，之前或期间开始的轮询被丢弃。 |
-| `lib/project-inputs.ts` | `hydrateProjectInput`、`openProject`、`restoreJobReference`、`inputConflict` | 按 inputRevision 水合一次；其他窗口提交了更新时报冲突而不静默替换；重开是陈旧窗口的显式恢复路径。 |
+| `lib/project-inputs.ts` | `hydrateProjectInput`、`restoreJobReference`、`inputConflict` | 按 inputRevision 水合一次，显式重开（`reload` 递增）时即使 revision 相同也重新水合；其他窗口提交了更新时报冲突而不静默替换。 |
 | `lib/project-visibility.ts` | `projectVisibilityActions(env, view)` | 隐藏/恢复与隐藏范围切换；只采用服务端确认的 ID，响应不替换请求期间新打开的项目。 |
 | `lib/workspace-handoff.ts` | `workspaceContext`、`draftSnapshot`、`projectDraft`、`createWorkspaceOpener` | 交接只带来源引用和当前项目草稿，固定当前显示的版本；打开工作台同时只有一次。 |
 | `lib/prompt-export.ts` | `promptMarkdown(job)` | 附图顺序取任务冻结的 referenceIndex，旧记录保持主体在前、参考最后。 |

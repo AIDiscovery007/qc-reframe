@@ -1,3 +1,4 @@
+import type { SurfaceView } from "./surface-sync";
 import type { Project, Selection } from "./types";
 
 type Ref<T> = { current: T };
@@ -17,7 +18,7 @@ export type ProjectVisibilityEnv = {
   setHiddenProjectIds(update: (ids: string[]) => string[]): void;
   setProject(value: Update<Project | undefined>): void;
   setSelection(value: Selection | undefined): void;
-  setHistoryOpen(value: boolean): void;
+  setView(value: SurfaceView): void;
   setPreferences(update: <T extends { showHiddenProjects?: boolean }>(value: T) => T): void;
   /** Reloads project lists and health after a committed change. */
   refresh(): void;
@@ -49,7 +50,7 @@ export function projectVisibilityActions(env: ProjectVisibilityEnv, { selection,
       env.setHiddenProjectIds(previous => hidden ? [...new Set([...previous, ...updatedIds])] : previous.filter(id => !updatedIds.includes(id)));
       env.setProject(current => current && updatedIds.includes(current.id) ? { ...current, hidden } : current);
       if (hidden && !showHidden && selection?.projectId && updatedIds.includes(selection.projectId) && revision === env.selectionRevision.current) {
-        env.setSelection(undefined); env.setProject(undefined); env.setHistoryOpen(true);
+        env.setSelection(undefined); env.setProject(undefined); env.setView("history");
       }
       if (updatedIds.length) {
         const remaining = changed.filter(id => !updatedIds.includes(id));
@@ -80,7 +81,7 @@ export function projectVisibilityActions(env: ProjectVisibilityEnv, { selection,
       env.visibilityRevision.current++;
       env.setPreferences(previous => ({ ...previous, showHiddenProjects: shown }));
       if (!shown && revision === env.selectionRevision.current && (project?.hidden || (selection?.projectId && hiddenProjectIds.includes(selection.projectId)))) {
-        env.selectionRevision.current++; env.setSelection(undefined); env.setProject(undefined); env.setHistoryOpen(true);
+        env.selectionRevision.current++; env.setSelection(undefined); env.setProject(undefined); env.setView("history");
       }
     } catch (e) { env.setVisibilityError((e as Error).message); }
     finally { env.visibilityPending.current = false; env.setBusy(false); }

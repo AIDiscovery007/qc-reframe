@@ -23,7 +23,7 @@ function fixture(overrides = {}) {
     setVisibilityNotice: value => state.notice = value,
     setHiddenProjectIds: update => context.hiddenProjectIds = update(context.hiddenProjectIds),
     setProject: update => context.project = typeof update === 'function' ? update(context.project) : update,
-    setSelection: value => context.selection = value, setHistoryOpen: value => state.historyOpen = value,
+    setSelection: value => context.selection = value, setView: value => state.view = value,
     setPreferences: update => { context.showHidden = update({}).showHiddenProjects; },
     refresh: () => state.refreshed++,
     request: async message => { requests.push(message); return message.type === 'alchemy:show-hidden-projects' ? message.show : { updatedIds: message.ids }; },
@@ -40,7 +40,7 @@ test('mixed selection only changes eligible IDs; undo restores actual changed su
   const updated = await ui.setProjectsHidden(['visible', 'hidden', 'visible'], true);
   assert.deepEqual(Array.from(updated), ['visible']);
   assert.deepEqual(Array.from(ui.requests[0].ids), ['visible']);
-  assert.equal(ui.state.historyOpen, true);
+  assert.equal(ui.state.view, 'history');
   assert.equal(ui.context.selection, undefined);
   assert.equal(ui.state.notice.hidden, true);
   await ui.setProjectsHidden(ui.state.notice.ids, false, true);
@@ -84,7 +84,7 @@ test('pending mutation rejects duplicate input and never overwrites new project 
   await pending;
   assert.equal(ui.context.project.id, 'new-project');
   assert.equal(ui.context.selection.projectId, 'new-project');
-  assert.equal(ui.state.historyOpen, undefined);
+  assert.equal(ui.state.view, undefined);
 });
 
 test('scope failure remains retryable without changing current scope', async () => {
@@ -159,7 +159,7 @@ test('delayed scope response preserves a project opened through TaskCenter selec
   assert.equal(ui.context.showHidden, false);
   assert.equal(ui.context.selection.projectId, 'visible');
   assert.equal(ui.context.project.id, 'visible');
-  assert.equal(ui.state.historyOpen, undefined);
+  assert.equal(ui.state.view, undefined);
 });
 
 test('scope change still closes the same hidden selection when no navigation occurred', async () => {
@@ -167,7 +167,7 @@ test('scope change still closes the same hidden selection when no navigation occ
   await ui.toggleHiddenProjects();
   assert.equal(ui.context.selection, undefined);
   assert.equal(ui.context.project, undefined);
-  assert.equal(ui.state.historyOpen, true);
+  assert.equal(ui.state.view, 'history');
 });
 
 test('real bridge returns only actual changes to stale and concurrent UI windows', async t => {

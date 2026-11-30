@@ -58,23 +58,3 @@ export function restoreJobReference(env: {
   );
   return () => { cancelled = true; };
 }
-
-/** Reopening is the explicit recovery path for a stale window: inputs are dropped and rehydrated. */
-export async function openProject(env: ProjectInputsEnv & {
-  setBusy(value: boolean): void;
-  setInputReload(update: (value: number) => number): void;
-  setHistoryOpen(value: boolean): void;
-  setGalleryOpen(value: boolean): void;
-}, id: string) {
-  const revision = ++env.selectionRevision.current;
-  env.setBusy(true);
-  env.setError("");
-  try {
-    const next = await env.request<Selection>({ type: "alchemy:open-project", id });
-    if (revision !== env.selectionRevision.current) return;
-    env.setSelection({ ...next, inputs: undefined });
-    env.setInputReload(value => value + 1);
-    env.setHistoryOpen(false); env.setGalleryOpen(false);
-  } catch (e) { env.setError((e as Error).message); }
-  finally { env.setBusy(false); }
-}
