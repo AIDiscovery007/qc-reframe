@@ -1,6 +1,7 @@
 import { generationSizeDescription, inheritedGenerationSize } from "../../lib/generation-size";
 import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, orderedImageIds, referenceLabel } from "../../lib/creation-modes.mjs";
 import RecoveryAction from "./RecoveryAction";
+import { taskRecovery } from "../../lib/recovery";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { normalizeImage } from "../../lib/image";
 import { useGeneration } from "../../lib/use-generation";
@@ -89,7 +90,7 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
     </div>
     <input ref={referenceFile} hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传参考图" onChange={e => { onReference(e.target.files?.[0]); e.target.value = ""; }} />
     <input ref={subjectFile} hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传主体图" onChange={e => { void uploadSubject(e.target.files?.[0]); e.target.value = ""; }} />
-    {(error || selection?.error || job?.error || job?.autoGeneration?.error) && <p data-reminder-task={!error && job?.error && job.status === "failed" ? job.id : undefined} className="error" role="alert">{error || job?.error || job?.autoGeneration?.error || selection?.error} <RecoveryAction error={error || job?.error || job?.autoGeneration?.error || selection?.error} /></p>}
+    {(error || selection?.error || job?.error || job?.autoGeneration?.error) && <p data-reminder-task={!error && job?.error && job.status === "failed" ? job.id : undefined} className="error" role="alert">{error || job?.error || job?.autoGeneration?.error || selection?.error} <RecoveryAction error={error || job?.error || job?.autoGeneration?.error || selection?.error} source={!error && job?.error ? taskRecovery(job) : undefined} /></p>}
     {multi ? <div className="quick-handoff"><span>{mode === "session" ? "会话创作在工作台继续" : "多图编排在工作台继续"}</span><button className="primary" disabled={uploading} onClick={onWorkspace}>打开工作台<Icon name="arrow" /></button></div> : selection ? <div className="quick-compose">
       {mode === "reenact" && <div className="quick-compose-head"><SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="身材重建：仍让主体进入模板画面，画风与外观改取主体图" value={variant} disabled={locked} onChange={e => void saveInput(() => onVariant(e.target.value as ReenactVariant))}>{(Object.keys(reenactVariants) as ReenactVariant[]).map(key => <option key={key} value={key}>{reenactVariants[key]}</option>)}</SelectField></div>}
       <textarea aria-label="任务指令" rows={2} value={instruction} disabled={locked} onChange={e => onInstruction(e.target.value)} />

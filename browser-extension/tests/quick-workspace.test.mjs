@@ -30,7 +30,7 @@ function evaluate(source, globals, names) {
 // setters, and any setter a scenario does not expect fails the test.
 const quietSetters = ['setNewProjectOpen', 'setTasksOpen', 'setViewsReady', 'setProjectModes'];
 const strictSetters = ['setPreferences', 'setSelection', 'setProject', 'setPromptDrafts', 'setLang', 'setDraftReady', 'setDraftError', 'setError',
-  'setSettings', 'setSettingsSection', 'setView', 'setBusy', 'setInputReload', 'setTargetGeneration', 'setTargetPrompt', 'dispatchDrawer'];
+  'setSettings', 'setSettingsTarget', 'setView', 'setBusy', 'setInputReload', 'setTargetGeneration', 'setTargetPrompt', 'dispatchDrawer'];
 function surface(globals) {
   let creation = { ...emptyCreationState, ...Object.fromEntries(Object.keys(emptyCreationState).filter(key => globals[key]).map(key => [key, globals[key]])) };
   const dispatchCreation = action => {
@@ -259,16 +259,21 @@ test('live workspace handoff merges drafts, routes settings/tasks, and ignores s
     },
     setSelection: value => state.selections.push(value), setProject() {}, setProjectMode: (_id, mode) => { state.mode = mode; },
     setInputRevisions: setter('inputRevisions'), setInstructions: setter('instructions'), setVersions: setter('versions'), setSubjectDrafts: setter('subjects'), setMultiSubjectDrafts: setter('multi'), setPromptDrafts: setter('prompts'), setLang() {},
-    setSettings: setter('settings'), setSettingsSection: setter('section'), setTasksOpen: setter('tasks'), setNewProjectOpen() {}, setView() {},
+    setSettings: setter('settings'), setSettingsTarget: setter('target'), setTasksOpen: setter('tasks'), setNewProjectOpen() {}, setView() {},
     setError: value => { if (value) assert.fail(value); },
   });
   await ui.navigateHandoff(new URLSearchParams({ handoff: 'one', view: 'settings', section: 'models' }));
-  assert.equal(state.settings, true); assert.equal(state.section, 'models'); assert.equal(state.tasks, false); assert.equal(state.mode, 'reenact');
+  assert.equal(state.settings, true); assert.deepEqual(state.target, { section: 'models' }); assert.equal(state.tasks, false); assert.equal(state.mode, 'reenact');
   assert.equal(state.selections.at(-1).image, 'reference-image');
   assert.equal(state.selections.at(-1).error, undefined);
   assert.equal(state.inputRevisions.project, 0);
   assert.equal(state.instructions['other:style:new'], 'keep me'); assert.equal(state.instructions['project:reenact:new'], 'incoming');
   assert.equal(state.subjects.other, 'image'); assert.equal(state.versions['other:style'], 'old'); assert.equal(state.versions['project:reenact'], 'new');
+  // A recovery link for one Agent's CLI keeps that Agent; an old per-Agent id or no section opens the models settings.
+  for (const [params, target] of [[{ section: 'cli', agent: 'cursor' }, { section: 'cli', agent: 'cursor' }], [{ section: 'pi-cli' }, { section: 'models' }], [{}, { section: 'models' }]]) {
+    await ui.navigateHandoff(new URLSearchParams({ handoff: 'one', view: 'settings', ...params }));
+    assert.deepEqual(state.target, target);
+  }
   const stale = ui.navigateHandoff(new URLSearchParams({ handoff: 'slow-handoff', view: 'settings' }));
   await ui.navigateHandoff(new URLSearchParams({ handoff: 'two', view: 'tasks' }));
   const count = state.selections.length;

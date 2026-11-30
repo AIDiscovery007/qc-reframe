@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { query, request } from "../../lib/client";
-import { cliLabel, compatibilityMessage, type CliStatus } from "../../lib/codex-status";
+import { cliLabel, compatibilityMessage, type CliStatus } from "../../lib/agent-cli";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { agentQuery, type AgentId } from "../../lib/agents";
 
 const sources = { managed: "Reframe 管理", npm: "npm", homebrew: "Homebrew", standalone: "独立安装版", app: "App 内置", custom: "自定义安装", missing: "未检测到" };
 
-export default function AgentCliSettings({ agent, label, serviceBusy, onBusyChange, onUpdated }: {
-  agent: AgentId; label: string; serviceBusy: boolean; onBusyChange(busy: boolean): void; onUpdated(): void;
+/** `onStatus` receives each status this Agent's management accepts, such as its login command. */
+export default function AgentCliSettings({ agent, label, serviceBusy, onBusyChange, onUpdated, onStatus }: {
+  agent: AgentId; label: string; serviceBusy: boolean; onBusyChange(busy: boolean): void; onUpdated(): void; onStatus(status: CliStatus): void;
 }) {
   const [cli, setCli] = useState<CliStatus>();
   const [error, setError] = useState("");
@@ -22,6 +23,7 @@ export default function AgentCliSettings({ agent, label, serviceBusy, onBusyChan
   const blocked = !!pending || updating || serviceBusy;
   const accept = (value: CliStatus) => {
     setCli(value);
+    onStatus(value);
     const finished = value.operation?.status === "completed" ? value.operation.finishedAt : undefined;
     if (finished && completed.current !== finished) { completed.current = finished; onUpdated(); }
   };

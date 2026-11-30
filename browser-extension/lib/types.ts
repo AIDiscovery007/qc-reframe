@@ -74,6 +74,8 @@ export type Job = {
   capture: "original" | "screenshot";
   result?: Result;
   error?: string;
+  /** The settings section the service recorded for `error`; absent on older failures, which recover by their text. */
+  recovery?: string;
   threadId?: string;
   model?: string;
   reasoningEffort?: string;

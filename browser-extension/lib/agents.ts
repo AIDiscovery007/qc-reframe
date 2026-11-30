@@ -1,4 +1,4 @@
-import type { RecoverySection } from "./codex-status";
+import type { RecoveryTarget } from "./recovery";
 
 /** Reverse Agent ids come from the bridge registry (`/agents`); the extension only validates their shape. */
 export type AgentId = string;
@@ -26,12 +26,10 @@ export function missingAgentCli(catalog: AgentCatalog | undefined, selected: Age
   return { agent: selected, label: current.label, alternatives: catalog.agents.filter(agent => agent.id !== selected && agent.cli?.installed === true).map(agent => agent.label) };
 }
 
-const cliSections: Record<AgentId, RecoverySection> = { codex: "cli", pi: "pi-cli", claude: "claude-cli" };
-
 /** The setup notice: installed alternatives lead to the Agent cards; otherwise the missing CLI's own management. */
-export function setupNotice(missing: MissingAgentCli | undefined): { text: string; action: string; section: RecoverySection } {
-  if (!missing) return { text: "先为 QC-Reframe 选择并验证模型", action: "选择模型", section: "models" };
+export function setupNotice(missing: MissingAgentCli | undefined): { text: string; action: string; target: RecoveryTarget } {
+  if (!missing) return { text: "先为 QC-Reframe 选择并验证模型", action: "选择模型", target: { section: "models" } };
   if (missing.alternatives.length)
-    return { text: `未找到 ${missing.label} CLI，本机已安装 ${missing.alternatives.join("、")}，可在插件模型中切换`, action: "切换 Agent", section: "models" };
-  return { text: `未找到 ${missing.label} CLI，请先完成安装`, action: `检查 ${missing.label}`, section: cliSections[missing.agent] ?? "models" };
+    return { text: `未找到 ${missing.label} CLI，本机已安装 ${missing.alternatives.join("、")}，可在插件模型中切换`, action: "切换 Agent", target: { section: "models" } };
+  return { text: `未找到 ${missing.label} CLI，请先完成安装`, action: `检查 ${missing.label}`, target: { section: "cli", agent: missing.agent } };
 }

@@ -16,7 +16,7 @@ const model = () => document.querySelector('.model-settings select');
 const effort = () => document.querySelectorAll('.model-settings select')[1];
 const verified = () => primary()?.textContent.includes('已验证');
 const cliTitle = () => document.querySelector('.agent-cli-settings h3')?.textContent;
-const recover = section => chrome.runtime.sendMessage({ type: 'alchemy:open-workspace', view: 'settings', section, context: { mode: 'recreate' } });
+const recover = (section, agent) => chrome.runtime.sendMessage({ type: 'alchemy:open-workspace', view: 'settings', section, agent, context: { mode: 'recreate' } });
 try {
   await waitFor(() => document.querySelector('.connection-state')?.textContent.includes('已连接'));
   await open();
@@ -96,14 +96,20 @@ try {
   document.querySelector('.model-heading button').click();
   await waitFor(() => primary()?.getAttribute('aria-disabled') === 'false' && !verified());
   assert(document.querySelector('.settings-model-feature strong').textContent === '尚未选择模型', '刷新发现账号或CLI上下文失信时清除成功');
-  // Old recovery links focus the current CLI and never silently save another Agent.
-  await recover('cli');
+  // A recovery link for another Agent's CLI focuses the current CLI and never silently saves that Agent.
+  await recover('cli', 'codex');
   await waitFor(() => document.activeElement === document.querySelector('.agent-management-target'));
   assert(cliTitle() === 'Pi CLI' && radio('pi').checked, 'Codex恢复不暗改当前Pi卡片和管理');
   assert(document.querySelector('.agent-management-target').textContent.includes('请先选择上方的 Codex 卡片'), '不同恢复对象明确引导选择Codex');
-  await recover('pi-cli');
+  await recover('cli', 'pi');
   await waitFor(() => !document.querySelector('.agent-management-target .settings-info'));
   assert(cliTitle() === 'Pi CLI' && radio('pi').checked, 'Pi恢复保持一致');
+  // A link without an Agent manages the selected Agent's CLI.
+  await recover('cli', 'codex');
+  await waitFor(() => document.querySelector('.agent-management-target .settings-info'));
+  await recover('cli');
+  await waitFor(() => !document.querySelector('.agent-management-target .settings-info'));
+  assert(cliTitle() === 'Pi CLI' && document.activeElement === document.querySelector('.agent-management-target'), '无Agent恢复管理当前Agent');
   // Reopen starts a delayed Pi status read; quickly selecting Codex must isolate that reply.
   document.querySelector('[aria-label="关闭设置"]').click();
   await waitFor(() => !document.querySelector('.settings-center'));

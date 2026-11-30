@@ -41,11 +41,11 @@ export async function checkAgentSettings(page, scenario, capture) {
     record(await primary.evaluate(node => document.activeElement === node && node.getAttribute('aria-disabled') === 'true'), 'verification focus', 'busy primary keeps keyboard focus and blocks duplicates', await primary.innerText());
     await page.waitForFunction(() => document.querySelector('.model-settings .primary')?.getAttribute('aria-disabled') === 'false');
     record((await primary.innerText()).includes('已验证'), 'verified configuration', 'successful Pi configuration shows a checkmark and 已验证', await primary.innerText());
-    await page.evaluate(() => chrome.runtime.sendMessage({ type: 'alchemy:open-workspace', view: 'settings', section: 'cli', context: { mode: 'recreate' } }));
+    await page.evaluate(() => chrome.runtime.sendMessage({ type: 'alchemy:open-workspace', view: 'settings', section: 'cli', agent: 'codex', context: { mode: 'recreate' } }));
     const management = page.locator('.agent-management-target');
     await page.waitForFunction(() => document.activeElement === document.querySelector('.agent-management-target'));
-    record(await management.evaluate(node => document.activeElement === node && node.tabIndex === -1 && node.getAttribute('role') === 'group'), 'management recovery focus', 'legacy CLI recovery focuses named current management group', await management.getAttribute('aria-label'));
-    record(await radio.isChecked() && (await page.locator('.agent-cli-settings h3').innerText()) === 'Pi CLI', 'management follows Agent', 'Codex recovery preserves selected Pi and points to Codex card', await page.locator('.agent-management-target').innerText());
+    record(await management.evaluate(node => document.activeElement === node && node.tabIndex === -1 && node.getAttribute('role') === 'group'), 'management recovery focus', 'Codex CLI recovery focuses named current management group', await management.getAttribute('aria-label'));
+    record(await radio.isChecked() && (await page.locator('.agent-cli-settings h3').innerText()) === 'Pi CLI' && (await management.innerText()).includes('请先选择上方的 Codex 卡片'), 'management follows Agent', 'Codex recovery preserves selected Pi and points to Codex card', await page.locator('.agent-management-target').innerText());
     await page.keyboard.press('Tab');
     record(await page.locator('.agent-cli-settings .primary').evaluate(node => document.activeElement === node), 'management tab order', 'Tab reaches current Agent install action', await page.locator('.agent-cli-settings .primary').innerText());
     await page.locator('input[name="reverse-agent"][value="codex"]').focus(); await page.keyboard.press('Space');

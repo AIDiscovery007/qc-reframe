@@ -2,7 +2,7 @@ import { createEntryReader } from "./creation-entry.ts";
 import { restoredQuickDraft, type CreationAction } from "./creation-context.ts";
 import { isTaskId } from "./ids.mjs";
 import type { UiState } from "./client";
-import type { RecoverySection } from "./codex-status";
+import { recoveryTargetFrom, type RecoveryTarget } from "./recovery.ts";
 import type { ResultDrawerAction } from "./result-drawer";
 import type { TaskNotice } from "./task-reminders";
 import type { GalleryWork, Mode, Project, Selection } from "./types";
@@ -42,7 +42,7 @@ export type SurfaceSyncEnv = {
   setBusy(value: boolean): void;
   setInputReload(update: (value: number) => number): void;
   setSettings(value: boolean): void;
-  setSettingsSection(value: RecoverySection): void;
+  setSettingsTarget(value: RecoveryTarget): void;
   setNewProjectOpen(value: boolean): void;
   setView(value: SurfaceView): void;
   setTasksOpen(value: boolean): void;
@@ -50,8 +50,6 @@ export type SurfaceSyncEnv = {
   setTargetPrompt(value: { jobId: string; request: number } | undefined): void;
 };
 export type SurfaceSync = ReturnType<typeof createSurfaceSync>;
-
-const settingsSections = new Set<RecoverySection>(["models", "generation", "connection", "pi-cli", "claude-cli"]);
 
 /**
  * Keeps one Reframe surface (quick panel or workspace) in step with the background and owns every
@@ -190,8 +188,7 @@ export function createSurfaceSync(env: SurfaceSyncEnv) {
       if (freshness !== "unavailable") previous = reference;
       env.setSelection(reference);
       if (params.get("view") === "settings") {
-        const section = params.get("section") as RecoverySection | null;
-        env.setSettingsSection(section && settingsSections.has(section) ? section : "cli");
+        env.setSettingsTarget(recoveryTargetFrom(params.get("section"), params.get("agent")) ?? { section: "models" });
         env.setSettings(true);
       }
       if (params.get("view") === "tasks") env.setTasksOpen(true);
