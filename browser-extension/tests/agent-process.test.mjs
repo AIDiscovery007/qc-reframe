@@ -91,3 +91,14 @@ test("user's task input is not an error when the CLI exits before reading it", a
   const result = await runAgentProcess({ ...common, ...cli("process.exit(0);"), input: "x".repeat(8 * 1024 * 1024) });
   assert.equal(result.code, 0);
 });
+
+test("user sees a task too long for the system to start the CLI with as a size error, not as a broken CLI", async () => {
+  // Given a task whose argument is larger than the system lets a program start with.
+  const huge = "x".repeat(4 * 1024 * 1024);
+  // When the Agent CLI is started, Then the user is told the task is too long, and is not sent to CLI management.
+  await assert.rejects(runAgentProcess({ ...common, command: process.execPath, args: ["-e", "", huge] }), error => {
+    assert.equal(error.message, "任务说明与技能资料过长，测试 Agent 无法在一次调用中接收。");
+    assert.equal(error.recovery, undefined);
+    return true;
+  });
+});

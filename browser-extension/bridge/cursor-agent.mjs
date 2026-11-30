@@ -27,6 +27,8 @@ const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 // Cursor downloads the account's plugins (with their MCP servers) and its own skills into ~/.cursor on every start. Read-only
 // empty folders make both downloads fail fast, so the session keeps only Cursor's core tools and Reframe's, and starts sooner.
 const LOCKED = ["plugins", "skills-cursor"];
+// The prompt is one argument (the CLI has no stdin option); current macOS allows 1 MiB for arguments and environment together.
+// A system that allows less refuses to start the CLI, which the Agent process module reports as the same size error.
 const MAX_PROMPT = 512 * 1024;
 const missing = () => cliFailure("找不到 Cursor CLI，请先安装 Cursor CLI 或配置 CURSOR_BIN。");
 const changed = (message = "Cursor 登录账号或本机程序已变化，请刷新模型列表并重新验证。") => Object.assign(new Error(message), { modelContextChanged: true, recovery: "models" });
