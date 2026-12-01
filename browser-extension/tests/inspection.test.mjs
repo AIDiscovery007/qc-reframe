@@ -152,3 +152,35 @@ test("user's inspection result shrinks to fit an Agent image byte limit or fails
   // When no size could fit, Then the task is told to pick a smaller region instead of receiving an oversized image.
   await assert.rejects(createImageInspection([path], { maxBytes: 10 }).call({ image: 1 }), /图片大小限制/);
 });
+
+test("user's Agent inspects several key regions of one image in a single call", async t => {
+  // Given a 4×2 image, When the Agent sends two regions with their own scale and sample, Then each returns its own metadata and pixels in order.
+  const pixels = Buffer.from([255,0,0, 255,0,0, 0,0,255, 0,0,255, 255,0,0, 255,0,0, 0,0,255, 0,0,255]);
+  const { tool } = await fixture(t, await sharp(pixels, { raw: { width: 4, height: 2, channels: 3 } }).png().toBuffer());
+  assert.equal(tool.spec.inputSchema.properties.regions.maxItems, 6);
+  assert.doesNotMatch(tool.spec.description, /First inspect each image without bbox/);
+  const result = await tool.call({ image: 1, regions: [
+    { bbox: { x: 0, y: 0, width: 2, height: 2 }, scale: 2, sample: true },
+    { bbox: { x: 2, y: 0, width: 2, height: 1 } },
+  ] });
+  assert.deepEqual(result.contentItems.map(item => item.type), ["inputText", "inputImage", "inputText", "inputImage"]);
+  const [first, second] = [JSON.parse(result.contentItems[0].text), JSON.parse(result.contentItems[2].text)];
+  assert.deepEqual([first.bbox, first.output.width, first.sample.statistics[0].median], [{ x: 0, y: 0, width: 2, height: 2 }, 4, 255]);
+  assert.deepEqual([second.bbox, second.output.width, second.sample], [{ x: 2, y: 0, width: 2, height: 1 }, 2, undefined]);
+  const right = await sharp(Buffer.from(result.contentItems[3].imageUrl.split(",")[1], "base64")).raw().toBuffer();
+  assert.deepEqual([...right.subarray(0, 3)], [0, 0, 255]);
+});
+
+test("user's Agent gets one clear error and no partial output for a bad region list", async t => {
+  const { tool } = await fixture(t, await sharp({ create: { width: 4, height: 2, channels: 3, background: "red" } }).png().toBuffer());
+  const box = { x: 0, y: 0, width: 1, height: 1 };
+  for (const [args, message] of [
+    [{ image: 1, regions: [] }, /1 至 6 个区域/],
+    [{ image: 1, regions: Array.from({ length: 7 }, () => ({ bbox: box })) }, /1 至 6 个区域/],
+    [{ image: 1, regions: [{ bbox: box }], bbox: box }, /写在每个区域内/],
+    [{ image: 1, regions: [{ scale: 2 }] }, /须包含 bbox/],
+    [{ image: 1, regions: [{ bbox: box, path: "/etc/passwd" }] }, /须包含 bbox/],
+    [{ image: 1, regions: [{ bbox: box }, { bbox: { x: 3, y: 0, width: 2, height: 1 } }] }, /第 2 个区域的bbox 必须在 EXIF 校正后的 4 × 2/],
+    [{ image: 1, regions: [{ bbox: box, scale: 9 }] }, /scale 必须在 1 至 4 之间/],
+  ]) await assert.rejects(tool.call(args), message, JSON.stringify(args));
+});

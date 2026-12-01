@@ -13,6 +13,7 @@ export async function taskResources(input, dir, { probe = false, label, limits }
   const images = probe ? [] : input.filter(item => item.type === "localImage").map(item => resolve(item.path));
   const references = {};
   const skillText = [];
+  const preload = [];
   let bytes = 0;
   const count = text => {
     bytes += Buffer.byteLength(text);
@@ -37,10 +38,11 @@ export async function taskResources(input, dir, { probe = false, label, limits }
     };
     const info = await lstat(root).catch(error => { if (error.code !== "ENOENT") throw error; });
     if (info?.isDirectory()) await collect(root, "references");
+    preload.push(...(skill.preload || []).filter(name => Object.hasOwn(references, name) && !preload.includes(name)));
   }
   const manifest = join(dir, "task.json");
   await writeFile(manifest, JSON.stringify({ images, references, ...(limits ? { limits } : {}) }), { mode: 0o600 });
-  return { images, references, skillText, manifest };
+  return { images, references, skillText, manifest, preload };
 }
 
 export const referenceToolSpec = {
@@ -56,9 +58,16 @@ export function readReference(references, args) {
   return references[args.path];
 }
 
-/** Shared task system prompt for CLI Agents that load the skill snapshot through Reframe tools. */
-export function taskSystemPrompt({ instructions, skillText, references, schema, readTool = "alchemy_read_reference", schemaRule = true }) {
+/**
+ * Shared task system prompt for CLI Agents that load the skill snapshot through Reframe tools.
+ * `preload` names references the task always needs: their full text follows the skill, so the Agent spends no tool round
+ * trip on them and the prefix stays identical (and cacheable) across tasks of the same kind. The rest stay one call away.
+ */
+export function taskSystemPrompt({ instructions, skillText, references, preload = [], schema, readTool = "alchemy_read_reference", schemaRule = true }) {
+  const attached = preload.filter(name => Object.hasOwn(references, name));
+  const others = Object.keys(references).filter(name => !attached.includes(name));
   return [instructions, ...skillText,
-    `仅使用本次提供的图片和技能资料。需要参考文档时调用 ${readTool}，path 使用以下名称：`, Object.keys(references).join("\n"),
-    schema && schemaRule ? `只返回符合以下 JSON Schema 的 JSON，不使用 Markdown 代码围栏：${JSON.stringify(schema)}` : ""].join("\n\n");
+    attached.length ? `以下参考文档已随技能附上全文，技能要求读取它们时直接使用此处内容，不要再调用 ${readTool}：\n\n${attached.map(name => `<reference path="${name}">\n${references[name]}\n</reference>`).join("\n\n")}` : "",
+    others.length ? `仅使用本次提供的图片和技能资料。需要其他参考文档时调用 ${readTool}，path 使用以下名称：\n${others.join("\n")}` : "仅使用本次提供的图片和技能资料。",
+    schema && schemaRule ? `只返回符合以下 JSON Schema 的 JSON，不使用 Markdown 代码围栏：${JSON.stringify(schema)}` : ""].filter(Boolean).join("\n\n");
 }

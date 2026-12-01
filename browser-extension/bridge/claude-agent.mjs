@@ -111,9 +111,9 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
   const context = await claudeContext(env, signal);
   if (modelSettings.accountKey && modelSettings.accountKey !== context.accountKey) throw changed();
   return withPrivateFolder("reframe-claude-", async dir => {
-    const { references, skillText, manifest } = await taskResources(input, dir, { probe, label: "Claude Code", limits: CLAUDE_IMAGE_LIMITS });
+    const { references, skillText, manifest, preload } = await taskResources(input, dir, { probe, label: "Claude Code", limits: CLAUDE_IMAGE_LIMITS });
     const content = await messageContent(probe ? input.filter(item => item.type === "text") : input, signal);
-    const system = probe ? instructions : [taskSystemPrompt({ instructions, skillText, references, readTool: TOOLS[1] }),
+    const system = probe ? instructions : [taskSystemPrompt({ instructions, skillText, references, preload, readTool: TOOLS[1] }),
       `本次工具通过 MCP 提供：alchemy_inspect_image 即 ${TOOLS[0]}，alchemy_read_reference 即 ${TOOLS[1]}。`,
       schema ? `最终结果须符合以下 JSON Schema：${JSON.stringify(schema)}` : ""].join("\n\n");
     const systemPath = join(dir, "system.txt"), mcpPath = join(dir, "mcp.json");
@@ -150,7 +150,7 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
           if (message.model !== "<synthetic>") for (const block of message.content || []) {
             if (block.type === "tool_use") metrics.tool(block.name.replace(/^mcp__reframe__/, ""), toolDetail(block.name.replace(/^mcp__reframe__/, ""), block.input));
             if (block.type === "text") metrics.mark("firstOutput");
-            if (block.type === "tool_use" && block.name === TOOLS[0]) onProgress({ stage: `Claude Code 正在检查图 ${block.input?.image || ""}${block.input?.bbox ? " 的局部细节" : ""}…` });
+            if (block.type === "tool_use" && block.name === TOOLS[0]) onProgress({ stage: `Claude Code 正在检查图 ${block.input?.image || ""}${block.input?.regions || block.input?.bbox ? " 的局部细节" : ""}…` });
             else if (block.type === "tool_use" && block.name === TOOLS[1]) onProgress({ stage: "Claude Code 正在读取技能参考资料…" });
             else if (block.type === "text" || block.type === "tool_use") onProgress({ stage: "Claude Code 正在整理提示词…" });
           }

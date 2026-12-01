@@ -401,3 +401,58 @@ test("user's Codex reverse records CLI version, model calls, tokens and tool spa
   const { process: spawned, ready, thread, turn, firstOutput, turnEnd } = record.marks;
   assert.ok(spawned <= ready && ready <= thread && thread <= turn && firstOutput <= turnEnd, JSON.stringify(record.marks));
 });
+
+test("user's reverse states each image's upright size and carries the always-read references, so Codex spends no call on either", async t => {
+  // Given a 4×2 subject photo stored sideways (EXIF orientation 6), a 3×5 template and a skill whose workflow, prompt
+  // contract and template references all exist next to one situational reference.
+  const { dir, calls } = await fakeCodex(t, "done();");
+  await mkdir(join(dir, "skill/references"), { recursive: true });
+  const skillPath = join(dir, "skill/SKILL.md"), imagePath = join(dir, "reference.png"), subjectImagePath = join(dir, "subject.jpg");
+  await writeFile(skillPath, "---\nname: alchemy\n---\n技能正文");
+  for (const [name, text] of [["workflow", "流程全文"], ["prompt-contract", "契约全文"], ["template-reconstruction", "模板全文"], ["color-matching", "配色全文"]])
+    await writeFile(join(dir, `skill/references/${name}.md`), text);
+  await sharp({ create: { width: 3, height: 5, channels: 3, background: "blue" } }).png().toFile(imagePath);
+  await sharp({ create: { width: 4, height: 2, channels: 3, background: "red" } }).jpeg().withMetadata({ orientation: 6 }).toFile(subjectImagePath);
+  const catalog = await readModelCatalog(dir);
+  const modelSettings = { ...catalog.models[0], accountKey: catalog.accountKey, provider: catalog.provider };
+  // When the user reenacts the template with the subject.
+  await runAgent({ run: runCodex, mode: "reenact", imagePath, subjectImagePath, referenceIndex: 0, instruction: "保留主体", skillPath, cwd: dir, modelSettings });
+  const messages = await calls();
+  const start = messages.find(m => m.method === "thread/start").params, turn = messages.find(m => m.method === "turn/start").params;
+  // Then the sizes, numbered in the attached order and upright, come right before the images.
+  const first = turn.input.findIndex(item => item.type === "localImage");
+  assert.equal(turn.input[first - 1].text, "图片编号与尺寸（EXIF 方向校正后的原图像素，alchemy_inspect_image 的 bbox 使用此坐标）：图 1 3×5；图 2 2×4。");
+  assert.deepEqual(turn.input.slice(first).map(item => item.path), [imagePath, subjectImagePath]);
+  // And the task asks for planned regions in one call instead of a size call or a whole-image re-inspection.
+  const task = turn.input[0].text;
+  assert.doesNotMatch(task, /先获取各图原始尺寸/);
+  assert.match(task, /用 regions 在一次调用中提交/);
+  assert.match(task, /整图回看直接看已附原图/);
+  // And the always-read references ride in full in the prompt; only the situational one is left to read on demand.
+  for (const [name, text] of [["workflow", "流程全文"], ["prompt-contract", "契约全文"], ["template-reconstruction", "模板全文"]])
+    assert.ok(start.baseInstructions.includes(`<reference path="references/${name}.md">\n${text}\n</reference>`), name);
+  assert.match(start.baseInstructions, /path 使用以下名称：\nreferences\/color-matching\.md$/m);
+  assert.ok(!start.baseInstructions.includes("配色全文"));
+});
+
+test("user's plain recreate preloads only the references every path follows and still reverses when an image size cannot be read", async t => {
+  // Given a skill with every reference and a template whose size cannot be read.
+  const { dir, calls } = await fakeCodex(t, "done();");
+  await mkdir(join(dir, "skill/references"), { recursive: true });
+  const skillPath = join(dir, "skill/SKILL.md"), imagePath = join(dir, "reference.png");
+  await writeFile(skillPath, "---\nname: alchemy\n---\n技能正文");
+  for (const name of ["workflow", "prompt-contract", "template-reconstruction"]) await writeFile(join(dir, `skill/references/${name}.md`), `${name} 全文`);
+  await writeFile(imagePath, "not an image");
+  const catalog = await readModelCatalog(dir);
+  const modelSettings = { ...catalog.models[0], accountKey: catalog.accountKey, provider: catalog.provider };
+  // When the user recreates it.
+  const result = await runAgent({ run: runCodex, mode: "recreate", imagePath, skillPath, cwd: dir, modelSettings });
+  // Then the reverse still runs, without a size line, and the template reference stays one read away.
+  assert.equal(result.promptEn, "cat");
+  const messages = await calls();
+  const start = messages.find(m => m.method === "thread/start").params, turn = messages.find(m => m.method === "turn/start").params;
+  assert.ok(turn.input.every(item => !item.text?.startsWith("图片编号与尺寸")));
+  assert.ok(start.baseInstructions.includes('<reference path="references/workflow.md">'));
+  assert.ok(!start.baseInstructions.includes("template-reconstruction 全文"));
+  assert.match(start.baseInstructions, /references\/template-reconstruction\.md$/m);
+});

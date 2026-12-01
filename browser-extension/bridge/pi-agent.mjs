@@ -55,9 +55,9 @@ export async function runPi({ input, schema, cwd, signal, onProgress = () => {},
   if (!modelSettings?.model) throw new Error("请先在连接设置中选择并验证 Pi 模型。");
   if (modelSettings.accountKey && modelSettings.accountKey !== await contextKey(dataDir)) throw changed("Pi 登录、模型配置或 CLI 已变化，请刷新模型列表并重新验证。");
   return withPrivateFolder("reframe-pi-", async dir => {
-    const { images, references, skillText, manifest } = await taskResources(input, dir, { probe, label: "Pi" });
+    const { images, references, skillText, manifest, preload } = await taskResources(input, dir, { probe, label: "Pi" });
     signal?.throwIfAborted();
-    const system = taskSystemPrompt({ instructions, skillText, references, schema });
+    const system = taskSystemPrompt({ instructions, skillText, references, preload, schema });
     const systemPath = join(dir, "system.txt");
     await writeFile(systemPath, system, { mode: 0o600 });
     const args = ["--print", "--mode", "json", ...isolation, "--system-prompt", systemPath, "--append-system-prompt", "",
@@ -85,7 +85,7 @@ export async function runPi({ input, schema, cwd, signal, onProgress = () => {},
         if (event.type === "tool_execution_end") { running.get(event.toolCallId)?.(!event.isError); running.delete(event.toolCallId); }
         if (event.type === "agent_end") metrics.mark("turnEnd");
         if (event.type === "tool_execution_start") onProgress({ stage: event.toolName === "alchemy_inspect_image"
-          ? `Pi 正在检查图 ${event.args?.image || ""}${event.args?.bbox ? " 的局部细节" : ""}…` : "Pi 正在读取技能参考资料…" });
+          ? `Pi 正在检查图 ${event.args?.image || ""}${event.args?.regions || event.args?.bbox ? " 的局部细节" : ""}…` : "Pi 正在读取技能参考资料…" });
         if (event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta") metrics.mark("firstOutput");
         if (event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta") onProgress({ stage: "Pi 正在整理提示词…" });
       } });

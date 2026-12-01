@@ -49,9 +49,9 @@ export async function createAgent({ cwd, configDir, compatibility, resetSessions
 export async function runCodex(options) {
   return withPrivateFolder("reframe-codex-", async dir => {
     if (options.generation) return runThread({ ...options, cwd: dir, dynamicTools: [] });
-    const { references, skillText } = await taskResources(options.input, dir, { probe: options.probe, label: "Codex" });
+    const { references, skillText, preload } = await taskResources(options.input, dir, { probe: options.probe, label: "Codex" });
     return runThread({ ...options, cwd: dir, input: options.input.filter(item => item.type !== "skill"),
-      instructions: options.probe ? options.instructions : taskSystemPrompt({ instructions: options.instructions, skillText, references, schemaRule: false }),
+      instructions: options.probe ? options.instructions : taskSystemPrompt({ instructions: options.instructions, skillText, references, preload, schemaRule: false }),
       dynamicTools: options.probe ? [] : [createImageInspection(options.input.filter(item => item.type === "localImage").map(item => item.path)), referenceTool(references)]
         .map(tool => timedTool(tool, options.metrics ?? NO_METRICS)) });
   });
@@ -81,9 +81,9 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
       if (message.method === "item/started") {
         const args = p.item.arguments || {};
         const label = Number.isInteger(args.image) ? `图 ${args.image}` : "图片";
-        onProgress({ stage: args.bbox
-          ? `正在检查${label}局部 · 目标放大 ${args.scale ?? 1} 倍…`
-          : `正在查看${label}整体…` });
+        onProgress({ stage: Array.isArray(args.regions)
+          ? `正在检查${label}的 ${args.regions.length} 处局部…`
+          : args.bbox ? `正在检查${label}局部 · 目标放大 ${args.scale ?? 1} 倍…` : `正在查看${label}整体…` });
       }
       if (message.method === "item/completed" && p.item.success === false) {
         const reason = p.item.contentItems?.find(item => item.type === "inputText")?.text;

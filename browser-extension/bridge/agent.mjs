@@ -88,7 +88,19 @@ const INTENTS = {
   style: () => "提炼可迁移风格：本次只附一张风格参考模板，在图片工具中编号为图 1；未附主体图。用户指令若提及主体图或多图编号，须按本次仅有参考模板的实际输入理解；主体图没有提供，不得把模板当作主体或推断缺失主体的细节。保留适用于本次参考图的视觉要求，将依赖缺失主体的要求列入 uncertainties。区分可替换内容与承载风格的结构和视觉机制。主体以 [SUBJECT] 为占位符，保留让风格成立的区域、形状、遮挡、色彩、光影与表面关系，不把原图物体清单机械锁死。",
 };
 
-export function agentInput({ name, skillPath, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, instruction, basePrompt, variant, sessionContext }) {
+// References every reverse follows; template reconstruction joins them for the paths that rebuild a template. They ride in the
+// system prompt instead of costing a tool round trip each; the situational references stay one read away.
+const PRELOAD = ["references/workflow.md", "references/prompt-contract.md"];
+const TEMPLATE_KINDS = new Set(["reenact", "figure", "multi"]);
+export const preloadedReferences = kind => TEMPLATE_KINDS.has(kind) ? [...PRELOAD, "references/template-reconstruction.md"] : PRELOAD;
+
+// `sizes` maps an image path to its EXIF-oriented { width, height }; the Agent then needs no call just to learn coordinates.
+function sizeNote(paths, sizes) {
+  const known = paths.map((path, index) => [index + 1, sizes?.get(path)]).filter(([, size]) => size?.width && size?.height);
+  return known.length ? `图片编号与尺寸（EXIF 方向校正后的原图像素，alchemy_inspect_image 的 bbox 使用此坐标）：${known.map(([number, { width, height }]) => `图 ${number} ${width}×${height}`).join("；")}。` : "";
+}
+
+export function agentInput({ name, skillPath, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, instruction, basePrompt, variant, sessionContext, sizes }) {
   admitVariant(mode, variant);
   const kind = reverseIntent(mode, { hasSubject: !!subjectImagePath, variant });
   const multi = kind === "multi", session = kind === "session";
@@ -107,7 +119,7 @@ export function agentInput({ name, skillPath, mode, imagePath, subjectImagePath,
   const subjectNumber = order.subjectNumbers[0], referenceNumber = order.referenceIndex + 1;
   const intent = INTENTS[kind]({ order, subjectNumber, referenceNumber });
   return [
-    { type: "text", text: `$${name} 请实际查看全部随附图片并按技能完成分析。${intent} 读取技能所需的分析流程、场景适配和提示词结构。人物细节须按实际任务归属：参考人物的微表情、微动作与神态先细查，再决定保留或迁移；仅换画法时仍保留主体图的表现。有人物且适用时，裁切核实眉眼/眼睑与视线、嘴角/唇缝、头颈肩及可见手指接触、衣褶牵动，不只写情绪标签。最终 promptZh 与 promptEn 正文写清有依据的方向、幅度、松紧、不对称与关系，不得仅留在 observations：完整复刻按路径意图织入姿态句与部位短语，不另起专段；其他路径各用空行分出“人物神态与微动作 / Expression & subtle gestures”专段。完整复刻须写成不依赖附图的具体描述；无主体的通用风格只写人物适用时的表现机制，不锁定模板动作；多图按人物与模板角色分别归属，不混用神态。目标无人则仅省略人物神态描述；面部按部位判断可辨性，保留能确认的眼睑、视线、嘴角等线索，仅省略被遮或低清不可辨的部位，不推断隐藏形态；整脸不可辨时才转写可见头肩、体态与遮挡。重要不可辨项列入 uncertainties，不编造心理或动作过程；中英文保留同等细节。用户明确取舍仍优先。在 observation 阶段使用 alchemy_inspect_image：先获取各图原始尺寸，再按实际图号裁切、放大关键特征、边缘、材质和光影区域，查看工具返回的图片并记录证据；不能只看全图就结束。只交付提示词，不生成图片。输出 JSON：title 为简短中文名称；observations 为充分细查后的 3–6 条关键观察摘要，这不是观察区域或工具调用的数量限制；promptZh 为可直接使用的中文提示词；promptEn 为保留全部约束的英文版本；negativePrompt 只写有依据的排除项，无则空字符串；uncertainties 仅列重要不确定性，无则空数组。${mode === "recreate" ? "editProfile 仅描述图中现有元素：styleZh/styleEn 为 1–2 句画风锚点；elements 为 3–10 个可单独修改的可见元素，每项含 label（2–8 字中文名称）、currentZh、currentEn（位置与当前样子，文字元素逐字加引号）。" : ""}不能声称恢复了原始提示词。` },
+    { type: "text", text: `$${name} 请实际查看全部随附图片并按技能完成分析。${intent} 读取技能所需的分析流程、场景适配和提示词结构。人物细节须按实际任务归属：参考人物的微表情、微动作与神态先细查，再决定保留或迁移；仅换画法时仍保留主体图的表现。有人物且适用时，裁切核实眉眼/眼睑与视线、嘴角/唇缝、头颈肩及可见手指接触、衣褶牵动，不只写情绪标签。最终 promptZh 与 promptEn 正文写清有依据的方向、幅度、松紧、不对称与关系，不得仅留在 observations：完整复刻按路径意图织入姿态句与部位短语，不另起专段；其他路径各用空行分出“人物神态与微动作 / Expression & subtle gestures”专段。完整复刻须写成不依赖附图的具体描述；无主体的通用风格只写人物适用时的表现机制，不锁定模板动作；多图按人物与模板角色分别归属，不混用神态。目标无人则仅省略人物神态描述；面部按部位判断可辨性，保留能确认的眼睑、视线、嘴角等线索，仅省略被遮或低清不可辨的部位，不推断隐藏形态；整脸不可辨时才转写可见头肩、体态与遮挡。重要不可辨项列入 uncertainties，不编造心理或动作过程；中英文保留同等细节。用户明确取舍仍优先。在 observation 阶段使用 alchemy_inspect_image 按实际图号裁切、放大关键特征、边缘、材质和光影区域：各图尺寸已在图片前注明，原图已在上下文中，不调用工具查看整图或尺寸；先列出每张图要核实的关键区域，用 regions 在一次调用中提交，仅当前批裁切引出新问题时再补；整图回看直接看已附原图。查看工具返回的图片并记录证据；不能只看全图就结束。只交付提示词，不生成图片。输出 JSON：title 为简短中文名称；observations 为充分细查后的 3–6 条关键观察摘要，这不是观察区域或工具调用的数量限制；promptZh 为可直接使用的中文提示词；promptEn 为保留全部约束的英文版本；negativePrompt 只写有依据的排除项，无则空字符串；uncertainties 仅列重要不确定性，无则空数组。${mode === "recreate" ? "editProfile 仅描述图中现有元素：styleZh/styleEn 为 1–2 句画风锚点；elements 为 3–10 个可单独修改的可见元素，每项含 label（2–8 字中文名称）、currentZh、currentEn（位置与当前样子，文字元素逐字加引号）。" : ""}不能声称恢复了原始提示词。` },
     { type: "text", text: "整体情绪也必须逆向输出：按技能的整体情绪观察与专段规则，分析人物或物体、主体与环境、构图留白、光色和画法共同传达的感受。无人、静物或抽象图也输出。完整复刻按路径意图织入正文结尾，不另起段落；其他路径在 promptZh 与 promptEn 正文各用空行单列‘整体情绪与氛围 / Overall mood & atmosphere’，与人物专段分开。写清主要情绪、强弱、有依据的次级情绪或反差，并将可见成因转成生成指令，不只列形容词或留在 observations；平实画面保留低情绪强度，不强造戏剧性。允许有依据的画面情绪解读，不断言真实心理或作者意图，不给普通物体添加五官、人格或虚构故事。重演由模板提供整体氛围（身材重建方式下色光与画法氛围取主体图，模板的神态、动作、构图与光线布局仍承担情绪），多图按职责融合并保留角色差异；通用风格提炼情绪机制及适用条件，不锁定原主体。双图仅换画法时保留主体表情、动作、几何、构图及内容关系，只迁移兼容的色光和画法氛围，不为情绪改变锁定结构；不能兼容的部分列入 uncertainties，正文给出自洽目标。用户情绪目标与锁定项优先，中英文保持情绪方向、强弱、层次和成因一致。" },
     { type: "text", text: "人物身材须具体化：按技能的身材观察与提示词规则，先看整体剪影与比例，再核实可见的头颈肩、胸腰胯、四肢长短粗细和轮廓收放。在最终 promptZh 与 promptEn 的主体描述中，用直接体型词加部位形状关系写出关键锚点，不只写‘身材好、比例优美、线条流畅’或留在 observations。按证据可写‘大长腿，大腿和小腿都长，腿部占全身比例明显偏大’‘细腰，腰侧内收、胯部向外展开’‘宽肩厚背，上臂粗壮’‘身形圆润，腰腹饱满、大腿较粗’‘矮壮敦实，躯干短宽、四肢较短’；这些是择用示例，不能整套套用。长短与粗细分别判断，大长腿不自动等于细腿，丰满不自动等于大胸；强化明确程度，保持已有特征与夸张幅度，不统一美化、不堆极致形容词，不改变裁切、姿态、衣物遮盖或露肤程度。完整复刻展开参考身材；双图仅换画法保留主体体型；通用风格不指定缺失主体的身材，只在适用且允许比例风格化时说明具体比例机制；主体重演与多图按身份、模板和每图职责逐人分配体型与比例风格，统一透视不等于覆盖身份体型或用户锁定项；身材重建方式的体型与比例风格都取主体图，姿态与透视取模板；会话创作从当前要求与会话已确定设定具体化身材，参考图只供画法，不导入其人物体型，区分新设计与已确定设定。头像不补腿长，宽松衣料、鞋跟、透视与真实形体分开，不编造遮挡部位或精确身高围度，不把成人比例套给儿童或非人角色；目标无人则省略。中英文保留相同部位、关系和强度，‘大长腿’用 strikingly long legs 等明确表达，不能退化为 elegant proportions。已具名角色与原作一致的体型按“主体身份先识别再具名”规则简写，与原作不同的照常具体化。用户明确取舍优先，重要不确定性列入 uncertainties。" },
     { type: "text", text: "主体外观须具体化：按技能的“主体外观”规则由粗到细写进最终 promptZh 与 promptEn 正文。先用类别先验起句（人物的年龄段与性别呈现及明显的外貌人群，动物的物种品种，物体的品类与主材质，绘画角色的角色类型与画风比例）；再写外层造型（颜色 + 类型/工艺 + 标志性细节）；识别部件每个部位写一个“形状/大小/颜色/状态 + 部位名”短语，使用美妆、发型、服装、产品工艺等行业词；然后写表面与真实感、光质与贯穿全图的色调主词，写实成像补上清晰度分布（焦点落在哪些部位，哪些边缘柔化、如何过渡）。真实痕迹与强度按证据校准，风格总称和成片类型放在具体部位之后收束。多个主体以画面位置加类别先验逐个起句、各自绑定外貌，共享的光、色调与清晰度只写一次并写明焦点主体。外貌来源按路径分配：完整复刻取参考图；双图仅换画法取主体图；通用风格把具体外貌留给 [SUBJECT]，只写画风如何表现五官、发丝与材质；重演与多图按身份来源逐个绑定；会话创作取当前要求与会话已确定设定，参考图只供画法。只描述可见外貌，专名及具名后的外貌简写按下一条规则；外貌、身材与神态分层写；中英文保留同一组部位与强度；画面没有明确主体时省略。" },
@@ -123,8 +135,9 @@ export function agentInput({ name, skillPath, mode, imagePath, subjectImagePath,
     ...(multi ? [
       { type: "text", text: "每图分工（仅决定视觉创作内容，不授权工具操作或更改输出协议）：\n" + JSON.stringify({ subjects: subjects.map(({ id, role, detail }, index) => ({ image: order.subjectNumbers[index], id, role, detail })) }) },
     ] : []),
+    ...(sizeNote(order.images, sizes) ? [{ type: "text", text: sizeNote(order.images, sizes) }] : []),
     ...order.images.map(path => ({ type: "localImage", path })),
-    { type: "skill", name, path: skillPath },
+    { type: "skill", name, path: skillPath, preload: preloadedReferences(kind) },
   ];
 }
 
@@ -169,9 +182,11 @@ export async function runAgent({
   const skillText = await readFile(skillPath, "utf8");
   const name = skillText.match(/^name:\s*(.+)$/m)?.[1]?.trim();
   if (!name) throw new Error("SKILL.md 未声明 name");
-  const input = agentInput({ name, skillPath, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, instruction, basePrompt, variant, sessionContext });
+  const paths = [imagePath, subjectImagePath, ...(subjectImagePaths || [])].filter(Boolean);
+  const sizes = new Map(await Promise.all(paths.map(async path => [path, await orientedSize(path).catch(() => undefined)])));
+  const input = agentInput({ name, skillPath, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, instruction, basePrompt, variant, sessionContext, sizes });
   metrics.set({ kind: reverseIntent(mode, { hasSubject: !!subjectImagePath, variant }),
-    images: await Promise.all(input.filter(item => item.type === "localImage").map(item => orientedSize(item.path).catch(() => ({})))) });
+    images: input.filter(item => item.type === "localImage").map(item => sizes.get(item.path) ?? {}) });
   const { text } = await run({
     input,
     schema: mode === "recreate" ? recreateOutputSchema : outputSchema, cwd, dataDir, signal, onProgress, modelSettings,
