@@ -4,7 +4,8 @@ import { mkdtemp, writeFile, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { createBridge, decodeImage } from "../bridge/server.mjs";
+import { createBridge } from "../bridge/server.mjs";
+import { decodeImage } from "../bridge/http.mjs";
 
 const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=";
 const input = { mode: "recreate", image };

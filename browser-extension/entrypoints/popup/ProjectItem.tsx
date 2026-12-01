@@ -27,6 +27,7 @@ export default function ProjectItem({ project, disabled, selected, onSelect, onD
     if (element.current) observer.observe(element.current);
     return () => { cancelled = true; observer.disconnect(); };
   }, [project.id, workspace, workspace ? project.cover?.generationId : undefined]);
+  const meta = `${project.jobCount ? `${project.jobCount} 次逆向` : "待逆向"}${project.busy ? " · 任务进行中" : ""}${project.hidden ? " · 已隐藏" : ""}`;
   const visibilityButton = <button type="button" className="text-button project-visibility-action" disabled={disabled} onClick={onSetHidden}
     aria-label={`${project.hidden ? "恢复" : "隐藏"}项目：${project.title}`}>{project.hidden ? "恢复" : "隐藏"}</button>;
   if (workspace) {
@@ -37,7 +38,7 @@ export default function ProjectItem({ project, disabled, selected, onSelect, onD
         aria-label={`选择项目：${project.title}`} title="选择项目" onChange={onSelect} />}
       <button className="workspace-project-open" disabled={disabled} onClick={onOpen} aria-label={`打开项目：${project.title}`}>
         <div className="workspace-project-cover">{image ? <img src={image} alt={project.title} decoding="async" /> : <span>{failed ? "封面暂不可用" : "正在读取封面…"}</span>}</div>
-        <div className="workspace-project-info"><strong>{project.title}</strong><small>{source} · {project.jobCount ? `${project.jobCount} 次逆向` : "待逆向"}{project.busy ? " · 任务进行中" : ""}{project.hidden ? " · 已隐藏" : ""}</small>
+        <div className="workspace-project-info"><strong>{project.title}</strong><small>{source} · {meta}</small>
           <small className="workspace-project-updated">更新于 {new Date(project.updatedAt).toLocaleString("zh-CN")}</small></div>
       </button>
       <div className="workspace-project-actions">
@@ -53,7 +54,7 @@ export default function ProjectItem({ project, disabled, selected, onSelect, onD
     <button className="history-item" disabled={disabled} onClick={onOpen} aria-label={`打开项目：${project.title}`}>
     {image ? <img className="project-thumbnail" src={image} alt="项目参考模板" decoding="async" /> : <span className="project-thumbnail placeholder">模板</span>}
     <span className="project-description"><strong>{project.title}</strong>
-      <small>{new Date(project.updatedAt).toLocaleString("zh-CN")} · {project.jobCount ? `${project.jobCount} 次逆向` : "待逆向"}{project.busy ? " · 任务进行中" : ""}{project.hidden ? " · 已隐藏" : ""}</small>
+      <small>{new Date(project.updatedAt).toLocaleString("zh-CN")} · {meta}</small>
       {project.jobCount > 0 && <small>{([['style', '风格'], ['recreate', '复刻'], ['reenact', '重演'], ['multi-reenact', '多图'], ['session', '会话']] as const).flatMap(([mode, name]) => {
         const lane = project.modes[mode];
         return lane ? [`${name} ${lane.status === 'running' ? '逆向中' : lane.status !== 'completed' ? '待重试' : lane.hasImage ? '图已生成' : '词已生成'}`] : [];

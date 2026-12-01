@@ -2,6 +2,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
 import { attachmentProblem, orderImages } from "../lib/creation-modes.mjs";
+import { imageBytesFormat } from "./http.mjs";
 import { runCodex } from "./codex-agent.mjs";
 import { withPrivateFolder } from "./agent-process.mjs";
 import { withCodex } from "./codex-rpc.mjs";
@@ -49,9 +50,7 @@ export async function runGeneration({ mode, imagePath, subjectImagePath, subject
   } else if (/^[A-Za-z0-9+/]+={0,2}$/.test(item.result)) {
     bytes = Buffer.from(item.result, "base64");
   } else throw new Error("内置生图未返回可读取的图片");
-  const extension = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? "png"
-    : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 ? "jpeg"
-    : bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP" ? "webp" : null;
+  const extension = imageBytesFormat(bytes);
   if (!extension || bytes.length > 20 * 1024 * 1024) throw new Error("生成结果格式不支持或超过 20 MB");
   return { bytes, extension, revisedPrompt: item.revisedPrompt || undefined };
 }

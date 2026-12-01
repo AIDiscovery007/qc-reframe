@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { validateGenerationOptions } from "./generation-preparation.mjs";
 import { admitInput } from "../lib/creation-modes.mjs";
 import { isProjectId, isRequestId } from "../lib/ids.mjs";
+import { bad } from "./http.mjs";
 
-const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 
 function validateProjects(body, allowed) {
   if (!Array.isArray(body.projects) || !body.projects.length || body.projects.length > 100 || body.projects.some(item =>

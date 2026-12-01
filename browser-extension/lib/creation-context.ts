@@ -11,6 +11,15 @@ export const emptyCreationState: CreationState = {
   instructions: {}, versions: {}, subjectDrafts: {}, multiSubjectDrafts: {}, inputRevisions: {},
 };
 type ProjectViews = Record<string, { versions: Record<string, string>; inputRevision?: number }>;
+
+/** A project's drafts are keyed by its ID, or by the collected image's ID before it joins a project. */
+export const projectKey = (selection?: Pick<Selection, "id" | "projectId">) => selection?.projectId || selection?.id;
+/** The lane of one project and path, `project:mode`; the shown version is stored under it. */
+export const creationKey = (project: string | undefined, mode: Mode) => `${project}:${mode}`;
+/** One prompt version in a lane, `project:mode:version` with `new` for the current input: drafts, result drawers and the shown context use it. */
+export const versionKey = (project: string | undefined, mode: Mode, version?: string) => `${creationKey(project, mode)}:${version || "new"}`;
+/** Whether a draft, version or view key belongs to the project. */
+export const ownedBy = (key: string, project: string | undefined) => key.startsWith(`${project}:`);
 export type CreationAction =
   | { type: "restore"; draft: WorkspaceDraft; merge?: boolean }
   | { type: "views"; views: ProjectViews }
@@ -23,7 +32,7 @@ export type CreationAction =
 const without = <T>(items: Record<string, T>, discard: (key: string) => boolean) =>
   Object.fromEntries(Object.entries(items).filter(([key]) => !discard(key)));
 const versionKeys = (id: string, versions: Record<string, string>) =>
-  Object.fromEntries(Object.entries(versions).map(([mode, version]) => [`${id}:${mode}`, version]));
+  Object.fromEntries(Object.entries(versions).map(([mode, version]) => [creationKey(id, mode as Mode), version]));
 
 export function creationContext(state: CreationState, action: CreationAction): CreationState {
   switch (action.type) {
@@ -53,8 +62,8 @@ export function creationContext(state: CreationState, action: CreationAction): C
       const { selection, savedMode } = action, id = selection.projectId!;
       const newer = (selection.inputRevision || 0) > (state.inputRevisions[id] ?? 0);
       // A save replaces only its working draft; an externally refreshed input invalidates project drafts.
-      const key = `${id}:${savedMode}:${selection.inputVersions?.[savedMode!] || "new"}`;
-      const discard = (name: string) => savedMode ? name === key : newer && name.startsWith(`${id}:`);
+      const key = savedMode && versionKey(id, savedMode, selection.inputVersions?.[savedMode]);
+      const discard = (name: string) => savedMode ? name === key : newer && ownedBy(name, id);
       return { ...state,
         inputRevisions: { ...state.inputRevisions, [id]: selection.inputRevision || 0 },
         versions: newer || savedMode ? { ...state.versions, ...versionKeys(id, selection.inputVersions || {}) } : state.versions,
@@ -63,7 +72,7 @@ export function creationContext(state: CreationState, action: CreationAction): C
       };
     }
     case "delete": {
-      const discard = (key: string) => action.projectIds.some(id => key.startsWith(`${id}:`));
+      const discard = (key: string) => action.projectIds.some(id => ownedBy(key, id));
       return { instructions: without(state.instructions, discard), subjectDrafts: without(state.subjectDrafts, discard),
         multiSubjectDrafts: without(state.multiSubjectDrafts, discard), versions: without(state.versions, discard),
         inputRevisions: without(state.inputRevisions, id => action.projectIds.includes(id)) };
@@ -73,7 +82,7 @@ export function creationContext(state: CreationState, action: CreationAction): C
 
 /** Reject stale quick-input drafts while retaining independent prompt edits and other projects. */
 export function restoredQuickDraft(draft: WorkspaceDraft, projectId: string | undefined, stale: boolean, views: ProjectViews): WorkspaceDraft {
-  const discard = (key: string) => stale && key.startsWith(`${projectId}:`);
+  const discard = (key: string) => stale && ownedBy(key, projectId);
   return { ...draft, instructions: without(draft.instructions || {}, discard),
     subjectDrafts: without(draft.subjectDrafts || {}, discard), multiSubjectDrafts: without(draft.multiSubjectDrafts || {}, discard),
     versions: without(draft.versions || {}, key => discard(key) || !!views[key.slice(0, key.indexOf(":"))]),
@@ -83,9 +92,9 @@ export function restoredQuickDraft(draft: WorkspaceDraft, projectId: string | un
 export function resolveCreation(state: CreationState, selection: Selection | undefined, project: Project | undefined,
   references: Record<string, Selection>, mode: Mode, defaultInstruction: string) {
   const jobs = project?.id === selection?.projectId ? project?.jobs.filter(job => job.mode === mode) || [] : [];
-  const key = `${selection?.projectId || selection?.id}:${mode}`;
+  const key = creationKey(projectKey(selection), mode);
   const job = state.versions[key] === "new" ? undefined : jobs.find(job => job.id === state.versions[key]) || jobs[0];
-  const draftKey = `${key}:${job?.id || "new"}`;
+  const draftKey = versionKey(projectKey(selection), mode, job?.id);
   const input = !job || job.id === selection?.inputVersions?.[mode] ? selection?.inputs?.[mode] : undefined;
   const reference = job && references[job.id];
   const subjectImage = state.subjectDrafts[draftKey] ?? (input ? input.subjectImage || "" : undefined)
@@ -145,10 +154,4 @@ export function createInputWriter(send: (message: Record<string, unknown>) => Pr
       } finally { pending = false; }
     },
   };
-}
-
-/** Captures the visible creation context; the check fails once the user navigates or the context key changes. */
-export function viewScope(context: { readonly current: object }, revision: { readonly current: number }) {
-  const shown = context.current, seen = revision.current;
-  return () => shown === context.current && seen === revision.current;
 }

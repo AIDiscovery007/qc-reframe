@@ -7,6 +7,8 @@ export type RecoverySection = "cli" | "models" | "generation" | "connection";
  * when the settings open.
  */
 export type RecoveryTarget = { section: RecoverySection; agent?: AgentId };
+/** A settings-center page; recovery targets are the subset a failure can point at. */
+export type SettingsTarget = { section: RecoverySection | "reminders" | "appearance" | "instructions" | "storage"; agent?: AgentId };
 /** What is known about a failure besides its text: the Agent that ran it and the recovery the service recorded. */
 export type RecoverySource = { agent?: AgentId; recovery?: unknown };
 

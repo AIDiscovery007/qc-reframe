@@ -4,7 +4,8 @@ import { mkdtemp, readFile, writeFile, rm, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { createBridge, decodeImage } from "../bridge/server.mjs";
+import { createBridge } from "../bridge/server.mjs";
+import { decodeImage } from "../bridge/http.mjs";
 import { createProjectStore, projectIdFor } from "../bridge/projects.mjs";
 
 import { createImageStore } from "../bridge/images.mjs";

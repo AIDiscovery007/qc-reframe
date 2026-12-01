@@ -4,37 +4,53 @@ import { createInputWriter } from '../lib/creation-context.ts';
 import { LIMITS } from '../lib/creation-modes.mjs';
 import { projectInputActions } from '../lib/project-inputs.ts';
 import { submitReverse } from '../lib/reverse-action.ts';
+import { initialServiceStatus } from '../lib/service-health.ts';
+import { createSurfaceStore } from '../lib/surface-store.ts';
 import { numberedDefaultInstruction } from '../lib/task-instruction.ts';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const file = (type = 'image/png', size = 1024) => ({ type, size });
 const projectA = { id: 'sel-A', projectId: 'A', inputRevision: 1, image: 'reference-A' };
 
-// Project input actions with App-shaped fixtures: every write goes through the real input writer.
-function inputFixture({ mode = 'recreate', contexts = {}, selection = projectA, workspace = false, busy = false, blocked = false, request, readImage } = {}) {
-  const state = { errors: [], requests: [], creation: [], modes: [], newProject: [], selection, view: undefined, reloads: 0 };
-  const referenceContext = { current: { key: `A:${mode}` } }, selectionRevision = { current: 3 };
+// A surface ready for input: connected, model chosen, drafts restored, the project loaded. `contexts` are each path's durable working input.
+function readySurface({ mode, selection, workspace = false, busy = false, contexts = {}, jobs = [], ...state }) {
+  const inputs = Object.fromEntries(Object.entries({ [mode]: {}, ...contexts }).map(([value, input]) => [value, { instruction: '保留我写的指令', referenceIndex: 0, ...input }]));
+  const shown = selection && { ...selection, inputs };
+  const store = createSurfaceStore({ workspace, busy, draftReady: true, view: 'history', newProjectOpen: true,
+    service: { ...initialServiceStatus, connected: true, selectedModel: 'model' }, preferences: { paired: true, mode },
+    projectModes: selection?.projectId ? { [selection.projectId]: mode } : {}, selection: shown, project: { id: 'A', inputRevision: 1, jobs }, ...state });
+  store.selectionRevision.current = 3;
+  const errors = [];
+  store.subscribe(() => { const { error } = store.getState(); if (error && error !== errors.at(-1)) errors.push(error); });
+  // The user switching the creation path changes what is shown while the project stays open.
+  const switchAway = () => store.setMode(selection?.projectId, mode === 'recreate' ? 'style' : 'recreate');
+  return { store, shown, errors, switchAway };
+}
+
+// Project input actions on a real surface store: every write goes through the real input writer.
+function inputFixture({ mode = 'recreate', contexts = {}, selection = projectA, workspace = false, blocked = false, request, readImage } = {}) {
+  const { store, shown, errors, switchAway } = readySurface({ mode, selection, workspace, busy: blocked, contexts });
+  const requests = [];
   const send = request ?? (async message => message.type === 'alchemy:upload-reference'
     ? { id: 'sel-new', projectId: 'N', inputRevision: 0, image: message.image }
     : { ...selection, id: 'saved', inputRevision: 2 });
-  const env = {
-    workspace, referenceContext, selectionRevision,
-    request: message => { state.requests.push(message); return send(message); },
+  const io = {
+    request: message => { requests.push(message); return send(message); },
     normalizeImage: async (_, maxBytes) => `normalized-${maxBytes}`,
     readImage: readImage ?? (async () => ({ size: 1024 })),
-    dispatchCreation: action => state.creation.push(action),
-    setSelection: value => { state.selection = value; },
-    setError: value => { if (value) state.errors.push(value); },
-    setBusy() {},
-    setView: value => { state.view = value; },
-    setNewProjectOpen: value => state.newProject.push(value),
-    setProjectMode: (projectId, value) => state.modes.push([projectId, value]),
-    reloadProject: () => { state.reloads++; },
   };
-  env.inputWriter = createInputWriter(message => env.request(message), () => ({ context: referenceContext.current, revision: selectionRevision.current }));
-  const context = value => ({ image: selection?.image, instruction: '保留我写的指令', subjectImage: '', subjects: [], referenceIndex: 0, sessions: [], ...contexts[value] });
-  const actions = () => projectInputActions(env, { selection, mode, busy, blocked, context });
-  return { state, referenceContext, selectionRevision, actions };
+  io.inputWriter = createInputWriter(message => io.request(message), () => ({ context: store.context, revision: store.selectionRevision.current }));
+  const actions = projectInputActions(store, io);
+  const state = {
+    get selection() { return store.getState().selection; },
+    get view() { return store.getState().view; },
+    get reloads() { return store.getState().refreshNonce; },
+    get creation() { return store.getState().creation; },
+    get modes() { return store.getState().projectModes; },
+    get newProjectOpen() { return store.getState().newProjectOpen; },
+    errors, requests,
+  };
+  return { state, shown, switchAway, selectionRevision: store.selectionRevision, actions: () => actions };
 }
 
 test('user replacing the reference saves the normalized image as the working reference', async () => {
@@ -52,7 +68,7 @@ test('user replacing the reference saves the normalized image as the working ref
   assert.equal(ui.selectionRevision.current, 4);
   assert.equal(ui.state.view, 'editor');
   assert.equal(ui.state.reloads, 1);
-  assert.deepEqual(ui.state.creation, [{ type: 'adopt', selection: ui.state.selection, savedMode: 'recreate' }]);
+  assert.equal(ui.state.creation.inputRevisions.A, 2, 'the saved revision is adopted');
   assert.deepEqual(ui.state.errors, []);
 
   // Given an unsupported file, When it is picked, Then the user is told which images work and nothing is sent.
@@ -73,11 +89,11 @@ test('user does not see a replaced reference failing once the quick panel shows 
     const pending = ui.actions().replaceReference(file());
     await tick();
     assert.equal(ui.state.requests.length, 1);
-    if (switched) ui.referenceContext.current = { key: 'B:recreate' };
+    if (switched) ui.switchAway();
     fail(new Error('项目 A 的输入未保存'));
     await pending;
     assert.deepEqual(ui.state.errors, switched ? [] : ['项目 A 的输入未保存'], switched ? 'switched' : 'shown');
-    assert.equal(ui.state.selection, projectA);
+    assert.equal(ui.state.selection, ui.shown);
   }
 });
 
@@ -160,7 +176,7 @@ test('user does not see a swap failure once another image is shown', async () =>
     let fail;
     const ui = inputFixture({ mode: 'style', contexts: { style: { subjectImage: 'subject-A' } }, readImage: () => new Promise((_, reject) => { fail = reject; }) });
     const pending = ui.actions().swapImages();
-    if (switched) ui.referenceContext.current = { key: 'A:recreate' };
+    if (switched) ui.switchAway();
     fail(new Error(''));
     await pending;
     assert.deepEqual(ui.state.errors, switched ? [] : ['无法互换图片，请重试']);
@@ -188,54 +204,51 @@ test('user uploading a reference opens it as a new project', async () => {
   assert.deepEqual(workspace.state.requests, [{ type: 'alchemy:upload-reference', image: `normalized-${LIMITS.referenceBytes}` }]);
   assert.equal(workspace.state.selection.projectId, 'N');
   assert.equal(workspace.selectionRevision.current, 4);
-  assert.deepEqual(workspace.state.modes, [['N', 'style']]);
+  assert.equal(workspace.state.modes.N, 'style');
   assert.equal(workspace.state.view, 'editor');
-  assert.deepEqual(workspace.state.newProject, [false]);
-  assert.deepEqual(workspace.state.creation, []);
+  assert.equal(workspace.state.newProjectOpen, false);
+  assert.deepEqual([workspace.state.creation.instructions, workspace.state.creation.subjectDrafts], [{}, {}], 'the workspace carries no quick-panel draft over');
 
   // Given the quick panel with a typed instruction and a subject, When the reference is replaced while no project is open,
   // Then the new project starts with the same instruction and subject.
   const quick = inputFixture({ mode: 'style', selection: { id: 'sel-page', image: 'page image' }, contexts: { style: { subjectImage: 'subject-A' } } });
   await quick.actions().replaceReference(file());
   assert.equal(quick.state.requests[0].type, 'alchemy:upload-reference');
-  assert.deepEqual(quick.state.creation, [{ type: 'edit', key: 'N:style', version: 'new', instruction: '保留我写的指令', subjectImage: 'subject-A' }]);
+  assert.deepEqual([quick.state.creation.instructions, quick.state.creation.subjectDrafts], [{ 'N:style:new': '保留我写的指令' }, { 'N:style:new': 'subject-A' }]);
 
   // Given an upload in flight, When the user switches to another image, Then the new image stays and the user learns the upload was not applied.
   let finish;
   const switched = inputFixture({ workspace: true, request: () => new Promise(resolve => { finish = resolve; }) });
   const pending = switched.actions().uploadReference(file());
   await tick();
-  switched.referenceContext.current = { key: 'B:recreate' };
+  switched.switchAway();
   finish({ id: 'sel-new', projectId: 'N' });
   await pending;
-  assert.equal(switched.state.selection, projectA);
+  assert.equal(switched.state.selection, switched.shown);
   assert.deepEqual(switched.state.errors, ['当前输入已切换，请重新选择图片']);
 });
 
-// The reverse submission with App-shaped fixtures.
-function reverseFixture({ generate = false, pixelSize = false, request, action = {} } = {}) {
-  const job = { id: 'job-new', projectId: 'A', mode: 'style', status: 'running', ...(generate ? { autoGeneration: { status: 'pending' } } : {}) };
-  const state = { requests: [], errors: [], jobs: [], references: {}, creation: [], copied: [], continuous: [], selection: projectA };
-  const referenceContext = { current: { key: 'A:style' } }, selectionRevision = { current: 3 };
+// The reverse submission on a real surface store: style with a subject, the input taken over from version job-old.
+function reverseFixture({ generate = false, pixelSize = false, request, disabled = false } = {}) {
+  const job = { id: 'job-new', projectId: 'A', mode: 'style', status: 'running', createdAt: '2026-12-01T10:00:00Z', ...(generate ? { autoGeneration: { status: 'pending' } } : {}) };
+  const old = { id: 'job-old', projectId: 'A', mode: 'style', status: 'completed', createdAt: '2026-12-01T09:00:00Z' };
+  const { store, shown, errors, switchAway } = readySurface({ mode: 'style', workspace: true, selection: { ...projectA, inputVersions: { style: 'job-old' } }, jobs: [old],
+    contexts: { style: { subjectImage: 'subject-A', instruction: disabled ? ' ' : '指令', referenceIndex: 1 } },
+    references: { 'job-old': { id: 'frozen-old', image: 'reference-A' } }, lang: 'en',
+    channel: { magpie: pixelSize, ready: true, pending: false, error: '', revision: 0 },
+    chainSize: { key: 'A:style:job-old', pixelSize, size: { width: 3, height: 2 } } });
+  const requests = [];
   const send = request ?? (async () => ({ selection: { id: 'frozen' }, currentSelection: { ...projectA, inputRevision: 2 }, job }));
-  const env = {
-    referenceContext, selectionRevision, starting: { current: false },
-    request: message => { state.requests.push(message); return send(message); },
-    setBusy() {}, setError: value => { if (value) state.errors.push(value); },
-    setReferences: update => { state.references = update(state.references); },
-    onJob: value => state.jobs.push(value),
-    setSelection: update => { state.selection = update(state.selection); },
-    dispatchCreation: value => state.creation.push(value),
-    setContinuousJobId: value => state.continuous.push(value),
-    setCopied: value => state.copied.push(value),
+  const state = {
+    get selection() { return store.getState().selection; },
+    get references() { return store.getState().references; },
+    get creation() { return store.getState().creation; },
+    get continuous() { return store.getState().continuousJobId; },
+    get jobs() { return store.getState().project.jobs.filter(item => item.id !== 'job-old'); },
+    errors, requests,
   };
-  const view = {
-    selection: projectA, project: { id: 'A' }, mode: 'style', blocked: false,
-    action: { reverseDisabled: false, chainDisabled: false, reenact: { subjectImage: 'subject-A', basePrompt: '指令' }, ...action },
-    context: { image: 'reference-A', instruction: '指令', referenceIndex: 1, sessions: [], job: { id: 'job-old' } },
-    generation: { language: 'en', pixelSize, size: { width: 3, height: 2 } },
-  };
-  return { state, env, view, referenceContext, selectionRevision, job, submit: () => submitReverse(env, view, generate) };
+  return { state, shown, switchAway, selectionRevision: store.selectionRevision, job,
+    submit: () => submitReverse(store, { request: message => { requests.push(message); return send(message); } }, generate) };
 }
 
 test('user starting a reverse submits the shown input and opens the new version', async () => {
@@ -245,19 +258,18 @@ test('user starting a reverse submits the shown input and opens the new version'
   assert.deepEqual(ui.state.requests, [{ type: 'alchemy:start', referenceIndex: 1, id: 'sel-A', projectId: 'A', mode: 'style',
     reenact: { subjectImage: 'subject-A', basePrompt: '指令' }, instruction: '指令', inputRevision: 1, referenceJobId: 'job-old' }]);
   assert.deepEqual(ui.state.jobs, [ui.job]);
-  assert.deepEqual(ui.state.references, { 'job-new': { id: 'frozen' } });
+  assert.deepEqual(ui.state.references['job-new'], { id: 'frozen' });
   assert.equal(ui.state.selection.inputRevision, 2);
   assert.equal(ui.selectionRevision.current, 4);
-  assert.deepEqual(ui.state.creation, [{ type: 'revision', projectId: 'A', revision: 2 }, { type: 'select', key: 'A:style', version: 'job-new' }]);
-  assert.deepEqual(ui.state.copied, [false]);
-  assert.deepEqual(ui.state.continuous, []);
+  assert.deepEqual([ui.state.creation.inputRevisions.A, ui.state.creation.versions['A:style']], [2, 'job-new']);
+  assert.equal(ui.state.continuous, '');
 
   // Given reverse and generate, Then the language and size go with it: a ratio for ordinary channels, pixels for Magpie.
   for (const pixelSize of [false, true]) {
     const chain = reverseFixture({ generate: true, pixelSize });
     await chain.submit();
     assert.deepEqual(chain.state.requests[0].generation, { language: 'en', ...(pixelSize ? { imageSize: { width: 3, height: 2 } } : { aspectRatio: { width: 3, height: 2 } }) });
-    assert.deepEqual(chain.state.continuous, ['job-new']);
+    assert.equal(chain.state.continuous, 'job-new');
     assert.deepEqual(chain.state.errors, []);
   }
 });
@@ -271,7 +283,7 @@ test('user starting a reverse twice or while it is disabled sends one request at
   assert.equal(ui.state.requests.length, 1);
   finish({ selection: {}, currentSelection: projectA, job: ui.job });
   await first;
-  const disabled = reverseFixture({ action: { reverseDisabled: true } });
+  const disabled = reverseFixture({ disabled: true });
   await disabled.submit();
   assert.equal(disabled.state.requests.length, 0);
 });
@@ -283,13 +295,13 @@ test('user switching away during a reverse keeps the new version recorded but no
     let finish, fail;
     const ui = reverseFixture({ request: () => new Promise((resolve, reject) => { finish = resolve; fail = reject; }) });
     const pending = ui.submit();
-    ui.referenceContext.current = { key: 'B:style' };
+    ui.switchAway();
     if (outcome === 'accepted') finish({ selection: { id: 'frozen' }, currentSelection: { ...projectA, inputRevision: 2 }, job: ui.job });
     else fail(new Error('项目 A 逆向失败'));
     await pending;
     assert.deepEqual(ui.state.jobs, outcome === 'accepted' ? [ui.job] : []);
-    assert.equal(ui.state.selection, projectA);
-    assert.deepEqual(ui.state.creation, []);
+    assert.equal(ui.state.selection, ui.shown);
+    assert.deepEqual([ui.state.creation.inputRevisions, ui.state.creation.versions], [{}, {}]);
     assert.deepEqual(ui.state.errors, []);
   }
 });

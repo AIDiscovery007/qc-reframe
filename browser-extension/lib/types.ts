@@ -19,7 +19,6 @@ export type SubjectInput = {
   subjectImage?: string;
   subjects?: MultiSubject[];
   basePrompt: string; // User task instruction; keep the field name for saved jobs.
-  promptSourceJobId?: string;
   variant?: "figure";
 };
 export type Preferences = { token: string; mode: Mode };

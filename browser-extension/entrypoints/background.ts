@@ -40,7 +40,6 @@ type StartMessage = { id: string; mode: Mode; referenceJobId?: string; reenact?:
 export default defineBackground(() => {
   const connection = createServiceConnection();
   const bridge = connection.request;
-  const savePreferences = connection.savePreferences;
   const reminders = startReminderService(bridge);
   const upgrades = startUpgradeReminder({ bridge, extensionVersion: () => browser.runtime.getManifest().version, refreshBadge: reminders.refreshBadge,
     openSettings: async () => { await dispatch({ type: "alchemy:open-workspace", view: "settings", section: "connection" }, { surface: "popup" }); } });
@@ -216,7 +215,6 @@ export default defineBackground(() => {
   const QUERY = /^\/(health|agents(?:\?detect=1)?|models(?:\?agent=[a-z][a-z0-9-]{0,31})?|cli\/status(?:\?agent=[a-z][a-z0-9-]{0,31})?|jobs(?:\/[\w-]+)?|projects(?:\/[\da-f]{64})?)$/;
 
   const handlers: OperationHandlers = {
-    "alchemy:connect": () => openingHealth(),
     "alchemy:query": (message, context) => message.path === "/health" ? openingHealth() : forward(async ({ path }) => {
       need(typeof path === "string" && QUERY.test(path), "无效请求");
       return [`${path}${["/projects", "/jobs"].includes(path) && await showsHiddenProjects() ? "?includeHidden=true" : ""}`];
@@ -297,10 +295,6 @@ export default defineBackground(() => {
         selection: visibleSelection && visibleSelection.id === message.selectionId && visibleSelection.jobId === message.selectionJobId
           ? { ...visibleSelection, image: undefined, reenact: undefined, generationSubjectImage: undefined, generationSubjects: undefined } : visibleSelection,
       };
-    },
-    "alchemy:mode": async message => {
-      need(isCreationMode(message.mode), "无效模式");
-      await savePreferences({ mode: message.mode });
     },
     "alchemy:show-hidden-projects": async message => {
       need(typeof message.show === "boolean", "无效显示设置");

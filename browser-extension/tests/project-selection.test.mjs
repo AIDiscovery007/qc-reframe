@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { creationContext, emptyCreationState, resolveCreation, restoredQuickDraft } from '../lib/creation-context.ts';
 import { hydrateProjectInput, hydrationDependencies, inputConflict, restoreJobReference } from '../lib/project-inputs.ts';
 import { createSurfaceSync } from '../lib/surface-sync.ts';
+import { createSurfaceStore } from '../lib/surface-store.ts';
 
 test('project, mode and version choices resolve through the public context interface', () => {
   let state = creationContext(emptyCreationState, { type: 'views', views: {
@@ -81,40 +82,41 @@ test('deleting a project clears its drafts and revisions without touching anothe
 test('complete recreation loads its historical reference and ignores a late snapshot after navigation', async () => {
   const tick = () => new Promise(resolve => setImmediate(resolve));
   for (const cancel of [false, true]) {
-    const requests = [], restored = [];
+    // Given a recreate project whose shown version has no loaded reference yet.
+    const requests = [];
     let finish;
-    const cleanup = restoreJobReference({
-      request: message => { requests.push(message); return new Promise(resolve => { finish = resolve; }); },
-      setReferences: update => restored.push(update({})), setReferenceErrors: () => assert.fail('unexpected restoration failure'),
-    }, { id: 'recreate-old', mode: 'recreate' }, false);
+    const store = createSurfaceStore({ selection: { id: 'input', projectId: 'P' }, projectModes: { P: 'recreate' },
+      project: { id: 'P', jobs: [{ id: 'recreate-old', mode: 'recreate', status: 'completed' }] } });
+    const cleanup = restoreJobReference(store, { request: message => { requests.push(message); return new Promise(resolve => { finish = resolve; }); } });
     assert.equal(requests[0].type, 'alchemy:reference');
     assert.equal(requests[0].id, 'recreate-old');
+    // When the user navigates away (cleanup) before the snapshot arrives, or stays.
     if (cancel) cleanup();
     finish({ image: 'historical recreate reference' }); await tick();
-    assert.equal(restored.length, cancel ? 0 : 1);
-    if (!cancel) assert.equal(restored[0]['recreate-old'].image, 'historical recreate reference');
+    // Then only a snapshot for the still-shown version is kept.
+    assert.equal(store.getState().references['recreate-old']?.image, cancel ? undefined : 'historical recreate reference');
+    assert.deepEqual(store.getState().referenceErrors, {});
   }
 });
 
-function hydrationFixture(overrides = {}) {
-  const state = { selections: [], requests: [], versions: { 'A:style': 'v1', 'B:style': 'B-old' }, inputRevisions: {}, subjects: { 'A:style:v1': 'old draft', 'B:style:new': 'other draft' }, multi: {}, instructions: { 'A:style:v1': 'old instruction' } };
-  const selectionRevision = { current: 0 };
+function hydrationFixture({ request, inputRevisions = {}, ...viewOverrides } = {}) {
+  const requests = [], selections = [];
   const next = { id: 'input-8', projectId: 'A', inputRevision: 8, inputVersions: { style: 'new' }, inputs: { style: { subjectImage: 'durable subject' } } };
-  const { request, ...viewOverrides } = overrides;
-  const view = { project: { id: 'A', inputRevision: 8 }, viewsReady: true, selection: { id: 'input-7', projectId: 'A', inputRevision: 7 },
-    inputRevisions: state.inputRevisions, reload: 0, ...viewOverrides };
-  const env = {
-    selectionRevision,
-    request: request || (async message => { state.requests.push(message); return next; }),
-    setSelection: value => state.selections.push(value), setError: value => { state.error = value; },
-    dispatchCreation: action => {
-      const next = creationContext({ ...emptyCreationState, ...state, subjectDrafts: state.subjects, multiSubjectDrafts: state.multi,
-        inputRevisions: overrides.inputRevisions || state.inputRevisions }, action);
-      Object.assign(state, next, { subjects: next.subjectDrafts, multi: next.multiSubjectDrafts });
-    },
+  const view = { project: { id: 'A', inputRevision: 8, jobs: [] }, selection: { id: 'input-7', projectId: 'A', inputRevision: 7 }, ...viewOverrides };
+  const store = createSurfaceStore({ viewsReady: true, selection: view.selection, project: view.project, projectModes: { A: 'style' },
+    creation: { ...emptyCreationState, inputRevisions, versions: { 'A:style': 'v1', 'B:style': 'B-old' },
+      subjectDrafts: { 'A:style:v1': 'old draft', 'B:style:new': 'other draft' }, instructions: { 'A:style:v1': 'old instruction' } } });
+  store.subscribe(() => { const { selection } = store.getState(); if (selection !== selections.at(-1) && selection !== view.selection) selections.push(selection); });
+  const io = { request: request || (async message => { requests.push(message); return next; }) };
+  const state = {
+    get error() { return store.getState().error; },
+    get versions() { return store.getState().creation.versions; },
+    get subjects() { return store.getState().creation.subjectDrafts; },
+    get instructions() { return store.getState().creation.instructions; },
+    get inputRevisions() { return store.getState().creation.inputRevisions; },
+    selections, requests,
   };
-  const ui = { inputConflict: inputConflict(view.selection, view.project), hydrateInput: () => hydrateProjectInput(env, view) };
-  return { ...ui, state, next, selectionRevision };
+  return { inputConflict: inputConflict(view.selection, view.project), hydrateInput: () => hydrateProjectInput(store, io), state, next, selectionRevision: store.selectionRevision };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -167,29 +169,31 @@ test('input hydration cannot replace a selection after cleanup or a newer user a
 
 for (const entry of ['project list', 'sidebar', 'sidebar during hydration']) test(`reopening the same project from ${entry} reloads durable inputs without changing history`, async () => {
   const durable = { id: 'input-8', projectId: 'A', inputRevision: 8, inputVersions: { style: 'new' }, inputs: { style: { subjectImage: 'saved subject' } } };
-  const state = { selection: durable, inputReload: 0, versions: { 'A:style': 'v1' }, inputRevisions: { A: 8 }, view: entry === 'project list' ? 'history' : 'editor', requests: [] };
-  const selectionRevision = { current: 0 };
+  const requests = [];
   let finishPending;
-  const env = {
-    selectionRevision,
+  const store = createSurfaceStore({ workspace: true, viewsReady: true, selection: durable, project: { id: 'A', inputRevision: 8, jobs: [] },
+    projectModes: { A: 'style' }, view: entry === 'project list' ? 'history' : 'editor',
+    creation: { ...emptyCreationState, versions: { 'A:style': 'v1' }, inputRevisions: { A: 8 } } });
+  const io = {
     request: async message => {
-      state.requests.push(message.type);
+      requests.push(message.type);
       if (entry === 'sidebar during hydration' && message.type === 'alchemy:project-reference' && !finishPending)
         return new Promise(resolve => { finishPending = resolve; });
       return durable;
     },
-    setSelection: value => { state.selection = value; }, setInputReload: fn => { state.inputReload = fn(state.inputReload); },
-    dispatchCreation: action => Object.assign(state, creationContext({ ...emptyCreationState, ...state }, action)),
-    setView: value => { state.view = value; }, setBusy() {}, setError: value => { assert.equal(value, ''); },
   };
-  const sync = createSurfaceSync({ ...env, workspace: true });
-  const render = () => {
-    const view = { project: { id: 'A', inputRevision: 8 }, selection: state.selection, viewsReady: true, inputRevisions: state.inputRevisions, reload: state.inputReload };
-    return { hydrateInput: () => hydrateProjectInput(env, view), hydrateInputDependencies: hydrationDependencies(view), openProject: item => sync.openProject(item.id) };
+  const sync = createSurfaceSync(store, io);
+  const state = {
+    get view() { return store.getState().view; },
+    get selection() { return store.getState().selection; },
+    get versions() { return store.getState().creation.versions; },
   };
+  // Each render reads the store as App does: its hydration dependencies, and the effect body it would run.
+  const render = () => ({ hydrateInput: () => hydrateProjectInput(store, io), hydrateInputDependencies: hydrationDependencies(store.getState(), store.derived()),
+    openProject: item => sync.openProject(item.id) });
   let previous = render();
   previous.hydrateInput();
-  assert.equal(state.requests.length, 0, 'already hydrated input needs no request');
+  assert.equal(requests.length, 0, 'already hydrated input needs no request');
   for (let attempt = 0; attempt < 2; attempt++) {
     await previous.openProject({ id: 'A' });
     const next = render();
@@ -209,5 +213,6 @@ for (const entry of ['project list', 'sidebar', 'sidebar during hydration']) tes
     previous = render();
     previous.hydrateInput();
   }
-  assert.equal(state.requests.filter(type => type === 'alchemy:project-reference').length, entry === 'sidebar during hydration' ? 3 : 2, 'one hydration per reopen, no loop after restoration');
+  assert.equal(requests.filter(type => type === 'alchemy:project-reference').length, entry === 'sidebar during hydration' ? 3 : 2, 'one hydration per reopen, no loop after restoration');
+  assert.equal(store.getState().error, '');
 });

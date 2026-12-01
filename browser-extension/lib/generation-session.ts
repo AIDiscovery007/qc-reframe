@@ -41,6 +41,10 @@ export function generationReadiness({ job, lang, disabled, subjectImage, subject
     canGenerate: !!job.result && job.autoGeneration?.status !== "pending" && !disabled && !requestPending && !running && !recovery && inputsReady && !generic && !incomplete && validSize && (allowMulti || !multi) };
 }
 
+/** The generation a result view shows: the one the user picked, else the running one, else the latest. */
+export const shownGeneration = (job: Pick<Job, "generations">, targetGeneration?: string) =>
+  job.generations?.find(item => item.id === targetGeneration) || job.generations?.find(item => item.status === "running") || job.generations?.at(-1);
+
 // One mounted prompt version owns its reads and view state. Submission callbacks
 // remain bound to that version after navigation, so its pending drawer can settle.
 export function createGenerationSession(jobId: string, request: Request) {
