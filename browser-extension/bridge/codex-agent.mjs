@@ -5,6 +5,7 @@ import { withPrivateFolder } from "./agent-process.mjs";
 import { createImageInspection } from "./inspection.mjs";
 import { assertModelContext, modelError, generationContextError } from "./model-context.mjs";
 import { taskResources, taskSystemPrompt, referenceToolSpec, readReference } from "./skill-resources.mjs";
+import { NO_METRICS, timedTool } from "./reverse-metrics.mjs";
 
 // Context sources a Reframe task never needs: project and global skills, project AGENTS.md, environment and permission
 // notes, apps, plugins, browsers, sub-agents, web search, shell and its environment snapshot, file image viewing and user
@@ -51,11 +52,12 @@ export async function runCodex(options) {
     const { references, skillText } = await taskResources(options.input, dir, { probe: options.probe, label: "Codex" });
     return runThread({ ...options, cwd: dir, input: options.input.filter(item => item.type !== "skill"),
       instructions: options.probe ? options.instructions : taskSystemPrompt({ instructions: options.instructions, skillText, references, schemaRule: false }),
-      dynamicTools: options.probe ? [] : [createImageInspection(options.input.filter(item => item.type === "localImage").map(item => item.path)), referenceTool(references)] });
+      dynamicTools: options.probe ? [] : [createImageInspection(options.input.filter(item => item.type === "localImage").map(item => item.path)), referenceTool(references)]
+        .map(tool => timedTool(tool, options.metrics ?? NO_METRICS)) });
   });
 }
 
-async function runThread({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [] }) {
+async function runThread({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [], metrics = NO_METRICS }) {
   let threadId;
   let finalText = "";
   const images = [];
@@ -67,6 +69,12 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
     if (threadId && p.threadId && p.threadId !== threadId) return;
     if (message.method === "item/started" && p.item?.type === "dynamicToolCall" && p.item.tool === referenceToolSpec.name)
       onProgress({ stage: "正在读取技能参考资料…" });
+    if (message.method === "thread/tokenUsage/updated" && p.tokenUsage) {
+      const { last, total } = p.tokenUsage;
+      metrics.call({ input: last?.inputTokens, cached: last?.cachedInputTokens, output: last?.outputTokens, reasoning: last?.reasoningOutputTokens });
+      metrics.usage({ input: total?.inputTokens, cached: total?.cachedInputTokens, output: total?.outputTokens, reasoning: total?.reasoningOutputTokens });
+    }
+    if (message.method === "item/started" && p.item?.type === "agentMessage" && p.item.phase !== "commentary") metrics.mark("firstOutput");
     if (message.method === "item/agentMessage/delta")
       onProgress({ stage: generation ? "Codex 正在处理生图任务…" : "正在整理提示词…" });
     if (p.item?.type === "dynamicToolCall" && p.item.tool === "alchemy_inspect_image") {
@@ -93,6 +101,7 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
     )
       finalText = p.item.text;
     if (message.method === "turn/completed") {
+      metrics.mark("turnEnd");
       if (p.turn.status === "completed") finish();
       else
         fail(
@@ -106,7 +115,11 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
       fail(new Error(p.error?.message || "Codex 请求失败"));
   };
   try {
-    return await withCodex({ cwd, signal, onNotification, dynamicTools, timeoutMs: probe ? 90_000 : 600_000 }, async (request) => {
+    metrics.mark("process");
+    return await withCodex({ cwd, signal, onNotification, dynamicTools, timeoutMs: probe ? 90_000 : 600_000 }, async (request, initialized) => {
+      metrics.mark("ready");
+      const cli = initialized?.userAgent?.match(/^[^/\s]+\/(\d[\w.+-]*)/)?.[1];
+      if (cli) metrics.set({ cli });
       const config = await assertModelContext(request, cwd, modelSettings);
       if (generation) {
         const capabilities = await request("modelProvider/capabilities/read", {});
@@ -127,11 +140,13 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
       if (started.model !== modelSettings.model || started.modelProvider !== modelSettings.provider)
         throw new Error(generation ? "Codex 未采用本次生图的执行模型或提供方，请检查 CLI 配置后重新提交。" : "Codex 未采用所选模型或提供方，请刷新模型列表后重试。");
       threadId = started.thread.id;
+      metrics.mark("thread");
       onProgress({ threadId, model: started.model, stage: generation ? "Codex 正在准备生图…" : "Codex 正在观察图片…" });
       await request("turn/start", {
         threadId, input, model: modelSettings.model, effort: modelSettings.reasoningEffort,
         ...(schema ? { outputSchema: schema } : {}),
       });
+      metrics.mark("turn");
       await completed;
       return { text: finalText, images };
     });

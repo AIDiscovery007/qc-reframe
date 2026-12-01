@@ -153,3 +153,24 @@ for (const kind of ['manual', 'automatic', 'batch']) test(`user disconnects duri
   assert.equal((await s.request('/health')).body.active, 0);
   if (kind === 'batch') assert.deepEqual((await s.request('/batches')).body, []);
 });
+
+test('user reverse leaves one timing record per task without prompt text', async t => {
+  // Given two reverses, When one completes and one fails, Then each leaves its own record with the frozen model and no prompt text.
+  const s = await setup(t);
+  const first = await s.request('/jobs', { image, mode: 'recreate' });
+  await wait(() => s.reverse.length);
+  s.reverse[0].args.metrics.tool('alchemy_inspect_image', { image: 1, regions: 2 })();
+  s.reverse[0].resolve(result);
+  await wait(async () => !(await s.request('/health')).body.active);
+  const second = await s.request('/jobs', { image, mode: 'recreate' });
+  await wait(() => s.reverse.length === 2);
+  s.reverse[1].reject(new Error('Agent 失败：一只猫'));
+  await wait(async () => !(await s.request('/health')).body.active);
+  const text = await readFile(join(s.dir, 'logs', 'reverse-metrics.jsonl'), 'utf8');
+  const records = text.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(records.map(r => [r.jobId, r.status, r.mode, r.agent, r.model, r.effort]),
+    [[first.body.id, 'completed', 'recreate', 'codex', 'codex-model', 'high'], [second.body.id, 'failed', 'recreate', 'codex', 'codex-model', 'high']]);
+  assert.equal(records[0].tools[0].regions, 2);
+  assert.equal(typeof records[0].marks.started, 'number');
+  assert.ok(!text.includes('一只猫') && !text.includes('A cat'));
+});

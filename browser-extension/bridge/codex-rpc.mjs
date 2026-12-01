@@ -79,9 +79,9 @@ export async function withCodex({ cwd, signal, onNotification = () => {}, timeou
   });
   try {
     return await Promise.race([failed, (async () => {
-      await request("initialize", { clientInfo: { name: "qc_reframe", title: "QC-Reframe", version }, ...(handlers.size ? { capabilities: { experimentalApi: true } } : {}) });
+      const initialized = await request("initialize", { clientInfo: { name: "qc_reframe", title: "QC-Reframe", version }, ...(handlers.size ? { capabilities: { experimentalApi: true } } : {}) });
       send({ method: "initialized", params: {} });
-      return action(request);
+      return action(request, initialized);
     })()]);
   } finally {
     clearTimeout(timeout);

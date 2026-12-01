@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { admitVariant, LIMITS, orderImages, reverseIntent, subjectShape } from "../lib/creation-modes.mjs";
 import { sanitizeEditProfile } from "../lib/recreate-edit.mjs";
+import { orientedSize } from "./inspection.mjs";
+import { NO_METRICS } from "./reverse-metrics.mjs";
 
 export const outputSchema = {
   type: "object",
@@ -161,16 +163,19 @@ export async function runAgent({
   onProgress,
   modelSettings,
   pluginInstructions,
+  metrics = NO_METRICS,
 }) {
   if (typeof run !== "function") throw new Error("不支持的逆向 Agent");
   const skillText = await readFile(skillPath, "utf8");
   const name = skillText.match(/^name:\s*(.+)$/m)?.[1]?.trim();
   if (!name) throw new Error("SKILL.md 未声明 name");
   const input = agentInput({ name, skillPath, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, instruction, basePrompt, variant, sessionContext });
+  metrics.set({ kind: reverseIntent(mode, { hasSubject: !!subjectImagePath, variant }),
+    images: await Promise.all(input.filter(item => item.type === "localImage").map(item => orientedSize(item.path).catch(() => ({})))) });
   const { text } = await run({
     input,
     schema: mode === "recreate" ? recreateOutputSchema : outputSchema, cwd, dataDir, signal, onProgress, modelSettings,
-    instructions: reverseInstructions(pluginInstructions),
+    instructions: reverseInstructions(pluginInstructions), metrics,
   });
   return parseResult(text, mode);
 }

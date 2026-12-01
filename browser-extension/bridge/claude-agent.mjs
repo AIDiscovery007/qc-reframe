@@ -8,6 +8,7 @@ import { createClaudeCliManager, resolveClaudeExecutable } from "./claude-cli.mj
 import { taskResources, taskSystemPrompt } from "./skill-resources.mjs";
 import { toolServer } from "./reframe-tools.mjs";
 import { runAgentProcess, withPrivateFolder, finalText, cliFailure } from "./agent-process.mjs";
+import { NO_METRICS, toolDetail } from "./reverse-metrics.mjs";
 
 // Claude accepts at most 2000 px per edge when a request carries many images and about 5 MB of base64 per image.
 const CLAUDE_IMAGE_LIMITS = { maxEdge: 2000, maxPixels: 4_000_000, maxBytes: 3_750_000 };
@@ -104,7 +105,7 @@ export async function createAgent({ cwd, configDir }, { models, cli } = {}) {
   return { models, cli, run: runClaude };
 }
 
-export async function runClaude({ input = [], schema, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, env = process.env }) {
+export async function runClaude({ input = [], schema, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, env = process.env, metrics = NO_METRICS }) {
   signal?.throwIfAborted();
   if (!modelSettings?.model) throw new Error("请先在连接设置中选择并验证 Claude Code 模型。");
   const context = await claudeContext(env, signal);
@@ -125,11 +126,14 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
     const allowed = new Set([...(probe ? [] : TOOLS), ...(schema ? ["StructuredOutput"] : [])]);
     let init, result, apiError;
     onProgress({ stage: "Claude Code 正在读取图片分析规则…", model: modelSettings.model });
+    metrics.mark("process");
     const { stderr } = await invoke({ executable: context.executable, args, cwd: dir, env, signal, timeoutMs: probe ? 90_000 : 600_000,
       input: JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n",
       onEvent(event) {
         if (event.type === "system" && event.subtype === "init") {
           init = event;
+          metrics.mark("ready");
+          if (typeof event.claude_code_version === "string") metrics.set({ cli: event.claude_code_version.slice(0, 40) });
           const tools = Array.isArray(event.tools) ? event.tools : [];
           if (tools.some(name => !allowed.has(name))) throw new Error("Claude Code 加载了预期之外的工具，已停止任务；请更新插件或 CLI 后重试。");
           const reframe = (event.mcp_servers || []).find(item => item?.name === "reframe");
@@ -141,13 +145,22 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
           const message = event.message || {};
           if (typeof message.model === "string" && message.model !== "<synthetic>" && !sameModel(message.model, modelSettings.model))
             throw changed("Claude Code 实际使用的模型与已选择模型不一致，请刷新模型列表并重新验证。");
+          if (message.model !== "<synthetic>" && message.usage) metrics.call({ input: message.usage.input_tokens, cached: message.usage.cache_read_input_tokens,
+            cacheWrite: message.usage.cache_creation_input_tokens, output: message.usage.output_tokens });
           if (message.model !== "<synthetic>") for (const block of message.content || []) {
+            if (block.type === "tool_use") metrics.tool(block.name.replace(/^mcp__reframe__/, ""), toolDetail(block.name.replace(/^mcp__reframe__/, ""), block.input));
+            if (block.type === "text") metrics.mark("firstOutput");
             if (block.type === "tool_use" && block.name === TOOLS[0]) onProgress({ stage: `Claude Code 正在检查图 ${block.input?.image || ""}${block.input?.bbox ? " 的局部细节" : ""}…` });
             else if (block.type === "tool_use" && block.name === TOOLS[1]) onProgress({ stage: "Claude Code 正在读取技能参考资料…" });
             else if (block.type === "text" || block.type === "tool_use") onProgress({ stage: "Claude Code 正在整理提示词…" });
           }
         }
-        if (event.type === "result") result = event;
+        if (event.type === "result") {
+          result = event;
+          metrics.mark("turnEnd");
+          if (event.usage) metrics.usage({ input: event.usage.input_tokens, cached: event.usage.cache_read_input_tokens,
+            cacheWrite: event.usage.cache_creation_input_tokens, output: event.usage.output_tokens, turns: event.num_turns });
+        }
       } });
     signal?.throwIfAborted();
     if (!init) throw new Error("Claude Code 未报告会话初始化信息，请更新 CLI 后重试。");

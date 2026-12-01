@@ -8,6 +8,7 @@ import { withCodex } from "../bridge/codex-rpc.mjs";
 import { runAgent } from "../bridge/agent.mjs";
 import { runCodex } from "../bridge/codex-agent.mjs";
 import { readModelCatalog } from "../bridge/models.mjs";
+import { createReverseMetrics } from "../bridge/reverse-metrics.mjs";
 import { runGeneration } from "../bridge/generation.mjs";
 
 async function fakeCodex(t, turnCode, initializeCode = "", config = {}) {
@@ -367,4 +368,36 @@ for (const outcome of ["failed", "unready"]) test(`RPC ${outcome} initialization
   await assert.rejects(rpc.ready, failure => failure === error);
   t.mock.timers.reset();
   await assertChildExited(pid);
+});
+
+test("user's Codex reverse records CLI version, model calls, tokens and tool spans", async t => {
+  // Given a Codex turn with two model calls and one tool call, When the reverse finishes, Then the record holds each without coordinates.
+  const usage = (input, cached, output) => ({ totalTokens: input + output, inputTokens: input, cachedInputTokens: cached, outputTokens: output, reasoningOutputTokens: 1 });
+  const { dir } = await fakeCodex(t, `
+    send({method:'thread/tokenUsage/updated',params:{threadId:'test',turnId:'t',tokenUsage:{total:${JSON.stringify(usage(100, 0, 10))},last:${JSON.stringify(usage(100, 0, 10))},modelContextWindow:1000}}});
+    send({method:'thread/tokenUsage/updated',params:{threadId:'test',turnId:'t',tokenUsage:{total:${JSON.stringify(usage(300, 150, 30))},last:${JSON.stringify(usage(200, 150, 20))},modelContextWindow:1000}}});
+    send({method:'item/started',params:{threadId:'test',item:{type:'agentMessage',phase:'final_answer',text:''}}});
+    send({id:'one',method:'item/tool/call',params:{threadId:'test',turnId:'t',callId:'one',tool:'alchemy_inspect_image',arguments:{image:1,bbox:{x:0,y:0,width:1,height:1},scale:2}}});
+  `, "send({id:m.id,result:{userAgent:'qc_reframe/0.172.0 (Mac OS 27.0.0; arm64) Terminal'}}); return;");
+  const skillPath = join(dir, "SKILL.md");
+  await writeFile(skillPath, "---\nname: alchemy\n---\nTest");
+  const imagePath = join(dir, "reference.png");
+  await sharp({ create: { width: 3, height: 2, channels: 3, background: "blue" } }).png().toFile(imagePath);
+  const catalog = await readModelCatalog(dir);
+  const metrics = createReverseMetrics({});
+  await runAgent({ run: runCodex, mode: "recreate", imagePath, skillPath, cwd: dir, metrics,
+    modelSettings: { ...catalog.models[0], accountKey: catalog.accountKey, provider: catalog.provider } });
+  const record = metrics.record("completed");
+  assert.equal(record.cli, "0.172.0");
+  assert.equal(record.kind, "recreate");
+  assert.deepEqual(record.images, [{ width: 3, height: 2 }]);
+  assert.deepEqual(record.calls.map(({ at, ...tokens }) => tokens), [
+    { input: 100, cached: 0, output: 10, reasoning: 1 }, { input: 200, cached: 150, output: 20, reasoning: 1 }]);
+  assert.deepEqual(record.usage, { input: 300, cached: 150, output: 30, reasoning: 1 });
+  assert.equal(record.tools.length, 1);
+  const { start, end, ...tool } = record.tools[0];
+  assert.deepEqual(tool, { name: "alchemy_inspect_image", image: 1, regions: 1 });
+  assert.ok(end >= start);
+  const { process: spawned, ready, thread, turn, firstOutput, turnEnd } = record.marks;
+  assert.ok(spawned <= ready && ready <= thread && thread <= turn && firstOutput <= turnEnd, JSON.stringify(record.marks));
 });

@@ -27,6 +27,12 @@ export function showInspection(result, text, image) {
   }
 }
 
+/** Width and height after EXIF orientation, the coordinates alchemy_inspect_image bboxes use. */
+export async function orientedSize(path) {
+  const { width, height, orientation } = await sharp(path, { limitInputPixels: 64_000_000 }).metadata();
+  return orientation >= 5 && orientation <= 8 ? { width: height, height: width } : { width, height };
+}
+
 // Paths come only from the actual localImage input list, never tool arguments.
 // Limits default to Codex's; an Agent with a smaller per-image payload passes its own edge and PNG byte caps.
 export function createImageInspection(imagePaths, { maxEdge = 2048, maxPixels = 4_000_000, maxBytes = Infinity } = {}) {

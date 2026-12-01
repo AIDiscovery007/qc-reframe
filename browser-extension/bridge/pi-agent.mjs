@@ -7,6 +7,7 @@ import { createModelStore } from "./models.mjs";
 import { createPiCliManager, resolvePiExecutable } from "./pi-cli.mjs";
 import { taskResources, taskSystemPrompt } from "./skill-resources.mjs";
 import { runAgentProcess, withPrivateFolder, finalText, cliFailure } from "./agent-process.mjs";
+import { NO_METRICS, toolDetail } from "./reverse-metrics.mjs";
 
 const extension = fileURLToPath(new URL("./pi-extension.mjs", import.meta.url));
 const isolation = ["--no-session", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-themes", "--no-approve", "--offline"];
@@ -49,7 +50,7 @@ async function contextKey(dataDir) {
   return createHash("sha256").update(JSON.stringify([configDir, fingerprint])).digest("hex");
 }
 
-export async function runPi({ input, schema, cwd, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, dataDir }) {
+export async function runPi({ input, schema, cwd, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, dataDir, metrics = NO_METRICS }) {
   signal?.throwIfAborted();
   if (!modelSettings?.model) throw new Error("请先在连接设置中选择并验证 Pi 模型。");
   if (modelSettings.accountKey && modelSettings.accountKey !== await contextKey(dataDir)) throw changed("Pi 登录、模型配置或 CLI 已变化，请刷新模型列表并重新验证。");
@@ -68,14 +69,24 @@ export async function runPi({ input, schema, cwd, signal, onProgress = () => {},
     if (modelSettings?.reasoningEffort) args.push("--thinking", modelSettings.reasoningEffort);
     args.push(...images.map(path => `@${path}`));
     let final, toolsReady = probe;
+    const running = new Map();
+    metrics.mark("process");
     onProgress({ stage: "Pi 正在读取图片分析规则…", model: modelSettings?.model });
     await invoke({ dir, args, signal, manifest, dataDir, timeoutMs: probe ? 90_000 : 600_000,
       input: input.filter(item => item.type === "text").map(item => item.text).join("\n\n"),
       onEvent(event) {
         if (event.type === "reframe_tools_ready") toolsReady = true;
-        if (event.type === "message_end" && event.message?.role === "assistant") final = event.message;
+        if (event.type === "message_end" && event.message?.role === "assistant") {
+          final = event.message;
+          const usage = event.message.usage;
+          metrics.call(usage ? { input: usage.input, cached: usage.cacheRead, cacheWrite: usage.cacheWrite, output: usage.output } : {});
+        }
+        if (event.type === "tool_execution_start") running.set(event.toolCallId, metrics.tool(event.toolName, toolDetail(event.toolName, event.args)));
+        if (event.type === "tool_execution_end") { running.get(event.toolCallId)?.(!event.isError); running.delete(event.toolCallId); }
+        if (event.type === "agent_end") metrics.mark("turnEnd");
         if (event.type === "tool_execution_start") onProgress({ stage: event.toolName === "alchemy_inspect_image"
           ? `Pi 正在检查图 ${event.args?.image || ""}${event.args?.bbox ? " 的局部细节" : ""}…` : "Pi 正在读取技能参考资料…" });
+        if (event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta") metrics.mark("firstOutput");
         if (event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta") onProgress({ stage: "Pi 正在整理提示词…" });
       } });
     signal?.throwIfAborted();

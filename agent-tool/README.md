@@ -14,8 +14,13 @@
 | [gallery-preview.mjs](gallery-preview.mjs) | preview 内部画廊 fixture helper，无独立 CLI | 仓库示例图与合成数据 | 内存缩略图、fixture 路由与消息模拟片段 |
 | [benchmark-session-index.mjs](benchmark-session-index.mjs) | 合成数据索引基准：`node agent-tool/benchmark-session-index.mjs 500` | 可选会话数，整数 1–1000，默认 500 | stdout JSON：字符量、数据库大小、写入与 100 次搜索耗时 |
 | [benchmark-session-search.mjs](benchmark-session-search.mjs) | 比较逐次启动与复用只读会话连接：`node agent-tool/benchmark-session-search.mjs 5` | 可选每策略请求数，整数 2–20，默认 5；`CODEX_BIN` 默认 `codex` | stdout JSON：CLI 版本、进程数、启动与请求耗时 |
+| [reverse-latency.mjs](reverse-latency.mjs) | 逆向耗时基准与汇总：`node agent-tool/reverse-latency.mjs bench --label NAME` / `summary --label NAME` | 运行中的本机服务（默认开发端口 43197 与 `browser-extension/.local`）及公开画廊样例；可选 `--cases`、`--rounds`、`--language`、`--save DIR` | stdout JSON 行：每任务分段耗时、模型调用、图片检查与参考读取次数、token 及分组中位数；bench 另追加 `.local/logs/reverse-bench.jsonl` |
 
 额外位置参数、超出范围或非整数参数均报错并非零退出。
+
+## 逆向耗时
+
+服务把每次逆向的耗时写入数据目录的 `logs/reverse-metrics.jsonl`（超过 5 MB 轮换为 `.1`）：自受理起的分段时间点、每次工具调用的起止与区域数、每次模型调用的 token、CLI 版本、模型、推理强度、路径与图片尺寸；不记录提示词、任务指令、路径或图片内容。`summary` 只读该文件。`bench` 用画廊样例向运行中的服务提交真实逆向并逐个等待完成，**会消耗所选 Agent 的模型额度**，仅在需要实测时运行；默认连接开发服务，不要指向发布服务。比较前后版本时固定同一模型与推理强度（测试统一为 high），每组至少两轮，看中位数而非单次。
 
 ## CI 差异与文档检查
 

@@ -17,6 +17,7 @@ import { readFile, realpath, writeFile } from "node:fs/promises";
 import { resolve, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAgent } from "./agent.mjs";
+import { appendReverseMetrics, createReverseMetrics } from "./reverse-metrics.mjs";
 import { runGeneration, readGenerationSettings } from "./generation.mjs";
 import { createProjectStore, recoverProjectDeletion } from "./projects.mjs";
 import { inspectMagpie } from "./magpie.mjs";
@@ -171,6 +172,8 @@ export async function createBridge({
   // current version, then run the Agent and any automatic generation. It reads nothing the record does not carry.
   const launchJob = async (record, { assertSessionRequestActive, signal } = {}) => {
     const { mode, reference, referenceIndex, agent: modelSettings, autoGeneration, sessions: selectedSessions } = record;
+    const metrics = createReverseMetrics({ agent: modelSettings.agent ?? LEGACY_AGENT, model: modelSettings.model, effort: modelSettings.reasoningEffort,
+      mode, ...(record.reenact?.variant ? { variant: record.reenact.variant } : {}), ...(autoGeneration ? { autoGeneration: true } : {}) });
     if (selectedSessions) assertSessionRequestActive();
     const projectId = record.projectId ?? (await projects.register(reference, { sourceUrl: record.sourceUrl, capture: record.capture })).id;
     const imageAsset = reference.asset ?? await images.put(reference);
@@ -232,22 +235,30 @@ export async function createBridge({
       } finally { release(); }
     } : undefined, completedStage: "逆向完成", failedStage: "逆向失败",
       execute: async ({ signal, progress }) => {
-        let sessionContext;
-        if (selectedSessions) {
-          progress({ stage: "正在读取所选会话…" });
-          sessionContext = await sessions.capture(selectedSessions, { jobId: id, signal });
+        metrics.mark("started");
+        try {
+          let sessionContext;
+          if (selectedSessions) {
+            progress({ stage: "正在读取所选会话…" });
+            sessionContext = await sessions.capture(selectedSessions, { jobId: id, signal });
+            signal.throwIfAborted();
+            const { sources, hash, capturedAt, messageCount, attachmentCount } = sessionContext;
+            job.sessionContext = { sources, snapshotId: id, hash, capturedAt, messageCount, attachmentCount };
+            await save(job);
+          }
           signal.throwIfAborted();
-          const { sources, hash, capturedAt, messageCount, attachmentCount } = sessionContext;
-          job.sessionContext = { sources, snapshotId: id, hash, capturedAt, messageCount, attachmentCount };
-          await save(job);
+          const result = await agent({ run: agents.frozen(modelSettings).run, sessionContext, imagePath, subjectImagePath,
+            subjectImagePaths: reenact?.subjects?.map((item) => images.path(item.subjectAsset)),
+            subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, variant: reenact?.variant, instruction: job.instruction,
+            mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress, metrics });
+          promptSnapshot = structuredClone(result);
+          return { result };
+        } finally {
+          // Timing only; a failed write never changes the task's outcome.
+          await appendReverseMetrics(join(paths.logs, "reverse-metrics.jsonl"),
+            { jobId: id, ...metrics.record(signal.aborted ? "cancelled" : promptSnapshot ? "completed" : "failed") })
+            .catch(error => console.error("逆向耗时记录写入失败:", error.message));
         }
-        signal.throwIfAborted();
-        const result = await agent({ run: agents.frozen(modelSettings).run, sessionContext, imagePath, subjectImagePath,
-          subjectImagePaths: reenact?.subjects?.map((item) => images.path(item.subjectAsset)),
-          subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, variant: reenact?.variant, instruction: job.instruction,
-          mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress });
-        promptSnapshot = structuredClone(result);
-        return { result };
       },
     });
     return job;
