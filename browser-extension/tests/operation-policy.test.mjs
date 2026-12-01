@@ -24,6 +24,8 @@ test("session requests cannot inherit UI or object-prototype permissions; legacy
       assert.equal(allowsOperation(operation, undefined, transport), false);
     }
   }
+  // A dev restart builds the extension before it answers, so it waits on the bridge's deadline over a port, not on the one-shot reply.
+  assert.equal(allowsOperation(operationFor("alchemy:service-restart"), "extension", "port"), true);
   for (const type of ["constructor", "toString", "__proto__", "alchemy:unknown", null, { toString: () => "alchemy:start" }])
     assert.equal(operationFor(type), undefined);
   assert.equal(allowsOperation(operationFor("alchemy:start"), "content", "port"), true);
@@ -33,7 +35,7 @@ test("session requests cannot inherit UI or object-prototype permissions; legacy
 });
 
 test("bridge keeps slow read/write deadlines separate from management and ordinary requests", () => {
-  for (const path of ["/sessions/list", "/sessions/index", "/projects/project/input", "/jobs"]) assert.equal(bridgeTimeout(path), 120_000);
+  for (const path of ["/sessions/list", "/sessions/index", "/projects/project/input", "/jobs", "/restart"]) assert.equal(bridgeTimeout(path), 120_000);
   for (const path of ["/models/verify", "/cli/update", "/agents?detect=1"]) assert.equal(bridgeTimeout(path), 30_000);
   for (const path of ["/health", "/projects", "/jobs/job/generations", "/agents"]) assert.equal(bridgeTimeout(path), 15_000);
 });

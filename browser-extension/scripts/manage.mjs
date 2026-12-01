@@ -28,6 +28,8 @@ const port = Number(process.env.ALCHEMY_PORT || channel.port);
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const { url, token, probe, assertDataDirFree, runningService, stop: stopService } = createServiceControl({ dataDir, port, channel, version });
 const sleep = (ms, signal) => delay(ms, undefined, { signal });
+// Must stay below bridge/restart.mjs's wait for a rebuilding manager.
+const BUILD_TIMEOUT = 90_000;
 const readable = async path => { try { await access(path); return true; } catch { return false; } };
 const cliCommand = path => process.platform === "win32" ? `& '${path.replaceAll("'", "''")}'` : `'${path.replaceAll("'", "'\"'\"'")}'`;
 
@@ -135,6 +137,16 @@ async function prepareStart(env, checkCli = true, signal) {
   return () => rmdir(lock);
 }
 
+// The dev extension's one build, for `npm run dev:build` and for a dev restart. A service started by a launcher has no
+// npm in its environment, so the steps run on this Node with the checkout's own entries; output goes where ours goes.
+async function buildExtension(env, signal) {
+  for (const args of [[join(root, "scripts/icons.mjs")], [join(root, "node_modules/wxt/bin/wxt.mjs"), "build", "--mode", "development"]]) {
+    const child = spawn(process.execPath, args, { cwd: root, env, stdio: ["ignore", "inherit", "inherit"], windowsHide: true, signal });
+    const [code] = await once(child, "exit");
+    if (code !== 0) throw new Error(`构建扩展失败，请按上方输出修复后重试；依赖有变化时先运行 ${commands.setup}。`);
+  }
+}
+
 async function launch(env, { signal, quiet = false } = {}) {
   let child;
   try {
@@ -191,6 +203,14 @@ async function main() {
     process.once("disconnect", cancel);
     let release;
     try {
+      // The old service keeps running while the dev extension builds; a failed build tells it why, and nothing is replaced.
+      if (channel.rebuildOnRestart) {
+        try { await buildExtension(env, AbortSignal.any([cancelled.signal, AbortSignal.timeout(BUILD_TIMEOUT)])); }
+        catch (error) {
+          if (!cancelled.signal.aborted && process.connected) await new Promise(sent => process.send("build-failed", sent));
+          throw error;
+        }
+      }
       // The running service already supplies its CLI environment; do not run slow CLI probes again.
       release = await prepareStart(env, false);
       cancelled.signal.throwIfAborted();
@@ -214,6 +234,12 @@ async function main() {
       if (process.connected) process.disconnect();
       if (release) await release();
     }
+  }
+  if (command === "build") {
+    if (!channel.rebuildOnRestart) throw new Error(`请运行 npm run build 构建发行版扩展。`);
+    await buildExtension(env);
+    console.log(`开发版扩展已构建：${join(root, channel.outputDir)}`);
+    return;
   }
   if (command === "doctor") return doctor(env);
   if (command === "pair") {

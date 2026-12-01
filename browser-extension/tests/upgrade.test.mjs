@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBridge } from "../bridge/server.mjs";
 import { RELEASE_URL } from "../bridge/upgrade.mjs";
+import { channels } from "../lib/channel.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version: current } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -32,12 +33,12 @@ async function github(t) {
 }
 
 // A service with a controllable clock, install kind, platform and installer; nothing is ever really spawned.
-async function service(t, { gh, packaged = true, platform = "darwin", allowShutdown = true, dataDir } = {}) {
+async function service(t, { gh, packaged = true, platform = "darwin", allowShutdown = true, dataDir, channel } = {}) {
   dataDir ||= await mkdtemp(join(tmpdir(), "reframe-upgrade-"));
   const clock = { now: Date.parse("2026-12-01T09:00:00Z") };
   const spawned = [];
   const models = { busy: false, close() {}, selection: () => ({ model: "kept" }), list: async () => ({}), start: async () => ({}), refresh: async () => ({}) };
-  const app = await createBridge({ dataDir, skillPath: join(dataDir, "missing-skill"), extensionId: "", allowShutdown, agentOverrides: { codex: { models } },
+  const app = await createBridge({ dataDir, skillPath: join(dataDir, "missing-skill"), extensionId: "", allowShutdown, ...(channel ? { channel } : {}), agentOverrides: { codex: { models } },
     compatibility: { snapshot: () => ({}), getCompatibility: async () => ({}) },
     upgradeOptions: { releaseUrl: gh.url, timeoutMs: 300, packaged, platform, now: () => clock.now,
       spawnInstaller: async request => { spawned.push(request); return { exited: new Promise(() => {}) }; } } });
@@ -330,7 +331,8 @@ test("user cannot upgrade while a task runs, from a source checkout, a foregroun
     assert.deepEqual(s.spawned, []);
   };
   await blocked({}, /等待.*完成/, s => { s.models.busy = true; });
-  await blocked({ packaged: false }, /git pull/);
+  await blocked({ packaged: false }, /git pull.*npm run setup/);
+  await blocked({ packaged: false, channel: channels.dev }, /git pull.*上方.*重新构建并重启.*npm run dev:setup/);
   await blocked({ allowShutdown: false }, /终端/);
   await blocked({ platform: "win32" }, /macOS 和 Linux/);
 });

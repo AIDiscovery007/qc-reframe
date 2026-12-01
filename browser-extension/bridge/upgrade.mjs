@@ -150,7 +150,8 @@ export async function createUpgradeService({
 
   const blocker = () => {
     if (running) return `正在升级到 ${running.version}，完成后本机服务会自动重新启动。`;
-    if (!packaged || channel.name !== "release") return `此服务从源码仓库运行，请用 git pull 更新后运行 ${channel.commands.setup}。`;
+    if (channel.rebuildOnRestart) return `此服务从源码仓库运行。用 git pull 更新源码后，在上方点「重新构建并重启」；依赖有变化时先运行 ${channel.commands.setup}。`;
+    if (!packaged) return `此服务从源码仓库运行，请用 git pull 更新后运行 ${channel.commands.setup}。`;
     if (!["darwin", "linux"].includes(platform)) return "插件内升级目前只支持 macOS 和 Linux，请按 README 手动更新。";
     if (!allowShutdown) return "此服务在终端前台运行，无法在插件内升级。请在该终端按 Ctrl+C 停止，再运行 npm start 后重试。";
     return blocked();
