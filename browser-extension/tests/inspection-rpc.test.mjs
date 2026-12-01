@@ -409,7 +409,7 @@ test("user's reverse states each image's upright size and carries the always-rea
   await mkdir(join(dir, "skill/references"), { recursive: true });
   const skillPath = join(dir, "skill/SKILL.md"), imagePath = join(dir, "reference.png"), subjectImagePath = join(dir, "subject.jpg");
   await writeFile(skillPath, "---\nname: alchemy\n---\n技能正文");
-  for (const [name, text] of [["workflow", "流程全文"], ["prompt-contract", "契约全文"], ["template-reconstruction", "模板全文"], ["color-matching", "配色全文"]])
+  for (const [name, text] of [["workflow", "流程全文"], ["prompt-contract", "契约全文"], ["domain-adaptation", "场景全文"], ["template-reconstruction", "模板全文"], ["color-matching", "配色全文"]])
     await writeFile(join(dir, `skill/references/${name}.md`), text);
   await sharp({ create: { width: 3, height: 5, channels: 3, background: "blue" } }).png().toFile(imagePath);
   await sharp({ create: { width: 4, height: 2, channels: 3, background: "red" } }).jpeg().withMetadata({ orientation: 6 }).toFile(subjectImagePath);
@@ -429,7 +429,7 @@ test("user's reverse states each image's upright size and carries the always-rea
   assert.match(task, /用 regions 在一次调用中提交/);
   assert.match(task, /整图回看直接看已附原图/);
   // And the always-read references ride in full in the prompt; only the situational one is left to read on demand.
-  for (const [name, text] of [["workflow", "流程全文"], ["prompt-contract", "契约全文"], ["template-reconstruction", "模板全文"]])
+  for (const [name, text] of [["workflow", "流程全文"], ["prompt-contract", "契约全文"], ["domain-adaptation", "场景全文"], ["template-reconstruction", "模板全文"]])
     assert.ok(start.baseInstructions.includes(`<reference path="references/${name}.md">\n${text}\n</reference>`), name);
   assert.match(start.baseInstructions, /path 使用以下名称：\nreferences\/color-matching\.md$/m);
   assert.ok(!start.baseInstructions.includes("配色全文"));
@@ -441,7 +441,7 @@ test("user's plain recreate preloads only the references every path follows and 
   await mkdir(join(dir, "skill/references"), { recursive: true });
   const skillPath = join(dir, "skill/SKILL.md"), imagePath = join(dir, "reference.png");
   await writeFile(skillPath, "---\nname: alchemy\n---\n技能正文");
-  for (const name of ["workflow", "prompt-contract", "template-reconstruction"]) await writeFile(join(dir, `skill/references/${name}.md`), `${name} 全文`);
+  for (const name of ["workflow", "prompt-contract", "domain-adaptation", "template-reconstruction"]) await writeFile(join(dir, `skill/references/${name}.md`), `${name} 全文`);
   await writeFile(imagePath, "not an image");
   const catalog = await readModelCatalog(dir);
   const modelSettings = { ...catalog.models[0], accountKey: catalog.accountKey, provider: catalog.provider };
@@ -453,6 +453,7 @@ test("user's plain recreate preloads only the references every path follows and 
   const start = messages.find(m => m.method === "thread/start").params, turn = messages.find(m => m.method === "turn/start").params;
   assert.ok(turn.input.every(item => !item.text?.startsWith("图片编号与尺寸")));
   assert.ok(start.baseInstructions.includes('<reference path="references/workflow.md">'));
+  assert.ok(start.baseInstructions.includes("domain-adaptation 全文"));
   assert.ok(!start.baseInstructions.includes("template-reconstruction 全文"));
   assert.match(start.baseInstructions, /references\/template-reconstruction\.md$/m);
 });

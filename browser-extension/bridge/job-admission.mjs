@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { admitGeneration, admitInput } from "../lib/creation-modes.mjs";
 import { requestedImageSize } from "../lib/image-size.mjs";
-import { admitAutoGeneration } from "../lib/generation-request.mjs";
+import { admitAutoGeneration, PROMPT_LANGUAGES } from "../lib/generation-request.mjs";
 import { isProjectId } from "../lib/ids.mjs";
 import { validateGenerationOptions } from "./generation-preparation.mjs";
 import { projectIdFor } from "./projects.mjs";
@@ -23,6 +23,8 @@ import { bad, decodeImage, decodeSubjects, sourceUrlFor } from "./http.mjs";
  * - `reference`: `{ asset }` when the image is already stored, else `{ bytes, extension }` for launch to store
  * - `subject?` and `subjects?`: decoded subject images; `sessions?`: metadata of the selected sessions
  * - `agent`: the reverse Agent and model settings; `pluginInstructions`: the instruction snapshot (absent in old batches)
+ * - `language?`: the one prompt language the reverse writes (the request's, its automatic generation's or its batch's);
+ *   absent for clients that name none, which keep the bilingual reverse
  * - `autoGeneration?`: { options, modelSettings, sizeSnapshot } for the generation that follows the reverse
  * - `jobId?`: the id a batch gave the item at acceptance
  * - `becomesCurrent`: whether the job becomes its project's current version for the mode
@@ -35,6 +37,14 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
     const admitted = { options: { ...structuredClone(options), imageSize: requestedImageSize(options.imageSize) }, modelSettings, sizeSnapshot };
     await generation.check(modelSettings, signal);
     return admitted;
+  };
+  // The reverse writes the prompt only in the language it will be generated in; it must agree with an automatic generation's.
+  const promptLanguage = body => {
+    const language = body.language ?? body.generation?.language;
+    if (language === undefined) return undefined;
+    if (!PROMPT_LANGUAGES.includes(language)) throw bad("无效提示词语言");
+    if (body.generation?.language !== undefined && body.generation.language !== language) throw bad("逆向与自动生图的提示词语言不一致");
+    return language;
   };
   const assertSkill = async () => {
     try { await readFile(skillPath); }
@@ -52,6 +62,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
   return {
     async fromRequest(body, { readSessions, signal } = {}) {
       gate.assert("task");
+      const language = promptLanguage(body);
       let autoGeneration;
       if (body.generation !== undefined) {
         admitAutoGeneration(body.generation);
@@ -107,7 +118,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
         ...(admitted.instruction !== undefined ? { instruction: admitted.instruction } : {}), ...(reenact ? { reenact } : {}),
         ...(subject ? { subject } : {}), ...(subjects ? { subjects } : {}), ...(selectedSessions ? { sessions: selectedSessions } : {}),
         sourceUrl: sourceUrlFor(body.sourceUrl), capture: body.capture === "screenshot" ? "screenshot" : "original",
-        agent, pluginInstructions: instructions, ...(autoGeneration ? { autoGeneration } : {}),
+        agent, pluginInstructions: instructions, ...(language ? { language } : {}), ...(autoGeneration ? { autoGeneration } : {}),
         ...placement(target, body.mode, reference.asset ?? images.assetFor(reference), { referenceJobId: body.referenceJobId }),
       };
     },
@@ -130,7 +141,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
         mode: "recreate", projectId: project.id, reference: { asset: snapshot.imageAsset }, referenceIndex: admitted.referenceIndex,
         ...(admitted.instruction !== undefined ? { instruction: admitted.instruction } : {}),
         sourceUrl: sourceUrlFor(snapshot.sourceUrl), capture: snapshot.capture === "screenshot" ? "screenshot" : "original",
-        agent: batch.modelSettings, pluginInstructions: batch.pluginInstructions, autoGeneration, jobId: item.jobId,
+        agent: batch.modelSettings, pluginInstructions: batch.pluginInstructions, language: batch.language, autoGeneration, jobId: item.jobId,
         ...placement(project, "recreate", snapshot.imageAsset, { inputRevision: snapshot.inputRevision }),
       };
     },

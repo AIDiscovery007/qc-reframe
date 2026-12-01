@@ -100,6 +100,9 @@
 | recreate-edit-submit | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=submit&generationDelay=1000&generationStartDelay=200 | recreateEditRegression |
 | recreate-edit-failed | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=failed&generationDelay=1000&generationStartDelay=200&generationStart=failed | recreateEditRegression |
 | recreate-edit-legacy | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=legacy&generationDelay=1000&generationStartDelay=200&editProfile=none | recreateEditRegression |
+| prompt-translate-workspace-translated | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&promptLanguage=en&promptTranslateRegression=translated&generationDelay=60000 | promptTranslateRegression |
+| prompt-translate-workspace-failed | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&promptLanguage=en&promptTranslateRegression=failed&generationDelay=60000 | promptTranslateRegression |
+| prompt-translate-popup-translated | popup 360×740 | /popup.html?state=alignment&mode=recreate&promptLanguage=en&promptTranslateRegression=translated&generationDelay=60000 | promptTranslateRegression |
 | generation-readiness-workspace | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate | generationReadiness |
 | generation-readiness-workspace-narrow | workspace 360×740 | /workspace.html?state=alignment&mode=recreate | generationReadiness |
 | generation-readiness-popup | popup 360×740 | /popup.html?state=alignment&mode=recreate | generationReadiness |
@@ -256,12 +259,12 @@
 | --workspace-footer-height | 96px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
 | --sidebar-inset | 12px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
 | --sidebar-width | 204px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
-| --sidebar-inset | 9px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):73 |
-| --sidebar-width | 170px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):73 |
-| --sidebar-width | 64px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):83 |
-| --sidebar-inset | 7px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):83 |
-| --sidebar-width | 54px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):98 |
-| --sidebar-inset | 4px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):98 |
+| --sidebar-inset | 9px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):74 |
+| --sidebar-width | 170px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):74 |
+| --sidebar-width | 64px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):84 |
+| --sidebar-inset | 7px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):84 |
+| --sidebar-width | 54px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):99 |
+| --sidebar-inset | 4px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):99 |
 
 ## 覆盖边界
 

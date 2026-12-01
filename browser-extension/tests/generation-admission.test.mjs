@@ -126,3 +126,19 @@ test("user generates while a previous result is unsaved, running or being prepar
   // Failure branch: a 完整复刻 does not take a subject at generation either.
   await assert.rejects(context.admission.admit(job, { language: "en", subjectImage: jpeg([8]) }), { status: 400, message: "完整复刻不接受主体图" });
 });
+
+test("user generates in a language the version has no prompt for: generation asks for a translation instead of falling back", async t => {
+  // Given a recreate reversed in Chinese only, with a Chinese edit profile
+  const context = await setup(t);
+  const editProfile = { styleZh: "平涂", elements: [{ id: "e1", label: "机甲", currentZh: "红色机甲" }] };
+  const job = await context.job("recreate", { result: { ...result, promptEn: "", editProfile } });
+  // When the user generates in Chinese, Then the Chinese prompt is used
+  assert.equal((await context.admission.admit(job, { language: "zh" })).prompt.startsWith(result.promptZh), true);
+  // When the user generates or edits in English, Then both are refused with the same request to translate first
+  await assert.rejects(context.admission.admit(job, { language: "en" }), { status: 409, message: "此版本还没有英文提示词，请先补译。" });
+  await assert.rejects(context.admission.admit(job, { language: "en", edit: { changes: [{ id: "e1", value: "蓝色机甲" }] } }),
+    { status: 409, message: "此版本还没有英文提示词，请先补译。" });
+  // And a version reversed in English is refused in Chinese the same way
+  const english = await context.job("recreate", { result: { ...result, promptZh: "" } });
+  await assert.rejects(context.admission.admit(english, { language: "zh" }), { status: 409, message: "此版本还没有中文提示词，请先补译。" });
+});

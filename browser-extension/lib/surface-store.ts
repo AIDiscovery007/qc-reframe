@@ -39,6 +39,8 @@ export type SurfaceState = {
   promptDrafts: Record<string, PromptDraft>;
   /** The job whose edited prompt is being saved. */
   savingPrompt: string;
+  /** The job whose missing prompt language is being filled in (补译). */
+  translatingPrompt: string;
   lang: "zh" | "en";
   draftReady: boolean;
   draftError: string;
@@ -74,7 +76,7 @@ export type SurfaceState = {
 
 export const initialSurfaceState: SurfaceState = {
   workspace: false, preferences: { paired: false, mode: "style" }, projectModes: {}, viewsReady: false, creation: emptyCreationState,
-  references: {}, referenceErrors: {}, subjectUnavailable: {}, promptDrafts: {}, savingPrompt: "", lang: "zh", draftReady: false,
+  references: {}, referenceErrors: {}, subjectUnavailable: {}, promptDrafts: {}, savingPrompt: "", translatingPrompt: "", lang: "zh", draftReady: false,
   draftError: "", error: "", busy: false, view: "editor", settings: false, newProjectOpen: false, tasksOpen: false, inputReload: 0,
   drawers: {}, continuousJobId: "", cancellingJobs: [], hiddenProjectIds: [], visibilityError: "", service: initialServiceStatus,
   channel: initialGenerationChannel, serviceBusy: false, activeCount: 0, dataRevision: "", refreshNonce: 0, libraryReload: 0,

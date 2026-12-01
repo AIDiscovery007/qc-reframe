@@ -15,6 +15,7 @@ import { logo } from "../../lib/brand";
 import GenerationSizeFields from "./GenerationSizeFields";
 import { generationSizeDescription, inheritedGenerationSize } from "../../lib/generation-size";
 import type { EditRequest } from "../../lib/recreate-edit.mjs";
+import { missingPromptMessage } from "../../lib/prompt-language.mjs";
 import SelectField from "./SelectField";
 import RecreateEditDialog, { editDraftFrom, emptyEditDraft, type EditDraft } from "./RecreateEditDialog";
 
@@ -54,7 +55,7 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
   const generation = generations.find((item) => item.id === selected) || generations.at(-1);
   const controls = useGeneration({ job, lang, disabled, subjectImage, subjects, generation, compare, requestPending,
     pixelSize, ...(pixelSize ? { imageSize: size } : { aspectRatio: size }), onUpdate, onRequestState });
-  const { asset, original, comparisonError, imageError, running, recovery, multi, inputsReady, generic, incomplete, editable } = controls;
+  const { asset, original, comparisonError, imageError, running, recovery, multi, inputsReady, generic, incomplete, missing, editable } = controls;
   const editing = editChoice && editMode;
   const editProfile = editable ? job.result?.editProfile : undefined;
   const busy = controls.busy || requestPending;
@@ -116,7 +117,7 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
     title={editing ? "附原图，只按你填写的修改项编辑生成。使用设置中选择的生图渠道。" : `使用${job.mode === "recreate" ? "" : job.mode === "session" ? "参考风格与" : "当前主体图、参考模板与"}${lang === "zh" ? "中文" : "英文"}提示词生成，包含排除项。使用设置中选择的生图渠道。`} onClick={generate}>
     {!running && !busy && <Icon name="image" />}{recovery ? busy ? "正在保存…" : "重试保存" : running ? workspace ? "图片生成中…" : "生成中，完成后提醒" : busy ? "正在提交…" : editing ? "填写修改并生成" : generations.length ? workspace ? "再生成图片" : "再生成一张" : "生成图片"}{!workspace && <Icon name="arrow" />}
   </button>;
-  const warning = recovery ? "图片已生成，保存尚未完成。重试保存不会再次生图；服务重启后未落盘的结果可能无法恢复。" : disabledReason || (editing && !editProfile ? "此版本没有可编辑元素，请重新逆向后再使用原图编辑。" : "") || ((generic || incomplete) ? "请先上传主体图，生成专属提示词。" : !inputsReady ? multi ? "请添加至少 2 张可用的主体图。" : "请先上传可用的主体图。" : "");
+  const warning = recovery ? "图片已生成，保存尚未完成。重试保存不会再次生图；服务重启后未落盘的结果可能无法恢复。" : disabledReason || (missing && !generic ? missingPromptMessage(lang) : "") || (editing && !editProfile ? "此版本没有可编辑元素，请重新逆向后再使用原图编辑。" : "") || ((generic || incomplete) ? "请先上传主体图，生成专属提示词。" : !inputsReady ? multi ? "请添加至少 2 张可用的主体图。" : "请先上传可用的主体图。" : "");
   const generationControls = <>{ratioControls}{generateButton}{workspace && warning && <p className="hint">{warning}</p>}{workspace && error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}</>;
   const action = hideActions ? null : actionsTarget ? createPortal(generationControls, actionsTarget) : workspace ? generationControls : <>{ratioControls}<AsyncAction status={running?.stage || (busy ? "正在提交…" : undefined)} onCancel={running ? () => act(true) : undefined} cancelling={busy}>{generateButton}</AsyncAction></>;
   const dimensions = image && asset?.width && asset?.height ? <p className="generation-dimensions">实际图片：{asset.width} × {asset.height} px · {imageRatio(asset.width, asset.height)}</p> : null;

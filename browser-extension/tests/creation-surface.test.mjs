@@ -91,6 +91,26 @@ test('user saving an edited prompt sends it once, sees the saved version and lea
   f.surface.discardPrompt('a1'); assert.equal(f.facts.promptDraft, undefined);
 });
 
+test('user fills in the missing prompt language of the shown version once and sees it beside the original; a failure says why', async () => {
+  // Given the shown version a1 reversed in Chinese only, while the user generates in English
+  let answer = deferred();
+  const f = fixture({ answers: { 'alchemy:translate-prompt': () => answer.promise },
+    state: { ...shownVersion([job('a1', { result: { promptZh: '原提示词', promptEn: '', negativePrompt: '' } })]), lang: 'en' } });
+  // When the user asks for the translation twice before the bridge answers
+  const first = f.surface.translatePrompt(), second = f.surface.translatePrompt();
+  // Then one request names the version and the language, and the version shows it is being translated
+  assert.equal(f.requests.length, 1); assert.equal(f.state.translatingPrompt, 'a1');
+  assert.deepEqual(f.requests[0], { type: 'alchemy:translate-prompt', id: 'a1', language: 'en' });
+  answer.resolve(job('a1', { result: { promptZh: '原提示词', promptEn: 'original prompt', negativePrompt: '' } })); await Promise.all([first, second]);
+  // And the same version now holds both languages
+  assert.equal(f.facts.job.result.promptEn, 'original prompt'); assert.equal(f.facts.job.result.promptZh, '原提示词'); assert.equal(f.state.translatingPrompt, '');
+  // When a later translation fails, Then its message shows and nothing stays held
+  answer = deferred();
+  const failing = f.surface.translatePrompt();
+  answer.reject(new Error('补译超时，请重试')); await failing;
+  assert.equal(f.state.error, '补译超时，请重试'); assert.equal(f.state.translatingPrompt, '');
+});
+
 test('user leaving the shown version retires operations started on it, even after returning to it', () => {
   // Given versions a2 (shown, newest) and a1.
   const f = fixture({ state: shownVersion([job('a2', { createdAt: '2026-12-01T11:00:00Z' }), job('a1')]) });

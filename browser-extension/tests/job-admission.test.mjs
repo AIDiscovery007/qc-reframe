@@ -167,6 +167,37 @@ test("user's queued batch item starts from what was accepted after the project a
   assert.equal(record.becomesCurrent, false);
 });
 
+test("user's reverse is admitted with the one prompt language it will be generated in", async t => {
+  // Given a saved project
+  const context = await setup(t);
+  const project = await context.projects.register(decodeImage(image));
+  const start = body => context.admission.fromRequest({ projectId: project.id, mode: "recreate", image, ...body });
+  // When the user starts a reverse for Chinese generation, or with an automatic English generation
+  // Then the record freezes that language
+  assert.equal((await start({ language: "zh" })).language, "zh");
+  assert.equal((await start({ generation: { language: "en" } })).language, "en");
+  assert.equal((await start({ language: "en", generation: { language: "en" } })).language, "en");
+  // And an older client that names no language keeps the bilingual reverse
+  assert.equal((await start({})).language, undefined);
+  // When the language is unknown or differs from the automatic generation's, the start is refused before anything is written
+  const before = await context.files();
+  await assert.rejects(start({ language: "fr" }), { status: 400, message: "无效提示词语言" });
+  await assert.rejects(start({ language: "zh", generation: { language: "en" } }), { status: 400, message: "逆向与自动生图的提示词语言不一致" });
+  assert.deepEqual(await context.files(), before);
+});
+
+test("user's batch item reverses in the language its batch generates in", async t => {
+  // Given a batch accepted for English generation
+  const context = await setup(t);
+  const project = await context.projects.register(decodeImage(image));
+  const batch = { ...acceptBatch(context, project.id, "keep"), language: "en" };
+  // When its item starts
+  const record = await context.admission.fromBatchItem(batch, batch.items[0]);
+  // Then the reverse writes the English prompt only
+  assert.equal(record.language, "en");
+  assert.equal(record.autoGeneration.options.language, "en");
+});
+
 test("user's batch item becomes the current version only while the project input is unchanged", async t => {
   // Given a batch accepted from a project's current input.
   const context = await setup(t);

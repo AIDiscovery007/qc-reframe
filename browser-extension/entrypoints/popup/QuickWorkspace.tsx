@@ -9,13 +9,14 @@ import { shownGeneration } from "../../lib/generation-session";
 import { reverseRunning } from "../../lib/reverse-action";
 import { useInputOperation } from "../../lib/use-input-operation";
 import type { Job, Mode, ReenactVariant, Selection } from "../../lib/types";
+import { LANGUAGE_NAMES, hasPrompt } from "../../lib/prompt-language.mjs";
 import ImagePreview from "./ImagePreview";
 import LoadingPlaceholder from "./LoadingPlaceholder";
 import SelectField from "./SelectField";
 import Icon from "./Icon";
 
 
-export default function QuickWorkspace({ pixelSize = false, revealPrompt, targetGeneration, contextKey, selection, title, mode, subjectImage: subject, referenceIndex, onImageOrder, instruction, job, disabled, modeDisabled, reverseDisabled, continuous, submitting, status, stale, cancelling, copied, lang, versions, onMode, variant = "template", onVariant, onSubject, onAvailability, onInstruction, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onCopy, onLanguage, onWorkspace, onUpdate, onGenerationViewUpdate, generationDisabled, generationHint }: {
+export default function QuickWorkspace({ pixelSize = false, revealPrompt, targetGeneration, contextKey, selection, title, mode, subjectImage: subject, referenceIndex, onImageOrder, instruction, job, disabled, modeDisabled, reverseDisabled, continuous, submitting, status, stale, cancelling, copied, lang, versions, onMode, variant = "template", onVariant, onSubject, onAvailability, onInstruction, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onCopy, onLanguage, onWorkspace, onUpdate, onGenerationViewUpdate, generationDisabled, generationHint , translating, onTranslate }: {
   pixelSize?: boolean;
   revealPrompt?: number; targetGeneration?: string; contextKey: string; selection?: Selection; title?: string; mode: Mode; subjectImage: string; instruction: string; job?: Job;
   referenceIndex: number; onImageOrder(referenceIndex: number, onSaved: () => void): Promise<void>;
@@ -23,6 +24,8 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
   onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant): void | Promise<void>; onSubject(image: string, onSaved?: () => void): void | Promise<void>; onAvailability(available: boolean): void;
   onInstruction(value: string): void; onReference(file?: File): void; onReferenceRotate(image: string): Promise<void>; onSwap(id?: string): void;
   onReverse(): void; onGenerate(): void; chainDisabled: boolean; onCancel(): void; onCopy(): void; onLanguage(lang: "zh" | "en"): void; onWorkspace(): void; onUpdate(job: Job): void; onGenerationViewUpdate(): void;
+  /** 补译 the shown version's missing prompt language; absent while the service is not connected. */
+  translating?: boolean; onTranslate?(): void;
 }) {
   const reverseActive = reverseRunning(job);
   // Stable action buttons preserve keyboard focus; aria-disabled requests remain guarded.
@@ -104,20 +107,25 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
     </div> : <p className="quick-empty-hint">也可从网页图片打开快捷面板</p>}
     {multi && reverseActive && <div className="quick-submit"><span role="status">{status}</span><button className="text-button" disabled={cancelling} onClick={onCancel}>{cancelling ? "正在取消…" : "取消"}</button></div>}
     {job?.result && <section id="quick-prompt" className="quick-prompt" hidden={!promptOpen} aria-label="当前提示词" onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setPromptOpen(false); promptToggle.current?.focus(); } }}>
-      <div className="quick-prompt-head"><div className="language-tabs"><button aria-pressed={lang === "zh"} onClick={() => onLanguage("zh")}>中</button><button aria-pressed={lang === "en"} onClick={() => onLanguage("en")}>EN</button></div><button className="text-button" data-copied={copied} onClick={onCopy}>{copied ? "已复制" : "复制"}</button></div>
-      <p className="quick-prompt-text" data-reminder-task={job.id}>{lang === "zh" ? job.result.promptZh : job.result.promptEn}</p>
+      <div className="quick-prompt-head"><div className="language-tabs"><button aria-pressed={lang === "zh"} onClick={() => onLanguage("zh")}>中</button><button aria-pressed={lang === "en"} onClick={() => onLanguage("en")}>EN</button></div><button className="text-button" data-copied={copied} disabled={!hasPrompt(job.result, lang)} onClick={onCopy}>{copied ? "已复制" : "复制"}</button></div>
+      {hasPrompt(job.result, lang) ? <p className="quick-prompt-text" data-reminder-task={job.id}>{lang === "zh" ? job.result.promptZh : job.result.promptEn}</p>
+        : <p className="quick-prompt-text" data-reminder-task={job.id} role="status">此版本还没有{LANGUAGE_NAMES[lang]}提示词。 <TranslateButton translating={translating} onTranslate={onTranslate} /></p>}
       <button className="text-button" onClick={onWorkspace}>完整编辑<Icon name="arrow" /></button>
     </section>}
-    {job && <QuickResult pixelSize={pixelSize} key={job.id} targetGeneration={targetGeneration} job={job} lang={lang} subject={subject} disabled={generationDisabled || uploading} hint={generationHint} onSubject={() => subjectFile.current?.click()} onReverse={onReverse} onUpdate={onUpdate} onGenerationViewUpdate={onGenerationViewUpdate} onWorkspace={onWorkspace} />}
+    {job && <QuickResult pixelSize={pixelSize} key={job.id} targetGeneration={targetGeneration} job={job} lang={lang} subject={subject} disabled={generationDisabled || uploading} hint={generationHint} onSubject={() => subjectFile.current?.click()} onReverse={onReverse} translating={translating} onTranslate={onTranslate} onUpdate={onUpdate} onGenerationViewUpdate={onGenerationViewUpdate} onWorkspace={onWorkspace} />}
   </section>;
 }
 
-function QuickResult({ pixelSize, targetGeneration, job, lang, subject, disabled, hint, onSubject, onReverse, onUpdate, onGenerationViewUpdate, onWorkspace }: { pixelSize: boolean; targetGeneration?: string; hint?: string; onSubject(): void; onReverse(): void; job: Job; lang: "zh" | "en"; subject: string; disabled: boolean; onUpdate(job: Job): void; onGenerationViewUpdate(): void; onWorkspace(): void }) {
+function TranslateButton({ translating = false, onTranslate }: { translating?: boolean; onTranslate?(): void }) {
+  return <button className="text-button" disabled={!onTranslate || translating} onClick={onTranslate}>{translating ? "正在补译…" : "补译"}</button>;
+}
+
+function QuickResult({ pixelSize, targetGeneration, job, lang, subject, disabled, hint, translating, onTranslate, onSubject, onReverse, onUpdate, onGenerationViewUpdate, onWorkspace }: { pixelSize: boolean; targetGeneration?: string; hint?: string; translating?: boolean; onTranslate?(): void; onSubject(): void; onReverse(): void; job: Job; lang: "zh" | "en"; subject: string; disabled: boolean; onUpdate(job: Job): void; onGenerationViewUpdate(): void; onWorkspace(): void }) {
   const running = job.generations?.some(item => item.status === "running");
   const generation = shownGeneration(job, targetGeneration);
   const controls = useGeneration({ job, lang, disabled, subjectImage: subject, generation, allowMulti: false,
     pixelSize: pixelSize, ...(pixelSize ? { imageSize: inheritedGenerationSize(true, generation || job.autoGeneration) } : { aspectRatio: inheritedGenerationSize(false, generation || job.autoGeneration) }), onUpdate, onViewUpdate: onGenerationViewUpdate });
-  const { generic, incomplete, inputsReady, recovery, asset, busy: cancelling } = controls;
+  const { generic, incomplete, missing, inputsReady, recovery, asset, busy: cancelling } = controls;
   const error = controls.error || controls.imageError;
   const key = `${job.id}:${generation?.id}`;
   if (!job.result) return null;
@@ -126,7 +134,7 @@ function QuickResult({ pixelSize, targetGeneration, job, lang, subject, disabled
     {generation && <p className="hint">{generationSizeDescription(generation)}</p>}
     {recovery && <p className="hint" role="status">图片已生成，重试保存不会再次生图；服务重启后未落盘的结果可能无法恢复。</p>}
     {(error || generation?.error) && <p className="error" role="alert">{error || generation?.error} <RecoveryAction error={error || generation?.error} /></p>}
-    {!running && job.mode !== "multi-reenact" && (generic || incomplete || !inputsReady || hint) && <p className="quick-generation-hint" role="status">{!inputsReady ? <>先添加主体图 <button className="text-button" onClick={onSubject}>上传主体</button></> : generic || incomplete ? <>需要专属提示词 <button className="text-button" onClick={onReverse}>重新逆向</button></> : hint}</p>}
+    {!running && job.mode !== "multi-reenact" && (generic || incomplete || missing || !inputsReady || hint) && <p className="quick-generation-hint" role="status">{!inputsReady ? <>先添加主体图 <button className="text-button" onClick={onSubject}>上传主体</button></> : missing && !generic ? <>此版本还没有{LANGUAGE_NAMES[lang]}提示词 <TranslateButton translating={translating} onTranslate={onTranslate} /></> : generic || incomplete ? <>需要专属提示词 <button className="text-button" onClick={onReverse}>重新逆向</button></> : hint}</p>}
     {recovery ? <button className="primary" disabled={cancelling} onClick={() => void controls.save(recovery)}>{cancelling ? "正在保存…" : "重试保存"}</button> : generation?.status === "running" ? <button className="text-button" disabled={cancelling} onClick={() => void controls.act(true)}>{cancelling ? "正在取消…" : "取消生图"}</button> : job.mode !== "multi-reenact" && <button className="primary" disabled={cancelling || !controls.canGenerate} onClick={() => void controls.act(false)}>{cancelling ? "正在提交…" : job.generations?.length ? "再生成图片" : "生成图片"}<Icon name="arrow" /></button>}
   </section>;
 }

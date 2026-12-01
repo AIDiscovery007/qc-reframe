@@ -203,6 +203,15 @@ export function createCreationSurface(io: CreationSurfaceIo, workspace: boolean)
       } catch (error) { setError((error as Error).message); }
       finally { store.update({ savingPrompt: "" }); }
     },
+    /** 补译: fills in the shown version's prompt in the language the user generates in, from the language it has. */
+    async translatePrompt() {
+      const { job } = store.derived(), { lang: language, translatingPrompt } = store.getState();
+      if (!job || translatingPrompt) return;
+      store.update({ translatingPrompt: job.id, error: "" });
+      try { store.recordJob(await request<Job>({ type: "alchemy:translate-prompt", id: job.id, language })); }
+      catch (error) { setError((error as Error).message); }
+      finally { store.update({ translatingPrompt: "" }); }
+    },
     /** Captures the version shown now; the callback clears the targeted generation only while it is still shown. */
     revealer() {
       const shown = store.scope();

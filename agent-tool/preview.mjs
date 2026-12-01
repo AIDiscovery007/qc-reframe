@@ -52,7 +52,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit']
+const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'prompt-translate']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -182,6 +182,8 @@ const server = createServer(async (req, res) => {
         }
         if(['style','recreate','reenact'].includes(previewOptions.get('mode')))job.mode=previewOptions.get('mode');
         if(previewOptions.get('keepResult')==='1')job.result=${JSON.stringify(result)};
+        // promptLanguage=en 模拟只逆向英文的新版本：中文提示词为空，可编辑元素只有英文，需补译后才能用中文生图。
+        if(previewOptions.get('promptLanguage')==='en'&&job.result){job.result.promptZh='';if(job.result.editProfile){delete job.result.editProfile.styleZh;job.result.editProfile.elements.forEach(item=>delete item.currentZh);}}
         if (previewOptions.has('reminder')) {job.id='11111111-1111-4111-8111-111111111111';if(job.generations?.length)job.generations[0].id='22222222-2222-4222-8222-222222222222';}
         if (/^[a-f0-9-]{36}$/.test(previewOptions.get('task') || '')) job.id=previewOptions.get('task');
         if (/^[a-f0-9-]{36}$/.test(previewOptions.get('generation') || '') && job.generations?.length) job.generations[0].id=previewOptions.get('generation');
@@ -330,7 +332,7 @@ const server = createServer(async (req, res) => {
             }
           }
         }
-        let magpieSaveAttempts=0;
+        let magpieSaveAttempts=0, translateFailed=false;
         const generationReadiness=previewOptions.get('generationReadinessRegression');
         if(generationReadiness==='ready'){models.selected=null;models.verifiedAt=undefined;}
         const generationHealth=generationReadiness==='magpie'||magpieWorkflow?{generationReady:true,generationModel:magpieWorkflow?imageSettings.configs.magpie.model:'fixture/gpt-image-2',generationProvider:'magpie'}:generationReadiness==='blocked'?{generationReady:false,generationModel:'preview-image',generationProvider:'codex'}:{generationReady:true,generationModel:null,generationProvider:'codex'};
@@ -663,6 +665,16 @@ const server = createServer(async (req, res) => {
             if(previewOptions.get('fx')==='image-error')throw new Error('预览：图片读取失败');
             return {ok:true,value:{image:state==='alignment'?alignment[1].image:state==='gallery'?gallery.result:template,path:'/example/QC-Reframe/'+message.generationId+'-generated.png',...(state==='alignment'?{width:alignment[1].width,height:alignment[1].height}:state==='gallery'?{}:{width:320,height:400})}};
           }
+          if(message.type==='alchemy:translate-prompt') {
+            await new Promise(resolve=>setTimeout(resolve,400));
+            if(previewOptions.get('promptTranslateRegression')==='failed'&&!translateFailed){translateFailed=true;throw new Error('补译超时，请重试');}
+            const job=findJob(message.id),zh=message.language==='zh',profile=job.result.editProfile;
+            job.result={...job.result,[zh?'promptZh':'promptEn']:zh?'（补译）'+job.result.promptEn:'(translated) '+job.result.promptZh};
+            if(profile)job.result.editProfile={...profile,[zh?'styleZh':'styleEn']:zh?'（补译）'+profile.styleEn:'(translated) '+profile.styleZh,
+              elements:profile.elements.map(item=>({...item,[zh?'currentZh':'currentEn']:zh?'（补译）'+item.currentEn:'(translated) '+item.currentZh}))};
+            touch(projects.find(p=>p.id===job.projectId));
+            return {ok:true,value:structuredClone(job)};
+          }
           if(message.type==='alchemy:save-prompt') {
             const job=findJob(message.id);
             job.result={...job.result,promptZh:message.promptZh,promptEn:message.promptEn,negativePrompt:message.negativePrompt};touch(projects.find(p=>p.id===job.projectId));
@@ -768,6 +780,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/end-to-end-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationActionsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-actions-regression.js"></script></body>'));
+    if (['/workspace.html','/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('promptTranslateRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/prompt-translate-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('recreateEditRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/recreate-edit-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('autoStyleRegression'))

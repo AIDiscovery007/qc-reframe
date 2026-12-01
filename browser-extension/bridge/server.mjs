@@ -17,6 +17,7 @@ import { readFile, realpath, writeFile } from "node:fs/promises";
 import { resolve, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAgent } from "./agent.mjs";
+import { translatePrompt } from "./prompt-translation.mjs";
 import { appendReverseMetrics, createReverseMetrics } from "./reverse-metrics.mjs";
 import { runGeneration, readGenerationSettings } from "./generation.mjs";
 import { createProjectStore, recoverProjectDeletion } from "./projects.mjs";
@@ -56,6 +57,7 @@ export async function createBridge({
   ),
   agent = runAgent,
   generator = runGeneration,
+  translator = translatePrompt,
   generationContext = readGenerationSettings,
   apiGenerator = runImageApi, magpieInspector = inspectMagpie,
   allowShutdown = false,
@@ -67,6 +69,7 @@ export async function createBridge({
   compatibility = defaultCompatibility,
   sessions,
   sessionReadTimeoutMs = 120_000,
+  translationTimeoutMs = 120_000,
   // Test seams for the GitHub check and the installer; production uses the defaults in upgrade.mjs.
   upgradeOptions = {},
 } = {}) {
@@ -173,7 +176,8 @@ export async function createBridge({
   const launchJob = async (record, { assertSessionRequestActive, signal } = {}) => {
     const { mode, reference, referenceIndex, agent: modelSettings, autoGeneration, sessions: selectedSessions } = record;
     const metrics = createReverseMetrics({ agent: modelSettings.agent ?? LEGACY_AGENT, model: modelSettings.model, effort: modelSettings.reasoningEffort,
-      mode, ...(record.reenact?.variant ? { variant: record.reenact.variant } : {}), ...(autoGeneration ? { autoGeneration: true } : {}) });
+      mode, ...(record.reenact?.variant ? { variant: record.reenact.variant } : {}), ...(record.language ? { language: record.language } : {}),
+      ...(autoGeneration ? { autoGeneration: true } : {}) });
     if (selectedSessions) assertSessionRequestActive();
     const projectId = record.projectId ?? (await projects.register(reference, { sourceUrl: record.sourceUrl, capture: record.capture })).id;
     const imageAsset = reference.asset ?? await images.put(reference);
@@ -192,6 +196,7 @@ export async function createBridge({
       ...(subjectAsset ? { subjectAsset } : {}),
       mode,
       referenceIndex,
+      ...(record.language ? { language: record.language } : {}),
       agent: modelSettings.agent ?? LEGACY_AGENT,
       provider: modelSettings.provider,
       model: modelSettings.model,
@@ -250,7 +255,7 @@ export async function createBridge({
           const result = await agent({ run: agents.frozen(modelSettings).run, sessionContext, imagePath, subjectImagePath,
             subjectImagePaths: reenact?.subjects?.map((item) => images.path(item.subjectAsset)),
             subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, variant: reenact?.variant, instruction: job.instruction,
-            mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress, metrics });
+            mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, language: record.language, onProgress: progress, metrics });
           promptSnapshot = structuredClone(result);
           return { result };
         } finally {
@@ -286,7 +291,7 @@ export async function createBridge({
   await imageCollection.collect();
 
   // Everything the route modules may use; `server` is attached once created.
-  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, root, runtime, startDataDir, save, sessions, skillPath, startGeneration, state, taskFeed, thumbnails, upgrade, version };
+  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, translator, translationTimeoutMs, translations: new Set(), projects, publicBatch, requireFeature, restart, restartId, root, runtime, startDataDir, save, sessions, skillPath, startGeneration, state, taskFeed, thumbnails, upgrade, version };
   const server = createServer(async (req, res) => {
     const submission = new AbortController();
     const abortSubmission = () => submission.abort(bad("请求已取消", 499));
@@ -361,6 +366,7 @@ export async function createBridge({
       // Probe before taking the mutation lock; all task/revision checks still run under it.
       const feature = req.method !== "POST" ? undefined : path === "/jobs" ? (agents.get().compatibility ? "reverse" : submittedJob?.generation && imageSettings.view().provider === "codex" ? "generation" : undefined)
         : /^\/jobs\/[\da-f-]{36}\/generations$/.test(path) ? (imageSettings.view().provider === "codex" ? "generation" : undefined)
+        : /^\/jobs\/[\da-f-]{36}\/translate$/.test(path) ? (agents.get().compatibility ? "reverse" : undefined)
         : ["/models/refresh", "/models/verify"].includes(path) && agents.get(query.get("agent") ?? LEGACY_AGENT).compatibility ? "models" : undefined;
       if (feature) {
         gate.assert("agent");
@@ -390,16 +396,18 @@ export async function createBridge({
         if (upgrade.running && path !== "/shutdown") throw bad("正在升级本机服务，完成后会自动重新启动。", 409);
         if (state.deletionFailed) throw bad("项目清理未完成，请重启本机服务后重试", 503);
       }
-      const readSessions = async (action, check = true) => {
+      // Slow work runs without the mutation lock so other requests are not held up: the runtime read lease keeps stop, restart and
+      // CLI changes waiting, and the lock is taken back before returning, so callers recheck what they read. Session reads and 补译 use it.
+      const withoutLock = async (action, { feature, timeoutMs, timeout }) => {
         const controller = sessionReadController = new AbortController();
         res.once("close", abortSessionRead);
-        sessionReadTimer = setTimeout(() => controller.abort(bad("读取会话超时，请重试", 504)), sessionReadTimeoutMs);
+        sessionReadTimer = setTimeout(() => controller.abort(bad(timeout, 504)), timeoutMs);
         const releaseReader = runtime.read();
         releaseMutation?.(); releaseMutation = undefined;
         let result, abortCompatibility;
         try {
           assertSessionRequestActive();
-          if (check) await Promise.race([requireFeature("sessions"), new Promise((_, reject) => {
+          if (feature) await Promise.race([requireFeature(feature), new Promise((_, reject) => {
             abortCompatibility = () => reject(controller.signal.reason);
             controller.signal.addEventListener("abort", abortCompatibility, { once: true });
           })]);
@@ -417,7 +425,9 @@ export async function createBridge({
         gate.assert("agent");
         return result;
       };
-      const request = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive };
+      const readSessions = (action, check = true) =>
+        withoutLock(action, { feature: check ? "sessions" : undefined, timeoutMs: sessionReadTimeoutMs, timeout: "读取会话超时，请重试" });
+      const request = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, withoutLock, assertSessionRequestActive };
       if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await jobRoutes(request, app)) return;
       if (req.method !== "POST" || path !== "/jobs")
         throw bad("Not found", 404);

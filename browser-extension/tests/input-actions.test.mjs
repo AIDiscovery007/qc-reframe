@@ -255,7 +255,8 @@ test('user starting a reverse submits the shown input and opens the new version'
   // Given style with a subject at input revision 1, When the user reverses, Then the shown input is submitted and the new version opens.
   const ui = reverseFixture();
   await ui.submit();
-  assert.deepEqual(ui.state.requests, [{ type: 'alchemy:start', referenceIndex: 1, id: 'sel-A', projectId: 'A', mode: 'style',
+  // And the reverse asks for the one prompt language the user generates in
+  assert.deepEqual(ui.state.requests, [{ type: 'alchemy:start', referenceIndex: 1, id: 'sel-A', projectId: 'A', mode: 'style', language: 'en',
     reenact: { subjectImage: 'subject-A', basePrompt: '指令' }, instruction: '指令', inputRevision: 1, referenceJobId: 'job-old' }]);
   assert.deepEqual(ui.state.jobs, [ui.job]);
   assert.deepEqual(ui.state.references['job-new'], { id: 'frozen' });

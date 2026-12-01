@@ -18,6 +18,19 @@ test('user submits Magpie pixels with immutable image inputs instead of an aspec
   f.requests[0].resolve(job()); await action;
 });
 
+test('user cannot generate in a language the version has no prompt for, and is told to fill it in', async () => {
+  // Given a version reversed in Chinese only
+  const f = fixture(), chinese = { ...job(), result: { promptZh: '专属提示词', promptEn: '' } };
+  // When the user generates in English, Then nothing is sent and the version reads as missing that language
+  const english = generationReadiness(input({ job: chinese, lang: 'en' }));
+  assert.equal(english.missing, true); assert.equal(english.canGenerate, false);
+  assert.equal(await f.session.act(input({ job: chinese, lang: 'en' }), false, f.callbacks), false);
+  assert.equal(f.requests.length, 0);
+  // When the user generates in Chinese, Then the version is ready as before
+  const own = generationReadiness(input({ job: chinese, lang: 'zh' }));
+  assert.equal(own.missing, false); assert.equal(own.canGenerate, true);
+});
+
 test('user cannot submit malformed pixels or mix pixel and ratio channels', async () => {
   // Given a valid prompt, When dimensions are invalid or belong to another channel, Then no generation request is sent.
   const f = fixture();

@@ -29,3 +29,13 @@ test('user exports recreate prompts without attachments and cannot export an unf
   assert.match(sheet, /## 不确定性\n无额外说明\n/);
   assert.equal(promptMarkdown(job({ result: undefined })), undefined);
 });
+
+test('user exports a single-language version with only the prompt it has', () => {
+  // Given a version reversed in English only
+  const sheet = promptMarkdown(job({ result: { ...result, promptZh: '' } }));
+  // Then the sheet carries the English prompt and no empty Chinese section
+  assert.match(sheet, /## English prompt\nEnglish\n/);
+  assert.doesNotMatch(sheet, /## 中文提示词/);
+  // And an older bilingual version still exports both
+  assert.match(promptMarkdown(job({})), /## 中文提示词\n中文\n\n## English prompt\nEnglish\n/);
+});

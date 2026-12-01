@@ -140,6 +140,15 @@ function session() {
   return { session: value, requests, callbacks: { onUpdate() {}, onRequestState() {} } };
 }
 
+test('user edits a single-language recreate only in the language its elements were scanned in', () => {
+  // Given a recreate reversed in English, with an English edit profile
+  const english = { id: 'job-en', mode: 'recreate', status: 'completed', result: { ...reverse, promptZh: '', editProfile: sanitizeEditProfile(raw, ['en']) } };
+  // Then it is editable in English and not in Chinese, where it has no prompt either
+  assert.equal(generationReadiness({ job: english, lang: 'en', disabled: false }).editable, true);
+  assert.equal(generationReadiness({ job: english, lang: 'zh', disabled: false }).editable, false);
+  assert.equal(generationReadiness({ job: english, lang: 'zh', disabled: false }).missing, true);
+});
+
 test('user submits a trimmed edit only on an editable recreate version', async () => {
   // Given an editable recreate version, When an edit with blank fields is submitted, Then the message carries only filled, trimmed changes.
   const f = session();

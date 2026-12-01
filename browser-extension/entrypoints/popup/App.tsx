@@ -65,7 +65,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
     reading, referenceError, restoring, blocked, generationBlocked, subjectUnavailable, cancelling, targetSize, reverseAction } = facts;
   const { busy, error, view, settings, settingsTarget, newProjectOpen, tasksOpen, targetGeneration, targetPrompt, drawers, lang,
     draftError, hiddenProjectIds, visibilityNotice, visibilityError, service, channel, serviceBusy, activeCount, dataRevision,
-    savingPrompt, project, continuousJobId, creation } = state;
+    savingPrompt, translatingPrompt, project, continuousJobId, creation } = state;
   const [sessionPicker, setSessionPicker] = useState<string>();
   const [projectSearchTarget, setProjectSearchTarget] = useState<HTMLDivElement | null>(null);
   const [resultPane, setResultPane] = useState<HTMLElement | null>(null);
@@ -306,7 +306,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
           onSubjects={inputs.changeSubjects}
           onReference={(image, onSaved) => inputs.save(mode, { image, onSaved })}
           onRetryReference={referenceError && job ? () => surface.retryReference(job.id) : undefined}
-          prompt={result && job && <PromptEditor taskId={job.id} sheet result={result} draft={promptDraft} lang={lang} copied={copied} saving={!!savingPrompt} disabled={!connected} versionSelector={null} onExport={() => downloadPromptMarkdown(job)}
+          prompt={result && job && <PromptEditor taskId={job.id} sheet result={result} draft={promptDraft} lang={lang} copied={copied} saving={!!savingPrompt} translating={translatingPrompt === job.id} onTranslate={() => void surface.translatePrompt()} disabled={!connected} versionSelector={null} onExport={() => downloadPromptMarkdown(job)}
             onLanguage={setLang} onCopy={copy} onEdit={() => surface.editPrompt(job)}
             onDraft={draft => surface.draftPrompt(job.id, draft)} onSave={surface.savePrompt} onCancel={() => surface.discardPrompt(job.id)} />}
         /> : !workspace ? <QuickWorkspace {...controls} pixelSize={magpie} targetGeneration={targetGeneration?.jobId === job?.id ? targetGeneration?.id : undefined} selection={displaySelection} title={activeProject?.title}
@@ -314,6 +314,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
           status={reverseStatus || reverseHint} stale={instructionStale || (mode === "multi-reenact" && multiStale)} copied={copied} lang={lang}
           onReference={file => void inputs.replaceReference(file)}
           onCopy={copy} onLanguage={setLang} onWorkspace={() => void surface.openWorkspace()} onUpdate={surface.updateJob} onGenerationViewUpdate={surface.revealer()}
+          translating={!!job && translatingPrompt === job.id} onTranslate={connected ? () => void surface.translatePrompt() : undefined}
           generationHint={promptDraft ? "未保存的提示词请在工作台继续编辑" : instructionStale ? "输入已修改，请重新生成提示词" : reverseStatus || (!connected ? "请先连接服务" : !generationReady ? "请在工作台配置生图渠道" : "")}
           generationDisabled={generationBlocked || !!promptDraft || needsPrompt || subjectUnavailable}
         /> : <section className="empty"><span className="empty-mark"><Icon name="image" /></span><h1>选择一张参考图</h1></section>}

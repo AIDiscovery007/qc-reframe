@@ -5,7 +5,7 @@ import { createServiceConnection } from "../lib/service-connection";
 import { createDraftStore } from "../lib/session-drafts";
 import { handoffContext, need, validateDraft, validEditRequest } from "../lib/message-validation";
 import { admitInput, admitReference, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.mjs";
-import { admitAutoGeneration, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.mjs";
+import { admitAutoGeneration, admitGenerationRequest, PROMPT_LANGUAGES, type GenerationRequest } from "../lib/generation-request.mjs";
 import { isProjectId, isRequestId, isTaskId } from "../lib/ids.mjs";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE, type OperationType } from "../lib/operation-policy";
 import { pagePanelFile } from "../lib/page-panel";
@@ -35,7 +35,8 @@ type OperationContext = { surface: string; tab?: Tab; signal?: AbortSignal };
 type OperationHandlers = { [T in OperationType]: (message: any, context: OperationContext) => Promise<unknown> };
 type BridgeCall = [path: string, body?: unknown];
 type StartMessage = { id: string; mode: Mode; referenceJobId?: string; reenact?: SubjectInput; projectId?: string; instruction?: string;
-  inputRevision?: number; sessionIds?: string[]; referenceIndex?: number; generation?: GenerationRequest };
+  inputRevision?: number; sessionIds?: string[]; referenceIndex?: number; generation?: GenerationRequest; language?: unknown };
+const promptLanguage = (language: unknown) => { need(PROMPT_LANGUAGES.includes(language as never), "无效提示词语言"); return language as "zh" | "en"; };
 
 export default defineBackground(() => {
   const connection = createServiceConnection();
@@ -150,8 +151,10 @@ export default defineBackground(() => {
     need(isProjectId(id), "无效项目");
     return bridge<Selection>(`/projects/${id}/reference`, token);
   };
-  const start = async ({ id, mode, referenceJobId, reenact, projectId, instruction, inputRevision, sessionIds, referenceIndex, generation }: StartMessage, signal?: AbortSignal) => {
+  const start = async ({ id, mode, referenceJobId, reenact, projectId, instruction, inputRevision, sessionIds, referenceIndex, generation, ...message }: StartMessage, signal?: AbortSignal) => {
     if (generation !== undefined) generation = admitAutoGeneration(generation);
+    // A reverse writes the prompt only in the language it will be generated in; an older caller without one keeps both.
+    const language = "language" in message ? promptLanguage(message.language) : undefined;
     return exclusive(async () => {
       const stored = (await browser.storage.local.get([
         "preferences",
@@ -173,7 +176,7 @@ export default defineBackground(() => {
         throw new Error("所选图片已变化，请重试");
       const job = await bridge<Job>("/jobs", stored.preferences?.token || "", {
         image: selection.image,
-        mode, sessionIds, referenceIndex, generation,
+        mode, sessionIds, referenceIndex, generation, ...(language ? { language } : {}),
         sourceUrl: selection.sourceUrl,
         capture: selection.capture,
         instruction,
@@ -420,12 +423,17 @@ export default defineBackground(() => {
     "alchemy:save-prompt": forward(message => {
       need(isTaskId(message.id), "无效任务");
       const edits: Record<string, string> = {};
+      // A version reversed in one language leaves the other prompt empty; the local service knows which one it holds.
       for (const key of ["promptZh", "promptEn", "negativePrompt"]) {
-        need(typeof message[key] === "string" && message[key].length <= 20000 && (key === "negativePrompt" || message[key].trim()),
-          "中英文提示词不能为空，每项最多 20000 字符");
+        need(typeof message[key] === "string" && message[key].length <= 20000, "提示词不能为空，每项最多 20000 字符");
         edits[key] = message[key];
       }
+      need(!!(message.promptZh.trim() || message.promptEn.trim()), "提示词不能为空，每项最多 20000 字符");
       return [`/jobs/${message.id}/prompt`, edits];
+    }),
+    "alchemy:translate-prompt": forward(({ id, language }) => {
+      need(isTaskId(id), "无效任务");
+      return [`/jobs/${id}/translate`, { language: promptLanguage(language) }];
     }),
     "alchemy:generate": async message => {
       need(isTaskId(message.id), "无效任务");

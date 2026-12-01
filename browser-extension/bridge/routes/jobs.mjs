@@ -2,10 +2,11 @@ import { readFile, lstat } from "node:fs/promises";
 import sharp from "sharp";
 import { bad, readBody } from "../http.mjs";
 import { readSnapshot, takesSubject } from "../../lib/creation-modes.mjs";
+import { applyTranslation, planTranslation } from "../prompt-translation.mjs";
 
 /** Reverse task and generation routes; POST /jobs itself stays with the request preamble because it is probed before the mutation lock. Returns true when the request was handled. */
 export async function jobRoutes(request, app) {
-  const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
+  const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, withoutLock, assertSessionRequestActive } = request;
   const { jobs, save, projects, runtime, images, thumbnails, startGeneration, generationOutputs, imageAction } = app;
   if (req.method === "GET" && path === "/jobs") {
     validateQuery(["includeHidden"]);
@@ -24,13 +25,41 @@ export async function jobRoutes(request, app) {
     if (job.status !== "completed" || !job.result) throw bad("请先完成提示词逆向", 409);
     const edits = {};
     for (const key of ["promptZh", "promptEn", "negativePrompt"]) {
-      if (typeof body[key] !== "string" || body[key].length > 20000 || (key !== "negativePrompt" && !body[key].trim()))
-        throw bad("中英文提示词不能为空，每项最多 20000 字符");
+      // A language the version was not reversed or translated in stays empty until 补译 or the user fills it.
+      const required = key !== "negativePrompt" && !!job.result[key]?.trim();
+      if (typeof body[key] !== "string" || body[key].length > 20000 || (required && !body[key].trim()))
+        throw bad("提示词不能为空，每项最多 20000 字符");
       edits[key] = body[key];
     }
     job.result = { ...job.result, ...edits };
     await save(job);
     json(200, job);
+    return true;
+  }
+  // 补译: fill in the prompt language a version lacks. The Agent runs without the lock; the result is applied only if the version
+  // still holds the text that was translated.
+  const translateMatch = /^\/jobs\/([\da-f-]{36})\/translate$/.exec(path);
+  if (req.method === "POST" && translateMatch) {
+    const { agents, gate, root, dataDir, translator, translationTimeoutMs, translations } = app;
+    const body = await readBody(req);
+    const job = jobs.get(translateMatch[1]);
+    if (!job) throw bad("任务不存在", 404);
+    if (translations.has(job.id)) throw bad("这条提示词正在补译，请稍候", 409);
+    const plan = planTranslation(job, body);
+    gate.assert("task");
+    const modelSettings = agents.selection();
+    const { run } = agents.frozen(modelSettings);
+    translations.add(job.id);
+    let translated;
+    try {
+      translated = await withoutLock(signal => translator({ run, plan, modelSettings, cwd: root, dataDir, signal }),
+        { timeoutMs: translationTimeoutMs, timeout: "补译超时，请重试" });
+    } finally { translations.delete(job.id); }
+    const current = jobs.get(job.id);
+    const result = applyTranslation(current, plan, translated);
+    current.result = result;
+    await save(current);
+    json(200, current);
     return true;
   }
   const generationMatch = /^\/jobs\/([\da-f-]{36})\/generations(?:\/([\da-f-]{36})\/(image|reference|thumbnail|cancel|open|reveal|save))?$/.exec(path);

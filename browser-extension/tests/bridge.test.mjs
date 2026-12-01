@@ -92,12 +92,12 @@ const result = {
   negativePrompt: "",
   uncertainties: [],
 };
-async function setup(t, agent = async () => result, generator) {
+async function setup(t, agent = async () => result, generator, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), "alchemy-test-"));
   const skillPath = join(dir, "SKILL.md");
   await writeFile(join(dir, "model-settings.json"), JSON.stringify({ model: "test-model", accountKey: "test" }));
   await writeFile(skillPath, "---\nname: alchemy\n---\nTest skill");
-  const app = await createBridge({ dataDir: dir, skillPath, agent, generator, agentOverrides: { codex: { cli: { close() {} } } }, generationContext: async () => ({ model: 'test-model', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }) });
+  const app = await createBridge({ ...options, dataDir: dir, skillPath, agent, generator, agentOverrides: { codex: { cli: { close() {} } } }, generationContext: async () => ({ model: 'test-model', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }) });
   app.server.listen(0, "127.0.0.1");
   await once(app.server, "listening");
   const url = `http://127.0.0.1:${app.server.address().port}`;
@@ -1119,6 +1119,67 @@ test("automatic preparation and image failures preserve the usable reverse resul
   const imageFailed = await waitGeneration(request, submitted.id, "failed");
   assert.equal(imageFailed.result.promptZh, edits.promptZh);
   assert.match(imageFailed.generations[0].error, /image model failed/);
+});
+
+test("user generates in English from a Chinese-only version only after filling in the English prompt", async t => {
+  // Given a recreate reversed for Chinese generation
+  const translation = Promise.withResolvers(), entered = Promise.withResolvers();
+  let reverseLanguage, translatorCall;
+  const { request } = await setup(t, async options => { reverseLanguage = options.language; return { ...result, promptZh: "实际主体", promptEn: "" }; },
+    async () => decodeImage(image), { translator: async options => { translatorCall = options; entered.resolve(); return translation.promise; } });
+  const submitted = await (await request("/jobs", submit({ mode: "recreate", language: "zh" }))).json();
+  const completed = await waitFor(request, submitted.id, "completed");
+  assert.equal(reverseLanguage, "zh");
+  assert.equal(completed.language, "zh");
+  assert.equal(completed.result.promptEn, "");
+  // When the user generates in English, Then generation asks for the English prompt first
+  const refused = await request(`/jobs/${submitted.id}/generations`, { method: "POST", body: '{"language":"en"}' });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).error, "此版本还没有英文提示词，请先补译。");
+  // When the user asks for the English prompt
+  const pending = request(`/jobs/${submitted.id}/translate`, { method: "POST", body: '{"language":"en"}' });
+  await entered.promise;
+  // Then other requests are served while the Agent translates, and a second translation of the same version is refused
+  const again = await request(`/jobs/${submitted.id}/translate`, { method: "POST", body: '{"language":"en"}' });
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).error, "这条提示词正在补译，请稍候");
+  translation.resolve({ prompt: "Actual subject" });
+  const translated = await pending;
+  assert.equal(translated.status, 200);
+  const job = await translated.json();
+  assert.equal(job.result.promptEn, "Actual subject");
+  assert.equal(job.result.promptZh, "实际主体");
+  assert.equal(translatorCall.plan.target, "en");
+  assert.equal(translatorCall.modelSettings.model, "test-model");
+  // And the English generation now starts
+  assert.equal((await request(`/jobs/${submitted.id}/generations`, { method: "POST", body: '{"language":"en"}' })).status, 202);
+  await waitGeneration(request, submitted.id, "completed");
+});
+
+test("user's prompt edit made while a translation runs is kept, and the translation is not applied over it", async t => {
+  // Given a Chinese-only version whose English translation is under way
+  const translation = Promise.withResolvers(), entered = Promise.withResolvers();
+  const { request } = await setup(t, async () => ({ ...result, promptZh: "实际主体", promptEn: "" }), undefined,
+    { translator: async () => { entered.resolve(); return translation.promise; } });
+  const submitted = await (await request("/jobs", submit({ mode: "recreate", language: "zh" }))).json();
+  await waitFor(request, submitted.id, "completed");
+  const pending = request(`/jobs/${submitted.id}/translate`, { method: "POST", body: '{"language":"en"}' });
+  await entered.promise;
+  // When the user saves an edited Chinese prompt meanwhile, leaving the English one empty
+  const edit = body => request(`/jobs/${submitted.id}/prompt`, { method: "POST", body: JSON.stringify(body) });
+  assert.equal((await edit({ promptZh: "改过的主体", promptEn: "", negativePrompt: "" })).status, 200);
+  // Then the translation of the old text is refused and the edit stays
+  translation.resolve({ prompt: "Actual subject" });
+  const refused = await pending;
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).error, "提示词已在其他窗口更新，请重新补译");
+  const job = await (await request(`/jobs/${submitted.id}`)).json();
+  assert.equal(job.result.promptZh, "改过的主体");
+  assert.equal(job.result.promptEn, "");
+  // And the prompt the version was reversed in can still not be emptied
+  const emptied = await edit({ promptZh: " ", promptEn: "", negativePrompt: "" });
+  assert.equal(emptied.status, 400);
+  assert.equal((await emptied.json()).error, "提示词不能为空，每项最多 20000 字符");
 });
 
 test("the chain cancel endpoint cancels image generation after reverse completes", async t => {

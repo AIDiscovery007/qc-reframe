@@ -1,6 +1,7 @@
 // 生图受理 Generation Admission：手动生图与逆向后的自动生图在占用和写入之前的检查与冻结。
 // 与 job-admission.mjs 同形：受理只读不写，返回一份记录；server.mjs 的 launchGeneration 只读这份记录完成保存、占用与执行。
-import { editPrompt, normalizeEditRequest } from "../lib/recreate-edit.mjs";
+import { editLanguages, editPrompt, normalizeEditRequest } from "../lib/recreate-edit.mjs";
+import { hasPrompt, missingPromptMessage } from "../lib/prompt-language.mjs";
 import { admitGeneration, admitInput, readSnapshot, subjectShape } from "../lib/creation-modes.mjs";
 import { referenceRatio } from "./reference-ratio.mjs";
 import { validateGenerationOptions } from "./generation-preparation.mjs";
@@ -39,6 +40,10 @@ export function createGenerationAdmission({ images, runtime, generation, gate })
         throw bad("这条提示词仍在生图，请等待完成或取消", 409);
       validateGenerationOptions(body);
       const { aspectRatio, language } = body;
+      // A version reversed in one language has no prompt in the other until the user translates it; it never falls back.
+      const editable = body.edit !== undefined ? editLanguages(promptResult.editProfile) : [];
+      if (body.edit !== undefined ? editable.length && !editable.includes(language) : !hasPrompt(promptResult, language))
+        throw bad(missingPromptMessage(language), 409);
       let reference;
       const loadReference = async () => reference ??= await images.load(job);
       // The subjects the prompt was made with stand in when none are sent.

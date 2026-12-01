@@ -306,6 +306,48 @@ test("user's reverse-then-generate request is checked by the shared rules before
   assert.deepEqual(JSON.parse(calls.find(call => call.url.endsWith("/jobs")).options.body).generation, { language: "en", imageSize: { width: 1536, height: null } });
 });
 
+test("user's reverse names its one prompt language, and a malformed one never reaches the local service", async () => {
+  const id = "a".repeat(64);
+  const calls = [];
+  const reference = { id, projectId: id, image: "saved-template", sourceUrl: "https://example.com/template", capture: "original" };
+  const { handlers, chrome } = await background(async (url, options) => {
+    calls.push({ url, options });
+    const value = url.endsWith("/reference") ? reference : url.endsWith("/jobs") ? { id: "new-job", projectId: id, mode: "recreate", stage: "started" } : { id, jobs: [] };
+    return { ok: true, json: async () => value };
+  });
+  const storage = { preferences: { token: "secret", mode: "recreate" } };
+  chrome.storage.local.get = async () => storage;
+  chrome.storage.local.set = async (value) => Object.assign(storage, value);
+  const sender = { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4 } };
+  const send = (message) => new Promise(resolve => handlers.message(message, sender, resolve));
+  // Given a reverse started in Chinese, Then the local service is asked for Chinese alone
+  assert.equal((await send({ type: "alchemy:start", projectId: id, mode: "recreate", language: "zh" })).ok, true);
+  assert.equal(JSON.parse(calls.find(call => call.url.endsWith("/jobs")).options.body).language, "zh");
+  // When the language is unknown, Then the background refuses it on this side
+  const before = calls.length;
+  for (const language of ["fr", 1, null]) assert.equal((await send({ type: "alchemy:start", projectId: id, mode: "recreate", language })).error, "无效提示词语言");
+  assert.equal(calls.length, before);
+});
+
+test("user fills in the missing prompt language of a version through the local service only", async () => {
+  const calls = [];
+  const { handlers } = await background(async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => ({ id: "job", status: "completed" }) };
+  });
+  const sender = { id: "test", frameId: 0, url: "https://pinterest.com/", tab: { id: 4 } };
+  const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
+  const id = "00000000-0000-0000-0000-000000000001";
+  // When the user asks for the English prompt, Then only the job and the language are forwarded
+  assert.equal((await send({ type: "alchemy:translate-prompt", id, language: "en", promptZh: "ignored" })).ok, true);
+  assert.ok(calls[0].url.endsWith(`/jobs/${id}/translate`));
+  assert.deepEqual(JSON.parse(calls[0].options.body), { language: "en" });
+  // And malformed requests stay on this side
+  for (const invalid of [{ id: "../token" }, { language: "fr" }, { language: undefined }])
+    assert.ok((await send({ type: "alchemy:translate-prompt", id, language: "en", ...invalid })).error);
+  assert.equal(calls.length, 1);
+});
+
 test("project messages restore a template and start only the explicitly chosen lane", async () => {
   const id = "a".repeat(64);
   const calls = [];
@@ -648,9 +690,12 @@ test("prompt edits are validated, authenticated and limited to prompt fields", a
   assert.ok(calls[0].url.endsWith(`/jobs/${id}/prompt`));
   assert.equal(calls[0].options.headers.Authorization, "Bearer test");
   assert.deepEqual(JSON.parse(calls[0].options.body), edits);
-  for (const invalid of [{ id: "../token" }, { promptZh: " " }, { promptEn: null }, { negativePrompt: 42 }, { promptEn: "x".repeat(20001) }])
+  for (const invalid of [{ id: "../token" }, { promptZh: " ", promptEn: "" }, { promptEn: null }, { negativePrompt: 42 }, { promptEn: "x".repeat(20001) }])
     assert.ok((await send({ type: "alchemy:save-prompt", id, ...edits, ...invalid })).error);
   assert.equal(calls.length, 1);
+  // A version reversed in one language saves with the other prompt left empty; the local service checks which one it has
+  assert.equal((await send({ type: "alchemy:save-prompt", id, ...edits, promptEn: "" })).ok, true);
+  assert.equal(JSON.parse(calls[1].options.body).promptEn, "");
   assert.equal(handlers.message({ type: "alchemy:save-prompt", id, ...edits }, { ...sender, id: "other" }, () => assert.fail("untrusted reply")), undefined);
 });
 

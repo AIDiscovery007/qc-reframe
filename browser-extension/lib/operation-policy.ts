@@ -56,6 +56,8 @@ export const uiOperations = {
   "alchemy:delete-projects": ui,
   "alchemy:start": connected,
   "alchemy:save-prompt": ui,
+  // 补译 runs the Agent for up to two minutes, so the page waits over a port, not on the one-shot reply.
+  "alchemy:translate-prompt": connected,
   "alchemy:generate": ui,
   "alchemy:save-generation": ui,
   "alchemy:generation-cancel": ui,
@@ -91,6 +93,8 @@ export function messageSource(sender: { id?: string; url?: string; frameId?: num
 export const UI_RESPONSE_TIMEOUT = 35_000;
 export const PORT_KEEP_ALIVE = 20_000;
 export function bridgeTimeout(path: string) {
+  // The bridge gives up a translation at 120 s; waiting longer lets its own message reach the user.
+  if (/^\/jobs\/[^/]+\/translate$/.test(path)) return 150_000;
   return path.startsWith("/sessions") || path.startsWith("/batches") || path.endsWith("/input") || path === "/jobs" || path === "/restart" ? 120_000
     : path.startsWith("/models") || path.startsWith("/cli") || path === "/agents?detect=1" ? 30_000 : 15_000;
 }

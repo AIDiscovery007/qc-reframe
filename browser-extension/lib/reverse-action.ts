@@ -61,7 +61,7 @@ export async function submitReverse(store: SurfaceStore, io: { request<T>(messag
   store.update({ busy: true, error: "" });
   try {
     const value = await io.request<{ selection: Selection; currentSelection: Selection; job: Job }>({
-      type: "alchemy:start", referenceIndex: context.referenceIndex, id: selection.id, projectId: project.id, mode,
+      type: "alchemy:start", referenceIndex: context.referenceIndex, id: selection.id, projectId: project.id, mode, language,
       reenact: submission.reenact, instruction: context.instruction,
       ...(mode === "session" ? { sessionIds: context.sessions.map(item => item.id) } : {}),
       inputRevision: selection.inputRevision || 0, referenceJobId: context.job?.id,

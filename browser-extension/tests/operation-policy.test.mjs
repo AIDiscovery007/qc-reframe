@@ -34,6 +34,14 @@ test("session requests cannot inherit UI or object-prototype permissions; legacy
   assert.equal(allowsOperation(operationFor("alchemy:collect"), "extension"), false);
 });
 
+test("user's prompt translation waits over a port on a deadline past the bridge's own translation timeout", () => {
+  // Given a translation that may run the Agent for up to two minutes
+  // Then the page keeps a port open and the background waits longer than the bridge does
+  assert.equal(allowsOperation(operationFor("alchemy:translate-prompt"), "content", "port"), true);
+  assert.deepEqual(operationFor("alchemy:translate-prompt"), operationFor("alchemy:start"));
+  assert.equal(bridgeTimeout("/jobs/11111111-1111-4111-8111-111111111111/translate"), 150_000);
+});
+
 test("bridge keeps slow read/write deadlines separate from management and ordinary requests", () => {
   for (const path of ["/sessions/list", "/sessions/index", "/projects/project/input", "/jobs", "/restart"]) assert.equal(bridgeTimeout(path), 120_000);
   for (const path of ["/models/verify", "/cli/update", "/agents?detect=1"]) assert.equal(bridgeTimeout(path), 30_000);

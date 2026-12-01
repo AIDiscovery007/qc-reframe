@@ -43,7 +43,7 @@ export default function RecreateEditDialog({ profile, lang, draft, busy, error, 
         <p>只填写要修改的元素，留空的保持原样。提交后附原图生成，未提及的部分与原图保持一致。</p>
         <div className="edit-elements">
           {profile.elements.map(item => <label key={item.id} className="edit-element">
-            <span className="edit-element-label"><strong>{item.label}</strong><small title={item.currentZh}>当前：{item.currentZh}</small></span>
+            <span className="edit-element-label"><strong>{item.label}</strong><small title={item.currentZh ?? item.currentEn}>当前：{item.currentZh ?? item.currentEn}</small></span>
             <input type="text" value={draft.values[item.id] || ""} maxLength={EDIT_LIMITS.value} placeholder="保持不变" disabled={busy}
               onChange={event => onDraft({ ...draft, values: { ...draft.values, [item.id]: event.target.value } })} />
           </label>)}

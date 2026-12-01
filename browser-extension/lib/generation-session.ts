@@ -1,7 +1,8 @@
 import { isGenericStyle, LIMITS, takesSubject } from "./creation-modes.mjs";
 import { requestedImageSize, validImageSizeRequest } from "./image-size.mjs";
 import { validAspectRatio } from "./generation-request.mjs";
-import { editRequested, validEditProfile, type EditRequest } from "./recreate-edit.mjs";
+import { editLanguages, editRequested, type EditRequest } from "./recreate-edit.mjs";
+import { hasPrompt } from "./prompt-language.mjs";
 import type { AspectRatio, Generation, ImageSize, Job, MultiSubject } from "./types";
 
 export type GenerationInput = {
@@ -35,10 +36,12 @@ export function generationReadiness({ job, lang, disabled, subjectImage, subject
   const incomplete = /\[SUBJECT\]/i.test((lang === "zh" ? job.result?.promptZh : job.result?.promptEn) || "");
   const validRatio = validAspectRatio(aspectRatio);
   const validSize = pixelSize ? aspectRatio === undefined && validImageSizeRequest(imageSize) : imageSize === undefined && validRatio;
-  // 原图编辑只用于逆向时扫描出可编辑元素的完整复刻版本。
-  const editable = job.mode === "recreate" && validEditProfile(job.result?.editProfile);
-  return { running, recovery, multi, inputsReady, generic, incomplete, validRatio, validSize, editable,
-    canGenerate: !!job.result && job.autoGeneration?.status !== "pending" && !disabled && !requestPending && !running && !recovery && inputsReady && !generic && !incomplete && validSize && (allowMulti || !multi) };
+  // A version reversed in one language has no prompt in the other until the user fills it in (补译); it never falls back.
+  const missing = !!job.result && !hasPrompt(job.result, lang);
+  // 原图编辑只用于逆向时扫描出可编辑元素的完整复刻版本，且只用元素已有的语种。
+  const editable = job.mode === "recreate" && editLanguages(job.result?.editProfile).includes(lang);
+  return { running, recovery, multi, inputsReady, generic, incomplete, missing, validRatio, validSize, editable,
+    canGenerate: !!job.result && job.autoGeneration?.status !== "pending" && !disabled && !requestPending && !running && !recovery && inputsReady && !generic && !incomplete && !missing && validSize && (allowMulti || !multi) };
 }
 
 /** The generation a result view shows: the one the user picked, else the running one, else the latest. */

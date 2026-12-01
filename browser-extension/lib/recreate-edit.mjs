@@ -5,22 +5,31 @@ export const EDIT_LIMITS = { elements: 12, label: 24, current: 600, style: 1200,
 
 const text = (value, max) => typeof value === 'string' && !!value.trim() && value.length <= max;
 const clean = value => value.replace(/\s+/g, ' ').trim();
+// A profile is written in the languages its reverse produced: older versions carry both, a single-language reverse one,
+// and a translation adds the other. Every element carries exactly the languages of the style anchor.
+const FIELDS = { zh: { style: 'styleZh', current: 'currentZh' }, en: { style: 'styleEn', current: 'currentEn' } };
+const styled = value => Object.keys(FIELDS).filter(language => text(value?.[FIELDS[language].style], EDIT_LIMITS.style));
 
-/** Keep only well-formed elements from Agent output; ids are reassigned so the bridge, not the Agent, owns them. */
-export function sanitizeEditProfile(value) {
+/** The languages a saved profile can build an edit prompt in. */
+export const editLanguages = profile => validEditProfile(profile) ? styled(profile) : [];
+
+/** Keep only well-formed elements from Agent output, in the languages the reverse asked for (both by default);
+ *  ids are reassigned so the bridge, not the Agent, owns them. Fields of other languages are dropped. */
+export function sanitizeEditProfile(value, languages = ['zh', 'en']) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.elements)) return undefined;
-  if (!text(value.styleZh, EDIT_LIMITS.style) || !text(value.styleEn, EDIT_LIMITS.style)) return undefined;
+  if (!languages.every(language => text(value[FIELDS[language].style], EDIT_LIMITS.style))) return undefined;
   const elements = value.elements
-    .filter(item => item && typeof item === 'object' && text(item.label, EDIT_LIMITS.label) && text(item.currentZh, EDIT_LIMITS.current) && text(item.currentEn, EDIT_LIMITS.current))
+    .filter(item => item && typeof item === 'object' && text(item.label, EDIT_LIMITS.label) && languages.every(language => text(item[FIELDS[language].current], EDIT_LIMITS.current)))
     .slice(0, EDIT_LIMITS.elements)
-    .map((item, index) => ({ id: `e${index + 1}`, label: clean(item.label), currentZh: clean(item.currentZh), currentEn: clean(item.currentEn) }));
-  return elements.length ? { styleZh: clean(value.styleZh), styleEn: clean(value.styleEn), elements } : undefined;
+    .map((item, index) => ({ id: `e${index + 1}`, label: clean(item.label), ...Object.fromEntries(languages.map(language => [FIELDS[language].current, clean(item[FIELDS[language].current])])) }));
+  return elements.length ? { ...Object.fromEntries(languages.map(language => [FIELDS[language].style, clean(value[FIELDS[language].style])])), elements } : undefined;
 }
 
 export function validEditProfile(profile) {
-  return !!profile && typeof profile === 'object' && text(profile.styleZh, EDIT_LIMITS.style) && text(profile.styleEn, EDIT_LIMITS.style)
+  const languages = styled(profile);
+  return !!profile && typeof profile === 'object' && languages.length > 0
     && Array.isArray(profile.elements) && profile.elements.length >= 1 && profile.elements.length <= EDIT_LIMITS.elements
-    && profile.elements.every(item => item && /^e\d{1,2}$/.test(item.id) && text(item.label, EDIT_LIMITS.label) && text(item.currentZh, EDIT_LIMITS.current) && text(item.currentEn, EDIT_LIMITS.current))
+    && profile.elements.every(item => item && /^e\d{1,2}$/.test(item.id) && text(item.label, EDIT_LIMITS.label) && languages.every(language => text(item[FIELDS[language].current], EDIT_LIMITS.current)))
     && new Set(profile.elements.map(item => item.id)).size === profile.elements.length;
 }
 
