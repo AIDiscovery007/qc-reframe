@@ -27,7 +27,7 @@ QC-Reframe：Chrome MV3 扩展（WXT + React 19 + TypeScript）+ 本机 Node bri
 ```bash
 npm install                       # postinstall 执行 wxt prepare
 npm run dev                       # 开发版扩展 QC-Reframe Dev（WXT 开发模式，.output/chrome-mv3-dev）
-npm run dev:build                 # 开发版扩展一次性构建
+npm run dev:build                 # 开发版扩展一次性构建（图标 + WXT 开发模式）；开发版设置里的「重新构建并重启」跑同一构建
 npm run dev:setup | dev:start | dev:stop | dev:status   # 开发版服务：端口 43197、仓库 .local/、com.qc.reframe.dev 启动器
 npm run build                     # 产物 .output/chrome-mv3（prebuild 先生成图标）
 npm run compile                   # tsc --noEmit

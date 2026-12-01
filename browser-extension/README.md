@@ -113,7 +113,7 @@ npm start
 
 界面不显示配对输入、服务地址和重复 CLI 安装信息；服务离线时只显示一条可复制的启动命令。Codex/Pi/Claude Code 安装与版本统一在「插件模型」查看。自动连接要求先安装本机服务；已注册启动器时可由打开界面的健康检查唤起服务，后台提醒和业务写入不会唤起。manifest 带固定 key，从任何目录或 ZIP 加载的扩展 ID 相同、都会自动识别；普通网页与未批准扩展不能取得连接凭据。
 
-工作台「设置中心 → 本机连接」提供「重启本机服务」按钮：服务空闲时可重新加载已安装的服务代码，保留端口、数据目录、运行配置和配对；界面确认新服务实例就绪后提示成功。逆向、生图、模型验证或 Agent CLI 安装更新进行中暂不能重启。此操作不下载更新、不重载扩展。离线时可重新打开界面唤起已注册的启动器，未注册时先运行 `npm start`，直接用终端运行的非托管服务需在原终端停止后再启动。等待超时按提示运行 `npm run status`，并检查数据目录下 `logs/bridge.log`。
+工作台「设置中心 → 本机连接」提供「重启本机服务」按钮：服务空闲时可重新加载已安装的服务代码，保留端口、数据目录、运行配置和配对；界面确认新服务实例就绪后提示成功。逆向、生图、模型验证或 Agent CLI 安装更新进行中暂不能重启。此操作不下载更新、不重载扩展。开发版（QC-Reframe Dev）的按钮为「重新构建并重启」：先用本地源码构建开发版扩展，构建失败时原服务保持运行并提示原因，构建输出写入 `logs/bridge.log`；构建成功后重启服务，确认新服务就绪后自动重新加载扩展，并回到「本机连接」。离线时可重新打开界面唤起已注册的启动器，未注册时先运行 `npm start`，直接用终端运行的非托管服务需在原终端停止后再启动。等待超时按提示运行 `npm run status`，并检查数据目录下 `logs/bridge.log`。
 
 1. 在 Codex 内置浏览器的扩展管理中加载 `.output/chrome-mv3`（支持 ZIP 的客户端也可导入 Release 的 Chrome ZIP）。首次加载及权限确认可能需要用户手动完成。
 2. Chrome 则打开 `chrome://extensions`，启用开发者模式并加载该目录。不同浏览器分别安装。
@@ -371,7 +371,7 @@ Git 保存 `browser-extension/`、`agent-tool/`、根目录 README、贡献指�
 
 ```bash
 npm run dev       # 开发版扩展（QC-Reframe Dev），WXT 开发模式，输出 .output/chrome-mv3-dev
-npm run dev:build # 开发版扩展的一次性构建
+npm run dev:build # 开发版扩展的一次性构建，与开发版「重新构建并重启」用同一构建
 npm run dev:setup # 开发版服务：端口 43197、仓库 .local/，macOS 注册 com.qc.reframe.dev 启动器
 npm run dev:start # 另有 dev:stop、dev:status
 npm run compile   # TypeScript 检查
@@ -382,6 +382,8 @@ npm run preview   # 弹窗视觉预览，不调用 Codex
 ```
 
 开发版与一键安装的发行版可在同一台电脑上同时运行：开发版扩展 ID、名称、端口（43197）和启动器都与发行版不同，各自只连接自己的服务；开发版使用源码仓库的 `.local/`。同一数据目录同时只允许一个服务，仓库里已在运行 `npm start` 时 `dev:start` 会拒绝并提示先 `npm stop`。一键安装目录不含开发版构建，`dev:*` 命令会拒绝。两个扩展加载在同一个 Chrome 用户里时，网页图片上会出现两个 R 按钮，不调试时可在扩展页关闭开发版。
+
+本地源码更新后（改代码或 `git pull`），在开发版「设置中心 › 本机连接」点「重新构建并重启」即可让扩展与服务都换成新代码；依赖有变化时先运行 `npm run dev:setup`。按钮只在服务空闲时可用；已打开的网页仍需刷新。
 
 开发辅助脚本统一位于根目录 [Agent 工具库](../agent-tool/README.md)，具体依赖、调用目录、输入输出和副作用见该索引。上述命令从 `browser-extension/` 执行，`npm run preview` 调用 `../agent-tool/preview.mjs`；安装/服务管理和图标构建仍使用本目录 `scripts/`。
 

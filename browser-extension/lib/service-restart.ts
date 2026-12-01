@@ -4,7 +4,24 @@ export type ServiceHealth = {
   service: string; version: string; ready: boolean; managed?: boolean; canRestart?: boolean;
   instanceId?: string; restartId?: string; active?: number; cliBusy?: boolean; modelBusy?: boolean;
 };
-export type RestartTicket = { previousInstanceId: string; restartId: string };
+// extensionRebuilt: the dev service built the extension from the checkout before handing over, so it must reload.
+export type RestartTicket = { previousInstanceId: string; restartId: string; extensionRebuilt?: boolean };
+export type RestartIO = {
+  request(): Promise<RestartTicket>; waiting(): void; read(): Promise<ServiceHealth>; reload(): Promise<unknown>;
+};
+
+/** Restart the service, wait for the replacement it named, then reload a rebuilt extension; never reload before that. */
+export async function restartService(io: RestartIO, signal: AbortSignal, timeout?: number, pause?: () => Promise<void>) {
+  const ticket = await io.request();
+  signal.throwIfAborted();
+  io.waiting();
+  const health = await waitForServiceRestart(ticket, io.read, signal, timeout, pause);
+  if (!ticket.extensionRebuilt) return { health, reloading: false };
+  signal.throwIfAborted();
+  try { await io.reload(); }
+  catch { throw new Error(`本机服务已重启（${health.version}），但扩展未能重新加载。请在扩展管理页重新加载 ${extensionChannel.shortName}，再刷新已打开的网页。`); }
+  return { health, reloading: true };
+}
 
 export async function waitForServiceRestart(ticket: RestartTicket, read: () => Promise<ServiceHealth>, signal: AbortSignal,
   timeout = 45_000, pause = () => new Promise<void>(resolve => setTimeout(resolve, 750))) {

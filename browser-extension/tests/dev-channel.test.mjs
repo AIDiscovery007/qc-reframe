@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -44,8 +44,20 @@ async function launch(path, id) {
   return JSON.parse(Buffer.concat(output).subarray(4).toString());
 }
 
+// Stand-ins for the icon script and WXT in a copied checkout: each records how it ran; WXT writes the dev manifest
+// for the checkout's current version, and fails like a broken source when `build-fails` exists.
+const iconsStub = `import { appendFileSync } from "node:fs";\nappendFileSync("build-calls.log", "icons\\n");\n`;
+const wxtStub = `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+appendFileSync("build-calls.log", \`wxt \${process.argv.slice(2).join(" ")}\\n\`);
+if (existsSync("build-fails")) { console.error("stub build: syntax error in source"); process.exit(1); }
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+mkdirSync(".output/chrome-mv3-dev", { recursive: true });
+writeFileSync(".output/chrome-mv3-dev/manifest.json", JSON.stringify({ version }));
+`;
+
 // A copied installation with both builds' manifests, a fake Codex CLI and isolated launcher folders.
-async function checkout(t, { runtimePackage = false } = {}) {
+// With `stubBuild`, node_modules links every real package except WXT, which is the stand-in above.
+async function checkout(t, { runtimePackage = false, stubBuild = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "reframe dev channel "));
   const installRoot = join(dir, "installation");
   for (const path of ["package.json", "scripts", "bridge", "lib", ".agents"])
@@ -56,7 +68,14 @@ async function checkout(t, { runtimePackage = false } = {}) {
     await writeFile(join(installRoot, channel.outputDir, "manifest.json"), JSON.stringify({ version, key: channel.publicKey }));
   }
   if (runtimePackage) await writeFile(join(installRoot, "runtime-package.json"), JSON.stringify({ version }));
-  await symlink(join(root, "node_modules"), join(installRoot, "node_modules"), "dir");
+  if (!stubBuild) await symlink(join(root, "node_modules"), join(installRoot, "node_modules"), "dir");
+  else {
+    await mkdir(join(installRoot, "node_modules/wxt/bin"), { recursive: true });
+    for (const name of await readdir(join(root, "node_modules")))
+      if (name !== "wxt") await symlink(join(root, "node_modules", name), join(installRoot, "node_modules", name));
+    await writeFile(join(installRoot, "node_modules/wxt/bin/wxt.mjs"), wxtStub);
+    await writeFile(join(installRoot, "scripts/icons.mjs"), iconsStub);
+  }
   const codex = join(dir, "codex-test");
   await writeFile(codex, '#!/usr/bin/env node\nconsole.log("codex-cli test");\n', { mode: 0o700 });
   const env = { ...process.env, ALCHEMY_DATA_DIR: join(dir, "data"), ALCHEMY_APP_SUPPORT_DIR: join(dir, "app support"),
@@ -220,4 +239,78 @@ test("user registers the dev launcher beside the release launcher and it wakes t
   assert.equal(await readFile(join(hosts, "com.qc.reframe.json"), "utf8"), releaseRegistration);
   assert.deepEqual(await launch(release.path, channels.release.extensionId), { ok: true });
   assert.equal((await f.health("release")).channel, "release");
+});
+
+// The extension's restart request and the wait for the replacement it names, as the settings page performs them.
+async function restartService(f, channel) {
+  const token = (await readFile(join(f.env.ALCHEMY_DATA_DIR, "config/token"), "utf8")).trim();
+  return fetch(`http://127.0.0.1:${f.ports[channel]}/restart`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+}
+async function replacement(f, channel, ticket) {
+  for (let i = 0; i < 100; i++) {
+    const health = await f.health(channel);
+    if (health?.ready && health.restartId === ticket.restartId) return health;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.fail("the replacement service did not become ready");
+}
+
+test("user restarts the dev service after changing local source and the extension is rebuilt before the new service starts", { skip: process.platform === "win32" }, async t => {
+  // Given a dev service running from a checkout whose source has since moved on to a new version, not yet built
+  const f = await checkout(t, { stubBuild: true });
+  await f.manage("dev", "start");
+  const before = await f.health("dev");
+  const packagePath = join(f.installRoot, "package.json");
+  await writeFile(packagePath, JSON.stringify({ ...JSON.parse(await readFile(packagePath, "utf8")), version: "9.9.9" }));
+  // When the user restarts the service from the extension's settings
+  const response = await restartService(f, "dev");
+  // Then the dev extension is rebuilt from the current source first, and the extension is told to reload that build
+  assert.equal(response.status, 202);
+  const ticket = await response.json();
+  assert.equal(ticket.extensionRebuilt, true);
+  assert.equal(await readFile(join(f.installRoot, "build-calls.log"), "utf8"), "icons\nwxt build --mode development\n");
+  assert.equal(JSON.parse(await readFile(join(f.installRoot, channels.dev.outputDir, "manifest.json"), "utf8")).version, "9.9.9");
+  // And the replacement service runs the new source on the same port
+  const after = await replacement(f, "dev", ticket);
+  assert.equal(after.version, "9.9.9");
+  assert.notEqual(after.instanceId, before.instanceId);
+  assert.equal(after.channel, "dev");
+});
+
+test("user's dev restart keeps the running service when the source no longer builds", { skip: process.platform === "win32" }, async t => {
+  // Given a running dev service and a source that fails to build
+  const f = await checkout(t, { stubBuild: true });
+  await f.manage("dev", "start");
+  const before = await f.health("dev");
+  await writeFile(join(f.installRoot, "build-fails"), "");
+  // When the user restarts the service
+  const response = await restartService(f, "dev");
+  // Then the restart is refused with what happened and what to do, and the original service keeps running
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /构建扩展失败.*原服务仍在运行.*npm run dev:setup/);
+  const after = await f.health("dev");
+  assert.equal(after.ready, true);
+  assert.equal(after.instanceId, before.instanceId);
+  // And the build's own output is in the service log, and no startup lock is left behind
+  assert.match(await readFile(join(f.env.ALCHEMY_DATA_DIR, "logs/bridge.log"), "utf8"), /syntax error in source/);
+  assert.ok(!(await readdir(join(f.env.ALCHEMY_DATA_DIR, "runtime"))).includes("start.lock"));
+  // When the source builds again, the next restart goes through
+  await rm(join(f.installRoot, "build-fails"));
+  const retry = await restartService(f, "dev");
+  assert.equal(retry.status, 202);
+  assert.notEqual((await replacement(f, "dev", await retry.json())).instanceId, before.instanceId);
+});
+
+test("user's dev:build runs the same build a dev restart runs, and the release has no such command", { skip: process.platform === "win32" }, async t => {
+  // Given a checkout
+  const f = await checkout(t, { stubBuild: true });
+  // When the dev extension is built from the command line
+  await f.manage("dev", "build");
+  // Then it runs the icon step and the WXT dev build, the same steps a dev restart runs
+  assert.equal(await readFile(join(f.installRoot, "build-calls.log"), "utf8"), "icons\nwxt build --mode development\n");
+  const { scripts } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  assert.equal(scripts["dev:build"], "node scripts/manage.mjs --dev build");
+  assert.equal(scripts["predev:build"], undefined);
+  // And the release build is not this command's to run
+  await assert.rejects(f.manage("release", "build"), error => /npm run build/.test(error.stderr));
 });

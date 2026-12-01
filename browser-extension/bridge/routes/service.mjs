@@ -167,20 +167,20 @@ export async function serviceRoutes(request, app) {
     if (!allowShutdown || !restart) throw bad("此服务不支持插件内重启。请在原终端停止，再在插件目录运行 npm start。", 409);
     gate.assert("restart");
     const nextRestartId = randomUUID();
-    let commit;
-    try { commit = await restart({ root, dataDir, port: server.address().port, instanceId, restartId: nextRestartId, skillPath }); }
-    catch { throw bad("重启准备失败，原服务仍在运行。请查看本机服务日志后重试。", 503); }
+    let prepared;
+    try { prepared = await restart({ root, dataDir, port: server.address().port, instanceId, restartId: nextRestartId, skillPath, channel }); }
+    catch (error) { throw bad(error.code === "EXTENSION_BUILD" ? error.message : "重启准备失败，原服务仍在运行。请查看本机服务日志后重试。", 503); }
     state.shuttingDown = true;
     let committed = false;
     const finishRestart = () => {
       if (committed) return;
       committed = true;
       close();
-      commit();
+      prepared.commit();
     };
     res.once("finish", finishRestart);
     res.once("close", finishRestart);
-    json(202, { previousInstanceId: instanceId, restartId: nextRestartId });
+    json(202, { previousInstanceId: instanceId, restartId: nextRestartId, extensionRebuilt: prepared.rebuilt });
     if (res.destroyed) finishRestart();
     return true;
   }

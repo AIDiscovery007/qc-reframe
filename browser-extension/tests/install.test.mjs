@@ -649,6 +649,7 @@ test("plugin restart launches a new process on the same port with pairing, proje
   await call(`/projects/${project.id}/input`, { expectedRevision: 0, mode: 'style', instruction: 'saved input', subjectImage: image });
   const reference = await call(`/projects/${project.id}/reference`);
   const ticket = await call('/restart', {});
+  assert.equal(ticket.extensionRebuilt, false, 'a release restart runs the shipped build and never rebuilds');
   let after;
   for (let i = 0; i < 100; i++) {
     await new Promise(resolve => setTimeout(resolve, 100));
