@@ -27,7 +27,7 @@ description: Use when the user says 处理积压 or asks to verify PRs labelled 
    - 按清单逐项验证。方法遵循 Contribution.md「实现与验证」和 [agent-tool/README.md](../../../agent-tool/README.md)；真实模型调用会消耗额度，只做清单列出的项。
    - 通过的项在正文勾选，并用 PR 评论附上证据（命令、报告路径、截图或观察结果）。失败的项保持未勾选，在评论里写现象和复现步骤；用户授权修复时，在该 PR 分支修复并重验。
    - 全部勾选后运行 `gh pr edit <PR> --remove-label needs-local-verify`。
-4. **复原。**回到第 1 步记下的分支，移除本次建的 worktree。
+4. **复原。**回到第 1 步记下的分支，移除本次建的 worktree，再按 Contribution.md「GitHub 同步」清理上游已 `[gone]` 的本地分支。
 5. **汇报。**逐个列出 PR：通过、失败或跳过，附链接。合并由用户决定，汇报里只说明哪些 PR 已满足合并条件。
 
 完成标准：第 2 步查出的每个 PR 都出现在汇报里，状态是通过、失败或跳过之一。
