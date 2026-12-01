@@ -81,6 +81,8 @@ export async function submitReverse(store: SurfaceStore, io: { request<T>(messag
 }
 
 export const reverseRunning = (job?: Job) => job?.status === "running" || job?.autoGeneration?.status === "pending";
+/** The prompt the running reverse has written so far, shown as progress; never a result to copy, edit or generate from. */
+export const shownPartialPrompt = (job?: Job) => job?.status === "running" && job.partialPrompt ? job.partialPrompt : undefined;
 /** The job still holds the service: its reverse step or any of its generations is running. */
 export const jobActive = (job?: Job) => reverseRunning(job) || !!job?.generations?.some(item => item.status === "running");
 

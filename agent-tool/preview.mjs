@@ -52,7 +52,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'prompt-translate']
+const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'prompt-translate', 'partial-prompt']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -640,8 +640,10 @@ const server = createServer(async (req, res) => {
             const next={id:crypto.randomUUID(),model:models.selected,...(message.generation?{autoGeneration:{...structuredClone(message.generation),...(magpieWorkflow||imageSettingsSync||workspaceImageModel?{provider:imageSettings.provider,generationModel:imageSettings.configs.magpie.model}:{}),status:'pending'}}:{}),projectId:project.id,mode:message.mode,status:'running',stage:'正在逆向…',createdAt:new Date().toISOString(),sourceUrl:project.sourceUrl,capture:'original',image:message.referenceJobId?findJob(message.referenceJobId).image:project.image||template,referenceIndex:message.referenceIndex,instruction:message.instruction,...(message.mode==='session'?{sessionContext:{sources:selectedSessionRows(message.sessionIds),capturedAt:new Date().toISOString(),hash:'preview-snapshot',messageCount:6,attachmentCount:0}}:{}),reenact:message.reenact?structuredClone(message.reenact):undefined};
             project.jobs.unshift(next);project.inputs={...project.inputs,[message.mode]:{referenceIndex:message.referenceIndex,instruction:message.instruction,...structuredClone(message.reenact),...(message.mode==='session'?{sessions:selectedSessionRows(message.sessionIds)}:{})}};project.inputVersions={...project.inputVersions,[message.mode]:next.id};project.inputRevision=(project.inputRevision||0)+1;touch(project);const submittedSelection={...selection(project),jobId:next.id,reenact:structuredClone(message.reenact)};
             if(data.selection?.id===selectedAtStart)data.selection=submittedSelection;
+            if(previewOptions.has('partialPromptRegression')){const chunks=['暖米色纸张底上，','一个墨绿色圆形','压在砖红色矩形之上。\\n\\n','整体平涂，','边缘带细微手绘颗粒。'];let index=0;const timer=setInterval(()=>{if(next.status!=='running'||index>=chunks.length){clearInterval(timer);return;}next.stage='正在整理提示词…';next.partialPrompt=(next.partialPrompt||'')+chunks[index++];touch(project);},900);}
             setTimeout(async()=>{
               if(next.status!=='running')return;
+              delete next.partialPrompt;
               if(previewOptions.get('reverse')==='failed'){
                 next.status='failed';next.error='示例：逆向失败';
                 if(next.autoGeneration)Object.assign(next.autoGeneration,{status:'failed',error:next.error});
@@ -658,7 +660,7 @@ const server = createServer(async (req, res) => {
           if(message.type==='alchemy:cancel'){
             await new Promise(resolve=>setTimeout(resolve,Math.min(10000,Math.max(0,Number(previewOptions.get('cancelDelay'))||0))));
             if(previewOptions.get('cancel')==='failed')throw new Error('示例：取消失败，请重试');
-            const saved=findJob(message.id);if(saved.status==='running')saved.status='cancelled';if(saved.autoGeneration?.status==='pending')saved.autoGeneration.status='cancelled';touch(projects.find(p=>p.id===saved.projectId));return {ok:true,value:structuredClone(saved)};}
+            const saved=findJob(message.id);if(saved.status==='running'){saved.status='cancelled';delete saved.partialPrompt;}if(saved.autoGeneration?.status==='pending')saved.autoGeneration.status='cancelled';touch(projects.find(p=>p.id===saved.projectId));return {ok:true,value:structuredClone(saved)};}
           if(message.type==='alchemy:generation-file-action')throw new Error('界面预览不会打开本机文件，请在扩展中使用。');
           if(message.type==='alchemy:generation-reference')return {ok:true,value:{image:findJob(message.id).generations.find(g=>g.id===message.generationId)?.subjectImage||template,subjects:findJob(message.id).generations.find(g=>g.id===message.generationId)?.subjects}};
           if(message.type==='alchemy:generation-image') {
@@ -782,6 +784,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-actions-regression.js"></script></body>'));
     if (['/workspace.html','/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('promptTranslateRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/prompt-translate-regression.js"></script></body>'));
+    if (['/workspace.html','/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('partialPromptRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/partial-prompt-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('recreateEditRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/recreate-edit-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('autoStyleRegression'))

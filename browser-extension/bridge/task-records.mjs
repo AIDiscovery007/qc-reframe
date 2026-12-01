@@ -10,7 +10,8 @@ export async function createTaskRecords({ dataDir, onCommit }) {
   let tail = Promise.resolve();
   const save = (job, { touch = true } = {}) => {
     if (touch) job.updatedAt = new Date().toISOString();
-    const snapshot = JSON.stringify(job);
+    // The partial prompt of a running reverse is progress, not a result: it is never written or published.
+    const snapshot = JSON.stringify(job, (key, value) => key === "partialPrompt" ? undefined : value);
     const revision = Symbol();
     uncommitted.set(job.id, revision);
     const operation = tail.catch(() => {}).then(async () => {

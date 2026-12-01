@@ -1,0 +1,6 @@
+/* 生成中的提示词：只读进度，不是结果，所以不可选中复制，并以末尾光标表明仍在写。 */
+.partial-prompt { display:flex;flex-direction:column;gap:4px;min-height:0;padding:8px 10px;border-radius:8px;background:var(--paper); }
+.partial-prompt-label { flex:none;font-size:10px;color:var(--muted); }
+.partial-prompt-text { flex:1 1 auto;min-height:0;max-height:180px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;user-select:none;font-size:12px;line-height:1.8;color:var(--muted); }
+.partial-prompt-text::after { content:"▍"; }
+.partial-prompt-text:focus-visible { outline:2px solid var(--ink);outline-offset:2px; }

@@ -60,6 +60,8 @@ export async function runCodex(options) {
 async function runThread({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [], metrics = NO_METRICS }) {
   let threadId;
   let finalText = "";
+  // The answer streamed so far, for progress only; the result is still read from the completed answer.
+  let answerId, answer = "";
   const images = [];
   let finish, fail;
   const completed = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
@@ -74,9 +76,16 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
       metrics.call({ input: last?.inputTokens, cached: last?.cachedInputTokens, output: last?.outputTokens, reasoning: last?.reasoningOutputTokens });
       metrics.usage({ input: total?.inputTokens, cached: total?.cachedInputTokens, output: total?.outputTokens, reasoning: total?.reasoningOutputTokens });
     }
-    if (message.method === "item/started" && p.item?.type === "agentMessage" && p.item.phase !== "commentary") metrics.mark("firstOutput");
-    if (message.method === "item/agentMessage/delta")
-      onProgress({ stage: generation ? "Codex 正在处理生图任务…" : "正在整理提示词…" });
+    if (message.method === "item/started" && p.item?.type === "agentMessage" && p.item.phase !== "commentary") {
+      metrics.mark("firstOutput");
+      answerId = p.item.id;
+      answer = "";
+    }
+    if (message.method === "item/agentMessage/delta") {
+      const streamed = !generation && p.itemId === answerId;
+      if (streamed) answer += p.delta;
+      onProgress({ stage: generation ? "Codex 正在处理生图任务…" : "正在整理提示词…", ...(streamed ? { output: answer } : {}) });
+    }
     if (p.item?.type === "dynamicToolCall" && p.item.tool === "alchemy_inspect_image") {
       if (message.method === "item/started") {
         const args = p.item.arguments || {};

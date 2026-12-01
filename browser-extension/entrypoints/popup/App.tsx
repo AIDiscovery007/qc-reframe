@@ -33,7 +33,7 @@ import TaskCenter from "./TaskCenter";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { query, readState, request } from "../../lib/client";
 import type { ProjectSummary, ReenactVariant } from "../../lib/types";
-import { jobActive } from "../../lib/reverse-action";
+import { jobActive, shownPartialPrompt } from "../../lib/reverse-action";
 import ProjectHistory from "./ProjectHistory";
 import QuickWorkspace from "./QuickWorkspace";
 import MultiInputPreview from "./MultiInputPreview";
@@ -302,7 +302,7 @@ export default function App({ embedded = false, workspace = false }: { embedded?
           status={reverseStatus || (promptDraft ? "编辑未保存" : reverseHint || genericHint || (mode === "session" && job?.sessionContext?.attachmentCount ? `会话含 ${job.sessionContext.attachmentCount} 个附件，未读取附件内容` : "") || (job?.status === "cancelled" ? "已取消" : ""))}
           error={referenceError || subjectError || selection.error || job?.error || job?.autoGeneration?.error} errorTaskId={!referenceError && !subjectError && !selection.error && job?.status === "failed" ? job.id : undefined}
           errorSource={!referenceError && !subjectError && !selection.error && job?.error ? taskRecovery(job) : undefined} stale={instructionStale || (mode === "multi-reenact" && multiStale) || genericPrompt}
-          hasPrompt={!!result} promptEditing={!!promptDraft} reduced={reduced} actionsTarget={reverseActions}
+          hasPrompt={!!result} promptEditing={!!promptDraft} reduced={reduced} partialPrompt={shownPartialPrompt(job)} actionsTarget={reverseActions}
           onSubjects={inputs.changeSubjects}
           onReference={(image, onSaved) => inputs.save(mode, { image, onSaved })}
           onRetryReference={referenceError && job ? () => surface.retryReference(job.id) : undefined}

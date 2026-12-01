@@ -131,6 +131,8 @@ node agent-tool/ui.mjs evidence --report /absolute/gate.json --sha256 DIGEST --r
 
 补译回归：`node agent-tool/ui.mjs verify --scenarios prompt-translate-workspace-translated prompt-translate-workspace-failed prompt-translate-popup-translated`。`promptLanguage=en` 让完整复刻版本只有英文提示词，验证中文生图被禁用并说明、两端补译按钮、补译中锁定、失败重试与补译后可生图，英文原文不变。
 
+生成中提示词回归：`node agent-tool/ui.mjs verify --scenarios partial-prompt-workspace partial-prompt-popup`。`partialPromptRegression` 让预览逆向在输出阶段逐段写出提示词，验证两端显示「提示词生成中」、随输出增长并保留换行、没有编辑或复制控件，完成后消失并由保存的提示词取代。预览界面每 2 秒轮询一次，示例按 0.9 秒一段写出以跨过多次轮询。
+
 生图就绪回归：`node agent-tool/ui.mjs verify --scenario generation-readiness-workspace`，另有 `generation-readiness-workspace-narrow`、`generation-readiness-popup`。使用生产 React 界面和合成健康响应验证渠道缺配置、恢复、模型验证中、CLI 更新中、断线及逆向模型缺失；工作台同时验证已选项目的批量入口。不访问真实服务或模型，不改 React 内部状态。
 
 插件内升级回归：`node agent-tool/ui.mjs verify --scenarios service-upgrade-available service-upgrade-failed service-upgrade-reload service-upgrade-blocked service-upgrade-check-failed service-upgrade-current service-upgrade-narrow`。使用生产 React 界面与合成升级状态，覆盖侧栏提示、确认与取消、升级后请求重新加载、回滚提示与重试、服务拒绝、检查失败、已是最新、关闭自动检查及窄屏。不访问 GitHub、不运行安装器、不真正重新加载扩展（预览只计数 `alchemy:extension-reload`）。

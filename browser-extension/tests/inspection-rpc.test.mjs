@@ -402,6 +402,31 @@ test("user's Codex reverse records CLI version, model calls, tokens and tool spa
   assert.ok(spawned <= ready && ready <= thread && thread <= turn && firstOutput <= turnEnd, JSON.stringify(record.marks));
 });
 
+test("user sees the Codex prompt as it is written, from the final answer only and never as raw output", async t => {
+  // Given a Chinese reverse whose Codex turn first narrates, then streams its final JSON answer in chunks
+  const answer = ['{"title":"t","observations":[],"pro', 'mptZh":"红色', '机甲\\n站', '在圆形前","negativePrompt":""'];
+  const { dir } = await fakeCodex(t, `
+    send({method:'item/started',params:{threadId:'test',item:{id:'note',type:'agentMessage',phase:'commentary',text:''}}});
+    send({method:'item/agentMessage/delta',params:{threadId:'test',turnId:'t',itemId:'note',delta:'{"promptZh":"旁白'}});
+    send({method:'item/started',params:{threadId:'test',item:{id:'final',type:'agentMessage',phase:'final_answer',text:''}}});
+    for (const delta of ${JSON.stringify(answer)}) send({method:'item/agentMessage/delta',params:{threadId:'test',turnId:'t',itemId:'final',delta}});
+    done();
+  `);
+  const skillPath = join(dir, "SKILL.md"), imagePath = join(dir, "reference.png");
+  await writeFile(skillPath, "---\nname: alchemy\n---\nTest");
+  await sharp({ create: { width: 3, height: 2, channels: 3, background: "blue" } }).png().toFile(imagePath);
+  const catalog = await readModelCatalog(dir);
+  const updates = [];
+  // When the reverse runs
+  const result = await runAgent({ run: runCodex, mode: "style", imagePath, skillPath, cwd: dir, language: "zh", onProgress: update => updates.push(update),
+    modelSettings: { ...catalog.models[0], accountKey: catalog.accountKey, provider: catalog.provider } });
+  // Then each chunk of the final answer shows the prompt written so far, and the narration shows none
+  assert.deepEqual(updates.filter(update => "partialPrompt" in update).map(update => update.partialPrompt), ["红色", "红色机甲\n站", "红色机甲\n站在圆形前"]);
+  assert.ok(updates.every(update => !("output" in update)), "the raw answer never reaches the task");
+  // And the committed result still comes from the completed answer alone
+  assert.equal(result.promptZh, "猫");
+});
+
 test("user's reverse states each image's upright size and carries the always-read references, so Codex spends no call on either", async t => {
   // Given a 4×2 subject photo stored sideways (EXIF orientation 6), a 3×5 template and a skill whose workflow, prompt
   // contract and template references all exist next to one situational reference.

@@ -2,9 +2,11 @@
 export function createTaskRuntime({ save, onProgress, onIdle, onFailure }) {
   const controllers = new Map();
   let readers = 0;
+  // A task's partial prompt is progress only: it leaves the task the moment the task ends, before any save.
+  const end = (task, update) => { delete task.partialPrompt; Object.assign(task, update); };
   async function cancel(job, task = job) {
     if (task.status !== "running") return;
-    Object.assign(task, { status: "cancelled", stage: "已取消" });
+    end(task, { status: "cancelled", stage: "已取消" });
     controllers.get(task.id)?.controller.abort();
     await save(job);
   }
@@ -51,9 +53,9 @@ export function createTaskRuntime({ save, onProgress, onIdle, onFailure }) {
       try {
         controller.signal.throwIfAborted();
         const result = await execute({ signal: controller.signal, progress });
-        if (task.status === "running") Object.assign(task, result, { status: "completed", stage: completedStage });
+        if (task.status === "running") end(task, { ...result, status: "completed", stage: completedStage });
       } catch (error) {
-        if (task.status === "running") Object.assign(task, {
+        if (task.status === "running") end(task, {
           status: "failed", stage: failedStage, error: error.message, recovery: error.recovery, code: error.code,
         });
         await onFailure(modelSettings, error).catch(failure => console.error("保存模型状态失败:", failure.message));

@@ -68,6 +68,8 @@ export type Job = {
   instruction?: string;
   status: "running" | "completed" | "failed" | "cancelled";
   stage: string;
+  /** What the running reverse has written of its prompt so far: progress only, never saved, gone once the task ends. */
+  partialPrompt?: string;
   createdAt: string;
   sourceUrl: string;
   capture: "original" | "screenshot";

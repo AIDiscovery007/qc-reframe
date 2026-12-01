@@ -12,13 +12,14 @@ import TaskInstruction from "../popup/TaskInstruction";
 import LoadingPlaceholder from "../popup/LoadingPlaceholder";
 import ImagePreview from "../popup/ImagePreview";
 import PromptSheet from "./PromptSheet";
+import PartialPrompt from "../popup/PartialPrompt";
 import useEditorExpansion from "./useEditorExpansion";
 
-export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, errorSource, stale, hasPrompt, promptEditing, reduced, versions, prompt, actionsTarget, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
+export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, errorSource, stale, hasPrompt, promptEditing, reduced, versions, prompt, partialPrompt, actionsTarget, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
   revealPrompt?: number; onPromptRevealed?(): void; contextKey: string; mode: Mode; image?: string; subjectImage: string; subjects: MultiSubject[]; selected: string; onSelect(id: string): void;
   referenceIndex: number; onImageOrder(referenceIndex: number, subjects: MultiSubject[], onSaved?: () => void): Promise<void>;
   instruction: string; disabled: boolean; modeDisabled: boolean; reverseDisabled: boolean; running: boolean; continuous: boolean; submitting: boolean; cancelling: boolean;
-  status?: string; error?: string; errorTaskId?: string; errorSource?: RecoverySource; stale: boolean; hasPrompt: boolean; promptEditing: boolean; reduced: boolean;
+  status?: string; error?: string; errorTaskId?: string; errorSource?: RecoverySource; stale: boolean; hasPrompt: boolean; promptEditing: boolean; reduced: boolean; partialPrompt?: string;
   sessionTitle?: string; onSessions?(): void;
   versions: ReactNode; prompt: ReactNode; actionsTarget?: HTMLElement | null;
   onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant, onSaved?: () => void): void | Promise<void>;
@@ -167,9 +168,10 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
         </div>}
       </div>
       <div className="canvas-composer-slot" ref={composerSlot}>
-      <div ref={composer} className="canvas-composer" inert={sheetOpen} onKeyDown={event => { if (event.key === "Escape" && editorExpansion.expanded) { event.preventDefault(); editorExpansion.change(false, true); expandButton.current?.focus({ preventScroll: true }); } }}>
+      <div ref={composer} className="canvas-composer" data-partial-prompt={!!partialPrompt} inert={sheetOpen} onKeyDown={event => { if (event.key === "Escape" && editorExpansion.expanded) { event.preventDefault(); editorExpansion.change(false, true); expandButton.current?.focus({ preventScroll: true }); } }}>
         <button ref={expandButton} type="button" className="quiet-button canvas-editor-expand canvas-instruction-expand" aria-label={editorExpansion.expanded ? "收起指令" : "放大指令"} title={editorExpansion.expanded ? "收起指令" : "放大指令"} aria-expanded={editorExpansion.expanded} onClick={event => editorExpansion.toggle(event.detail === 0)}><Icon name={editorExpansion.expanded ? "minimize" : "maximize"} /></button>
         <TaskInstruction value={instruction} disabled={disabled || uploading || promptEditing} onChange={onInstruction} />
+        {partialPrompt && <PartialPrompt text={partialPrompt} />}
         <div className="canvas-composer-bar">
         {hasPrompt && <button ref={trigger} className="quiet-button canvas-prompt-link" aria-label={sheetOpen ? "收起提示词" : "展开提示词"} aria-expanded={sheetOpen} aria-controls="workspace-prompt-sheet" onClick={() => { setSettings(false); setOpen(true); }}><Icon name={sheetOpen ? "chevronDown" : "edit"} /><span>{sheetOpen ? "收起" : "提示词"}</span><i className={stale ? "canvas-stale-dot" : "canvas-ready-dot"} /></button>}
           <span data-reminder-task={!uploadError && error ? errorTaskId : undefined} className={uploadError || error ? "canvas-error" : ""} role={uploadError || error ? "alert" : "status"} title={uploadError || error || status}>{uploadError || error || (uploading ? "正在读取图片…" : status || (stale ? "提示词待更新" : ""))}<RecoveryAction error={uploadError || error} source={uploadError ? undefined : errorSource} />{onRetryReference && <button className="text-button" onClick={onRetryReference}>重试</button>}</span>

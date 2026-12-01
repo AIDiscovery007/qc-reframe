@@ -75,6 +75,10 @@ export const scenarios = [
     id: `prompt-translate-${surface}-${flow}`, surface, viewport: surface === 'popup' ? { width: 360, height: 740 } : wide, regression: 'promptTranslateRegression', rules: [],
     path: `/${surface}.html?state=alignment&mode=recreate&promptLanguage=en&promptTranslateRegression=${flow}&generationDelay=60000`,
   })),
+  ...['workspace', 'popup'].map(surface => ({
+    id: `partial-prompt-${surface}`, surface, viewport: surface === 'popup' ? { width: 360, height: 740 } : wide, regression: 'partialPromptRegression', rules: [],
+    path: `/${surface}.html?state=alignment&mode=recreate&partialPromptRegression=1&reverseDelay=5200`,
+  })),
   ...['workspace', 'workspace-narrow', 'popup'].map(surface => ({
     id: `generation-readiness-${surface}`, surface: surface === 'popup' ? 'popup' : 'workspace',
     path: `/${surface === 'popup' ? 'popup' : 'workspace'}.html?state=alignment&mode=recreate`,

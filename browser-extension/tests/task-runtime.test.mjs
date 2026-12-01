@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createTaskRuntime } from "../bridge/task-runtime.mjs";
+import { createTaskRecords } from "../bridge/task-records.mjs";
 
 const pending = () => Promise.withResolvers();
 const jobFor = id => ({ id, projectId: "project", status: "running" });
@@ -143,4 +147,31 @@ test("user cancels a task: the step running now stops, whether the reverse, its 
   const count = saved.length;
   await runtime.cancelJob({ ...jobFor("d"), status: "failed" });
   assert.equal(saved.length, count);
+});
+
+test("user sees the partial prompt only while the reverse runs: it is never saved and leaves the task however it ends", async t => {
+  for (const ending of ["completed", "failed", "cancelled"]) {
+    // Given a reverse whose Agent has started writing the prompt, with a record saved mid-run (as a session reverse does)
+    const dir = await mkdtemp(join(tmpdir(), "reframe-partial-prompt-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const published = [];
+    const records = await createTaskRecords({ dataDir: dir, onCommit: (_, snapshot) => published.push(snapshot) });
+    const runtime = createTaskRuntime({ save: records.save, onProgress: () => {}, onIdle: async () => {}, onFailure: async () => {} });
+    const job = { id: "20000000-0000-4000-8000-000000000002", projectId: "project", status: "running", createdAt: "2026-12-01T00:00:00.000Z" };
+    runtime.reserve(job.id, job.projectId);
+    // When the reverse ends
+    await runtime.run(job, job, options(async ({ progress }) => {
+      progress({ stage: "正在整理提示词…", partialPrompt: "红色机甲" });
+      assert.equal(job.partialPrompt, "红色机甲", "the running task shows what is written so far");
+      await records.save(job);
+      if (ending === "failed") throw new Error("Codex 请求失败");
+      if (ending === "cancelled") await runtime.cancel(job);
+      return { result: { promptZh: "红色机甲站在圆形前" } };
+    }));
+    // Then the task holds only its outcome, and no saved or published record ever held the partial prompt
+    assert.equal(job.status, ending);
+    assert.equal("partialPrompt" in job, false, ending);
+    assert.equal("partialPrompt" in JSON.parse(await readFile(join(dir, `${job.id}.json`), "utf8")), false, ending);
+    assert.ok(published.length >= 2 && published.every(snapshot => !("partialPrompt" in snapshot)), ending);
+  }
 });

@@ -144,3 +144,6 @@
 
 .canvas-generation-actions .generation-ratio[data-pixel-size] .select-field { flex-basis: 160px; }
 .canvas-generation-actions .generation-ratio[data-pixel-size]:has(.custom-ratio) .select-field { flex-basis: 104px; }
+/* While the reverse writes its prompt, the composer shares its height: the instruction keeps a few lines, the prompt being written takes the rest. */
+.canvas-composer[data-partial-prompt="true"] { grid-template-rows:minmax(48px,.35fr) minmax(0,1fr) 34px; }
+.canvas-composer .partial-prompt-text { max-height:none; }
