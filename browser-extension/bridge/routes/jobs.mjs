@@ -57,8 +57,11 @@ export async function jobRoutes(request, app) {
     } finally { translations.delete(job.id); }
     const current = jobs.get(job.id);
     const result = applyTranslation(current, plan, translated);
+    // A translation that cannot be saved leaves the version as it was, so it stays untranslated and can be retried.
+    const previous = current.result;
     current.result = result;
-    await save(current);
+    try { await save(current); }
+    catch (error) { if (current.result === result) current.result = previous; throw error; }
     json(200, current);
     return true;
   }

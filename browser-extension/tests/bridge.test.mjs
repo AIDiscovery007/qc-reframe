@@ -1182,6 +1182,41 @@ test("user's prompt edit made while a translation runs is kept, and the translat
   assert.equal((await emptied.json()).error, "提示词不能为空，每项最多 20000 字符");
 });
 
+test("user's translation that cannot be saved leaves the version unchanged and can be retried", async t => {
+  const { default: fs } = await import("node:fs");
+  const { syncBuiltinESMExports } = await import("node:module");
+  // Given a Chinese-only version
+  const { request, dir } = await setup(t, async () => ({ ...result, promptZh: "实际主体", promptEn: "" }), undefined,
+    { translator: async () => ({ prompt: "Actual subject" }) });
+  const submitted = await (await request("/jobs", submit({ mode: "recreate", language: "zh" }))).json();
+  await waitFor(request, submitted.id, "completed");
+  const path = join(dir, "records", `${submitted.id}.json`), rename = fs.promises.rename;
+  let diskFull = true;
+  fs.promises.rename = async (source, target) => {
+    if (diskFull && target === path && JSON.parse(await readFile(source, "utf8")).result?.promptEn) throw new Error("disk failure");
+    return rename(source, target);
+  };
+  syncBuiltinESMExports();
+  try {
+    const translate = () => request(`/jobs/${submitted.id}/translate`, { method: "POST", body: '{"language":"en"}' });
+    // When the Agent translates but the translation cannot be saved
+    assert.notEqual((await translate()).status, 200);
+    // Then the version still has no English prompt, so it cannot generate in English from an unsaved translation
+    const unchanged = await (await request(`/jobs/${submitted.id}`)).json();
+    assert.equal(unchanged.result.promptEn, "");
+    assert.equal(unchanged.result.promptZh, "实际主体");
+    assert.equal((await request(`/jobs/${submitted.id}/generations`, { method: "POST", body: '{"language":"en"}' })).status, 409);
+    // When the disk recovers and the user retries, Then the translation is saved
+    diskFull = false;
+    const retried = await translate();
+    assert.equal(retried.status, 200);
+    assert.equal((await retried.json()).result.promptEn, "Actual subject");
+    assert.equal(JSON.parse(await readFile(path, "utf8")).result.promptEn, "Actual subject");
+  } finally {
+    fs.promises.rename = rename; syncBuiltinESMExports();
+  }
+});
+
 test("the chain cancel endpoint cancels image generation after reverse completes", async t => {
   const generation = Promise.withResolvers(), entered = Promise.withResolvers();
   const { request } = await setup(t, async () => ({ ...result, promptZh: "实际主体" }), async () => { entered.resolve(); return generation.promise; });

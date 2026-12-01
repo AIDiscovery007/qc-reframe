@@ -45,6 +45,26 @@ test("the published exec helper displays flattened and structured results withou
     assert.throws(() => show(input, () => assert.fail("must not dump payload"), () => assert.fail("must not display invalid payload")), /payload|shape/);
 });
 
+test("user's Agent sees every region of a batched inspection, also when the result comes back flattened", async t => {
+  // Given a two-region inspection and the published exec helper
+  const bytes = await sharp({ create: { width: 4, height: 2, channels: 3, background: "red" } }).png().toBuffer();
+  const { tool } = await fixture(t, bytes);
+  const result = await tool.call({ image: 1, regions: [{ bbox: { x: 0, y: 0, width: 2, height: 2 } }, { bbox: { x: 2, y: 0, width: 2, height: 2 }, scale: 2 }] });
+  const [first, firstUrl, second, secondUrl] = result.contentItems.map(item => item.text ?? item.imageUrl);
+  const source = tool.spec.description.split("function showInspection")[1].split("\nshowInspection(await")[0];
+  const show = runInNewContext(`(function showInspection${source})`);
+  // When the result arrives flattened into one string or as structured items, Then each region's metadata and crop are shown in order
+  for (const input of [`${first}\n${firstUrl}\n${second}\n${secondUrl}\n`, `${first}${firstUrl}${second}${secondUrl}`, result]) {
+    const texts = [], images = [];
+    show(input, value => texts.push(value), value => images.push(value));
+    assert.deepEqual(texts, [first, second]);
+    assert.deepEqual(images, [firstUrl, secondUrl]);
+  }
+  // When any region's payload is not a complete PNG data URL, Then nothing is shown and no image bytes reach the text
+  for (const input of [`${first}\n${firstUrl}\n${second}\n${secondUrl.replace("image/png", "image/jpeg")}`, `${first}\n${firstUrl}\n${second}\n${secondUrl}!`])
+    assert.throws(() => show(input, () => assert.fail("must not dump payload"), () => assert.fail("must not display invalid payload")), /payload/);
+});
+
 test("inspection returns actual cropped nearest-neighbour pixels, alpha and honest colour metadata without writing files", async t => {
   const pixels = Buffer.from([255,0,0,255, 0,255,0,255, 0,0,255,128, 255,255,255,255]);
   const bytes = await sharp(pixels, { raw: { width: 2, height: 2, channels: 4 } }).png().toBuffer();

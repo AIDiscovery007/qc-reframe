@@ -111,6 +111,24 @@ test('user fills in the missing prompt language of the shown version once and se
   assert.equal(f.state.error, '补译超时，请重试'); assert.equal(f.state.translatingPrompt, '');
 });
 
+test('user who moves to another version while a translation runs keeps that version\'s own error, and the translation still lands on its version', async () => {
+  // Given a Chinese-only version a2 being translated, beside version a1
+  const zhOnly = { promptZh: '原提示词', promptEn: '', negativePrompt: '' };
+  let answer = deferred();
+  const f = fixture({ answers: { 'alchemy:translate-prompt': () => answer.promise },
+    state: { ...shownVersion([job('a2', { createdAt: '2026-12-01T11:00:00Z', result: zhOnly }), job('a1')]), lang: 'en' } });
+  let pending = f.surface.translatePrompt();
+  // When the user moves to a1, which shows its own error, and then a2's translation fails
+  f.surface.selectVersion('a1'); f.store.update({ error: 'a1 的错误' });
+  answer.reject(new Error('补译超时，请重试')); await pending;
+  // Then a1 keeps its own error and nothing stays held
+  assert.equal(f.facts.job.id, 'a1'); assert.equal(f.state.error, 'a1 的错误'); assert.equal(f.state.translatingPrompt, '');
+  // When a later translation of a2 succeeds after the user moved away, Then a2 still gets its translation
+  f.surface.selectVersion('a2'); answer = deferred(); pending = f.surface.translatePrompt(); f.surface.selectVersion('a1');
+  answer.resolve(job('a2', { createdAt: '2026-12-01T11:00:00Z', result: { ...zhOnly, promptEn: 'original prompt' } })); await pending;
+  assert.equal(f.state.project.jobs.find(item => item.id === 'a2').result.promptEn, 'original prompt');
+});
+
 test('user leaving the shown version retires operations started on it, even after returning to it', () => {
   // Given versions a2 (shown, newest) and a1.
   const f = fixture({ state: shownVersion([job('a2', { createdAt: '2026-12-01T11:00:00Z' }), job('a1')]) });

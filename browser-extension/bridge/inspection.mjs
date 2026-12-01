@@ -4,12 +4,12 @@ import sharp from "sharp";
 // Included verbatim in the tool instructions so code-mode callers need not guess the return shape.
 export function showInspection(result, text, image) {
   if (typeof result === "string") {
-    const start = result.indexOf("data:image/");
-    if (start < 0) { text(result); return; }
-    const url = result.slice(start).trim();
-    if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(url)) throw new Error("Invalid inspection image payload; do not print it as text.");
-    if (start) text(result.slice(0, start).trim());
-    image(url);
+    // Flattened: each region's metadata followed by its PNG data URL. Check every part before showing any.
+    const parts = result.split(/(data:image\/png;base64,[A-Za-z0-9+/=]+)/);
+    if (parts.length === 1 && !result.includes("data:image/")) { text(result); return; }
+    if (parts.some((part, index) => index % 2 === 0 && part.includes("data:image/")) || parts.at(-1).trim())
+      throw new Error("Invalid inspection image payload; do not print it as text.");
+    parts.forEach((part, index) => { if (index % 2) image(part); else if (part.trim()) text(part.trim()); });
   } else if (Array.isArray(result)) {
     for (const item of result) showInspection(item, text, image);
   } else if (result?.contentItems || result?.content) {
