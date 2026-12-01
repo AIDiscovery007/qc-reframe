@@ -1,4 +1,4 @@
-import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, moveImage, orderedImageIds, referenceLabel, takesSubject } from "../../lib/creation-modes.mjs";
+import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, moveImage, orderedImageIds, referenceLabel, takesSubject, uploadProblem } from "../../lib/creation-modes.mjs";
 import { createPortal } from "react-dom";
 import RecoveryAction from "../popup/RecoveryAction";
 import type { RecoverySource } from "../../lib/recovery";
@@ -16,14 +16,14 @@ import useEditorExpansion from "./useEditorExpansion";
 
 export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, errorSource, stale, hasPrompt, promptEditing, reduced, versions, prompt, actionsTarget, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
   revealPrompt?: number; onPromptRevealed?(): void; contextKey: string; mode: Mode; image?: string; subjectImage: string; subjects: MultiSubject[]; selected: string; onSelect(id: string): void;
-  referenceIndex: number; onImageOrder(referenceIndex: number, subjects: MultiSubject[]): Promise<void>;
+  referenceIndex: number; onImageOrder(referenceIndex: number, subjects: MultiSubject[], onSaved?: () => void): Promise<void>;
   instruction: string; disabled: boolean; modeDisabled: boolean; reverseDisabled: boolean; running: boolean; continuous: boolean; submitting: boolean; cancelling: boolean;
   status?: string; error?: string; errorTaskId?: string; errorSource?: RecoverySource; stale: boolean; hasPrompt: boolean; promptEditing: boolean; reduced: boolean;
   sessionTitle?: string; onSessions?(): void;
   versions: ReactNode; prompt: ReactNode; actionsTarget?: HTMLElement | null;
-  onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant): void | Promise<void>;
-  onInstruction(value: string): void; onSubject(image: string): void | Promise<void>; onAvailability(available: boolean): void;
-  onSubjects(subjects: MultiSubject[]): void | Promise<void>; onReference(image: string): Promise<void>; onReferenceRotate(image: string): Promise<void>; onSwap(id?: string): void;
+  onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant, onSaved?: () => void): void | Promise<void>;
+  onInstruction(value: string): void; onSubject(image: string, onSaved?: () => void): void | Promise<void>; onAvailability(available: boolean): void;
+  onSubjects(subjects: MultiSubject[], onSaved?: () => void): void | Promise<void>; onReference(image: string, onSaved?: () => void): Promise<void>; onReferenceRotate(image: string, onSaved?: () => void): Promise<void>; onSwap(id?: string): void;
   onReverse(): void; onGenerate(): void; chainDisabled: boolean; onCancel(): void; onRetryReference?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -75,41 +75,42 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
     const id = target.current, multi = mode === "multi-reenact";
     if (id === "add" && subjects.length + files.length > LIMITS.subjects.max) { setUploadError(`最多添加 ${LIMITS.subjects.max} 张主体图`); return; }
     let selectedId = id;
-    await saveInput(async current => {
+    await saveInput(async (current, adopted) => {
       const images = await Promise.all((id === "add" ? files : files.slice(0, 1)).map(file => {
-        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 20 * 1024 * 1024) throw new Error("请选择 20 MB 以内的 PNG、JPEG 或 WebP");
+        const problem = uploadProblem(file);
+        if (problem) throw new Error(problem);
         return normalizeImage(file, id === "reference" ? LIMITS.referenceBytes : LIMITS.subjectBytes);
       }));
       if (!current()) return;
-      if (id === "reference") await onReference(images[0]!);
+      if (id === "reference") await onReference(images[0]!, adopted);
       else if (multi) {
         const added = id === "add" ? images.map(subjectImage => ({ id: crypto.randomUUID(), subjectImage, role: "自动", detail: "" })) : [];
-        await onSubjects(id === "add" ? [...subjects, ...added] : subjects.map(item => item.id === id ? { ...item, subjectImage: images[0]! } : item));
         selectedId = added[0]?.id || id;
-      } else { await onSubject(images[0]!); selectedId = "subject"; }
+        await onSubjects(id === "add" ? [...subjects, ...added] : subjects.map(item => item.id === id ? { ...item, subjectImage: images[0]! } : item), adopted);
+      } else { selectedId = "subject"; await onSubject(images[0]!, adopted); }
     }, { onSaved: () => onSelect(selectedId) });
   };
   const remove = async () => {
-    await saveInput(() => current ? onSubjects(subjects.filter(item => item.id !== current.id)) : onSubject(""), { onSaved: () => {
+    await saveInput((_, adopted) => current ? onSubjects(subjects.filter(item => item.id !== current.id), adopted) : onSubject("", adopted), { onSaved: () => {
       onSelect("reference"); setSettings(false);
       inputArea.current?.querySelector<HTMLButtonElement>('[aria-label="查看参考图"]')?.focus({ preventScroll: true });
     } });
   };
   const update = async (patch: Partial<MultiSubject>) => {
-    await saveInput(() => onSubjects(subjects.map(item => item.id === current?.id ? { ...item, ...patch } : item)));
+    await saveInput((_, adopted) => onSubjects(subjects.map(item => item.id === current?.id ? { ...item, ...patch } : item), adopted));
   };
   const reorder = async (delta: number) => {
     const next = moveImage(subjectIds, referenceIndex, selectedId, delta);
     if (!next) return;
-    await saveInput(() => onImageOrder(next.referenceIndex, mode === "multi-reenact"
-      ? next.subjectIds.map(id => subjects.find(item => item.id === id)!) : subjects), { onSaved: () => {
+    await saveInput((_, adopted) => onImageOrder(next.referenceIndex, mode === "multi-reenact"
+      ? next.subjectIds.map(id => subjects.find(item => item.id === id)!) : subjects, adopted), { onSaved: () => {
       inputArea.current?.querySelector<HTMLButtonElement>(`[data-image-id="${selectedId}"]`)?.focus({ preventScroll: true });
     } });
   };
   const rotateInput = async (next: string) => {
-    const saved = await saveInput(() => isSubject ? current
-      ? onSubjects(subjects.map(item => item.id === current.id ? { ...item, subjectImage: next } : item))
-      : onSubject(next) : onReferenceRotate(next), { rethrow: true });
+    const saved = await saveInput((_, adopted) => isSubject ? current
+      ? onSubjects(subjects.map(item => item.id === current.id ? { ...item, subjectImage: next } : item), adopted)
+      : onSubject(next, adopted) : onReferenceRotate(next, adopted), { rethrow: true });
     if (!saved) throw new Error("当前输入已切换，请重新调整图片");
   };
   const returnFocus = () => {
@@ -149,7 +150,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
           {(Object.keys(modes) as Mode[]).map(key => <option key={key} value={key}>{modes[key]}</option>)}
         </SelectField>
         {mode === "reenact" && <SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="身材重建：仍让主体进入模板画面，画风与外观改取主体图" value={variant} disabled={locked}
-          onChange={event => void saveInput(() => onVariant(event.target.value as ReenactVariant))}>
+          onChange={event => void saveInput((_, adopted) => onVariant(event.target.value as ReenactVariant, adopted))}>
           {(Object.keys(reenactVariants) as ReenactVariant[]).map(key => <option key={key} value={key}>{reenactVariants[key]}</option>)}
         </SelectField>}
         <span className="canvas-tool-divider" />

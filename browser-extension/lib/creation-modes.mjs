@@ -9,12 +9,20 @@ export const LIMITS = Object.freeze({
   referenceBytes: 4 * MB,
   subjectBytes: 2 * MB,
   totalBytes: 16 * MB,
+  /** A picked image file before the page shrinks it to the reference or subject limit. */
+  uploadBytes: 20 * MB,
   subjects: Object.freeze({ min: 2, max: 6 }),
   sessions: 5,
   instruction: 20000,
   detail: 2000,
   roles: Object.freeze(["自动", "人物", "物品", "服饰", "场景", "细节"]),
 });
+
+const UPLOAD_TYPES = Object.freeze(["image/png", "image/jpeg", "image/webp"]);
+/** 用户选择的图片文件在页面压缩前是否可读：PNG、JPEG 或 WebP，且不超过 20 MB；可读时返回空串。 */
+export function uploadProblem(file) {
+  return UPLOAD_TYPES.includes(file.type) && file.size <= LIMITS.uploadBytes ? "" : "请上传不超过 20 MB 的 PNG、JPEG 或 WebP 图片";
+}
 
 /** 用户可见的路径名，按选择器顺序。 */
 export const MODE_LABELS = Object.freeze({ style: "提取风格", recreate: "完整复刻", reenact: "主体重演", "multi-reenact": "多图重演", session: "会话创作" });

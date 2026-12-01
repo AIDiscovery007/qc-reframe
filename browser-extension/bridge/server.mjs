@@ -43,7 +43,6 @@ import { bad, readBody } from "./http.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const defaultCompatibility = createCompatibilityChecker();
-export { decodeImage } from "./http.mjs";
 
 export async function createBridge({
   dataDir = resolve(process.env.ALCHEMY_DATA_DIR || join(root, ".local")),

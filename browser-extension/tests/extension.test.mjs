@@ -167,8 +167,6 @@ test("session lane and its version survive project-view saving and explicit work
   const send = (message, sender = workspace) => new Promise(resolve => handlers.message(message, sender, resolve));
   assert.equal((await send({ type: "alchemy:save-project-view", projectId, view: { mode: "session", versions: { session: jobId }, inputRevision: 3 } })).ok, true);
   assert.equal(storage[`projectView:${projectId}`].mode, "session");
-  assert.equal((await send({ type: "alchemy:mode", mode: "session" })).ok, true);
-  assert.equal(storage.preferences.mode, "session");
   const context = { mode: "session", selection: storage.selection };
   const draft = { versions: { [`${projectId}:session`]: jobId }, instructions: { [`${projectId}:session:${jobId}`]: "创作要求" } };
   for (const explicit of [false, true]) {
@@ -327,8 +325,6 @@ test("project messages restore a template and start only the explicitly chosen l
   assert.equal(storage.selection.projectId, id);
   assert.equal(storage.selection.jobId, undefined);
   assert.ok(calls.every(call => !call.options.body), "opening a project does not start a model task");
-  await send({ type: "alchemy:mode", mode: "reenact" });
-  assert.equal(storage.selection.reenact, undefined, "mode selection must not copy another lane's subject");
   await send({ type: "alchemy:start", projectId: id, mode: "recreate", image: "untrusted-image" });
   const body = JSON.parse(calls.findLast(call => call.url.endsWith("/jobs")).options.body);
   assert.equal(body.image, "saved-template");
@@ -602,7 +598,6 @@ test("page panel can read results without receiving the pairing token", async ()
   assert.equal(changed.selection.reenact.subjectImage, "subject", "new jobs must restore the new pair of images");
   assert.equal((await send({ type: "alchemy:query", path: "/jobs/active" })).value.status, "running");
   assert.match((await send({ type: "alchemy:query", path: "https://example.com" })).error, /无效/);
-  assert.match((await send({ type: "alchemy:mode", mode: "unknown" })).error, /无效/);
   assert.equal(handlers.message({ type: "alchemy:state" }, { ...sender, id: "another-extension" }, () => assert.fail("untrusted reply")), undefined);
   assert.equal(handlers.message({ type: "alchemy:state" }, { ...sender, frameId: 1 }, () => assert.fail("iframe reply")), undefined);
 });
@@ -1074,8 +1069,6 @@ test("multi-image messages preserve order and roles, enforce image bounds and ke
     { id: "person", subjectImage: "data:image/png;base64,iVBORw==", role: "人物", detail: "保留五官" },
     { id: "cup", subjectImage: "data:image/jpeg;base64,/9j/", role: "物品", detail: "保留杯型" },
   ];
-  assert.equal((await send({ type: "alchemy:mode", mode: "multi-reenact" })).ok, true);
-  assert.equal(storage.preferences.mode, "multi-reenact");
   const start = { type: "alchemy:start", id: "selected", mode: "multi-reenact", reenact: { subjects, basePrompt: "让人物拿着杯子" } };
   const started = await send(start);
   assert.equal(started.ok, true);
@@ -1701,7 +1694,7 @@ async function launcherBackground({ online = false, token = "", native, fetch: r
 for (const token of ["", "saved-private-token"]) test(`user opens Reframe offline and one native startup serves concurrent windows (saved token=${Boolean(token)})`, async () => {
   // Given an offline installation, hold the native response while two UI consumers connect.
   const bg = await launcherBackground({ token, native() {} });
-  const replies = Promise.all([bg.send(), bg.send({ type: "alchemy:connect" })]);
+  const replies = Promise.all([bg.send(), bg.send()]);
   await flushRequest();
   assert.equal(bg.ports.length, 1);
   assert.equal(bg.ports[0].host, "com.qc.reframe");
@@ -1920,10 +1913,10 @@ test("user connects automatically once across concurrent requests without exposi
   const sender = { id: 'test', url: 'chrome-extension://test/workspace.html' };
   const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
   // When both UI consumers connect while a local preference changes.
-  const first = send({ type: 'alchemy:connect', token: 'ignored-page-token' });
+  const first = send({ type: 'alchemy:query', path: '/health', token: 'ignored-page-token' });
   const second = send({ type: 'alchemy:query', path: '/health' });
   await new Promise(resolve => setTimeout(resolve, 30));
-  await send({ type: 'alchemy:mode', mode: 'recreate' });
+  storage.preferences = { ...storage.preferences, mode: 'recreate' };
   release();
   const replies = await Promise.all([first, second]);
   // Then one handshake serves both, independent of CLI/skill readiness.
@@ -1971,9 +1964,9 @@ test("user keeps saved credentials when automatic reconnection is unavailable an
   chrome.storage.local.set = async value => Object.assign(storage, structuredClone(value));
   const sender = { id: 'test', url: 'chrome-extension://test/workspace.html' };
   const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
-  assert.match((await send({ type: 'alchemy:connect' })).error, /本机服务/);
+  assert.match((await send({ type: 'alchemy:query', path: '/health' })).error, /本机服务/);
   assert.equal(storage.preferences.token, 'keep-me');
-  assert.equal((await send({ type: 'alchemy:mode', mode: 'reenact' })).ok, true);
+  assert.equal((await send({ type: 'alchemy:show-hidden-projects', show: true })).ok, true);
   assert.equal((await send({ type: 'alchemy:state' })).ok, true);
   assert.equal(storage.preferences.token, 'keep-me');
 });

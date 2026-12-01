@@ -10,29 +10,36 @@ import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { projectVisibilityActions } from '../lib/project-visibility.ts';
+import { createSurfaceStore } from '../lib/surface-store.ts';
 
-function fixture(overrides = {}) {
-  const state = { notice: undefined, error: '', busy: false, refreshed: 0, focus: 0 };
-  const requests = [];
+function fixture({ hiddenProjectIds = ['hidden'], showHidden = false, selection = { projectId: 'visible' }, project = { id: 'visible', jobs: [] }, ...overrides } = {}) {
+  const store = createSurfaceStore({ hiddenProjectIds, selection, project, preferences: { paired: true, mode: 'style', showHiddenProjects: showHidden } });
+  const requests = [], counts = { focus: 0 };
+  // `context` reads and writes the surface's store, as the user's other actions would; `request` can be swapped mid-test.
   const context = {
-    hiddenProjectIds: ['hidden'], showHidden: false, selection: { projectId: 'visible' }, project: { id: 'visible' },
-    visibilityPending: { current: false }, visibilityRevision: { current: 0 }, selectionRevision: { current: 0 }, projectRevision: { current: 0 }, deletingProjects: { current: false },
-    document: { activeElement: { isConnected: false, matches: selector => selector === ":focus-visible" } }, requestAnimationFrame: callback => callback(),
-    visibilityFeedback: { current: { focus: () => state.focus++ } },
-    setBusy: value => state.busy = value, setVisibilityError: value => state.error = value,
-    setVisibilityNotice: value => state.notice = value,
-    setHiddenProjectIds: update => context.hiddenProjectIds = update(context.hiddenProjectIds),
-    setProject: update => context.project = typeof update === 'function' ? update(context.project) : update,
-    setSelection: value => context.selection = value, setView: value => state.view = value,
-    setPreferences: update => { context.showHidden = update({}).showHiddenProjects; },
-    refresh: () => state.refreshed++,
+    get hiddenProjectIds() { return store.getState().hiddenProjectIds; },
+    get showHidden() { return !!store.getState().preferences.showHiddenProjects; },
+    get selection() { return store.getState().selection; }, set selection(value) { store.update({ selection: value }); },
+    get project() { return store.getState().project; }, set project(value) { store.update({ project: value }); },
+    visibilityPending: store.visibilityPending, selectionRevision: store.selectionRevision,
     request: async message => { requests.push(message); return message.type === 'alchemy:show-hidden-projects' ? message.show : { updatedIds: message.ids }; },
     ...overrides,
   };
-  // Capture each render's values, as React does, while refs remain shared across renders.
-  const render = () => projectVisibilityActions(context, context);
-  const handlers = { setProjectsHidden: (...args) => render().setProjectsHidden(...args), toggleHiddenProjects: (...args) => render().toggleHiddenProjects(...args) };
-  return { ...handlers, context, state, requests };
+  const state = {
+    get notice() { return store.getState().visibilityNotice; },
+    get error() { return store.getState().visibilityError; },
+    get busy() { return store.getState().busy; },
+    get view() { return store.getState().view; },
+    get refreshed() { return store.getState().libraryReload; },
+    get focus() { return counts.focus; },
+  };
+  const actions = projectVisibilityActions(store, {
+    request: message => context.request(message),
+    document: overrides.document ?? { activeElement: { isConnected: false, matches: selector => selector === ":focus-visible" } },
+    requestAnimationFrame: callback => callback(),
+    visibilityFeedback: { current: { focus: () => counts.focus++ } },
+  });
+  return { ...actions, context, state, requests };
 }
 
 test('mixed selection only changes eligible IDs; undo restores actual changed subset', async () => {
@@ -78,13 +85,13 @@ test('pending mutation rejects duplicate input and never overwrites new project 
   assert.deepEqual(Array.from(await ui.setProjectsHidden(['another'], true)), []);
   await ui.toggleHiddenProjects();
   ui.context.selectionRevision.current++;
-  ui.context.project = { id: 'new-project' };
+  ui.context.project = { id: 'new-project', jobs: [] };
   ui.context.selection = { projectId: 'new-project' };
   finish({ updatedIds: ['visible'] });
   await pending;
   assert.equal(ui.context.project.id, 'new-project');
   assert.equal(ui.context.selection.projectId, 'new-project');
-  assert.equal(ui.state.view, undefined);
+  assert.equal(ui.state.view, 'editor');
 });
 
 test('scope failure remains retryable without changing current scope', async () => {
@@ -149,21 +156,21 @@ test('partial undo keeps the remaining undo action and zero updates never claims
 
 test('delayed scope response preserves a project opened through TaskCenter selection revision', async () => {
   let finish;
-  const ui = fixture({ showHidden: true, selection: { projectId: 'hidden' }, project: { id: 'hidden', hidden: true }, request: () => new Promise(resolve => { finish = resolve; }) });
+  const ui = fixture({ showHidden: true, selection: { projectId: 'hidden' }, project: { id: 'hidden', hidden: true, jobs: [] }, request: () => new Promise(resolve => { finish = resolve; }) });
   const pending = ui.toggleHiddenProjects();
   ui.context.selectionRevision.current++;
   ui.context.selection = { projectId: 'visible' };
-  ui.context.project = { id: 'visible', hidden: false };
+  ui.context.project = { id: 'visible', hidden: false, jobs: [] };
   finish(false);
   await pending;
   assert.equal(ui.context.showHidden, false);
   assert.equal(ui.context.selection.projectId, 'visible');
   assert.equal(ui.context.project.id, 'visible');
-  assert.equal(ui.state.view, undefined);
+  assert.equal(ui.state.view, 'editor');
 });
 
 test('scope change still closes the same hidden selection when no navigation occurred', async () => {
-  const ui = fixture({ showHidden: true, selection: { projectId: 'hidden' }, project: { id: 'hidden', hidden: true } });
+  const ui = fixture({ showHidden: true, selection: { projectId: 'hidden' }, project: { id: 'hidden', hidden: true, jobs: [] } });
   await ui.toggleHiddenProjects();
   assert.equal(ui.context.selection, undefined);
   assert.equal(ui.context.project, undefined);

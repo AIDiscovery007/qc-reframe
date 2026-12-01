@@ -1,27 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialServiceStatus, pollServiceHealth } from '../lib/service-health.ts';
+import { createSurfaceStore } from '../lib/surface-store.ts';
 
-// A surface that records what the poller shows; `health` and `project` answers are scripted per poll.
+// A surface store the poller writes to; `health` and `project` answers are scripted per poll. `state` reads back what the surface shows.
 function fixture({ projectId, health = [], projects = [], token = { current: 1 } } = {}) {
-  const state = { status: { ...initialServiceStatus }, paired: false, activity: undefined, dataRevision: undefined, project: undefined, requests: [] };
-  const refs = { projectRevision: { current: 0 }, deletingProjects: { current: false }, project: { current: undefined } };
-  let poll;
-  const stop = pollServiceHealth({
+  const store = createSurfaceStore(), requests = [];
+  let poll, applied;
+  const stop = pollServiceHealth(store, {
     query: async path => { assert.equal(path, '/health'); const next = health.shift(); if (next instanceof Error) throw next; return typeof next === 'function' ? next() : next; },
-    request: async message => { state.requests.push(message); const next = projects.shift(); return typeof next === 'function' ? next() : next; },
+    request: async message => { requests.push(message); const next = projects.shift(); return typeof next === 'function' ? next() : next; },
     pollWhileVisible: callback => { poll = callback; return () => { poll = undefined; }; },
     extensionVersion: '0.9.1',
-    generation: { token: () => token.current, apply: (_health, seen) => { state.applied = true; return seen === token.current; }, current: seen => seen === token.current },
-    ...refs,
-    setStatus: patch => { state.status = { ...state.status, ...patch }; },
-    setPaired: () => { state.paired = true; },
-    setActivity: value => { state.activity = value; },
-    setDataRevision: value => { state.dataRevision = value; },
-    setProject: value => { state.project = value; refs.project.current = value; },
+    generation: { token: () => token.current, apply: (_health, seen) => { applied = true; return seen === token.current; }, current: seen => seen === token.current },
   }, projectId);
+  const state = {
+    get status() { return store.getState().service; },
+    get paired() { return store.getState().preferences.paired; },
+    get activity() { const { serviceBusy, activeCount, hiddenProjectIds } = store.getState(); return { busy: serviceBusy, active: activeCount, hiddenProjectIds }; },
+    get dataRevision() { return store.getState().dataRevision; },
+    get project() { return store.getState().project; },
+    get applied() { return applied; },
+    requests,
+  };
+  const refs = { projectRevision: store.projectRevision, deletingProjects: store.deletingProjects };
   return { state, refs, token, stop, poll: () => poll() };
 }
+const idle = { busy: false, active: 0, hiddenProjectIds: [] };
 const ready = { version: '0.9.1', ready: true, serviceReady: true, skill: 'alchemy', active: 0, visibleActive: 0, hiddenProjectIds: [], model: 'gpt-image', agent: 'pi', projectsRevision: 'r1' };
 
 test('user sees the connected service version, Agent and model, with fast polling only while the service is busy', async () => {
@@ -46,7 +51,7 @@ test('user with an older local service is shown its version for the upgrade noti
   assert.equal(await f.poll(), 10_000);
   assert.deepEqual(f.state.status, { ...initialServiceStatus, connected: true, connectionText: '已连接 · 本机服务需升级', serviceVersion: '0.3.3' });
   assert.equal(f.state.paired, true);
-  assert.deepEqual([f.state.applied, f.state.activity, f.state.dataRevision, f.state.requests.length], [undefined, undefined, undefined, 0]);
+  assert.deepEqual([f.state.applied, f.state.activity, f.state.dataRevision, f.state.requests.length], [undefined, idle, '', 0]);
 });
 
 test('user without the reverse skill sees it named, not an empty library', async () => {
@@ -79,13 +84,13 @@ test('user mutations started during a poll are not overwritten by that older pol
   await f.poll();
   // Then status still updates, but activity and the project answer are left to the newer mutation.
   assert.equal(f.state.status.connected, true);
-  assert.equal(f.state.activity, undefined);
+  assert.deepEqual(f.state.activity, idle, 'the busy count read before the mutation is not shown');
   assert.equal(f.state.project, undefined);
   // And the next poll at the same bridge revision still refetches, because the dropped answer was never adopted.
   await f.poll();
   assert.equal(f.state.requests.length, 2);
   assert.equal(f.state.project.revision, 'after-mutation');
-  assert.deepEqual(f.state.activity, { busy: false, active: 0, hiddenProjectIds: [] });
+  assert.deepEqual(f.state.activity, idle);
 });
 
 test('user deleting projects sees neither revision nor project refreshes until deletion settles', async () => {
@@ -95,7 +100,7 @@ test('user deleting projects sees neither revision nor project refreshes until d
   // When health arrives.
   await f.poll();
   // Then neither the library revision nor the open project is reloaded mid-deletion.
-  assert.equal(f.state.dataRevision, undefined);
+  assert.equal(f.state.dataRevision, '');
   assert.deepEqual(f.state.requests, []);
 });
 

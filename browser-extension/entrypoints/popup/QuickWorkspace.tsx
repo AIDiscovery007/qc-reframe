@@ -1,10 +1,12 @@
 import { generationSizeDescription, inheritedGenerationSize } from "../../lib/generation-size";
-import { isGenericStyle, LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, orderedImageIds, referenceLabel } from "../../lib/creation-modes.mjs";
+import { isGenericStyle, LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, orderedImageIds, referenceLabel, uploadProblem } from "../../lib/creation-modes.mjs";
 import RecoveryAction from "./RecoveryAction";
 import { taskRecovery } from "../../lib/recovery";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { normalizeImage } from "../../lib/image";
 import { useGeneration } from "../../lib/use-generation";
+import { shownGeneration } from "../../lib/generation-session";
+import { reverseRunning } from "../../lib/reverse-action";
 import { useInputOperation } from "../../lib/use-input-operation";
 import type { Job, Mode, ReenactVariant, Selection } from "../../lib/types";
 import ImagePreview from "./ImagePreview";
@@ -13,16 +15,16 @@ import SelectField from "./SelectField";
 import Icon from "./Icon";
 
 
-export default function QuickWorkspace({ pixelSize = false, revealPrompt, targetGeneration, contextKey, selection, title, mode, subject, referenceIndex, onImageOrder, instruction, job, disabled, modeDisabled, reverseDisabled, continuous, submitting, status, stale, cancelling, copied, lang, versions, onMode, variant = "template", onVariant, onSubject, onAvailability, onInstruction, onReference, onRotateReference, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onCopy, onLanguage, onWorkspace, onUpdate, onGenerationViewUpdate, generationDisabled, generationHint }: {
+export default function QuickWorkspace({ pixelSize = false, revealPrompt, targetGeneration, contextKey, selection, title, mode, subjectImage: subject, referenceIndex, onImageOrder, instruction, job, disabled, modeDisabled, reverseDisabled, continuous, submitting, status, stale, cancelling, copied, lang, versions, onMode, variant = "template", onVariant, onSubject, onAvailability, onInstruction, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onCopy, onLanguage, onWorkspace, onUpdate, onGenerationViewUpdate, generationDisabled, generationHint }: {
   pixelSize?: boolean;
-  revealPrompt?: number; targetGeneration?: string; contextKey: string; selection?: Selection; title?: string; mode: Mode; subject: string; instruction: string; job?: Job;
+  revealPrompt?: number; targetGeneration?: string; contextKey: string; selection?: Selection; title?: string; mode: Mode; subjectImage: string; instruction: string; job?: Job;
   referenceIndex: number; onImageOrder(referenceIndex: number, onSaved: () => void): Promise<void>;
   generationHint?: string; generationDisabled: boolean; disabled: boolean; modeDisabled: boolean; reverseDisabled: boolean; continuous: boolean; submitting: boolean; status?: string; stale: boolean; cancelling: boolean; copied: boolean; lang: "zh" | "en"; versions: ReactNode;
-  onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant): void | Promise<void>; onSubject(image: string): void | Promise<void>; onAvailability(available: boolean): void;
-  onInstruction(value: string): void; onReference(file?: File): void; onRotateReference(image: string): Promise<void>; onSwap(): void;
+  onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant): void | Promise<void>; onSubject(image: string, onSaved?: () => void): void | Promise<void>; onAvailability(available: boolean): void;
+  onInstruction(value: string): void; onReference(file?: File): void; onReferenceRotate(image: string): Promise<void>; onSwap(id?: string): void;
   onReverse(): void; onGenerate(): void; chainDisabled: boolean; onCancel(): void; onCopy(): void; onLanguage(lang: "zh" | "en"): void; onWorkspace(): void; onUpdate(job: Job): void; onGenerationViewUpdate(): void;
 }) {
-  const reverseRunning = job?.status === "running" || job?.autoGeneration?.status === "pending";
+  const reverseActive = reverseRunning(job);
   // Stable action buttons preserve keyboard focus; aria-disabled requests remain guarded.
   const [selected, select] = useState<"reference" | "subject">("reference");
   const [promptOpen, setPromptOpen] = useState(false);
@@ -50,15 +52,16 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
   useEffect(() => { if (revealPrompt !== undefined) setPromptOpen(true); else if (targetGeneration) setPromptOpen(false); }, [revealPrompt, targetGeneration]);
   const uploadSubject = async (file?: File) => {
     if (!file) return;
-    await saveInput(async current => {
-      if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 20 * 1024 * 1024) throw new Error("请上传不超过20 MB的PNG、JPEG或WebP图片");
+    await saveInput(async (current, adopted) => {
+      const problem = uploadProblem(file);
+      if (problem) throw new Error(problem);
       const image = await normalizeImage(file, LIMITS.subjectBytes);
-      if (current()) await onSubject(image);
+      if (current()) await onSubject(image, adopted);
     }, { onSaved: () => { select("subject"); subjectTab.current?.focus({ preventScroll: true }); } });
   };
-  const removeSubject = () => saveInput(() => onSubject(""), { onSaved: () => select("reference") });
+  const removeSubject = () => saveInput((_, adopted) => onSubject("", adopted), { onSaved: () => select("reference") });
   const rotateSubject = async (image: string) => {
-    if (!await saveInput(() => onSubject(image), { rethrow: true })) throw new Error("当前输入已切换，请重新调整图片");
+    if (!await saveInput((_, adopted) => onSubject(image, adopted), { rethrow: true })) throw new Error("当前输入已切换，请重新调整图片");
   };
   const multi = mode === "multi-reenact" || mode === "session";
   const paired = mode === "style" || mode === "reenact";
@@ -73,7 +76,7 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
   return <section className="quick-workspace" aria-label="快捷逆向">
     <div className="quick-heading"><h1>{title || "选择参考图"}</h1><SelectField label="" aria-label="逆向模式" value={mode} disabled={modeDisabled || uploading} onChange={e => onMode(e.target.value as Mode)}>{Object.entries(modes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectField></div>
     <div className="quick-canvas">
-      {image ? <ImagePreview src={image} alt={label} rotation={{ maxBytes: selected === "subject" ? LIMITS.subjectBytes : LIMITS.referenceBytes, disabled: locked, onApply: selected === "subject" ? rotateSubject : onRotateReference }} />
+      {image ? <ImagePreview src={image} alt={label} rotation={{ maxBytes: selected === "subject" ? LIMITS.subjectBytes : LIMITS.referenceBytes, disabled: locked, onApply: selected === "subject" ? rotateSubject : onReferenceRotate }} />
         : selection && !selection.image && !selection.error ? <LoadingPlaceholder>正在读取参考图…</LoadingPlaceholder>
         : <button className="quick-upload" disabled={locked} onClick={() => selected === "subject" ? subjectFile.current?.click() : referenceFile.current?.click()}><Icon name="plus" />{uploading ? "正在读取…" : `上传${label}`}</button>}
     </div>
@@ -84,7 +87,7 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
     <div className="quick-tools">
       {versions}
       <button className="icon-button" aria-label={`替换${label}`} title={`替换${label}`} disabled={locked} onClick={() => selected === "subject" ? subjectFile.current?.click() : referenceFile.current?.click()}><Icon name="plus" /></button>
-      {paired && <><button className="icon-button" aria-label="互换主体与参考" title="互换主体与参考" disabled={locked || !subject || !selection?.image} onClick={onSwap}><Icon name="swap" /></button><button className="icon-button" aria-label="移除主体" title="移除主体" disabled={locked || !subject} onClick={() => void removeSubject()}><Icon name="trash" /></button></>}
+      {paired && <><button className="icon-button" aria-label="互换主体与参考" title="互换主体与参考" disabled={locked || !subject || !selection?.image} onClick={() => onSwap()}><Icon name="swap" /></button><button className="icon-button" aria-label="移除主体" title="移除主体" disabled={locked || !subject} onClick={() => void removeSubject()}><Icon name="trash" /></button></>}
       {paired && subject && <><button className="icon-button" aria-label="图片前移" title="图片前移" disabled={locked || imageIndex <= 0} onClick={() => void reorder()}>←</button><button className="icon-button" aria-label="图片后移" title="图片后移" disabled={locked || imageIndex !== 0} onClick={() => void reorder()}>→</button></>}
       {job?.result && <button ref={promptToggle} className="text-button quick-prompt-toggle" aria-expanded={promptOpen} aria-controls="quick-prompt" onClick={() => setPromptOpen(!promptOpen)}><Icon name="edit" />提示词<Icon name="chevronDown" /></button>}
     </div>
@@ -95,11 +98,11 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
       {mode === "reenact" && <div className="quick-compose-head"><SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="身材重建：仍让主体进入模板画面，画风与外观改取主体图" value={variant} disabled={locked} onChange={e => void saveInput(() => onVariant(e.target.value as ReenactVariant))}>{(Object.keys(reenactVariants) as ReenactVariant[]).map(key => <option key={key} value={key}>{reenactVariants[key]}</option>)}</SelectField></div>}
       <textarea aria-label="任务指令" rows={2} value={instruction} disabled={locked} onChange={e => onInstruction(e.target.value)} />
       <div className="quick-submit"><span role="status">{status || (isGenericStyle(mode, !!subject) ? "添加主体图后可逆向并生图" : stale ? "输入已修改" : job?.status === "cancelled" ? "已取消" : "")}</span><div className="quick-submit-actions">
-        <button className="text-button" hidden={reverseRunning && continuous} disabled={!reverseRunning && !submitting && (reverseDisabled || uploading)} aria-disabled={reverseRunning ? cancelling : reverseDisabled || uploading} onClick={reverseRunning ? cancelling ? undefined : onCancel : reverseDisabled || uploading ? undefined : onReverse}>{reverseRunning ? cancelling ? "正在取消…" : "取消" : job?.result ? "更新提示词" : "仅逆向"}</button>
-        <button className="primary" hidden={reverseRunning && !continuous} disabled={!reverseRunning && !submitting && (chainDisabled || uploading)} aria-disabled={reverseRunning ? cancelling : chainDisabled || uploading} onClick={reverseRunning ? cancelling ? undefined : onCancel : chainDisabled || uploading ? undefined : onGenerate}>{reverseRunning ? cancelling ? "正在取消…" : "取消" : <>逆向并生图<Icon name="arrow" /></>}</button>
+        <button className="text-button" hidden={reverseActive && continuous} disabled={!reverseActive && !submitting && (reverseDisabled || uploading)} aria-disabled={reverseActive ? cancelling : reverseDisabled || uploading} onClick={reverseActive ? cancelling ? undefined : onCancel : reverseDisabled || uploading ? undefined : onReverse}>{reverseActive ? cancelling ? "正在取消…" : "取消" : job?.result ? "更新提示词" : "仅逆向"}</button>
+        <button className="primary" hidden={reverseActive && !continuous} disabled={!reverseActive && !submitting && (chainDisabled || uploading)} aria-disabled={reverseActive ? cancelling : chainDisabled || uploading} onClick={reverseActive ? cancelling ? undefined : onCancel : chainDisabled || uploading ? undefined : onGenerate}>{reverseActive ? cancelling ? "正在取消…" : "取消" : <>逆向并生图<Icon name="arrow" /></>}</button>
       </div></div>
     </div> : <p className="quick-empty-hint">也可从网页图片打开快捷面板</p>}
-    {multi && reverseRunning && <div className="quick-submit"><span role="status">{status}</span><button className="text-button" disabled={cancelling} onClick={onCancel}>{cancelling ? "正在取消…" : "取消"}</button></div>}
+    {multi && reverseActive && <div className="quick-submit"><span role="status">{status}</span><button className="text-button" disabled={cancelling} onClick={onCancel}>{cancelling ? "正在取消…" : "取消"}</button></div>}
     {job?.result && <section id="quick-prompt" className="quick-prompt" hidden={!promptOpen} aria-label="当前提示词" onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setPromptOpen(false); promptToggle.current?.focus(); } }}>
       <div className="quick-prompt-head"><div className="language-tabs"><button aria-pressed={lang === "zh"} onClick={() => onLanguage("zh")}>中</button><button aria-pressed={lang === "en"} onClick={() => onLanguage("en")}>EN</button></div><button className="text-button" data-copied={copied} onClick={onCopy}>{copied ? "已复制" : "复制"}</button></div>
       <p className="quick-prompt-text" data-reminder-task={job.id}>{lang === "zh" ? job.result.promptZh : job.result.promptEn}</p>
@@ -110,8 +113,8 @@ export default function QuickWorkspace({ pixelSize = false, revealPrompt, target
 }
 
 function QuickResult({ pixelSize, targetGeneration, job, lang, subject, disabled, hint, onSubject, onReverse, onUpdate, onGenerationViewUpdate, onWorkspace }: { pixelSize: boolean; targetGeneration?: string; hint?: string; onSubject(): void; onReverse(): void; job: Job; lang: "zh" | "en"; subject: string; disabled: boolean; onUpdate(job: Job): void; onGenerationViewUpdate(): void; onWorkspace(): void }) {
-  const running = job.generations?.find(item => item.status === "running");
-  const generation = job.generations?.find(item => item.id === targetGeneration) || running || job.generations?.at(-1);
+  const running = job.generations?.some(item => item.status === "running");
+  const generation = shownGeneration(job, targetGeneration);
   const controls = useGeneration({ job, lang, disabled, subjectImage: subject, generation, allowMulti: false,
     pixelSize: pixelSize, ...(pixelSize ? { imageSize: inheritedGenerationSize(true, generation || job.autoGeneration) } : { aspectRatio: inheritedGenerationSize(false, generation || job.autoGeneration) }), onUpdate, onViewUpdate: onGenerationViewUpdate });
   const { generic, incomplete, inputsReady, recovery, asset, busy: cancelling } = controls;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CREATION_MODES, LIMITS, MODE_LABELS, VARIANT_LABELS, isCreationMode, subjectShape, acceptsVariant, admitInput, admitReference, admitSubject, parseImageDataUrl, imageFormat, imageBytes, orderImages, orderedImageIds, moveImage, referenceLabel, readSnapshot,
-  admitImageDataUrl, admitSubjects, admitVariant, attachmentProblem, reverseIntent, takesSubject, isGenericStyle, admitGeneration } from "../lib/creation-modes.mjs";
+  admitImageDataUrl, admitSubjects, admitVariant, attachmentProblem, reverseIntent, takesSubject, isGenericStyle, admitGeneration, uploadProblem } from "../lib/creation-modes.mjs";
 
 // A base64 data URL that decodes to exactly `bytes` bytes, without allocating the bytes themselves.
 const dataUrl = bytes => "data:image/png;base64," + "A".repeat(Math.floor(bytes / 3) * 4) + ["", "AA==", "AAA="][bytes % 3];
@@ -325,4 +325,14 @@ test("user's generation attachments are checked again by every channel in one se
     ["multi-reenact", { reference: true, subjectPaths: Array(7).fill("a"), subjects: Array(7).fill(two[0]) }, "多图任务缺少主体图快照"],
   ];
   for (const [mode, attached, message] of problems) assert.equal(attachmentProblem(mode, attached), message, `${mode} ${JSON.stringify(attached)}`);
+});
+
+test("user picking a file to upload is refused with one message for a wrong format or over 20 MB, wherever they upload it", () => {
+  // Given files of another format, without a type, or one byte over the upload limit.
+  for (const file of [{ type: "image/gif", size: 1 }, { type: "", size: 1 }, { type: "image/png", size: LIMITS.uploadBytes + 1 }])
+    // Then each is refused with the same message.
+    assert.equal(uploadProblem(file), "请上传不超过 20 MB 的 PNG、JPEG 或 WebP 图片");
+  // And PNG, JPEG and WebP up to the limit are accepted before compression.
+  for (const type of ["image/png", "image/jpeg", "image/webp"]) assert.equal(uploadProblem({ type, size: LIMITS.uploadBytes }), "");
+  assert.equal(LIMITS.uploadBytes, 20 * 1024 * 1024);
 });

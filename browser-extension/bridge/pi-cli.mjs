@@ -2,7 +2,7 @@ import { access, readFile, writeFile, mkdir, mkdtemp, rename, rm, realpath, syml
 import { constants } from 'node:fs';
 import { dirname, join, resolve, relative, delimiter, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCliManager, runCliCommand, resolveExecutable } from './cli.mjs';
+import { createCliManager, runCliCommand, resolveExecutable, quote } from './cli.mjs';
 
 const PACKAGE = '@earendil-works/pi-coding-agent';
 const DOCS = 'https://github.com/earendil-works/pi#readme';
@@ -10,7 +10,6 @@ const versionOf = text => String(text).trim().match(/^(?:pi\s+)?v?(\d+\.\d+\.\d+
 const supportedNode = version => { const [major, minor] = String(version).replace(/^v/, '').split('.').map(Number); return major > 22 || major === 22 && minor >= 19; };
 const rootPath = (env, dataDir) => join(resolve(dataDir || env.ALCHEMY_DATA_DIR || fileURLToPath(new URL('../.local', import.meta.url))), 'runtime/cli/pi');
 const contained = (root, path) => { const rel = relative(root, path); return rel && !rel.startsWith('..') && !rel.startsWith('/'); };
-const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 
 async function packageEntry(prefix, expectedVersion) {
   const root = join(prefix, 'node_modules', PACKAGE);

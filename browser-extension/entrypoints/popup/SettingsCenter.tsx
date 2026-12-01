@@ -1,6 +1,6 @@
 import type { ImageSettings } from "../../lib/types";
 import { RecoveryContext } from "./RecoveryAction";
-import type { AgentId } from "../../lib/agents";
+import type { SettingsTarget } from "../../lib/recovery";
 import ServiceRestart from "./ServiceRestart";
 import ServiceUpgrade from "./ServiceUpgrade";
 import type { UpgradeStatus } from "../../lib/service-upgrade";
@@ -16,9 +16,9 @@ import { useMotion } from "../../lib/use-motion";
 import { setMotionPreference, type MotionPreference } from "../../lib/motion-preference";
 import { logo } from "../../lib/brand";
 
-const sections = { reminders: "任务提醒", appearance: "界面与动效", models: "插件模型", instructions: "插件指令", generation: "生图渠道", connection: "本机连接", storage: "本地数据" };
+const sections: Record<Exclude<SettingsTarget["section"], "cli">, string> = { reminders: "任务提醒", appearance: "界面与动效", models: "插件模型", instructions: "插件指令", generation: "生图渠道", connection: "本机连接", storage: "本地数据" };
 /** A settings page; "cli" is the plugin models page focused on an Agent's CLI management, the selected Agent's without `agent`. */
-export type SettingsTarget = { section: keyof typeof sections | "cli"; agent?: AgentId };
+export type { SettingsTarget };
 
 export default function SettingsCenter({ target, onTargetChange: open, connected, serviceVersion, serviceBusy: busy, cliBusy, onClose, onConnected, onUpgradeStatus, onSaveImageSettings, imageSettingsRevision }: {
   target?: SettingsTarget;

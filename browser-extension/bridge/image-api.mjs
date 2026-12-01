@@ -49,7 +49,7 @@ async function responseBytes(response, limit) {
   return Buffer.concat(chunks, length);
 }
 
-function decodeImage(data) {
+function base64Image(data) {
   if (typeof data !== 'string' || data.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data))
     throw failure('生图 API 返回的图片编码无效或超过 20 MB');
   return Buffer.from(data, 'base64');
@@ -133,7 +133,7 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
       onProgress?.({ stage: '正在下载生成图片…' });
       controller.signal.throwIfAborted();
       bytes = await responseBytes(await fetchImpl(download.href, { redirect: 'error', signal: controller.signal }), MAX_IMAGE_BYTES);
-    } else bytes = decodeImage(imagesApi ? item.b64_json : item.data);
+    } else bytes = base64Image(imagesApi ? item.b64_json : item.data);
     const output = await imageResult(bytes);
     controller.signal.throwIfAborted();
     return { ...output, ...(magpie && typeof data.model === 'string' ? { gatewayReportedModel: data.model.replace(/[\p{Cc}\u2028\u2029]/gu, '').slice(0, 256) } : {}),

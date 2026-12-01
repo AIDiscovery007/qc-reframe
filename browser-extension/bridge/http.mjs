@@ -38,20 +38,20 @@ export function decodeImage(dataUrl) {
   return checkImage(Buffer.from(image.data, "base64"), image.format);
 }
 
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+/** The format the bytes start as: `png`, `jpeg` or `webp`, or undefined for anything else. */
+export function imageBytesFormat(bytes) {
+  if (bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return "png";
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "jpeg";
+  if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") return "webp";
+}
+
 /** Image bytes, decoded now or read from storage, are within 8 MB and start as the format they claim; returns `{ bytes, extension }`. */
 export function checkImage(bytes, format) {
   if (!bytes.length || bytes.length > MAX_IMAGE)
     throw bad("图片为空或超过 8 MB");
-  const signatures = {
-    png: bytes
-      .subarray(0, 8)
-      .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
-    jpeg: bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255,
-    webp:
-      bytes.toString("ascii", 0, 4) === "RIFF" &&
-      bytes.toString("ascii", 8, 12) === "WEBP",
-  };
-  if (!signatures[format]) throw bad("图片内容与格式不匹配");
+  const actual = imageBytesFormat(bytes);
+  if (!actual || actual !== format) throw bad("图片内容与格式不匹配");
   return { bytes, extension: format };
 }
 

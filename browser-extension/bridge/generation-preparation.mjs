@@ -1,7 +1,6 @@
 import { requestedImageSize, normalizeMagpieSize } from "../lib/image-size.mjs";
 import { admitGenerationRequest } from "../lib/generation-request.mjs";
-
-const bad = (message, status = 400) => Object.assign(new Error(message), { status });
+import { bad } from "./http.mjs";
 
 // The generation request rules are shared with the extension (lib/generation-request.mjs); the submitted size is the service's own.
 export function validateGenerationOptions(body) {

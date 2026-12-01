@@ -1,5 +1,6 @@
 import { removeBatchProjects } from "./batches.mjs";
 import { CREATION_MODES, isCreationMode, readSnapshot } from "../lib/creation-modes.mjs";
+import { isProjectId } from "../lib/ids.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, readdir, writeFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -104,7 +105,7 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
   const recoveredProjects = new Set();
   for (const job of [...jobs.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     let project = records.get(job.projectId);
-    if (/^[a-f0-9]{64}$/.test(job.projectId || "") && (!project || recoveredProjects.has(job.projectId))) {
+    if (isProjectId(job.projectId) && (!project || recoveredProjects.has(job.projectId))) {
       project = { ...(project || { id: job.projectId, hidden: false, createdAt: job.createdAt, sourceUrl: job.sourceUrl || "", capture: job.capture === "screenshot" ? "screenshot" : "original" }), updatedAt: job.createdAt };
       try {
         const reference = await readReference(job.id);
@@ -119,7 +120,7 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
       project ||= await register(await readReference(job.id), job);
     } catch {
       // Preserve incomplete legacy records even when their source image was removed.
-      const id = /^[a-f0-9]{64}$/.test(job.projectId || "") && records.has(job.projectId)
+      const id = isProjectId(job.projectId) && records.has(job.projectId)
         ? job.projectId : projectIdFor(`missing-reference:${job.id}`);
       project = records.get(id) || { id, hidden: false, createdAt: job.createdAt, updatedAt: job.createdAt, sourceUrl: job.sourceUrl || "", capture: job.capture === "screenshot" ? "screenshot" : "original" };
       await save(project);

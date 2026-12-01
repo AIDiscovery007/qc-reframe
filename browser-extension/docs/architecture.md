@@ -42,27 +42,29 @@ flowchart TD
 - `createInputWriter` 同步防重入，发送输入 revision，并在响应到达时核对上下文对象身份和导航 revision。检查通过与 commit 回调在同一段同步执行中完成，不能在两者间再插入 `await`。
 - writer 丢弃旧响应只影响界面接收。服务端可能已经成功保存；后续重新读取项目按服务端 revision 恢复，不伪造撤销。
 
-不把所有 UI 状态塞入领域 reducer。`entrypoints/popup/App.tsx` 是两端共用的组合根：持有 React 状态与布局，把 setter 和 revision ref 交给以下 module，自身只保留项目删除、提示词保存等直接接线。
+不把所有 UI 状态塞入领域 reducer，但每个界面（快捷端或工作台）的状态只有一个所有者。`lib/surface-store.ts` 的 `createSurfaceStore` 持有 `SurfaceState`：创作 reducer 状态、选择与项目、历史引用快照、提示词草稿、服务与渠道状态、视图开关等；`deriveSurface` 只从该状态推导模式、当前上下文、能否开始（`blocked` / `generationBlocked`）、模式选择是否可用（`modeDisabled`）与逆向动作，界面和 module 读同一答案。`lib/creation-surface.ts` 的 `createCreationSurface(io, workspace)` 把 store 与下表 module 装配成一个 interface：用户可做的每个动作（打开、选版本、改指令、逆向与取消、删除项目、保存提示词等）和各效果的主体（返回 cleanup）。`entrypoints/popup/App.tsx` 用 `useSyncExternalStore` 订阅、在 effect 中调用 surface 方法并布局；布局、焦点、媒体查询与 portal 目标留在 React。
 
 | module | interface | 职责 |
 | --- | --- | --- |
-| `lib/surface-sync.ts` | `createSurfaceSync(env)` → `start / dispose / openNotice / openTask / openProject / openWork / navigateReminder / navigateHandoff / onHashChange` | 启动顺序为项目视图、初始 query 入口或快捷已保存草稿、提醒导航与轮询建立、最后消费 hash；初始化完成前 toast 明确报错，任务中心则静默等待。改变打开项目的导航都在这里：`openProject`（项目列表/侧栏，丢弃已载入输入并重新水合，是陈旧窗口的显式恢复路径）；`openWork`（画廊，失败 reject 给画廊）与提醒共用同一段版本 commit。导航递增 selectionRevision，commit 后进入 ownContext：工作台不再采用全局选择，快捷端等全局选择变化才重新跟随，所以晚到的旧轮询不能覆盖刚打开的项目。页面视图为 `SurfaceView` 单值（`editor / history / gallery`）。 |
-| `lib/service-health.ts` | `pollServiceHealth(env, projectId)` → cleanup | 健康轮询（忙碌 2s、空闲 10s）、连接/Agent/模型状态与服务版本，早于扩展的服务只读版本、不读其他字段；项目 revision 变化才带已保存 revision 重取项目；`projectRevision` 防止旧轮询覆盖新的本地变更，生图设置 token 过期的读取整体丢弃。 |
+| `lib/surface-store.ts` | `createSurfaceStore(initial)` → `getState / subscribe / update / derived / dispatch / drawer / setMode / recordJob / reloadLibrary / scope` 与 revision ref | `update` 立即生效并通知订阅者，所有键都未变时不通知；`derived()` 按状态对象记忆。`scope()` 捕获当前显示版本的上下文身份与 selectionRevision：离开该版本（即使随后返回）或开始新的导航后，旧操作不再提示或提交。项目模式按项目保存，无项目时用偏好中的模式。 |
+| `lib/creation-surface.ts` | `createCreationSurface(io, workspace)` → `store / inputs / start / pollHealth / ensureProject / hydrateInput / restoreReference / saveProjectView / saveQuickDraft / open* / saveMode / selectVersion / changeInstruction / reverse / cancel / applyGeneration / deleteProjects / savePrompt …` | 界面初始化完成前打开提醒明确报错；删除项目期间暂停轮询采用，成功后清除被删项目的模式、草稿与引用并重载列表，失败 reject 给确认框；提示词保存由 store 的 `savingPrompt` 锁防重入，失败保留编辑；快捷端草稿与项目选择只在恢复完成后保存，失败分别提示。 |
+| `lib/surface-sync.ts` | `createSurfaceSync(store, io)` → `start / dispose / openNotice / openTask / openProject / openWork / navigateReminder / navigateHandoff / onHashChange` | 启动顺序为项目视图、初始 query 入口或快捷已保存草稿、提醒导航与轮询建立、最后消费 hash；初始化完成前 toast 明确报错，任务中心则静默等待。改变打开项目的导航都在这里：`openProject`（项目列表/侧栏，丢弃已载入输入并重新水合，是陈旧窗口的显式恢复路径）；`openWork`（画廊，失败 reject 给画廊）与提醒共用同一段版本 commit。导航递增 selectionRevision，commit 后进入 ownContext：工作台不再采用全局选择，快捷端等全局选择变化才重新跟随，所以晚到的旧轮询不能覆盖刚打开的项目。页面视图为 `SurfaceView` 单值（`editor / history / gallery`）。 |
+| `lib/service-health.ts` | `pollServiceHealth(store, io, projectId)` → cleanup | 健康轮询（忙碌 2s、空闲 10s）、连接/Agent/模型状态与服务版本，早于扩展的服务只读版本、不读其他字段；项目 revision 变化才带已保存 revision 重取项目；`projectRevision` 防止旧轮询覆盖新的本地变更，生图设置 token 过期的读取整体丢弃。 |
 | `lib/generation-settings.ts` | `createGenerationSettings({ request, query, publish })` → `save / apply / token / current` | 渠道设置写入与健康轮询串行：写入替换 token，之前或期间开始的轮询被丢弃。 |
-| `lib/project-inputs.ts` | `hydrateProjectInput`、`restoreJobReference`、`inputConflict`；`projectInputActions(env, view)` → `save / uploadReference / replaceReference / rotateReference / chooseSessions / changeSubjects / swapImages` | 按 inputRevision 水合一次，显式重开（`reload` 递增）时即使 revision 相同也重新水合；其他窗口提交了更新时报冲突而不静默替换。对持久输入的每次改动都经 `save` 交给 `createInputWriter`：未给出的字段沿用该路径当前输入；主体数按 `subjectShape` 取实际发送的图片数（与 bridge 一致），据此收回 referenceIndex 并改写未编辑的默认任务指令。失败只在用户仍看着发起时的输入（`viewScope`）才提示，被取代的保存、替换与互换不在另一张图上报错。新建项目上传在快捷端带上已填写的任务指令和主体图。 |
-| `lib/project-visibility.ts` | `projectVisibilityActions(env, view)` | 隐藏/恢复与隐藏范围切换；只采用服务端确认的 ID，响应不替换请求期间新打开的项目。 |
+| `lib/project-inputs.ts` | `hydrateProjectInput`、`restoreJobReference`、`inputConflict`；`projectInputActions(store, io)` → `save / uploadReference / replaceReference / rotateReference / chooseSessions / changeSubjects / swapImages` | 按 inputRevision 水合一次，显式重开（`reload` 递增）时即使 revision 相同也重新水合；其他窗口提交了更新时报冲突而不静默替换。对持久输入的每次改动都经 `save` 交给 `createInputWriter`：未给出的字段沿用该路径当前输入；主体数按 `subjectShape` 取实际发送的图片数（与 bridge 一致），据此收回 referenceIndex 并改写未编辑的默认任务指令。失败只在用户仍看着发起时的输入（`store.scope()`）才提示，被取代的保存、替换与互换不在另一张图上报错；输入忙或被阻止时，替换与互换明确提示「当前无法修改图片，请稍后重试」，不静默忽略。新建项目上传在快捷端带上已填写的任务指令和主体图。 |
+| `lib/project-visibility.ts` | `projectVisibilityActions(store, io)` | 隐藏/恢复与隐藏范围切换；只采用服务端确认的 ID，响应不替换请求期间新打开的项目。 |
 | `lib/workspace-handoff.ts` | `workspaceContext`、`draftSnapshot`、`projectDraft`、`createWorkspaceOpener` | 交接只带来源引用和当前项目草稿，固定当前显示的版本；打开工作台同时只有一次。 |
 | `lib/prompt-export.ts` | `promptMarkdown(job)` | 附图顺序取任务冻结的 referenceIndex，旧记录保持主体在前、参考最后。 |
 
-长生命周期的 surface sync 与取消锁持有首次渲染的 env，只能通过稳定 setter 与 ref 读写；需要最新渲染值的逻辑以参数传入（如 `projectVisibilityActions` 的 view）。
+module 不持有渲染快照：执行时从 store 读取最新状态，经 `update` 写入；导航与响应归属用 store 的 revision ref（`selectionRevision`、`projectRevision`、`visibilityRevision`）与 `scope()`。
 
 `lib/creation-entry.ts` 的 `createEntryReader({ request, query, revision })` 只读取 handoff 或提醒任务。`read(entry, accept)` 捕获界面的 selectionRevision，在每次异步返回、继续读取和同步交付前检查归属；surface sync 每次导航（含 unread 与无效 ID）递增 revision，`dispose()` 时一并释放 reader，使在途及后续读取失效。handoff 先交付 `handoff-source`，再按持久引用的 inputRevision（缺省为 0）交付 fresh/stale/unavailable；stale 剥除输入，引用失败保留来源和 selection.error，未保存与空来源保持不同状态。提醒按任务 ID 读取任务及项目引用，一起交付。reader 不修改调用方对象、不写输入；surface sync 负责草稿恢复、stale 的 revision -1 与提示、settings/tasks 路由、版本及结果抽屉。
 
-`lib/reverse-action.ts` 的 `deriveReverseAction` 消费 resolveCreation 的结果，统一五模式的提示词失效、错误提示优先级、逆向/连续动作资格和 reenact payload，不重复输入回退规则。App 用原有尺寸继承及真实尺寸 helper 提供 sizeValid，保留 Magpie 回退和普通比例校验；`submitReverse(env, view, generate)` 只在对应动作可用时（`reverseSubmission`）提交当前显示的输入：任务指令、sessionIds、图序、inputRevision，以及连续生图的语言与尺寸（Magpie 用像素尺寸，其他渠道用比例）；点击到响应期间持有提交锁。任务总是记入所属项目，只有用户仍看着发起时的输入才打开新版本或显示失败。`createReverseCancellation` 按任务同步加锁，点击时捕获的任务只取消一次，其他任务仍可取消。持久输入 writer 与 generation-session 的所有权不变。
+`lib/reverse-action.ts` 的 `deriveReverseAction` 消费 resolveCreation 的结果，统一五模式的提示词失效、错误提示优先级、逆向/连续动作资格和 reenact payload，不重复输入回退规则。`deriveSurface` 用尺寸继承（`chainTargetSize`）提供 sizeValid，保留 Magpie 像素尺寸和普通比例校验；`submitReverse(store, io, generate)` 只在对应动作可用时（`reverseSubmission`）提交当前显示的输入：任务指令、sessionIds、图序、inputRevision，以及连续生图的语言与尺寸（Magpie 用像素尺寸，其他渠道用比例）；点击到响应期间持有提交锁。任务总是记入所属项目，只有用户仍看着发起时的输入才打开新版本或显示失败。`createReverseCancellation` 按任务同步加锁，点击时捕获的任务只取消一次，其他任务仍可取消。持久输入 writer 与 generation-session 的所有权不变。
 
-`lib/use-input-operation.ts` 为 CanvasWorkspace 和 QuickWorkspace 统一输入操作的同步防重入、忙碌与错误、上下文 revision 和 React cleanup。读取完成后先检查操作归属，再调用已有保存入口；保存后的选择与焦点回调和归属检查同步执行。离开再返回同一上下文也会使旧操作失效，旧结果不能释放新操作的占用或提交保护。失败释放编辑锁但保留提交阻止，成功重试或明确移除恢复可用性。
+`lib/use-input-operation.ts` 为 CanvasWorkspace 和 QuickWorkspace 统一输入操作的同步防重入、忙碌与错误、上下文 revision 和 React cleanup。读取完成后先检查操作归属，再调用已有保存入口。`run(save)` 把 `current` 与 `adopted` 交给 `save`：调用方把 `adopted` 作为输入变更的 `onSaved` 传给 `project-inputs`，后者在提交的同一段同步代码里、画面切到保存产生的版本之前调用它，因此用户自己的保存把历史版本切到新输入时仍算这次操作的成功，选择与焦点回调照常执行。离开再返回同一上下文也会使旧操作失效，旧结果不能释放新操作的占用或提交保护。失败释放编辑锁但保留提交阻止，成功重试或明确移除恢复可用性。
 
-组件保留图片校验与尺寸、多图元数据、选择、焦点和旋转错误传播。Quick 排序由 App 维护 availability，成功提交回调经操作归属检查后设置组件的 `focusAfterOrder`，供渲染后恢复焦点；不套用上传的 availability 通知。hook 不保存输入、不取消已经发出的写入；`creation-context` writer 仍是唯一持久输入写入入口与 CAS 协调者。
+组件保留图片校验与尺寸、多图元数据、选择、焦点和旋转错误传播。Quick 排序的 availability 由 surface store 维护（`setSubjectAvailable`，按组件渲染时的上下文键），成功提交回调经操作归属检查后设置组件的 `focusAfterOrder`，供渲染后恢复焦点；不套用上传的 availability 通知。hook 不保存输入、不取消已经发出的写入；`creation-context` writer 仍是唯一持久输入写入入口与 CAS 协调者。
 
 ## 共享生图行为
 
@@ -186,7 +188,8 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 改动 | 主要验证 interface |
 | --- | --- |
 | 输入优先级、历史与草稿 | `project-selection.test.mjs`、`reference-upload.test.mjs` 的实际 creation module；`creation-context.browser.js` 验证 App 接线 |
-| 交接/提醒读取与五模式逆向资格 | `creation-entry.test.mjs` 验证阶段、失败、revision 与 dispose；`workspace-prompt-action.test.mjs`、`reverse-cancel.test.mjs` 验证逆向资格、提交与取消锁；`quick-workspace.test.mjs` 经 `createSurfaceSync` 与交接 module 验证初始化与导航合同，浏览器 `creation-context`、`end-to-end-context` 验证实际装配 |
+| 交接/提醒读取与五模式逆向资格 | `creation-entry.test.mjs` 验证阶段、失败、revision 与 dispose；`workspace-prompt-action.test.mjs`、`reverse-cancel.test.mjs` 验证逆向资格、提交与取消锁；`quick-workspace.test.mjs` 经真实 surface store 上的 `createSurfaceSync` 与交接 module 验证初始化与导航合同，浏览器 `creation-context`、`end-to-end-context` 验证实际装配 |
+| 界面状态、推导与用户动作 | `creation-surface.test.mjs` 直接调用 `createCreationSurface`：删除项目、提示词保存锁、`scope()` 归属、能否开始的各项条件、初始化前的提醒、旧选择补建项目、项目选择与快捷草稿保存、恢复链接与生图主体回写 |
 | 输入改动与逆向提交 | `input-actions.test.mjs` 直接调用 `projectInputActions` 与 `submitReverse`，经真实 input writer 验证请求、提交与迟到的失败 |
 | 服务健康、渠道设置、项目输入与可见性 | `service-health.test.mjs`、`image-settings-sync.test.mjs`、`project-selection.test.mjs`、`project-visibility-ui.test.mjs`；提示词导出图序见 `prompt-export.test.mjs` |
 | 两端生图行为 | `generation-session.test.mjs`，工作台 `generation-actions.browser.js`，快捷界面提交/取消 |

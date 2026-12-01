@@ -22,6 +22,7 @@ export const LIMITS: {
   readonly referenceBytes: number;
   readonly subjectBytes: number;
   readonly totalBytes: number;
+  readonly uploadBytes: number;
   readonly subjects: { readonly min: number; readonly max: number };
   readonly sessions: number;
   readonly instruction: number;
@@ -31,6 +32,7 @@ export const LIMITS: {
 export const MODE_LABELS: Readonly<Record<Mode, string>>;
 export const VARIANT_LABELS: Readonly<Record<ReenactVariant, string>>;
 export function isCreationMode(value: unknown): value is Mode;
+export function uploadProblem(file: { type: string; size: number }): string;
 export function subjectShape(mode: unknown, hasSubject: boolean): SubjectShape;
 export function imageFormat(value: unknown): "png" | "jpeg" | "webp" | undefined;
 export function parseImageDataUrl(value: unknown): { format: "png" | "jpeg" | "webp"; data: string } | undefined;

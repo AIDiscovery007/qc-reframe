@@ -88,8 +88,9 @@
 | `lib/creation-modes.mjs`、`lib/generation-request.mjs`、`lib/ids.mjs` | 界面、扩展后台与 bridge 共用的请求规则：创作路径的输入、上限与图序（含图片 data URL 与字节上限），生图要求（语言与比例/像素尺寸），项目、任务与批量请求编号；提示逐字相同。 |
 | `lib/agents.ts` | 扩展端 Agent ID 格式与查询构造；支持哪些 Agent 由 bridge 注册表决定。 |
 | `entrypoints/popup/`、`entrypoints/workspace/` | 共用 React 业务界面；轻量浮层/弹窗保留，独立扩展工作台提供分栏、任务中心及宽版设置。 |
-| `entrypoints/popup/App.tsx` | 两端共用的组合根：持有 React 状态、布局与组件接线，并把 setter/ref 交给下列 module；不在此新增同步、轮询或提交规则。 |
-| `lib/creation-context.ts` | 创作上下文的草稿、版本与历史优先级，输入写入防重入及迟到响应隔离；`viewScope` 判定视图动作是否仍属于当前上下文。 |
+| `entrypoints/popup/App.tsx` | 两端共用的组合根：订阅 surface store、在 effect 中调用 surface 方法并布局；布局、焦点、媒体查询与 portal 目标留在 React，不在此新增同步、轮询或提交规则。 |
+| `lib/surface-store.ts`、`lib/creation-surface.ts` | 每个界面唯一的状态所有者与推导（模式、当前上下文、能否开始、逆向动作）；把 store 与下列 module 装配成一个 interface：用户可做的每个动作与各效果的主体；`store.scope()` 判定操作是否仍属于当前显示的版本。 |
+| `lib/creation-context.ts` | 创作上下文的草稿、版本与历史优先级，输入写入防重入及迟到响应隔离。 |
 | `lib/surface-sync.ts`、`lib/creation-entry.ts` | 界面启动顺序、后台选择轮询、交接/提醒读取与导航、toast 与任务中心路由。 |
 | `lib/service-health.ts`、`lib/generation-settings.ts` | 本机服务健康轮询与打开项目的按 revision 刷新；生图渠道设置写入与健康轮询的 token 串行化。 |
 | `lib/project-inputs.ts`、`lib/project-visibility.ts` | 项目输入按 revision 水合、重开与历史参考图读取；隐藏/恢复项目与隐藏范围切换。 |

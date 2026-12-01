@@ -3,7 +3,8 @@ import { showMotionDialog } from "../../lib/motion-dialog";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { useEffect, useRef, useState } from "react";
 import { query, request } from "../../lib/client";
-import type { Batch, Generation, Job, Mode } from "../../lib/types";
+import type { Batch, Generation, Job } from "../../lib/types";
+import { jobActive } from "../../lib/reverse-action";
 import Icon from "./Icon";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { logo } from "../../lib/brand";
@@ -17,7 +18,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
   unread: TaskNotice[]; onNoticeOpen(notice: TaskNotice): void;
   visibilityError?: string; showHidden: boolean; hiddenProjectIds: string[]; busy: boolean; onToggleHidden(): void;
   onClose(): void;
-  onOpen(projectId: string, mode: Mode, jobId: string, generationId?: string): Promise<void>;
+  onOpen(jobId: string, generationId?: string): Promise<void>;
   onUpdate?(job: Job): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -56,7 +57,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
       }
       try {
         const values = await query<Job[]>("/jobs");
-        if (!stopped && current === revision.current) { setJobs(values); setError(""); active = (workspace && active) || values.some(job => (job.status === "running" || job.autoGeneration?.status === "pending") || job.generations?.some(item => item.status === "running")); }
+        if (!stopped && current === revision.current) { setJobs(values); setError(""); active = (workspace && active) || values.some(jobActive); }
       } catch (e) { if (!stopped) setError((e as Error).message); }
       finally { if (!stopped) setLoaded(true); }
       return active ? 2000 : 10_000;
@@ -103,7 +104,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
     if (!job.projectId) return;
     setOpening(job.id);
     setActionError("");
-    try { await onOpen(job.projectId, job.mode, job.id, generation?.id); if (alive.current) onClose(); }
+    try { await onOpen(job.id, generation?.id); if (alive.current) onClose(); }
     catch (e) { if (alive.current) setActionError((e as Error).message); }
     finally { if (alive.current) setOpening(""); }
   };
@@ -157,7 +158,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
           {(item.status === "queued" || item.status === "running") && <button className="text-link task-cancel" disabled={pending.includes(`${batch.id}:${item.projectId}`)} onClick={() => void cancelBatch(batch, item.projectId)}>取消</button>}
           {item.jobId && <button className="outline-button" disabled={!!opening} onClick={async () => {
             setOpening(item.jobId!); setActionError("");
-            try { await onOpen(item.projectId, "recreate", item.jobId!, item.generationId); if (alive.current) onClose(); }
+            try { await onOpen(item.jobId!, item.generationId); if (alive.current) onClose(); }
             catch (e) { if (alive.current) setActionError((e as Error).message); }
             finally { if (alive.current) setOpening(""); }
           }}>查看项目</button>}
