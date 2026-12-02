@@ -30,3 +30,12 @@ export function groupProgress(items) {
   const running = count("running"), completed = count("completed"), failed = count("failed");
   return { status: running ? "running" : completed ? "completed" : failed ? "failed" : "cancelled", size: items.length, running, completed, failed };
 }
+
+/**
+ * The stage of a running image that waits for one of the service's generation slots (bridge/generation-queue.mjs).
+ * It is still `running`: cancelling, restart recovery and reminders treat it like any running image.
+ */
+export const QUEUED_STAGE = "排队中";
+
+/** Whether a running image is waiting for a generation slot rather than talking to the model. */
+export const isQueued = generation => generation.status === "running" && generation.stage === QUEUED_STAGE;

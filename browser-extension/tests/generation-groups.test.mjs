@@ -130,26 +130,34 @@ test("user cancels the rest of a group: every running image stops at once and fi
   assert.equal((await s.generate(job.id, {})).status, 202);
 });
 
-test("user's group beyond the service's 8 running images is refused whole, naming what is running and what is left", async t => {
+test("user's images beyond the service's 8 running calls wait in order, shown as queued, and start as others finish", async t => {
   const s = await setup(t);
   const [a, b, c] = [await s.reversed(), await s.reversed(), await s.reversed()];
   assert.equal((await s.generate(a.id, { count: 5 })).status, 202);
-  // Given 5 images running, When another prompt asks for 4, Then the whole group is refused and nothing of it is stored or called.
-  const refused = await s.generate(b.id, { count: 4 });
-  assert.deepEqual([refused.status, (await refused.json()).error], [409, "本机最多同时生成 8 张图片，正在生成 5 张，本次最多还能生成 3 张"]);
-  assert.equal((await s.read(b.id)).generations, undefined);
-  // When it asks for the 3 that are left, Then they run.
-  assert.equal((await s.generate(b.id, { count: 3 })).status, 202);
+  await s.until(() => s.calls.length === 5, "5 calls");
+  // Given 5 images running, When another prompt asks for 4, Then all 4 are accepted: 3 run and the fourth waits as queued.
+  const accepted = await s.generate(b.id, { count: 4 });
+  assert.equal(accepted.status, 202);
+  assert.deepEqual((await accepted.json()).generations.map(item => [item.status, item.stage]),
+    [...Array(3).fill(["running", "正在连接 Codex 生图…"]), ["running", "排队中"]]);
   await s.until(() => s.calls.length === 8, "8 calls");
-  const full = await s.generate(c.id, {});
-  assert.deepEqual([full.status, (await full.json()).error], [409, "本机最多同时生成 8 张图片，正在生成 8 张，请等待部分完成后再试"]);
-  // When one image finishes, Then a new single image fits again.
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(s.calls.length, 8);
+  // When one image finishes, Then the waiting image starts and is no longer shown as queued.
   s.calls[0].resolve(await output("#ff0000"));
-  await s.until(async () => (await s.read(a.id)).generations[0].status === "completed", "one image done");
-  await s.until(async () => (await s.generate(c.id, {})).status === 202, "room for one more");
-  assert.equal(s.calls.length <= 9, true);
+  await s.until(() => s.calls.length === 9, "the waiting image starts");
+  const started = await s.until(async () => { const job = await s.read(b.id); return job.generations[3].stage !== "排队中" && job; }, "no longer queued");
+  assert.equal(started.generations[3].status, "running");
+  // Given every slot taken, When a third prompt asks for 2 and the user cancels them while they wait, Then neither is ever called.
+  const waiting = await (await s.generate(c.id, { count: 2 })).json();
+  assert.deepEqual(waiting.generations.map(item => item.stage), ["排队中", "排队中"]);
+  const cancelled = await s.request(`/jobs/${c.id}/generations/${waiting.generations[0].id}/cancel`, { method: "POST", body: "{}" });
+  assert.deepEqual((await cancelled.json()).generations.map(item => item.status), ["cancelled", "cancelled"]);
+  s.calls[1].resolve(await output("#00ff00"));
+  await s.until(async () => (await s.read(a.id)).generations[1].status === "completed", "a slot frees");
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(s.calls.length, 9);
 });
-
 test("user's group whose record cannot be saved is not accepted at all", async t => {
   const { default: fs } = await import("node:fs");
   const { syncBuiltinESMExports } = await import("node:module");

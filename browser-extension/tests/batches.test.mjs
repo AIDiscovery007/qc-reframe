@@ -8,14 +8,20 @@ import { createBridge } from '../bridge/server.mjs';
 import { decodeImage } from '../bridge/http.mjs';
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=';
 const result = { title: 'batch', promptZh: '一只猫', promptEn: 'A cat', negativePrompt: '', observations: [], uncertainties: [] };
+// Finish every held reverse and image call until no batch item is queued or running.
+const drain = async (request, reverse, generation) => waitFor(async () => {
+  for (const call of reverse) call.resolve(result);
+  for (const call of generation) call.resolve(decodeImage(image));
+  return (await request('/batches')).body.every(batch => batch.items.every(item => !['queued', 'running'].includes(item.status)));
+});
 const waitFor = async fn => { for (let i = 0; i < 300; i++) { const value = await fn(); if (value) return value; await new Promise(r => setTimeout(r, 10)); } assert.fail('timed out'); };
-async function setup(t, immediate = false) {
+async function setup(t, immediate = false, { count = 4, instantReverse = immediate } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'reframe-batches-')), skillPath = join(dir, 'SKILL.md');
   await writeFile(skillPath, 'test');
   const reverse = [], generation = [];
   const hold = calls => args => new Promise((resolve, reject) => { calls.push({ args, resolve, reject }); args.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }); });
   const models = { busy: false, selectedModel: 'test', selection: () => ({ model: 'test', reasoningEffort: 'low' }), invalidate: async () => {}, close() {} };
-  const options = { dataDir: dir, skillPath, agentOverrides: { codex: { models, cli: { close() {} } } }, generationContext: async () => ({ model: 'test', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }), agent: immediate ? async () => { reverse.push({}); return result; } : hold(reverse), generator: immediate ? async () => { generation.push({}); return decodeImage(image); } : hold(generation), compatibility: { getCompatibility: async () => ({}), snapshot: () => ({}) } };
+  const options = { dataDir: dir, skillPath, agentOverrides: { codex: { models, cli: { close() {} } } }, generationContext: async () => ({ model: 'test', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }), agent: instantReverse ? async args => { reverse.push({ args, resolve() {}, reject() {} }); return result; } : hold(reverse), generator: immediate ? async () => { generation.push({}); return decodeImage(image); } : hold(generation), compatibility: { getCompatibility: async () => ({}), snapshot: () => ({}) } };
   let app = await createBridge(options);
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const request = async (path, body) => { const res = await fetch(`http://127.0.0.1:${app.server.address().port}${path}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${app.token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: res.status, body: await res.json() }; };
@@ -24,85 +30,115 @@ async function setup(t, immediate = false) {
     // Tasks cancelled by the close may still be saving their records; retry until the folder empties.
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
   const projects = [];
-  for (let i = 0; i < 4; i++) { const p = await request('/projects', { image: i ? `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` : image }); assert.equal(p.status, 200); projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision }); }
+  for (let i = 0; i < count; i++) { const p = await request('/projects', { image: i ? `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` : image }); assert.equal(p.status, 200); projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision }); }
   return { request, reverse, generation, projects, dir, restart: async () => {
     app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); await new Promise(r => setTimeout(r, 50));
     app = await createBridge(options); app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   } };
 }
-test('batch holds two whole-flow slots, freezes queued inputs and supports idempotent partial admission', async t => {
-  const { request, reverse, generation, projects } = await setup(t);
-  const preview = await request('/batches/preview', { projects }); assert.equal(preview.status, 200); assert.equal(preview.body.items.filter(x => x.eligible).length, 4);
-  const payload = { requestId: 'test-request', projects: [...projects.slice(0,3), { ...projects[3], inputRevision: 99 }], language: 'en' };
-  const submitted = await request('/batches', payload); assert.equal(submitted.status, 202); assert.equal(submitted.body.items[3].status, 'rejected');
-  await waitFor(() => reverse.length === 2);
+test('batch reverses at most 8 items at once, frees a place as soon as a reverse settles, freezes queued inputs and supports idempotent partial admission', async t => {
+  const { request, reverse, generation, projects } = await setup(t, false, { count: 10 });
+  const preview = await request('/batches/preview', { projects }); assert.equal(preview.status, 200); assert.equal(preview.body.items.filter(x => x.eligible).length, 10);
+  const payload = { requestId: 'test-request', projects: [...projects.slice(0, 9), { ...projects[9], inputRevision: 99 }], language: 'en' };
+  const submitted = await request('/batches', payload); assert.equal(submitted.status, 202); assert.equal(submitted.body.items[9].status, 'rejected');
+  // Given 9 accepted items, Then 8 reverse at once and the ninth waits.
+  await waitFor(() => reverse.length === 8); await new Promise(r => setTimeout(r, 50)); assert.equal(reverse.length, 8);
   assert.equal((await request('/batches', payload)).body.id, submitted.body.id);
   assert.equal((await request('/batches', { ...payload, language: 'zh' })).status, 409);
-  assert.equal((await request('/projects/delete', { ids: [projects[2].projectId] })).status, 409);
+  assert.equal((await request('/projects/delete', { ids: [projects[8].projectId] })).status, 409);
   assert.equal((await request('/models/verify', { model: 'other' })).status, 409);
-  const edit = await request(`/projects/${projects[2].projectId}/input`, { expectedRevision: projects[2].inputRevision, mode: 'recreate', instruction: 'later edit' }); assert.equal(edit.status, 200);
-  reverse[0].resolve(result); await waitFor(() => generation.length === 1); assert.equal(reverse.length, 2);
-  generation[0].resolve(decodeImage(image)); await waitFor(() => reverse.length === 3);
-  assert.notEqual(reverse[2].args.instruction, 'later edit');
-  assert.equal(reverse[2].args.modelSettings.model, 'test');
-  const current = (await request(`/projects/${projects[2].projectId}/reference`)).body;
+  const edit = await request(`/projects/${projects[8].projectId}/input`, { expectedRevision: projects[8].inputRevision, mode: 'recreate', instruction: 'later edit' }); assert.equal(edit.status, 200);
+  // When one reverse finishes, Then its image starts and the waiting item reverses without waiting for that image.
+  reverse[0].resolve(result); await waitFor(() => generation.length === 1 && reverse.length === 9);
+  assert.notEqual(reverse[8].args.instruction, 'later edit');
+  assert.equal(reverse[8].args.modelSettings.model, 'test');
+  const current = (await request(`/projects/${projects[8].projectId}/reference`)).body;
   assert.equal(current.inputRevision, edit.body.inputRevision);
   assert.deepEqual(current.inputVersions, edit.body.inputVersions);
   assert.equal(current.inputs.recreate.instruction, 'later edit');
-  const stopped = await request(`/batches/${submitted.body.id}/cancel`, { projectId: projects[2].projectId }); assert.equal(stopped.status, 200);
-  assert.equal(reverse[2].args.signal.aborted, true);
-  reverse[1].resolve(result); await waitFor(() => generation.length === 2); generation[1].resolve(decodeImage(image));
-  await waitFor(async () => (await request('/batches')).body[0].items.every(x => ['completed','cancelled','rejected'].includes(x.status)));
+  const stopped = await request(`/batches/${submitted.body.id}/cancel`, { projectId: projects[8].projectId }); assert.equal(stopped.status, 200);
+  assert.equal(reverse[8].args.signal.aborted, true);
+  await drain(request, reverse, generation);
+  assert.deepEqual((await request('/batches')).body[0].items.map(x => x.status), [...Array(8).fill('completed'), 'cancelled', 'rejected']);
 });
 test('batch items keep the plugin instruction frozen when the batch was accepted', async t => {
-  // Given a saved plugin instruction and an accepted batch with one queued item.
-  const { request, reverse, generation, projects } = await setup(t);
+  // Given a saved plugin instruction and an accepted batch with one item waiting for a reverse place.
+  const { request, reverse, generation, projects } = await setup(t, false, { count: 9 });
   const view = (await request('/plugin-instructions')).body;
   const saved = await request('/plugin-instructions', { text: '批量受理时的指令', revision: view.revision }); assert.equal(saved.status, 200);
-  const submitted = await request('/batches', { requestId: 'instructions', projects: projects.slice(0, 3), language: 'zh' }); assert.equal(submitted.status, 202);
-  await waitFor(() => reverse.length === 2);
-  // When the user edits the instruction before the queued item starts.
+  const submitted = await request('/batches', { requestId: 'instructions', projects, language: 'zh' }); assert.equal(submitted.status, 202);
+  await waitFor(() => reverse.length === 8);
+  // When the user edits the instruction before the waiting item starts.
   assert.equal((await request('/plugin-instructions', { text: '之后修改的指令', revision: saved.body.revision })).status, 200);
-  reverse[0].resolve(result); await waitFor(() => generation.length === 1); generation[0].resolve(decodeImage(image));
-  await waitFor(() => reverse.length === 3);
+  reverse[0].resolve(result); await waitFor(() => reverse.length === 9);
   // Then every item, including the one that started later, uses the accepted snapshot, and the batch view does not expose it.
-  assert.deepEqual(reverse.map(call => call.args.pluginInstructions), Array(3).fill('批量受理时的指令'));
+  assert.deepEqual(reverse.map(call => call.args.pluginInstructions), Array(9).fill('批量受理时的指令'));
   assert.equal(JSON.stringify((await request('/batches')).body).includes('批量受理时的指令'), false);
-  reverse[1].resolve(result); reverse[2].resolve(result);
-  await waitFor(() => generation.length === 3); generation[1].resolve(decodeImage(image)); generation[2].resolve(decodeImage(image));
-  await waitFor(async () => (await request('/batches')).body[0].items.every(x => ['completed','cancelled','rejected'].includes(x.status)));
+  await drain(request, reverse, generation);
 });
 test('stop remaining cancels queued items without cancelling running flow and skips busy projects', async t => {
-  const { request, reverse, projects } = await setup(t);
+  const { request, reverse, generation, projects } = await setup(t, false, { count: 10 });
   const payload = { requestId: 'stop-request', projects, language: 'zh' };
-  const submitted = await request('/batches', payload); assert.equal(submitted.status, 202); await waitFor(() => reverse.length === 2);
+  const submitted = await request('/batches', payload); assert.equal(submitted.status, 202); await waitFor(() => reverse.length === 8);
   const other = await request('/batches', { ...payload, requestId: 'other-request' }); assert.ok(other.body.items.every(x => x.status === 'rejected'));
   const stopped = await request(`/batches/${submitted.body.id}/cancel`, {}); assert.equal(stopped.status, 200);
   assert.equal(stopped.body.items.filter(x => x.status === 'cancelled').length, 2); assert.ok(reverse.every(x => !x.args.signal.aborted));
   assert.equal((await request('/batches', payload)).body.items.filter(x => x.status === 'cancelled').length, 2);
+  await drain(request, reverse, generation);
 });
-test('separate batches share capacity, manual work delays dispatch, and queued projects remain visibly busy', async t => {
-  const { request, reverse, generation, projects } = await setup(t);
+test('separate batches share the 8 reverse places in acceptance order, manual reverses neither count nor wait, and queued projects remain visibly busy', async t => {
+  const { request, reverse, generation, projects } = await setup(t, false, { count: 11 });
   const manual = await request('/jobs', { image, mode: 'recreate', projectId: projects[0].projectId }); assert.equal(manual.status, 202);
-  const first = await request('/batches', { requestId: 'first', projects: projects.slice(1,3), language: 'zh' }); assert.equal(first.status, 202);
-  const second = await request('/batches', { requestId: 'second', projects: projects.slice(3), language: 'zh' }); assert.equal(second.status, 202);
-  await waitFor(() => reverse.length === 2); assert.equal((await request(`/projects/${projects[3].projectId}`)).body.busy, true);
-  await request('/projects/visibility', { ids: [projects[3].projectId], hidden: true });
-  assert.equal((await request('/batches')).body.some(batch => batch.id === second.body.id), false);
-  assert.equal((await request('/batches?includeHidden=true')).body.some(batch => batch.id === second.body.id), true);
-  const health = (await request('/health')).body; assert.equal(health.active, 4); assert.equal(health.visibleActive, 3);
-  reverse[0].resolve(result); await waitFor(() => reverse.length === 3);
-  reverse[1].resolve(result); reverse[2].resolve(result); await waitFor(() => generation.length === 2);
-  assert.equal(reverse.length, 3);
-  generation[0].resolve(decodeImage(image)); await waitFor(() => reverse.length === 4);
+  const first = await request('/batches', { requestId: 'first', projects: projects.slice(1, 9), language: 'zh' }); assert.equal(first.status, 202);
+  const second = await request('/batches', { requestId: 'second', projects: projects.slice(9), language: 'zh' }); assert.equal(second.status, 202);
+  // Given a manual reverse and 10 batch items, Then the manual one and 8 batch items reverse; the second batch waits.
+  await waitFor(() => reverse.length === 9); await new Promise(r => setTimeout(r, 50)); assert.equal(reverse.length, 9);
+  assert.equal((await request(`/projects/${projects[10].projectId}`)).body.busy, true);
+  await request('/projects/visibility', { ids: [projects[10].projectId], hidden: true });
+  assert.equal((await request('/batches')).body.some(batch => batch.id === second.body.id), true);
+  const health = (await request('/health')).body; assert.equal(health.active, 11); assert.equal(health.visibleActive, 10);
+  // When the manual reverse finishes, Then no batch item starts in its place.
+  reverse[0].resolve(result); await waitFor(async () => (await request(`/jobs/${manual.body.id}`)).body.status === 'completed');
+  await new Promise(r => setTimeout(r, 50)); assert.equal(reverse.length, 9);
+  // When a batch reverse finishes, Then the second batch starts in its own order.
+  reverse[1].resolve(result); await waitFor(() => reverse.length === 10);
+  reverse[2].resolve(result); await waitFor(() => reverse.length === 11);
+  const started = (await request('/batches?includeHidden=true')).body.find(batch => batch.id === second.body.id);
+  assert.deepEqual(started.items.map(item => item.projectId), projects.slice(9).map(item => item.projectId));
+  assert.deepEqual([reverse[9].args.imagePath, reverse[10].args.imagePath].map(Boolean), [true, true]);
+  await drain(request, reverse, generation);
+});
+test('batch images wait at batch priority: at most 8 image calls run and a manual image goes ahead of waiting batch images', async t => {
+  const { request, generation, projects } = await setup(t, false, { count: 10, instantReverse: true });
+  // Given a completed manual prompt version outside the batch.
+  const manual = (await request('/jobs', { image, mode: 'recreate', projectId: projects[0].projectId })).body;
+  await waitFor(async () => (await request(`/jobs/${manual.id}`)).body.status === 'completed' && !(await request('/health')).body.active);
+  // When 9 batch reverses finish at once, Then 8 images run and the ninth waits, shown as queued.
+  const submitted = await request('/batches', { requestId: 'queue', projects: projects.slice(1), language: 'zh' }); assert.equal(submitted.status, 202);
+  await waitFor(() => generation.length === 8);
+  const waiting = await waitFor(async () => (await request('/batches')).body[0].items.find(item => item.stage === '排队中'));
+  await new Promise(r => setTimeout(r, 50)); assert.equal(generation.length, 8);
+  // When the user generates from the manual version, Then that image waits too, but ahead of the waiting batch image.
+  const generated = await request(`/jobs/${manual.id}/generations`, { language: 'zh' }); assert.equal(generated.status, 202);
+  assert.equal(generated.body.generations[0].stage, '排队中');
+  generation[0].resolve(decodeImage(image)); await waitFor(() => generation.length === 9);
+  assert.notEqual((await request(`/jobs/${manual.id}`)).body.generations[0].stage, '排队中');
+  assert.equal((await request('/batches')).body[0].items.find(item => item.projectId === waiting.projectId).stage, '排队中');
+  // When the next image finishes, Then the batch image runs.
+  generation[1].resolve(decodeImage(image)); await waitFor(() => generation.length === 10);
+  await drain(request, [], generation);
+  const manualDone = await waitFor(async () => { const job = (await request(`/jobs/${manual.id}`)).body; return job.generations[0].status === 'completed' && job; });
+  assert.equal(manualDone.generations[0].stage, '图片已生成');
+  assert.ok((await request('/batches')).body[0].items.every(item => item.status === 'completed'));
 });
 test('restart interrupts both running and queued batch items without replaying the idempotent request', async t => {
-  const { request, reverse, projects, restart, dir } = await setup(t);
+  const { request, reverse, projects, restart, dir } = await setup(t, false, { count: 10 });
   const payload = { requestId: 'restart', projects, language: 'zh', aspectRatio: { width: 3, height: 4 } };
-  const submitted = await request('/batches', payload); assert.equal(submitted.status, 202); await waitFor(() => reverse.length === 2);
+  const submitted = await request('/batches', payload); assert.equal(submitted.status, 202); await waitFor(() => reverse.length === 8);
+  assert.ok((await request('/batches')).body[0].items.slice(8).every(item => item.status === 'queued'));
   await restart();
   const resumed = await request('/batches', payload); assert.equal(resumed.body.id, submitted.body.id);
-  assert.ok(resumed.body.items.every(item => item.status === 'failed')); assert.equal(reverse.length, 2);
+  assert.ok(resumed.body.items.every(item => item.status === 'failed')); assert.equal(reverse.length, 8);
   const saved = JSON.parse(await readFile(join(dir, 'records', 'batches.json'), 'utf8'));
   assert.ok(saved[0].items.every(item => item.status === 'failed'));
 });
@@ -111,16 +147,17 @@ test('admission write failure starts no tasks and permits retry after storage re
   const path = join(dir, 'records', 'batches.json'); await mkdir(path);
   const payload = { requestId: 'disk-failure', projects, language: 'zh' };
   assert.equal((await request('/batches', payload)).status, 500); assert.equal(reverse.length, 0);
-  await rm(path, { recursive: true }); assert.equal((await request('/batches', payload)).status, 202); await waitFor(() => reverse.length === 2);
+  await rm(path, { recursive: true }); assert.equal((await request('/batches', payload)).status, 202); await waitFor(() => reverse.length === 4);
 });
 test('queued snapshot remains referenced during idle collection after input replacement', async t => {
   const { createImageStore } = await import('../bridge/images.mjs');
-  const { request, reverse, projects, dir } = await setup(t);
-  const original = (await request(`/projects/${projects[2].projectId}/reference`)).body.image;
-  const submitted = await request('/batches', { requestId: 'assets', projects, language: 'zh' }); assert.equal(submitted.status, 202); await waitFor(() => reverse.length === 2);
-  await request(`/projects/${projects[2].projectId}/input`, { expectedRevision: 0, mode: 'recreate', instruction: 'new', image });
+  const { request, reverse, projects, dir } = await setup(t, false, { count: 10 });
+  const original = (await request(`/projects/${projects[9].projectId}/reference`)).body.image;
+  const submitted = await request('/batches', { requestId: 'assets', projects, language: 'zh' }); assert.equal(submitted.status, 202); await waitFor(() => reverse.length === 8);
+  await request(`/projects/${projects[9].projectId}/input`, { expectedRevision: 0, mode: 'recreate', instruction: 'new', image });
   const saved = JSON.parse(await readFile(join(dir, 'records', 'batches.json'), 'utf8'));
-  const asset = saved[0].items[2].snapshot.imageAsset;
+  assert.equal(saved[0].items[9].status, 'queued');
+  const asset = saved[0].items[9].snapshot.imageAsset;
   const images = await createImageStore(dir, join(dir, 'records'));
   await images.collect(saved.flatMap(batch => batch.items.filter(item => ['queued','running'].includes(item.status)).map(item => item.snapshot.imageAsset)));
   assert.deepEqual(await images.read(asset), decodeImage(original).bytes);
@@ -207,29 +244,25 @@ test('interruption after batch cleanup leaves the original deletion journal reco
   assert.equal((await request(`/projects/${projects[0].projectId}`)).status, 404);
   assert.equal((await request('/batches', payload)).body.items.length, 3);
 });
-test('reverse and generation failures release whole-flow slots, continue the queue and preserve a successful prompt', async t => {
-  const { request, reverse, generation, projects } = await setup(t);
+test('reverse and generation failures end only their own item, continue the queue and preserve a successful prompt', async t => {
+  const { request, reverse, generation, projects } = await setup(t, false, { count: 10 });
   const submitted = await request('/batches', { requestId: 'phase-failures', projects, language: 'zh' }); assert.equal(submitted.status, 202);
-  await waitFor(() => reverse.length === 2);
+  await waitFor(() => reverse.length === 8);
   reverse[0].reject(new Error('reverse failure'));
-  await waitFor(() => reverse.length === 3);
-  reverse[1].resolve(result); await waitFor(() => generation.length === 1);
+  await waitFor(() => reverse.length === 9);
+  reverse[1].resolve(result); await waitFor(() => generation.length === 1 && reverse.length === 10);
   generation[0].reject(new Error('generation failure'));
-  await waitFor(() => reverse.length === 4);
-  reverse[2].resolve(result); reverse[3].resolve(result); await waitFor(() => generation.length === 3);
-  generation[1].resolve(decodeImage(image)); generation[2].resolve(decodeImage(image));
-  const batch = await waitFor(async () => {
-    const batch = (await request('/batches')).body[0];
-    return batch.items.every(item => ['failed', 'completed'].includes(item.status)) && batch;
-  });
-  assert.deepEqual(batch.items.map(item => item.status), ['failed', 'failed', 'completed', 'completed']);
+  await drain(request, reverse, generation);
+  const batch = (await request('/batches')).body[0];
+  assert.deepEqual(batch.items.map(item => item.status), ['failed', 'failed', ...Array(8).fill('completed')]);
   assert.equal(batch.items[0].error, 'reverse failure'); assert.equal(batch.items[1].error, 'generation failure');
   const reverseFailed = (await request(`/jobs/${batch.items[0].jobId}`)).body;
   assert.equal(reverseFailed.generations, undefined);
   const imageFailed = (await request(`/jobs/${batch.items[1].jobId}`)).body;
   assert.equal(imageFailed.status, 'completed'); assert.deepEqual(imageFailed.result, result);
   assert.equal(imageFailed.generations[0].status, 'failed');
-  assert.equal((await request('/health')).body.active, 0);
+  assert.equal(imageFailed.batchId, submitted.body.id);
+  await waitFor(async () => (await request('/health')).body.active === 0);
 });
 for (const cancel of [false, true]) test(`a running batch item without a job can ${cancel ? 'be cancelled' : 'terminate'} after both pre-job input reading and failure persistence break`, async t => {
   const { default: fs } = await import('node:fs');

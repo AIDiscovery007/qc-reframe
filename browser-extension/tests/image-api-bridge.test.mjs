@@ -82,21 +82,22 @@ test('user queued API batch freezes credentials in memory without persisting the
   // Given more projects than slots, When settings change, Then even queued items retain the accepted API and no task file stores its key.
   const s = await setup(t); await s.request('/image-settings', settings);
   const projects = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 9; i++) {
     const p = await s.request('/projects', { image: `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` });
     projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision });
   }
   const batch = await s.request('/batches', { requestId: 'image-batch', projects, language: 'en' });
-  assert.equal(batch.status, 202); await wait(() => s.reverse.length === 2);
+  assert.equal(batch.status, 202); await wait(() => s.reverse.length === 8);
   assert.ok(!(await readFile(join(s.dir, 'records/batches.json'), 'utf8')).includes(settings.apiKey));
   await s.request('/image-settings', { provider: 'gemini', baseUrl: 'https://gemini.example/v1beta', apiKey: 'new-key', model: 'new-model' });
   const retry = await s.request('/batches', { requestId: 'image-batch', projects, language: 'en' });
   assert.equal(retry.body.id, batch.body.id);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 9; i++) {
     await wait(() => s.reverse.length > i); s.reverse[i].resolve(result);
     await wait(() => s.generation.length > i); s.generation[i].resolve(decodeImage(image));
   }
   await wait(async () => !(await s.request('/health')).body.active);
+  assert.equal(s.generation.length, 9);
   assert.ok(s.generation.every(({ args }) => args.settings.apiKey === settings.apiKey && args.settings.baseUrl === settings.baseUrl));
   assert.ok(!JSON.stringify((await s.request('/batches')).body).includes(settings.apiKey));
   assert.ok(!(await readFile(join(s.dir, 'records/batches.json'), 'utf8')).includes(settings.apiKey));
@@ -121,25 +122,25 @@ test('user cancels queued API batch items and a later batch uses the newly saved
   // Given a full queue, When its waiting items are cancelled and settings change, Then no cancelled item calls the API and a new batch uses its own snapshot.
   const s = await setup(t); await s.request('/image-settings', settings);
   const projects = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 9; i++) {
     const p = await s.request('/projects', { image: `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` });
     projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision });
   }
   const batch = await s.request('/batches', { requestId: 'cancel-api-batch', projects, language: 'en' });
-  await wait(() => s.reverse.length === 2);
+  await wait(() => s.reverse.length === 8);
   const cancelled = await s.request(`/batches/${batch.body.id}/cancel`, {});
-  assert.equal(cancelled.body.items[2].status, 'cancelled');
+  assert.equal(cancelled.body.items[8].status, 'cancelled');
   await s.request('/image-settings', { provider: 'gemini', model: 'new-model', apiKey: 'new-fixture-key' });
   s.reverse.forEach(item => item.resolve(result));
-  await wait(() => s.generation.length === 2); s.generation.forEach(item => item.resolve(decodeImage(image)));
+  await wait(() => s.generation.length === 8); s.generation.forEach(item => item.resolve(decodeImage(image)));
   await wait(async () => !(await s.request('/health')).body.active);
-  assert.equal(s.reverse.length, 2); assert.equal(s.generation.length, 2);
-  const next = await s.request('/batches', { requestId: 'new-api-batch', projects: [projects[2]], language: 'en' });
-  assert.equal(next.status, 202); await wait(() => s.reverse.length === 3); s.reverse[2].resolve(result);
-  await wait(() => s.generation.length === 3);
-  assert.equal(s.generation[2].args.settings.imageProvider, 'gemini');
-  assert.equal(s.generation[2].args.settings.apiKey, 'new-fixture-key');
-  s.generation[2].resolve(decodeImage(image));
+  assert.equal(s.reverse.length, 8); assert.equal(s.generation.length, 8);
+  const next = await s.request('/batches', { requestId: 'new-api-batch', projects: [projects[8]], language: 'en' });
+  assert.equal(next.status, 202); await wait(() => s.reverse.length === 9); s.reverse[8].resolve(result);
+  await wait(() => s.generation.length === 9);
+  assert.equal(s.generation[8].args.settings.imageProvider, 'gemini');
+  assert.equal(s.generation[8].args.settings.apiKey, 'new-fixture-key');
+  s.generation[8].resolve(decodeImage(image));
 });
 
 const magpie = { provider: 'magpie', baseUrl: 'http://127.0.0.1:3425', model: 'fixture/image' };
@@ -295,25 +296,28 @@ for (const cancelled of [false, true]) test(`user ${cancelled ? 'cancels' : 'fai
 });
 
 test('user keeps Magpie batch dimensions, per-item inputs and provider frozen while stopping only queued work', async t => {
-  // Given four accepted batch items, When inputs/settings change and remaining work stops, Then running flows use submitted snapshots and queued items never call a model.
+  // Given ten accepted batch items, When inputs/settings change and remaining work stops, Then running flows use submitted snapshots and queued items never call a model.
   const model = { ...magpie, model: 'fixture/gpt-image-2' };
   const s = await setup(t, async () => ({ models: [{ id: model.model }] })); await s.request('/image-settings', model);
   const projects = [];
-  for (let i = 0; i < 4; i++) { const p = (await s.request('/projects', { image: i ? `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` : image })).body; projects.push({ projectId: p.id, inputRevision: p.inputRevision }); }
+  for (let i = 0; i < 10; i++) { const p = (await s.request('/projects', { image: i ? `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` : image })).body; projects.push({ projectId: p.id, inputRevision: p.inputRevision }); }
   assert.equal((await s.request('/batches/preview', { projects })).status, 200);
   const imageSize = { width: 1025, height: 1024 }, payload = { requestId: 'magpie-batch', projects, language: 'en', imageSize };
   const batch = await s.request('/batches', payload); assert.equal(batch.status, 202); assert.deepEqual(batch.body.imageSize, imageSize); assert.equal(batch.body.provider, 'magpie');
   assert.deepEqual(batch.body.submittedImageSize, { width: 1024, height: 1024 }); assert.ok(batch.body.sizeRule);
-  await wait(() => s.reverse.length === 2); await s.request('/image-settings', settings);
+  await wait(() => s.reverse.length === 8); await s.request('/image-settings', settings);
   const retry = await s.request('/batches', payload); assert.equal(retry.body.id, batch.body.id); assert.deepEqual(retry.body.submittedImageSize, batch.body.submittedImageSize); assert.equal(retry.body.sizeRule, batch.body.sizeRule);
-  await s.request(`/projects/${projects[2].projectId}/input`, { expectedRevision: projects[2].inputRevision, mode: 'recreate', instruction: 'later edit' });
-  s.reverse[0].resolve(result); await wait(() => s.generation.length === 1); s.generation[0].resolve({ ...decodeImage(image), outputSize: { width: 1, height: 1 } }); await wait(() => s.reverse.length === 3);
-  assert.notEqual(s.reverse[2].args.instruction, 'later edit');
-  const stopped = await s.request(`/batches/${batch.body.id}/cancel`, {}); assert.equal(stopped.body.items[3].status, 'cancelled');
-  s.reverse[1].resolve(result); s.reverse[2].resolve(result); await wait(() => s.generation.length === 3);
-  for (const call of s.generation) { assert.equal(call.args.settings.provider, 'magpie'); assert.equal(call.args.settings.model, model.model); assert.deepEqual(call.args.imageSize, { width: 1024, height: 1024 }); assert.equal(call.args.imagePath, undefined); call.resolve({ ...decodeImage(image), outputSize: { width: 1, height: 1 } }); }
-  await wait(async () => !(await s.request('/health')).body.active);
-  assert.equal(s.reverse.length, 3); assert.equal(s.generation.length, 3);
+  await s.request(`/projects/${projects[8].projectId}/input`, { expectedRevision: projects[8].inputRevision, mode: 'recreate', instruction: 'later edit' });
+  s.reverse[0].resolve(result); await wait(() => s.generation.length === 1 && s.reverse.length === 9);
+  assert.notEqual(s.reverse[8].args.instruction, 'later edit');
+  const stopped = await s.request(`/batches/${batch.body.id}/cancel`, {}); assert.equal(stopped.body.items[9].status, 'cancelled');
+  await wait(async () => {
+    s.reverse.forEach(call => call.resolve(result));
+    s.generation.forEach(call => call.resolve({ ...decodeImage(image), outputSize: { width: 1, height: 1 } }));
+    return s.generation.length === 9 && !(await s.request('/health')).body.active;
+  });
+  for (const call of s.generation) { assert.equal(call.args.settings.provider, 'magpie'); assert.equal(call.args.settings.model, model.model); assert.deepEqual(call.args.imageSize, { width: 1024, height: 1024 }); assert.equal(call.args.imagePath, undefined); }
+  assert.equal(s.reverse.length, 9); assert.equal(s.generation.length, 9);
   const settled = await wait(async () => { const value = (await s.request('/batches')).body.find(value => value.id === batch.body.id); return value.items.every(item => ['completed', 'cancelled'].includes(item.status)) && value; });
   for (const item of settled.items.filter(item => item.status === 'completed')) {
     const generated = (await s.request(`/jobs/${item.jobId}`)).body.generations[0];

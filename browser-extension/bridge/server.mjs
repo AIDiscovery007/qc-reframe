@@ -11,6 +11,8 @@ import { createTaskFeed } from "./task-feed.mjs";
 import { createTaskRecords } from "./task-records.mjs";
 import { createTaskRuntime } from "./task-runtime.mjs";
 import { createGenerationOutputs } from "./generation-output.mjs";
+import { createGenerationQueue } from "./generation-queue.mjs";
+import { QUEUED_STAGE } from "../lib/generation-groups.mjs";
 import { createServer } from "node:http";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile, realpath, writeFile } from "node:fs/promises";
@@ -117,6 +119,7 @@ export async function createBridge({
   const gallery = createGalleryStore({ projects, images });
   const runtime = createTaskRuntime({ save, onProgress: job => projects.updateJob(job),
     onIdle: async () => { scheduler.kick(); await imageCollection.onIdle(); }, onFailure: (settings, error) => settings?.imageProvider || settings?.codexGeneration ? Promise.resolve() : agents.frozen(settings).models.invalidate(settings, error) });
+  const generationQueue = createGenerationQueue();
   const generationOutputs = createGenerationOutputs(images, { directory: join(dataDir, "generation-outputs"), recordsDir: paths.records });
   let mutationTail = Promise.resolve();
   const acquireMutation = async () => {
@@ -128,7 +131,8 @@ export async function createBridge({
   };
   // Launch an admitted generation (bridge/generation-admission.mjs): store the images sent with it once, reserve its `count` images,
   // persist all of them on the job in one save (all or none), then run each as its own call that settles and saves on its own.
-  const launchGeneration = async (job, record, { automatic = false, signal } = {}) => {
+  // Each call first waits for a slot in the service's generation queue at `priority`; an image that has to wait shows QUEUED_STAGE.
+  const launchGeneration = async (job, record, { automatic = false, signal, priority = "interactive" } = {}) => {
     const { modelSettings, sizeSnapshot, imageSize, language, prompt, negativePrompt, aspectRatio, referenceAspectRatio, edit, imagePath, referenceIndex, count = 1 } = record;
     const subjectAsset = record.subject && (record.subject.asset ?? await images.put(record.subject));
     const subjectImagePath = subjectAsset ? images.path(subjectAsset) : undefined;
@@ -137,10 +141,12 @@ export async function createBridge({
     signal?.throwIfAborted();
     const createdAt = new Date().toISOString();
     const group = count > 1 ? { id: randomUUID(), size: count } : undefined;
+    const connecting = modelSettings.imageProvider ? "正在连接生图 API…" : "正在连接 Codex 生图…";
+    const free = generationQueue.free(priority);
     const launched = Array.from({ length: count }, (_, index) => {
       const id = randomUUID();
-      const controller = runtime.reserve(id, job.projectId, { generation: true });
-      const next = { id, ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: modelSettings.imageProvider ? "正在连接生图 API…" : "正在连接 Codex 生图…", createdAt, language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
+      const controller = runtime.reserve(id, job.projectId);
+      const next = { id, ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
       return { next, controller };
     });
     job.generations ||= [];
@@ -160,8 +166,14 @@ export async function createBridge({
         onSaveFailure: () => { if (next.status !== "cancelled") generationOutputs.markPending(next); },
         onSettled: () => generationOutputs.settled(next),
         execute: async ({ signal, progress }) => {
-          const output = await (modelSettings.imageProvider ? apiGenerator : generator)({ ...(modelSettings.imageProvider ? { settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize } : {}), mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
-            signal, modelSettings, onProgress: progress });
+          if (!generationQueue.free(priority)) progress({ stage: QUEUED_STAGE });
+          const release = await generationQueue.acquire(priority, signal);
+          let output;
+          try {
+            if (next.stage === QUEUED_STAGE) progress({ stage: connecting });
+            output = await (modelSettings.imageProvider ? apiGenerator : generator)({ ...(modelSettings.imageProvider ? { settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize } : {}), mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
+              signal, modelSettings, onProgress: progress });
+          } finally { release(); }
           signal.throwIfAborted();
           if (!["png", "jpeg", "webp"].includes(output.extension)) throw new Error("生图返回了不支持的文件格式");
           generationOutputs.remember(next, output);
@@ -210,6 +222,7 @@ export async function createBridge({
       ...(reenact ? { reenact } : {}),
       ...(autoGeneration ? { autoGeneration: { ...autoGeneration.options, ...structuredClone(autoGeneration.sizeSnapshot), provider: autoGeneration.modelSettings.imageProvider || "codex", status: "pending" } } : {}),
       ...(selectedSessions ? { sessionContext: { sources: selectedSessions } } : {}),
+      ...(record.batchId ? { batchId: record.batchId } : {}),
     };
     try {
       await save(job);
@@ -232,7 +245,8 @@ export async function createBridge({
           Object.assign(job.autoGeneration, { status: job.status === "cancelled" || signal.aborted ? "cancelled" : "failed", error: job.error });
         } else {
           try {
-            await startGeneration(job, autoGeneration.options, { modelSettings: autoGeneration.modelSettings, promptResult: promptSnapshot, automatic: true, sizeSnapshot: autoGeneration.sizeSnapshot, signal });
+            await startGeneration(job, autoGeneration.options, { modelSettings: autoGeneration.modelSettings, promptResult: promptSnapshot, automatic: true, sizeSnapshot: autoGeneration.sizeSnapshot, signal,
+              priority: job.batchId ? "batch" : "interactive" });
             return;
           } catch (error) { Object.assign(job.autoGeneration, { status: "failed", error: error.message }); }
         }

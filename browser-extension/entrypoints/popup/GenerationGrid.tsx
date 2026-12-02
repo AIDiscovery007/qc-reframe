@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import { expectedRatio, gridLayout } from "../../lib/generation-grid";
+import { isQueued, QUEUED_STAGE } from "../../lib/generation-groups.mjs";
 import type { Generation } from "../../lib/types";
 
 type Size = { width: number; height: number };
@@ -9,7 +10,8 @@ const statusText = { running: "生成中", completed: "已完成", failed: "失�
 
 /**
  * The images of one group, each filling in as soon as it finishes. Rows and columns follow the canvas size and the expected
- * ratio; every image is a native button that opens it alone. Running images show a static placeholder, never WebGL.
+ * ratio; every image is a native button that opens it alone. Running images show a static placeholder, never WebGL; one that
+ * waits for a generation slot also says so.
  */
 export default function GenerationGrid({ jobId, items, focusId, reminderTask, onOpen }: {
   jobId: string; items: Generation[]; focusId?: string; reminderTask?: string; onOpen(id: string): void;
@@ -54,12 +56,13 @@ function GridCell({ jobId, generation, index, onOpen, onLoaded }: {
     );
     return () => { cancelled = true; };
   }, [jobId, generation.id, generation.status]);
-  const status = generation.status === "completed" && unavailable ? "图片不可用" : statusText[generation.status];
+  const queued = isQueued(generation);
+  const status = generation.status === "completed" && unavailable ? "图片不可用" : queued ? QUEUED_STAGE : statusText[generation.status];
   const note = generation.status === "failed" ? generation.error || "生成失败" : generation.status === "cancelled" ? "已取消" : unavailable ? "图片不可用" : "读取中";
   return <button type="button" className="generation-cell" data-status={generation.status} data-generation-id={generation.id} onClick={onOpen}
     aria-label={`查看第 ${index + 1} 张图片，${status}`} title={generation.error || generation.stage}>
     {thumbnail ? <img src={thumbnail} alt="" onLoad={event => onLoaded({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} />
-      : generation.status === "running" ? <span className="static-effect generation-cell-pending" aria-hidden="true" />
+      : generation.status === "running" ? <><span className="static-effect generation-cell-pending" aria-hidden="true" />{queued && <span className="generation-cell-note generation-cell-queued" aria-hidden="true">{QUEUED_STAGE}</span>}</>
       : <span className="generation-cell-note">{note}</span>}
     <small aria-hidden="true">{index + 1}</small>
   </button>;

@@ -149,10 +149,10 @@ const server = createServer(async (req, res) => {
           job.mode='recreate';job.instruction='分析参考图的主体、内容、构图、配色、光影与材质，生成可用于文生图的完整提示词。';
           job.result.title='双画布对齐示例';
           if(state==='alignment')job.generations=Array.from({length:Math.min(12,Math.max(1,Number(previewOptions.get('results'))||1))},(_,i)=>({...job.generations[0],id:'alignment-result-'+i}));
-          // group=n shows the latest record as a group of n images; groupState=mixed leaves one running and one failed.
+          // group=n shows the latest record as a group of n images; groupState=mixed leaves one running, one waiting for a generation slot and one failed.
           if(state==='alignment'&&previewOptions.has('group')){const size=Math.min(8,Math.max(2,Number(previewOptions.get('group'))||4)),mixed=previewOptions.get('groupState')==='mixed';
             job.generations.push(...Array.from({length:size},(_,i)=>({...job.generations[0],id:'00000000-0000-4000-8000-00000000000'+i,group:{id:'00000000-0000-4000-8000-0000000000ff',size,index:i},
-              ...(mixed&&i===1?{status:'running',stage:'正在生成图片…'}:mixed&&i===size-1?{status:'failed',stage:'生图失败',error:'示例：生图服务暂时不可用'}:{})})));}
+              ...(mixed&&i===1?{status:'running',stage:'正在生成图片…'}:mixed&&i===2&&size>3?{status:'running',stage:'排队中'}:mixed&&i===size-1?{status:'failed',stage:'生图失败',error:'示例：生图服务暂时不可用'}:{})})));}
           // 完整复刻逆向时扫描出的可编辑元素；editProfile=none 模拟升级前的旧版本。
           if(previewOptions.get('editProfile')!=='none')job.result.editProfile={styleZh:'暖米色纸底上的平涂几何色块，边缘清晰，带细微印刷颗粒（risograph）。',styleEn:'Flat geometric color blocks on warm cream paper with crisp edges and fine risograph grain.',elements:[
             {id:'e1',label:'主体形状',currentZh:'画面中央的橄榄绿圆形',currentEn:'the olive green circle in the center'},

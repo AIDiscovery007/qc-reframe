@@ -28,7 +28,7 @@ async function setup(t) {
   const generation = createGenerationPreparation({ imageSettings: await createImageSettingsStore({ dataDir: dir }), generationContext: async () => codexImages,
     gate, magpieInspector: async () => ({ models: [] }), requireFeature: async () => {} });
   const held = new Set();
-  const runtime = { has: id => held.has(id), generationCalls: 0 };
+  const runtime = { has: id => held.has(id) };
   const admission = createGenerationAdmission({ images, runtime, generation, gate });
   const files = async () => (await readdir(dir, { recursive: true })).sort();
   const put = async dataUrl => images.put(decodeImage(dataUrl));
@@ -128,16 +128,12 @@ test("user generates while a previous result is unsaved, running or being prepar
   await assert.rejects(context.admission.admit(job, { language: "en", subjectImage: jpeg([8]) }), { status: 400, message: "完整复刻不接受主体图" });
 });
 
-test("user's manual images wait for room among the service's 8 running calls, while an automatic generation never does", async t => {
-  // Given a completed 完整复刻 and 6 image calls running across the service.
+test("user's manual group is admitted however many images run, while an automatic generation is always one image", async t => {
+  // Given a completed 完整复刻. How many images run at once is the generation queue's concern, not admission's.
   const context = await setup(t);
   const job = await context.job("recreate", { referenceIndex: 0 });
-  context.runtime.generationCalls = 6;
-  // When the user asks for 2 images, Then both are admitted as one record; 3 are refused whole.
-  assert.equal((await context.admission.admit(job, { language: "zh", count: 2 })).count, 2);
-  await assert.rejects(context.admission.admit(job, { language: "zh", count: 3 }), { status: 409, message: "本机最多同时生成 8 张图片，正在生成 6 张，本次最多还能生成 2 张" });
-  // Given the service already past the limit, When a reverse's automatic generation starts, Then it is admitted as one image and ignores any count.
-  context.runtime.generationCalls = 9;
+  // When the user asks for 8 images, Then all 8 are admitted as one record.
+  assert.equal((await context.admission.admit(job, { language: "zh", count: 8 })).count, 8);
+  // When a reverse's automatic generation starts, Then it is admitted as one image and ignores any count.
   assert.equal((await context.admission.admit(job, { language: "zh", count: 5 }, { automatic: true })).count, 1);
-  await assert.rejects(context.admission.admit(job, { language: "zh" }), { status: 409, message: "本机最多同时生成 8 张图片，正在生成 9 张，请等待部分完成后再试" });
 });

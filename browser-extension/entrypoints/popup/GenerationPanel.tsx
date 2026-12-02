@@ -16,7 +16,7 @@ import { generationSizeDescription, inheritedGenerationSize } from "../../lib/ge
 import type { EditRequest } from "../../lib/recreate-edit.mjs";
 import SelectField from "./SelectField";
 import GenerationGrid from "./GenerationGrid";
-import { generationGroupId, generationGroups, groupProgress } from "../../lib/generation-groups.mjs";
+import { generationGroupId, generationGroups, groupProgress, isQueued } from "../../lib/generation-groups.mjs";
 import { MAX_GENERATION_COUNT } from "../../lib/generation-request.mjs";
 import RecreateEditDialog, { editDraftFrom, emptyEditDraft, type EditDraft } from "./RecreateEditDialog";
 
@@ -142,7 +142,7 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
   const generateDisabled = busy || (recovery ? !!running : !controls.canGenerate || (editing && !editProfile));
   const generateButton = <button className="primary generate-button" disabled={generateDisabled} aria-busy={busy || !!running}
     title={editing ? "附原图，只按你填写的修改项编辑生成。使用设置中选择的生图渠道。" : `使用${job.mode === "recreate" ? "" : job.mode === "session" ? "参考风格与" : "当前主体图、参考模板与"}${lang === "zh" ? "中文" : "英文"}提示词生成，包含排除项。使用设置中选择的生图渠道。`} onClick={generate}>
-    {!running && !busy && <Icon name="image" />}{recovery ? busy ? "正在保存…" : "重试保存" : running ? "图片生成中…" : busy ? "正在提交…" : editing ? "填写修改并生成" : generations.length ? "再生成图片" : "生成图片"}
+    {!running && !busy && <Icon name="image" />}{recovery ? busy ? "正在保存…" : "重试保存" : running ? isQueued(running) ? "排队等待生图…" : "图片生成中…" : busy ? "正在提交…" : editing ? "填写修改并生成" : generations.length ? "再生成图片" : "生成图片"}
   </button>;
   const warning = recovery ? "图片已生成，保存尚未完成。重试保存不会再次生图；服务重启后未落盘的结果可能无法恢复。" : disabledReason || (editing && !editProfile ? "此版本没有可编辑元素，请重新逆向后再使用原图编辑。" : "") || ((generic || incomplete) ? "请先上传主体图，生成专属提示词。" : !inputsReady ? multi ? "请添加至少 2 张可用的主体图。" : "请先上传可用的主体图。" : "");
   const generationControls = <>{ratioControls}{generateButton}{warning && <p className="hint">{warning}</p>}{error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}</>;

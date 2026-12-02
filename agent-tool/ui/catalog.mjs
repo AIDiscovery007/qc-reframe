@@ -131,7 +131,7 @@ export const exampleScenarios = [
     id: 'generation-groups', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&generationGroupsRegression=1&generationDelay=1000&generationStagger=4000',
     viewport: wide, regression: 'generationGroupsRegression' },
   ...[['wide', wide], ['narrow', { width: 360, height: 740 }]].map(([variant, viewport]) => ({ example: 'grid', title: `生图宫格：${variant === 'wide' ? '宽屏' : '窄屏'}`,
-    states: ['busy', 'failed', ...(variant === 'narrow' ? ['narrow'] : [])], components: ['GenerationGrid'], steps: '8 张一组，其中 1 张生成中、1 张失败并显示原因；检查宫格与操作栏不重叠。',
+    states: ['busy', 'failed', ...(variant === 'narrow' ? ['narrow'] : [])], components: ['GenerationGrid'], steps: '8 张一组，其中 1 张生成中、1 张排队等待生图、1 张失败并显示原因；检查宫格与操作栏不重叠。',
     id: `generation-group-grid-${variant}`, surface: 'workspace', path: '/workspace.html?state=alignment&group=8&groupState=mixed', viewport })),
   ...['wide', 'narrow'].map(variant => ({ id: `image-settings-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&imageSettingsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'imageSettingsRegression', example: 'image-settings', title: '生图渠道设置', states: ['saved', 'failure', 'narrow'], components: ['ImageGenerationSettings'], steps: '打开设置保存直连API与Magpie，检查连接失败、旧目录迟到、保存恢复、重开与密钥不回显。', rules: [] })),
   { id: 'example-workspace-empty', title: '工作台新项目空态', surface: 'workspace', path: '/workspace.html?state=empty', viewport: wide, example: 'empty', states: ['empty'], components: ['CanvasWorkspace'], steps: '首次打开直接查看尚未选择参考图的工作台。' },
