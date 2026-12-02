@@ -214,9 +214,13 @@ export function createBoardSession(io: BoardIO) {
     }),
     rename: (name: string) => edit(detail => name === detail.name ? undefined : { name }),
     setMode: (mode: BoardMode) => editSettings(settings => ({ ...settings, mode })),
-    /** Save the open path's instruction; saving the text the path would show anyway changes nothing. */
-    setInstruction: (instruction: string) => editSettings((settings, detail) => instruction === boardInstruction(detail) ? settings
-      : { ...settings, paths: { ...settings.paths, [settings.mode]: { ...settings.paths[settings.mode], instruction } } }),
+    /**
+     * Save a path's instruction: `mode` is the path shown when the user wrote it, taken now, so a path switch queued
+     * before this save cannot move it to another path. Saving the text the path would show anyway changes nothing.
+     */
+    setInstruction: (instruction: string, mode = state.detail?.settings.mode) => editSettings((settings, detail) =>
+      !mode || instruction === boardInstruction(detail, mode) ? settings
+        : { ...settings, paths: { ...settings.paths, [mode]: { ...settings.paths[mode], instruction } } }),
     setVariant: (variant?: "figure") => editSettings((settings, detail) => {
       const path = settings.paths.reenact;
       // An instruction left at its default follows the generation method it describes.

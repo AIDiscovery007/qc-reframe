@@ -176,7 +176,7 @@ function RunSettings({ session, detail, cache, connected, magpie, generationMode
   const subjectInput = useRef<HTMLInputElement>(null);
   const [subjectError, setSubjectError] = useState("");
   const blocked = boardRunBlocked({ ...detail, settings: { ...settings, paths: { ...settings.paths, [mode]: { ...settings.paths[mode], instruction } } } });
-  const commitInstruction = () => { if (draft?.key === draftKey && draft.value !== saved) void session.setInstruction(draft.value); };
+  const commitInstruction = () => { if (draft?.key === draftKey && draft.value !== saved) void session.setInstruction(draft.value, mode); };
   const uniform = settings.size.mode !== "reference";
   const size: ImageSize | undefined = settings.size.mode === "ratio" ? settings.size.aspectRatio : settings.size.mode === "pixels" ? settings.size.imageSize : undefined;
   const setSize = (value?: ImageSize) => void session.setSize(!value ? { mode: "reference" } : magpie ? { mode: "pixels", imageSize: value } : { mode: "ratio", aspectRatio: value });

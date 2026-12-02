@@ -158,6 +158,25 @@ test('user opens an older run from a reminder: the board asks for that run, so i
   assert.equal(f.session.getState().runId, 'run-1');
 });
 
+test('user edits an instruction and switches paths twice before it saves: each instruction stays on the path it was written for', async () => {
+  // Given a reenact board, When the reenact instruction is saved, the path switches to style, the still-shown reenact
+  // instruction is saved again and the path switches to recreate, all before the first save answers,
+  // Then both instructions land on reenact and the style path keeps its own.
+  const f = await opened();
+  const calls = [f.session.setInstruction('重演指令一'), f.session.setMode('style'), f.session.setInstruction('重演指令二'), f.session.setMode('recreate')];
+  for (let revision = 2; revision <= 5; revision++) {
+    await tick();
+    const { message, resolve } = f.requests.shift();
+    assert.equal(message.expectedRevision, revision - 1);
+    resolve(board({ revision, settings: message.settings }));
+  }
+  await Promise.all(calls);
+  const { paths, mode } = f.session.getState().detail.settings;
+  assert.equal(mode, 'recreate');
+  assert.equal(paths.reenact.instruction, '重演指令二');
+  assert.equal(paths.style.instruction, undefined);
+});
+
 test('user sees why a board cannot run yet', () => {
   // Given boards missing a reference, a reenact subject or an instruction, Then each says what is missing.
   assert.equal(boardRunBlocked(board({ projectIds: [] })), '先加入参考图');
