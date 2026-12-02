@@ -111,8 +111,11 @@ export type BatchProject = { projectId: string; inputRevision: number };
 export type BatchPreview = { model: string; items: (BatchProject & { title: string; eligible: boolean; error?: string })[] };
 export type BatchItem = {
   projectId: string; title: string; status: "queued" | "running" | "completed" | "failed" | "cancelled" | "rejected"; stage: string; error?: string; jobId?: string; generationId?: string;
-  /** A mood board run's item: whether its reverse finished, whether it only generates again, and every image it asked for. */
-  reversed?: boolean; generateOnly?: boolean; images?: { id: string; status: Generation["status"]; stage?: string }[];
+  /**
+   * A mood board run's item: whether its reverse finished, whether it only generates again (and then how many images
+   * when fewer than the run's count), and every image it asked for.
+   */
+  reversed?: boolean; generateOnly?: boolean; count?: number; images?: { id: string; status: Generation["status"]; stage?: string }[];
 };
 export type Batch = {
   submittedImageSize?: ImageSize | null;

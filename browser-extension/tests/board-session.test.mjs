@@ -252,4 +252,10 @@ test('user reads a run reference by reference: reversing, waiting for a generati
   ] };
   const summary = runSummary(run);
   assert.deepEqual([summary.size, summary.completed, summary.reversed, summary.images, summary.imageTotal, summary.status], [2, 1, 1, 1, 4, 'running']);
+  // Given a retry that makes only the one image a reference was missing, Then the run expects that one image, not the run's count.
+  const retry = { id: 's', createdAt: '', count: 8, generates: true, items: [
+    item({ status: 'completed', generateOnly: true, count: 1, images: [{ id: 'g3', status: 'completed' }] }),
+    item({ projectId: 'b', status: 'running', reversed: false, images: [] }),
+  ] };
+  assert.deepEqual([runSummary(retry).images, runSummary(retry).imageTotal], [1, 9]);
 });

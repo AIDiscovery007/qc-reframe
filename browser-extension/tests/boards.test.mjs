@@ -323,7 +323,7 @@ test("user retries a run's failed references: a failed reverse starts over and a
   assert.deepEqual(Object.values(await s.request(`/batches/${done.id}/retry`, { requestId: "again" })), [409, { error: "这次运行没有失败项" }]);
 });
 
-test("user retries a reference where only some of its images failed: the run counts it failed and the retry makes only the missing image", async t => {
+test("user retries a reference where only some of its images failed: the run counts it failed and every retry makes only the missing image", async t => {
   const s = await setup(t, { count: 1 });
   const board = await s.configure(await s.board(), { settings: reenact, subject: { mode: "reenact", image: s.subject } });
   const first = (await s.request(`/boards/${board.id}/runs`, { requestId: "partial", expectedRevision: board.revision })).body;
@@ -335,13 +335,21 @@ test("user retries a reference where only some of its images failed: the run cou
   const [item] = (await s.settled(board.id)).items;
   assert.deepEqual([item.status, item.images.map(image => image.status).sort()], ["failed", ["completed", "failed"]]);
   assert.deepEqual((await s.request("/task-feed")).body.tasks.map(task => task.run), [{ boardId: board.id, boardName: "测试灵感板", size: 1, completed: 0, failed: 1 }]);
-  // When the user retries, Then only the one missing image generates again, on the same prompt and without a reverse.
-  const retried = await s.request(`/batches/${first.id}/retry`, { requestId: "partial-retry" });
-  assert.equal(retried.status, 202, JSON.stringify(retried.body));
-  await waitFor(() => s.generation.length === 3, "one new image");
-  await new Promise(r => setTimeout(r, 100));
-  assert.deepEqual([s.generation.length, s.reverse.length], [3, 1]);
+  // Given the user is generating on that prompt by hand, When the user retries, Then the retry cannot start its image.
+  assert.equal((await s.request(`/jobs/${item.jobId}/generations`, { language: "zh" })).status, 202);
+  await waitFor(() => s.generation.length === 3, "manual image");
+  const refused = await s.request(`/batches/${first.id}/retry`, { requestId: "partial-retry" });
+  assert.equal(refused.status, 202, JSON.stringify(refused.body));
+  const [notStarted] = (await waitFor(async () => { const [run] = await s.runs(board.id); return run.id === refused.body.id && run.items.every(value => value.status === "failed") && run; }, "retry refused")).items;
+  assert.equal(notStarted.stage, "启动失败");
   s.generation[2].resolve(decodeImage(s.subject));
+  // When the user retries that retry, Then still only the one missing image generates, on the same prompt and without a reverse.
+  const retried = await s.request(`/batches/${refused.body.id}/retry`, { requestId: "partial-retry-again" });
+  assert.equal(retried.status, 202, JSON.stringify(retried.body));
+  await waitFor(() => s.generation.length === 4, "one new image");
+  await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual([s.generation.length, s.reverse.length], [4, 1]);
+  s.generation[3].resolve(decodeImage(s.subject));
   const done = await waitFor(async () => { const [run] = await s.runs(board.id); return run.id === retried.body.id && run.items.every(value => value.status === "completed") && run; }, "retry completed");
   assert.equal(done.items[0].images.length, 1);
 });

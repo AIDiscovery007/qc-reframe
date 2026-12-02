@@ -193,7 +193,8 @@ export function createBatchAdmission({
         const items = await inspectAll(failed.map(item => {
           const job = item.jobId && jobs.get(item.jobId);
           if (!(run.generates && job?.status === "completed" && job.result)) return { projectId: item.projectId };
-          const missing = failedImages(item, job);
+          // A retry whose image never started has no group to count from: it is still missing what it asked for.
+          const missing = failedImages(item, job) || item.count;
           return { projectId: item.projectId, generateOnly: true, jobId: job.id, ...(missing ? { count: missing } : {}) };
         }), entry => entry.generateOnly ? (inspectGenerateOnly(entry.projectId, entry.jobId), { ...item(source, entry.projectId).snapshot })
           : inspectRetryItem(entry.projectId, item(source, entry.projectId).snapshot, run));

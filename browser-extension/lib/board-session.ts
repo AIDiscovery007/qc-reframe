@@ -74,7 +74,8 @@ export function runSummary(run: Batch) {
     ...runProgress(run.items),
     reversed: items.filter(item => item.reversed).length,
     images: items.reduce((total, item) => total + (item.images?.filter(image => image.status === "completed").length ?? 0), 0),
-    imageTotal: run.generates === false ? 0 : items.length * (run.count ?? 1),
+    // A retried reference asks only for the images it was missing (`count`).
+    imageTotal: run.generates === false ? 0 : items.reduce((total, item) => total + (item.count ?? run.count ?? 1), 0),
   };
 }
 
