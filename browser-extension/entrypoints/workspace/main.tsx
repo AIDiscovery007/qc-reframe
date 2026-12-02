@@ -14,5 +14,5 @@ import "./task-orchestration.css";
 import "../popup/settings-center.css";
 import "./gallery.css";
 
-document.documentElement.classList.add("embedded", "workspace-page");
-ReactDOM.createRoot(document.getElementById("root")!).render(<GenerationEffectContext value={GenerationEffect}><LoadingEffectContext value={LoadingEffect}><App workspace /></LoadingEffectContext></GenerationEffectContext>);
+document.documentElement.classList.add("workspace-page");
+ReactDOM.createRoot(document.getElementById("root")!).render(<GenerationEffectContext value={GenerationEffect}><LoadingEffectContext value={LoadingEffect}><App /></LoadingEffectContext></GenerationEffectContext>);

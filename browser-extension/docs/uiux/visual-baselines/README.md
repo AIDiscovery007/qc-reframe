@@ -2,18 +2,18 @@
 
 这里存放明确审阅后接受的 PNG 与逐场景 manifest。初始截图没有默认批准；候选只生成在 OS 临时目录，不自动写入本目录。
 
-核心场景为 `workspace-wide`、`workspace-narrow`、`popup`。独立库 [visual.mjs](../../../../agent-tool/ui/visual.mjs) 提供：
+核心场景为 `workspace-wide`、`workspace-narrow`。独立库 [visual.mjs](../../../../agent-tool/ui/visual.mjs) 提供：
 
 ```js
-await compareVisual(report, { baselineDirectory, scenarioIds: ['popup'] });
-const candidate = await proposeVisual(report, { baselineDirectory, scenarioIds: ['popup'] });
+await compareVisual(report, { baselineDirectory, scenarioIds: ['workspace-narrow'] });
+const candidate = await proposeVisual(report, { baselineDirectory, scenarioIds: ['workspace-narrow'] });
 // 仅在已有明确授权、完成截图与差异复核后调用；不因候选生成成功自动接受。
 await acceptVisual(candidate.directory, {
-  baselineDirectory, scenario: 'popup', reason: '实际变更与审阅理由', reviewer: '实际审阅者',
+  baselineDirectory, scenario: 'workspace-narrow', reason: '实际变更与审阅理由', reviewer: '实际审阅者',
 });
 ```
 
-省略 `scenarioIds` 时比较或提议三个核心场景；接受操作必须逐个指定 `scenario`。填写 `reviewer` 不证明人类授权，工具不判断姓名真实性，也不会把 agent 的自检虚构为人类验收。调用者须核实本次已有授权。测试中的 `test fixture` 只用于合成图片，不批准产品截图。
+省略 `scenarioIds` 时比较或提议两个核心场景；接受操作必须逐个指定 `scenario`。填写 `reviewer` 不证明人类授权，工具不判断姓名真实性，也不会把 agent 的自检虚构为人类验收。调用者须核实本次已有授权。测试中的 `test fixture` 只用于合成图片，不批准产品截图。
 
 每项保存于 `<scenario>/manifest.json` 与 `baseline-<SHA256>.png`：包括环境 key、视口、PNG 指纹/尺寸、源码/构建/fixture/检查器指纹、固定差异策略、审阅者、理由、时间和旧版本审阅历史。图片按内容寻址；manifest 原子替换，同场景并发接受会被锁拒绝，其他场景不变。
 

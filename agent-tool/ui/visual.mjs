@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { extension, requireExtension } from './inventory.mjs';
 
 const sharp = requireExtension('sharp');
-export const visualScenarios = Object.freeze(['workspace-wide', 'workspace-narrow', 'popup']);
+export const visualScenarios = Object.freeze(['workspace-wide', 'workspace-narrow']);
 export const visualPolicy = Object.freeze({ channelTolerance: 8, maxDiffPixels: 0 });
 export const defaultBaselineDirectory = resolve(extension, 'docs/uiux/visual-baselines');
 const digest = data => createHash('sha256').update(data).digest('hex');

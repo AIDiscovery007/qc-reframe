@@ -47,25 +47,25 @@ for (const scenario of exampleScenarios.filter(scene => ['example-input-loading'
 });
 
 test('state checks reject a real but incompatible production state', async t => {
-  const page = await browser.newPage({ viewport: { width: 400, height: 740 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   t.after(() => page.close()); page.setDefaultTimeout(3000);
-  await page.goto(baseURL + '/popup.html?state=models-new');
+  await page.goto(baseURL + '/workspace.html?state=models-new');
   await prepareExample(page, 'example-no-model');
   const checks = await checkExample(page, 'example-reverse-failed');
   assert.ok(checks.some(check => check.status === 'failed'));
 });
 
 for (const fault of ['hidden', 'disabled']) test(`failure recovery rejects all ${fault} actions`, async t => {
-  const page = await browser.newPage({ viewport: { width: 400, height: 740 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   t.after(() => page.close()); page.setDefaultTimeout(3000);
-  await page.goto(baseURL + '/popup.html?state=failed');
+  await page.goto(baseURL + '/workspace.html?state=failed');
   await prepareExample(page, 'example-reverse-failed');
   // Fault injection only: the ordinary scenario above still exercises unmodified production state.
-  await page.locator('.quick-workspace .error button').evaluateAll((buttons, fault) => {
+  await page.locator('.canvas-error button').evaluateAll((buttons, fault) => {
     for (const button of buttons) if (fault === 'hidden') button.style.display = 'none'; else button.disabled = true;
   }, fault);
   const checks = await checkExample(page, 'example-reverse-failed');
-  assert.ok(checks.some(check => check.target === '.quick-workspace .error' && check.status === 'failed' && check.actual.recovery === false));
+  assert.ok(checks.some(check => check.target === '.canvas-error' && check.status === 'failed' && check.actual.recovery === false));
 });
 
 test('preselected reduce cannot pass a blocked native keyboard sequence', async t => {
@@ -94,7 +94,7 @@ test('generated navigation opens a production preview without copied components'
   const page = await browser.newPage(); t.after(() => page.close());
   await page.setContent(renderExamples({ baseURL }));
   assert.equal(await page.locator('a').count(), exampleScenarios.length);
-  await page.getByRole('link', { name: '轻量上传空态', exact: true }).click();
-  await page.waitForSelector('.quick-workspace .quick-upload');
-  assert.ok(page.url().startsWith(baseURL + '/popup.html?state=empty'));
+  await page.getByRole('link', { name: '工作台新项目空态', exact: true }).click();
+  await page.waitForSelector('main > .empty');
+  assert.ok(page.url().startsWith(baseURL + '/workspace.html?state=empty'));
 });

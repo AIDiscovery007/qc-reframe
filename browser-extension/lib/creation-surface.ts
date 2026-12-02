@@ -1,12 +1,11 @@
-import { createInputWriter, creationKey, ownedBy, projectKey } from "./creation-context.ts";
+import { createInputWriter, creationKey, ownedBy } from "./creation-context.ts";
 import { createGenerationSettings } from "./generation-settings.ts";
 import { hydrateProjectInput, projectInputActions, restoreJobReference } from "./project-inputs.ts";
 import { projectVisibilityActions, type ProjectVisibilityIo } from "./project-visibility.ts";
 import { createReverseCancellation, submitReverse } from "./reverse-action.ts";
 import { pollServiceHealth } from "./service-health.ts";
-import { createSurfaceStore, type SurfaceState } from "./surface-store.ts";
+import { createSurfaceStore, type PromptDraft, type SurfaceState } from "./surface-store.ts";
 import { createSurfaceSync, type SurfaceSync, type SurfaceSyncIo } from "./surface-sync.ts";
-import { createWorkspaceOpener, draftSnapshot, projectDraft, workspaceContext, type PromptDraft } from "./workspace-handoff.ts";
 import type { RecoveryTarget } from "./recovery";
 import type { TaskNotice } from "./task-reminders";
 import type { GalleryWork, Job, Mode, MultiSubject, Selection } from "./types";
@@ -21,29 +20,23 @@ export type CreationSurfaceIo = SurfaceSyncIo & ProjectVisibilityIo & {
 const omit = <T,>(items: Record<string, T>, ids: string[]) => Object.fromEntries(Object.entries(items).filter(([id]) => !ids.includes(id)));
 
 /**
- * One creation surface (quick panel or workspace) behind a single interface: its store, every action the user can
- * take on it, and the bodies of the effects that keep it in step with the background. React subscribes to the store,
- * lays out what it derives, and calls these methods; the effect methods each return their cleanup.
+ * The workspace's creation surface behind a single interface: its store, every action the user can take on it,
+ * and the bodies of the effects that keep it in step with the background. React subscribes to the store, lays
+ * out what it derives, and calls these methods; the effect methods each return their cleanup.
  */
-export function createCreationSurface(io: CreationSurfaceIo, workspace: boolean) {
-  const store = createSurfaceStore({ workspace });
+export function createCreationSurface(io: CreationSurfaceIo) {
+  const store = createSurfaceStore();
   const { request, query } = io;
   const setError = (error: string) => store.update({ error });
   const generation = createGenerationSettings({ request, query, publish: next => store.update(({ channel }) => ({ channel: next(channel) })) });
   const inputWriter = createInputWriter(message => request<Selection>(message),
     () => ({ context: store.context, revision: store.selectionRevision.current }));
-  const opener = createWorkspaceOpener({ request, setBusy: busy => store.update({ busy }), setError });
   const canceller = createReverseCancellation({ request, onUpdate: job => store.recordJob(job), onError: setError,
     onPending: cancellingJobs => store.update({ cancellingJobs }) });
   const inputs = projectInputActions(store, { request, inputWriter, normalizeImage: io.normalizeImage, readImage: io.readImage });
   const { setProjectsHidden, toggleHiddenProjects } = projectVisibilityActions(store, io);
   let sync: SurfaceSync | undefined;
 
-  /** The unsaved working state, pinned to the shown version. */
-  const shownDraft = () => {
-    const { creation, promptDrafts, lang } = store.getState(), { activeProject, context, job } = store.derived();
-    return draftSnapshot(creation, { promptDrafts, lang, shown: activeProject ? { key: context.key, version: job?.id || "new" } : undefined });
-  };
   /** The open project's mode, input revision and chosen versions, as the background stores them. */
   const projectView = (state: SurfaceState = store.getState()) => {
     const { mode, selection } = store.derived(state), projectId = selection?.projectId;
@@ -53,14 +46,6 @@ export function createCreationSurface(io: CreationSurfaceIo, workspace: boolean)
   };
   const setPromptDraft = (id: string, draft?: PromptDraft) => store.update(({ promptDrafts }) =>
     ({ promptDrafts: draft ? { ...promptDrafts, [id]: draft } : omit(promptDrafts, [id]) }));
-  const openWorkspace = (view?: "tasks" | "settings", target?: RecoveryTarget) => {
-    const { busy, service } = store.getState(), { mode, selection, activeProject, subjectUnavailable, reading, loadingProject } = store.derived();
-    return opener({
-      blocked: busy || subjectUnavailable || reading || (service.connected && loadingProject),
-      view, target, context: workspaceContext(mode, selection),
-      draft: projectDraft(shownDraft(), projectKey(selection), activeProject?.jobs.map(item => item.id) || []),
-    });
-  };
 
   return {
     store,
@@ -99,17 +84,6 @@ export function createCreationSurface(io: CreationSurfaceIo, workspace: boolean)
       void request({ type: "alchemy:save-project-view", projectId: selection.projectId, view: JSON.parse(projectView()) })
         .catch((error: Error) => setError(`项目选择暂未保存：${error.message}`));
     },
-    /** The quick panel keeps its unsaved state in the background, so reopening it restores the same lane. */
-    saveQuickDraft() {
-      if (workspace || !store.getState().draftReady) return;
-      let cancelled = false;
-      const { mode, selection } = store.derived();
-      void request({ type: "alchemy:quick-draft", context: workspaceContext(mode, selection), draft: shownDraft() }).then(
-        () => { if (!cancelled) store.update({ draftError: "" }); },
-        (error: Error) => { if (!cancelled) store.update({ draftError: `草稿暂未保存：${error.message}` }); },
-      );
-      return () => { cancelled = true; };
-    },
 
     /** Opens a toast/unread entry; before sync is running it explains instead of dropping the click. */
     openNotice(notice?: Pick<TaskNotice, "jobId" | "generationId">) {
@@ -120,10 +94,8 @@ export function createCreationSurface(io: CreationSurfaceIo, workspace: boolean)
     openProject: (id: string) => { void sync?.openProject(id); },
     /** Rejects for the gallery to report. */
     openWork: async (work: Pick<GalleryWork, "projectId" | "mode" | "jobId" | "generationId">) => { await sync?.openWork(work); },
-    openWorkspace,
-    /** Settings open in place in the workspace; the quick panel hands the target over to the workspace. */
+    /** Opens the settings center at the section that recovers from an error. */
     openRecovery(target: RecoveryTarget) {
-      if (!workspace) { void openWorkspace("settings", target); return; }
       store.update({ settingsTarget: target, settings: true });
     },
     saveImageSettings: (value: Record<string, unknown>) => generation.save(value),
@@ -202,11 +174,6 @@ export function createCreationSurface(io: CreationSurfaceIo, workspace: boolean)
         setPromptDraft(job.id);
       } catch (error) { setError((error as Error).message); }
       finally { store.update({ savingPrompt: "" }); }
-    },
-    /** Captures the version shown now; the callback clears the targeted generation only while it is still shown. */
-    revealer() {
-      const shown = store.scope();
-      return () => { if (shown()) store.update({ targetGeneration: undefined }); };
     },
   };
 }

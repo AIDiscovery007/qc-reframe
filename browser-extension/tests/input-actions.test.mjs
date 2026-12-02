@@ -13,10 +13,10 @@ const file = (type = 'image/png', size = 1024) => ({ type, size });
 const projectA = { id: 'sel-A', projectId: 'A', inputRevision: 1, image: 'reference-A' };
 
 // A surface ready for input: connected, model chosen, drafts restored, the project loaded. `contexts` are each path's durable working input.
-function readySurface({ mode, selection, workspace = false, busy = false, contexts = {}, jobs = [], ...state }) {
+function readySurface({ mode, selection, busy = false, contexts = {}, jobs = [], ...state }) {
   const inputs = Object.fromEntries(Object.entries({ [mode]: {}, ...contexts }).map(([value, input]) => [value, { instruction: '保留我写的指令', referenceIndex: 0, ...input }]));
   const shown = selection && { ...selection, inputs };
-  const store = createSurfaceStore({ workspace, busy, draftReady: true, view: 'history', newProjectOpen: true,
+  const store = createSurfaceStore({ busy, draftReady: true, view: 'history', newProjectOpen: true,
     service: { ...initialServiceStatus, connected: true, selectedModel: 'model' }, preferences: { paired: true, mode },
     projectModes: selection?.projectId ? { [selection.projectId]: mode } : {}, selection: shown, project: { id: 'A', inputRevision: 1, jobs }, ...state });
   store.selectionRevision.current = 3;
@@ -28,8 +28,8 @@ function readySurface({ mode, selection, workspace = false, busy = false, contex
 }
 
 // Project input actions on a real surface store: every write goes through the real input writer.
-function inputFixture({ mode = 'recreate', contexts = {}, selection = projectA, workspace = false, blocked = false, request, readImage } = {}) {
-  const { store, shown, errors, switchAway } = readySurface({ mode, selection, workspace, busy: blocked, contexts });
+function inputFixture({ mode = 'recreate', contexts = {}, selection = projectA, blocked = false, request, readImage } = {}) {
+  const { store, shown, errors, switchAway } = readySurface({ mode, selection, busy: blocked, contexts });
   const requests = [];
   const send = request ?? (async message => message.type === 'alchemy:upload-reference'
     ? { id: 'sel-new', projectId: 'N', inputRevision: 0, image: message.image }
@@ -53,47 +53,13 @@ function inputFixture({ mode = 'recreate', contexts = {}, selection = projectA, 
   return { state, shown, switchAway, selectionRevision: store.selectionRevision, actions: () => actions };
 }
 
-test('user replacing the reference saves the normalized image as the working reference', async () => {
-  // Given project A at input revision 1, When the user picks a new reference file, Then the normalized image is saved against revision 1
-  // and the editor shows the saved input.
-  const ui = inputFixture();
-  await ui.actions().replaceReference(file());
-  assert.equal(ui.state.requests.length, 1);
-  const [message] = ui.state.requests;
-  assert.equal(message.type, 'alchemy:update-project-input');
-  assert.equal(message.image, `normalized-${LIMITS.referenceBytes}`);
-  assert.equal(message.expectedRevision, 1);
-  assert.equal(message.instruction, '保留我写的指令');
-  assert.equal(ui.state.selection.id, 'saved');
-  assert.equal(ui.selectionRevision.current, 4);
-  assert.equal(ui.state.view, 'editor');
-  assert.equal(ui.state.reloads, 1);
-  assert.equal(ui.state.creation.inputRevisions.A, 2, 'the saved revision is adopted');
-  assert.deepEqual(ui.state.errors, []);
-
-  // Given an unsupported file, When it is picked, Then the user is told which images work and nothing is sent.
+test('user uploading an unsupported reference file is told which images work and nothing is sent', async () => {
+  // Given the workspace, When the user picks an unsupported file to start a project, Then the user is told which images work.
   for (const bad of [file('image/gif'), file('image/png', 20 * 1024 * 1024 + 1)]) {
     const refused = inputFixture();
-    await refused.actions().replaceReference(bad);
+    await refused.actions().uploadReference(bad);
     assert.deepEqual(refused.state.errors, ['请上传不超过 20 MB 的 PNG、JPEG 或 WebP 图片']);
     assert.equal(refused.state.requests.length, 0);
-  }
-});
-
-test('user does not see a replaced reference failing once the quick panel shows another image', async () => {
-  // Given the quick panel on project A, When the user replaces the reference and the save fails,
-  // Then the failure is reported once while A is shown, and never after the panel switched to image B.
-  for (const switched of [false, true]) {
-    let fail;
-    const ui = inputFixture({ request: () => new Promise((_, reject) => { fail = reject; }) });
-    const pending = ui.actions().replaceReference(file());
-    await tick();
-    assert.equal(ui.state.requests.length, 1);
-    if (switched) ui.switchAway();
-    fail(new Error('项目 A 的输入未保存'));
-    await pending;
-    assert.deepEqual(ui.state.errors, switched ? [] : ['项目 A 的输入未保存'], switched ? 'switched' : 'shown');
-    assert.equal(ui.state.selection, ui.shown);
   }
 });
 
@@ -184,22 +150,19 @@ test('user does not see a swap failure once another image is shown', async () =>
   }
 });
 
-test('user replacing the reference or swapping images while another change is saving is told to retry', async () => {
-  // Given another input change still saving, When the user replaces the reference or swaps images,
-  // Then nothing more is sent and the user is told once to retry.
-  for (const action of ['replace', 'swap']) {
-    const ui = inputFixture({ mode: 'style', contexts: { style: { subjectImage: 'subject-A' } }, request: () => new Promise(() => {}) });
-    const actions = ui.actions();
-    void actions.save('style', { instruction: '另一项修改' }).catch(() => {});
-    await (action === 'replace' ? actions.replaceReference(file()) : actions.swapImages());
-    assert.equal(ui.state.requests.length, 1, action);
-    assert.deepEqual(ui.state.errors, ['当前无法修改图片，请稍后重试'], action);
-  }
+test('user swapping images while another change is saving is told to retry', async () => {
+  // Given another input change still saving, When the user swaps images, Then nothing more is sent and the user is told once to retry.
+  const ui = inputFixture({ mode: 'style', contexts: { style: { subjectImage: 'subject-A' } }, request: () => new Promise(() => {}) });
+  const actions = ui.actions();
+  void actions.save('style', { instruction: '另一项修改' }).catch(() => {});
+  await actions.swapImages();
+  assert.equal(ui.state.requests.length, 1);
+  assert.deepEqual(ui.state.errors, ['当前无法修改图片，请稍后重试']);
 });
 
 test('user uploading a reference opens it as a new project', async () => {
   // Given the workspace, When the user uploads a reference, Then a new project opens in the editor with the current path.
-  const workspace = inputFixture({ workspace: true, mode: 'style' });
+  const workspace = inputFixture({ mode: 'style' });
   await workspace.actions().uploadReference(file());
   assert.deepEqual(workspace.state.requests, [{ type: 'alchemy:upload-reference', image: `normalized-${LIMITS.referenceBytes}` }]);
   assert.equal(workspace.state.selection.projectId, 'N');
@@ -207,18 +170,11 @@ test('user uploading a reference opens it as a new project', async () => {
   assert.equal(workspace.state.modes.N, 'style');
   assert.equal(workspace.state.view, 'editor');
   assert.equal(workspace.state.newProjectOpen, false);
-  assert.deepEqual([workspace.state.creation.instructions, workspace.state.creation.subjectDrafts], [{}, {}], 'the workspace carries no quick-panel draft over');
-
-  // Given the quick panel with a typed instruction and a subject, When the reference is replaced while no project is open,
-  // Then the new project starts with the same instruction and subject.
-  const quick = inputFixture({ mode: 'style', selection: { id: 'sel-page', image: 'page image' }, contexts: { style: { subjectImage: 'subject-A' } } });
-  await quick.actions().replaceReference(file());
-  assert.equal(quick.state.requests[0].type, 'alchemy:upload-reference');
-  assert.deepEqual([quick.state.creation.instructions, quick.state.creation.subjectDrafts], [{ 'N:style:new': '保留我写的指令' }, { 'N:style:new': 'subject-A' }]);
+  assert.deepEqual(workspace.state.creation.instructions, {}, 'the new project carries no other project\'s input over');
 
   // Given an upload in flight, When the user switches to another image, Then the new image stays and the user learns the upload was not applied.
   let finish;
-  const switched = inputFixture({ workspace: true, request: () => new Promise(resolve => { finish = resolve; }) });
+  const switched = inputFixture({ request: () => new Promise(resolve => { finish = resolve; }) });
   const pending = switched.actions().uploadReference(file());
   await tick();
   switched.switchAway();
@@ -232,7 +188,7 @@ test('user uploading a reference opens it as a new project', async () => {
 function reverseFixture({ generate = false, pixelSize = false, request, disabled = false } = {}) {
   const job = { id: 'job-new', projectId: 'A', mode: 'style', status: 'running', createdAt: '2026-12-01T10:00:00Z', ...(generate ? { autoGeneration: { status: 'pending' } } : {}) };
   const old = { id: 'job-old', projectId: 'A', mode: 'style', status: 'completed', createdAt: '2026-12-01T09:00:00Z' };
-  const { store, shown, errors, switchAway } = readySurface({ mode: 'style', workspace: true, selection: { ...projectA, inputVersions: { style: 'job-old' } }, jobs: [old],
+  const { store, shown, errors, switchAway } = readySurface({ mode: 'style', selection: { ...projectA, inputVersions: { style: 'job-old' } }, jobs: [old],
     contexts: { style: { subjectImage: 'subject-A', instruction: disabled ? ' ' : '指令', referenceIndex: 1 } },
     references: { 'job-old': { id: 'frozen-old', image: 'reference-A' } }, lang: 'en',
     channel: { magpie: pixelSize, ready: true, pending: false, error: '', revision: 0 },

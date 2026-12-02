@@ -7,8 +7,8 @@ import SelectField from "./SelectField";
 
 const ratios = ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16"];
 
-export default function GenerationSizeFields({ modeControl, modelControl, generationModel, pixelSize = false, value, onChange, disabled, workspace = false }: {
-  modeControl?: ReactNode; modelControl?: ReactNode; generationModel?: string; pixelSize?: boolean; value?: ImageSize; onChange(size?: ImageSize): void; disabled?: boolean; workspace?: boolean;
+export default function GenerationSizeFields({ modeControl, modelControl, generationModel, pixelSize = false, value, onChange, disabled, label = pixelSize ? "目标尺寸" : "图片比例" }: {
+  modeControl?: ReactNode; modelControl?: ReactNode; generationModel?: string; pixelSize?: boolean; value?: ImageSize; onChange(size?: ImageSize): void; disabled?: boolean; label?: string;
 }) {
   const presets: { label: string; key: string; value: ImageSize; group?: string }[] = pixelSize ? magpieSizePresets(generationModel).map(item => ({ ...item, key: `${item.value.width}:${item.value.height}` }))
     : ratios.map(ratio => ({ label: ratio, key: ratio, value: parseImageDimensions(...ratio.split(":") as [string, string]) }));
@@ -24,7 +24,7 @@ export default function GenerationSizeFields({ modeControl, modelControl, genera
   return <div className="generation-ratio" data-pixel-size={pixelSize || undefined} data-size-profile={pixelSize ? magpieSizeProfile(generationModel) : undefined}>
     {!pixelSize && choice === "custom" && <p id={hintId} className={`ratio-hint${touched && !valid ? " ratio-error" : ""}`} role={touched && !valid ? "status" : undefined}>{ASPECT_RATIO_RULE}。</p>}
     <div className="generation-ratio-fields">
-      <SelectField label={pixelSize || workspace ? "目标尺寸" : "图片比例"} aria-label={pixelSize || workspace ? "目标尺寸" : "图片比例"} title={pixelSize ? "按当前模型适配尺寸，实际图片以返回结果为准" : "按宽高比例生成，实际像素以结果为准"} value={choice} disabled={disabled} onChange={event => {
+      <SelectField label={label} aria-label={label} title={pixelSize ? "按当前模型适配尺寸，实际图片以返回结果为准" : "按宽高比例生成，实际像素以结果为准"} value={choice} disabled={disabled} onChange={event => {
         const next = event.target.value;
         setCustom(next === "custom"); setTouched(false);
         if (next === "auto") onChange(undefined);

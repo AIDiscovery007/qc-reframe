@@ -1,4 +1,4 @@
-// Visual QA of the built popup; this harness never invokes Codex.
+// Visual QA of the built workspace and web-page overlay; this harness never invokes Codex.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
@@ -111,13 +111,6 @@ const server = createServer(async (req, res) => {
         </script><script src="/content-scripts/content.js"></script></body></html>`);
       return;
     }
-    if (path === "/panel-preview") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      // Keep installed top-frame extensions from covering the build under test.
-      const query = new URL(req.url, "http://127.0.0.1").search || "?state=projects";
-      res.end(`<html><head><meta charset="UTF-8"><title>QC-Reframe · 浮层预览</title></head><body style="margin:0"><iframe title="插件浮层示例" src="/content-preview${query.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}" style="display:block;width:100%;height:100vh;border:0"></iframe></body></html>`);
-      return;
-    }
     if (path === "/collection-preview") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       const query = new URL(req.url, "http://127.0.0.1").search.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
@@ -189,11 +182,7 @@ const server = createServer(async (req, res) => {
         const older={...structuredClone(job),id:'older-style',createdAt:'2026-09-01T00:00:00Z',result:{...job.result,title:'早期风格版本',promptZh:'早期版本：保留原始构图，迁移平涂质感。'},generations:[]};
         const projects=[{id:projectId,title:state.startsWith('multi')?'水彩里的日常':state==='gallery'?'午后，一杯水彩':'暖纸底几何模板',createdAt:job.createdAt,updatedAt:job.createdAt,sourceUrl:job.sourceUrl,capture:'original',jobs:state.endsWith('-new')?[]:state==='projects'?[job,reenact,older]:state==='alignment'?[job,older]:[job]},
           {id:secondId,title:'另一个空白项目',createdAt:job.createdAt,updatedAt:job.createdAt,sourceUrl:'https://example.com/second',capture:'original',jobs:[]}];
-        if(previewOptions.has('endToEndKeyboard'))projects[1].jobs=[{...structuredClone(older),id:'44444444-4444-4444-8444-444444444444',projectId:secondId}];
-        if(previewOptions.get('endToEndRegression')==='popup-start-failed') {
-          job.generations=[];
-          job.autoGeneration={status:'failed',language:'zh',aspectRatio:{width:3,height:2},error:'示例：自动生图启动失败，请重试'};
-        }
+        if(previewOptions.has('endToEndKeyboard')||previewOptions.has('secondTask'))projects[1].jobs=[{...structuredClone(older),id:'44444444-4444-4444-8444-444444444444',projectId:secondId}];
         if(previewOptions.has('creationContextRegression') || previewOptions.has('inputOperationRegression')) {
           job.id='11111111-1111-4111-8111-111111111111';
           older.id='22222222-2222-4222-8222-222222222222';
@@ -258,7 +247,7 @@ const server = createServer(async (req, res) => {
             else data.selection.image=template;
           },Number(previewOptions.get('referenceDelay'))||5000);
         }
-        const handoff = new URLSearchParams(location.search).has('handoff') ? JSON.parse(sessionStorage.getItem('workspace-draft') || 'null') : null;
+        const handoff = new URLSearchParams(location.search).has('handoff') ? JSON.parse(sessionStorage.getItem('workspace-handoff') || 'null') : null;
         if(handoff){projects.splice(0,projects.length,...handoff.projects);Object.assign(data,handoff.data);}
         if(previewOptions.has('imageOrderRegression')&&previewOptions.get('imageOrderRegression')!=='legacy'||previewOptions.get('imageOrderFixture')==='new') {
           const mode=data.preferences.mode, seed=projects[0].jobs[0];
@@ -325,7 +314,7 @@ const server = createServer(async (req, res) => {
         if(magpieWorkflow) {
           imageSettings.provider='magpie';imageSettings.configs.magpie.model=previewOptions.get('imageModel')||'fixture/gpt-image-2';
           for(const project of projects)for(const saved of project.jobs) {
-            if(['quick','history','save-retry','save-asset'].includes(magpieWorkflow)&&saved.result) {
+            if(['history','save-retry','save-asset'].includes(magpieWorkflow)&&saved.result) {
               saved.generations=[{id:'magpie-history-image',createdAt:saved.createdAt,status:magpieWorkflow.startsWith('save-')?'failed':'completed',stage:magpieWorkflow.startsWith('save-')?'图片等待保存':'图片已生成',language:'zh',prompt:saved.result.promptZh,model:'fixture/image',provider:magpieWorkflow==='history'?'codex':'magpie',...(magpieWorkflow==='history'?{aspectRatio:{width:3,height:2}}:{imageSize:{width:1536,height:1024},sizeMode:'explicit',outputSize:{width:320,height:400}}),...(magpieWorkflow.startsWith('save-')?{resultSavePending:true,error:'示例：生成结果尚未保存，请重试保存'}:{}),...(magpieWorkflow==='save-asset'?{imageAsset:'preview-stored-asset'}:{})}];
             }
           }
@@ -364,7 +353,7 @@ const server = createServer(async (req, res) => {
         const uiOperations=${JSON.stringify(uiOperations)};
         const operationFor=${operationFor.toString()},allowsOperation=${allowsOperation.toString()};
         const {readSnapshot}=creationModes,savedReferenceIndex=record=>readSnapshot(record).referenceIndex;
-        const requestSource=['/','/workspace.html','/popup.html'].includes(location.pathname)?'extension':'content';
+        const requestSource=['/','/workspace.html'].includes(location.pathname)?'extension':'content';
         globalThis.chrome = {storage:{local:{
           get:async()=>{throw new Error('Access to storage is not allowed from this context.');},
           set:async()=>{throw new Error('Access to storage is not allowed from this context.');}
@@ -439,9 +428,8 @@ const server = createServer(async (req, res) => {
             if(previewOptions.get('imagePreview')==='fail')throw new Error('预览：原图读取失败');
             if(previewOptions.get('imagePreview')==='delay')await new Promise(resolve=>setTimeout(resolve,2500));
           }
-          if(message.type==='alchemy:quick-draft'){const key=location.pathname.includes('popup')?'quick-popup':'quick-panel';if(message.context){sessionStorage.setItem(key,JSON.stringify({...message.context,draft:message.draft}));return {ok:true};}await new Promise(resolve=>setTimeout(resolve,Math.min(5000,Math.max(0,Number(previewOptions.get('quickDraftDelay'))||0))));return {ok:true,value:JSON.parse(sessionStorage.getItem(key)||'null')};}
-          if(message.type==='alchemy:open-workspace'){sessionStorage.setItem('workspace-draft',JSON.stringify({...message.context,draft:message.draft,projects,data}));const params=new URLSearchParams({handoff:'preview',...(message.view?{view:message.view}:{}),...(message.section?{section:message.section}:{}),...(message.agent?{agent:message.agent}:{})});if(location.pathname==='/workspace.html'||location.pathname==='/'){params.set('request',crypto.randomUUID());location.hash='workspace='+params;}else location.href='/workspace.html?state='+state+'&'+params;return {ok:true};}
-          if(message.type==='alchemy:workspace-handoff'){const saved=JSON.parse(sessionStorage.getItem('workspace-draft')||'null');sessionStorage.removeItem('workspace-draft');return {ok:true,value:saved};}
+          if(message.type==='alchemy:open-workspace'){sessionStorage.setItem('workspace-handoff',JSON.stringify({...message.context,projects,data}));const params=new URLSearchParams({handoff:'preview',...(message.view?{view:message.view}:{}),...(message.section?{section:message.section}:{}),...(message.agent?{agent:message.agent}:{})});if(location.pathname==='/workspace.html'||location.pathname==='/'){params.set('request',crypto.randomUUID());location.hash='workspace='+params;}else location.href='/workspace.html?state='+state+'&'+params;return {ok:true};}
+          if(message.type==='alchemy:workspace-handoff'){const saved=JSON.parse(sessionStorage.getItem('workspace-handoff')||'null');sessionStorage.removeItem('workspace-handoff');return {ok:true,value:saved};}
           if(message.type==='alchemy:sessions-list'&&cliScenario==='unsupported')return {error:cli.compatibility.features.sessions.message};
           if(message.type==='alchemy:sessions-list') {
             if(state==='session-error')return {error:'示例：本机会话读取失败，请重试'};
@@ -695,14 +683,10 @@ const server = createServer(async (req, res) => {
             projects.unshift(project);touch(project);collected.set(message.target.src,id);
             return {ok:true,value:{projectId:id,created:true}};
           }
-          if(message.type==='alchemy:panel-load'){
-            // Mirrors the background: the panel bundle is injected only when the overlay opens it.
-            await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/page-panel.js';script.onload=resolve;script.onerror=()=>reject(new Error('逆向面板未能加载，请刷新网页后重试'));document.head.append(script);});
-            return {ok:true};
-          }
           if(message.type==='alchemy:select'){
             if(state==='invalidated')throw new Error('Extension context invalidated.');
-            listeners.forEach(fn=>fn({type:'alchemy:show'},{},()=>{}));return {ok:true};
+            // Mirrors the background: the picked image opens in the workspace tab.
+            open('/workspace.html?state='+state,'reframe-workspace');return {ok:true};
           }
           return {error:'界面预览不会执行逆向，请在扩展中使用。'};
         }}};
@@ -714,7 +698,7 @@ const server = createServer(async (req, res) => {
       res.end(`<html><head><meta charset="UTF-8"><script src="/preview.js"></script><style>body{margin:0;padding:28px;background:#fffaef;color:#141111;font:14px/1.6 system-ui}h1{font-size:22px}select{padding:8px;border:1px solid;border-radius:6px;background:#fffdf8;font:inherit}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:24px;max-width:1000px;margin-top:24px}.card img{display:block;width:100%;height:auto;border-radius:16px}.card p{margin:8px 0}button{font:inherit}</style></head><body><h1>收集参考图 · 交互预览</h1><button type="button" onclick="chrome.runtime.sendMessage({type:'alchemy:select'})">打开示例面板</button><p>示例数据，不保存真实图片、不调用 Codex。将鼠标移到图片，点击 Reframe logo，展开图片图标（立即逆向）、加号（加入 Reframe）与分栏窗口（打开工作台）；按钮始终位于图片内。</p><label>模拟结果 <select id="collect-outcome"><option value="success">正常保存</option><option value="slow">慢速保存</option><option value="failed">保存失败</option></select></label><div class="grid">${[image, ...["#27ccf3", "#fe7da8"].map(color => `data:image/svg+xml;base64,${Buffer.from(svg.replaceAll("#5b6f4c", color)).toString("base64")}`)].map((src, index) => `<div class="card"><img width="320" height="400" alt="示例参考图 ${index + 1}" src="${src}"><p>参考图 ${index + 1} · 再次点击可验证去重反馈</p></div>`).join("")}</div><script src="/content-scripts/content.js"></script></body></html>`);
       return;
     }
-    const file = resolve(root, "." + (path === "/" ? "/popup.html" : path));
+    const file = resolve(root, "." + (path === "/" ? "/workspace.html" : path));
     if (!file.startsWith(root + sep)) {
       res.writeHead(403);
       res.end();
@@ -735,7 +719,7 @@ const server = createServer(async (req, res) => {
           .toString()
           .replace(
             "<head>",
-            '<head><script src="/preview.js"></script><style>html:not(.workspace-page) body{max-width:400px;margin:0 auto!important;box-shadow:0 0 0 1px #e0e3d9}.workspace-page .workspace-app{height:calc(100dvh - 28px)}#preview-notice{padding:8px 16px;background:#e6ebdc;color:#687959;text-align:center;font:10px system-ui}</style>',
+            '<head><script src="/preview.js"></script><style>.workspace-page .workspace-app{height:calc(100dvh - 28px)}#preview-notice{padding:8px 16px;background:#e6ebdc;color:#687959;text-align:center;font:10px system-ui}</style>',
           )
           .replace(
             "<body>",
@@ -746,9 +730,9 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/workspace-image-model-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('imageSettingsSyncRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/image-settings-sync-regression.js"></script></body>'));
-    if (['/workspace.html','/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('magpieWorkflowsRegression'))
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('magpieWorkflowsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/magpie-workflows-regression.js"></script></body>'));
-    if (['/workspace.html','/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationReadinessRegression'))
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationReadinessRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-readiness-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('imageSettingsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/image-settings-regression.js"></script></body>'));
@@ -756,7 +740,7 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/plugin-instructions-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('agentSettingsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/agent-settings-regression.js"></script></body>'));
-    if (['/workspace.html', '/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('connectionRegression'))
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('connectionRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/automatic-connection-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('upgradeRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/service-upgrade-regression.js"></script></body>'));
@@ -764,7 +748,7 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/settings-recovery-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('batchRecreateRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/batch-recreate-regression.js"></script></body>'));
-    if (['/workspace.html','/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('endToEndRegression'))
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('endToEndRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/end-to-end-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationActionsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-actions-regression.js"></script></body>'));
@@ -772,14 +756,12 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/recreate-edit-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('autoStyleRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/auto-style-regression.js"></script></body>'));
-    if (['/workspace.html','/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('imageOrderRegression'))
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('imageOrderRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/image-order-regression.js"></script></body>'));
-    if (['/workspace.html','/popup.html'].includes(path) && new URL(req.url, 'http://127.0.0.1').searchParams.has('inputOperationRegression'))
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('inputOperationRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/input-operation-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('creationContextRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/creation-context-regression.js"></script></body>'));
-    if (path === '/popup.html'  && new URL(req.url, 'http://127.0.0.1').searchParams.has('panelClip'))
-      content = Buffer.from(content.toString().replace('</head>', '<style>#root{position:fixed;top:12px;right:12px;width:400px;height:620px;overflow:auto;border-radius:20px;background:#fffefa;box-shadow:0 4px 24px #0002}</style></head>'));
     res.writeHead(200, { "Content-Type": type });
     res.end(content);
   } catch {

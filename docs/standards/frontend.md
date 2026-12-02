@@ -10,7 +10,7 @@
 
 ## F1 分开业务事实、界面状态和外部同步
 
-- React 组件负责布局、交互与导航；共享业务判断放在拥有规则的模块，hook 适配 React 生命周期。工作台和轻量端复用相同业务规则，允许布局不同。
+- React 组件负责布局、交互与导航；共享业务判断放在拥有规则的模块，hook 适配 React 生命周期。工作台宽屏与窄屏复用相同业务规则，允许布局不同。
 - 只保存无法从已有事实可靠推导的状态。派生值优先在渲染中计算，不用 Effect 把一份 state 复制成另一份；不要为修复竞态堆叠更多同步 Effect。
 - 用户提交由事件入口发起；Effect 用于与外部系统同步，声明真实依赖，并提供与建立过程对应的清理。不能通过禁用依赖检查或“只运行一次”标记掩盖重挂载问题。参见 [React Effect 原则](https://react.dev/learn/you-might-not-need-an-effect)与[清理说明](https://react.dev/learn/synchronizing-with-effects)。
 - 创作上下文、生图会话及 React adapter 的既有归属见[架构说明](../../browser-extension/docs/architecture.md#创作上下文)。不把导航、弹层和临时视觉状态全部放进领域状态机。
@@ -36,8 +36,8 @@
 - 新控件先查 [UIUX 组件目录](../../browser-extension/docs/uiux/catalog.md)。复用生产组件和语义 token，不在页面或 preview 中维护第二套同功能控件。
 - 用共同容器、网格和尺寸关系表达布局，不靠互不关联的补偿 margin 对齐。长文本、窄屏、滚动和错误状态都应保持内容可达，避免固定尺寸掩盖溢出。
 - 生产设计数值由 CSS/token 维护，场景期望由已确认设计独立定义；不能从当前运行值自动生成“正确答案”。颜色、时长、断点和具体布局不在本文重复列数值。
-- 共用组件的样式遵循现有聚合装载方式，注入插件的 closed ShadowRoot；工作台专属样式从工作台入口加载。组件不能自行 import CSS 导致样式泄漏到宿主网页。
-- 只隔离插件自身控件需要处理的事件。网页悬窗保持既有非模态行为，不通过全局拦截键盘、指针或滚轮改变宿主操作。Chrome 的 [isolated world](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts) 隔离 JavaScript 环境，不能替代样式和 DOM 边界设计。
+- 共用组件的样式遵循现有聚合装载方式，与工作台专属样式一起从工作台入口加载；网页浮层的 closed ShadowRoot 只注入品牌变量与浮层自身样式。组件不能自行 import CSS 导致样式泄漏到宿主网页。
+- 只隔离插件自身控件需要处理的事件。网页浮层保持既有非模态行为，不通过全局拦截键盘、指针或滚轮改变宿主操作。Chrome 的 [isolated world](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts) 隔离 JavaScript 环境，不能替代样式和 DOM 边界设计。
 
 ## F5 语义、焦点和动效服务于可操作性
 

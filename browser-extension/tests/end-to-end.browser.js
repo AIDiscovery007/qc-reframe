@@ -14,7 +14,6 @@ const setValue = (element, value) => {
   element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
 };
 const scenario = new URLSearchParams(location.search).get('endToEndRegression');
-const popup = location.pathname === '/popup.html';
 const starts = [], generates = [];
 const send = chrome.runtime.sendMessage;
 chrome.runtime.sendMessage = async message => {
@@ -24,10 +23,10 @@ chrome.runtime.sendMessage = async message => {
 };
 const jobs = async () => (await send({ type: 'alchemy:query', path: '/jobs' })).value;
 const getJob = async id => (await jobs()).find(job => job.id === id);
-const chain = () => popup ? find('.quick-submit-actions .primary') : [...document.querySelectorAll('.canvas-generate')].find(button => button.textContent.includes('逆向并生图'));
-const reverse = () => find(popup ? '.quick-submit-actions .text-button' : '.canvas-generate');
-const generate = () => find(popup ? '.quick-result .primary' : '.canvas-generation-actions .generate-button');
-const cancel = () => popup ? [...document.querySelectorAll('.quick-submit button')].find(button => button.textContent === '取消' && button.checkVisibility()) : find('.canvas-generate[aria-busy="true"]');
+const chain = () => [...document.querySelectorAll('.canvas-generate')].find(button => button.textContent.includes('逆向并生图'));
+const reverse = () => find('.canvas-generate');
+const generate = () => find('.canvas-generation-actions .generate-button');
+const cancel = () => find('.canvas-generate[aria-busy="true"]');
 const newJob = async oldIds => {
   await waitFor(async () => (await jobs()).some(job => !oldIds.includes(job.id)), '提交应创建新提示词任务');
   return (await jobs()).find(job => !oldIds.includes(job.id));
@@ -37,31 +36,16 @@ const run = async () => {
   setValue(find('[aria-label="逆向模式"]'), 'recreate');
   await waitFor(() => chain() && !chain().disabled && find('[aria-label="逆向模式"]').value === 'recreate', '端到端入口应可用');
   const oldJobs = await jobs();
-  if (scenario === 'popup-start-failed') {
-    const failed = oldJobs.find(job => job.autoGeneration?.status === 'failed');
-    assert(failed?.status === 'completed' && failed.result && !failed.generations?.length, '失败场景应保留提示词且尚无生图记录');
-    assert(failed.autoGeneration.aspectRatio.width === 3 && failed.autoGeneration.aspectRatio.height === 2, '失败任务应保留原始 3:2 比例');
-    await waitFor(() => generate() && !generate().disabled, '自动启动失败后应允许独立生图');
-    generate().click();
-    await waitFor(() => generates.length === 1, '独立生图控件应发出请求');
-    assert(generates[0].id === failed.id && generates[0].aspectRatio?.width === 3 && generates[0].aspectRatio?.height === 2, '快捷端重试请求必须沿用失败任务的 3:2 比例');
-    await waitFor(async () => (await getJob(failed.id)).generations?.[0]?.status === 'completed', '独立重试应完成');
-    const retried = await getJob(failed.id);
-    assert(starts.length === 0 && retried.generations.length === 1 && retried.generations[0].aspectRatio.width === 3 && retried.generations[0].aspectRatio.height === 2, '重试应保留 3:2 比例且不得重新逆向');
-    return;
-  }
-  if (scenario === 'workspace' || scenario === 'popup') {
-    find(popup ? '.quick-prompt-toggle' : '[aria-label="展开提示词"]').click();
+  if (scenario === 'workspace') {
+    find('[aria-label="展开提示词"]').click();
     await waitFor(() => find('.language-tabs button:last-child') && !find('.language-tabs button:last-child').closest('[inert]'), '语言选项应可达');
     find('.language-tabs button:last-child').click();
     await waitFor(() => find('.language-tabs button:last-child').getAttribute('aria-pressed') === 'true', '应选择英文');
-    find(popup ? '.quick-prompt-toggle' : '[aria-label="收起提示词面板"]').click();
-    if (!popup) {
-      setValue(find('.canvas-generation-actions select'), '3:2');
-      await waitFor(() => find('.canvas-generation-actions select').value === '3:2', '比例应更新');
-      await new Promise(requestAnimationFrame);
-      await new Promise(requestAnimationFrame);
-    }
+    find('[aria-label="收起提示词面板"]').click();
+    setValue(find('.canvas-generation-actions select'), '3:2');
+    await waitFor(() => find('.canvas-generation-actions select').value === '3:2', '比例应更新');
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
   }
   const button = chain();
   button.click(); button.click();
@@ -109,7 +93,7 @@ const run = async () => {
         assert(find('[aria-label="打开项目：另一个空白项目"]').getAttribute('aria-current') === 'page' && find('[aria-label="逆向模式"]').value === 'style', '旧结果不得切回原上下文');
       } else {
         assert(generation.language === 'en' && starts[0].generation.language === 'en', '端到端应保留所选语言');
-        if (!popup) assert(generation.aspectRatio.width === 3 && generation.aspectRatio.height === 2 && starts[0].generation.aspectRatio.width === 3, '端到端应保留所选比例');
+        assert(generation.aspectRatio.width === 3 && generation.aspectRatio.height === 2 && starts[0].generation.aspectRatio.width === 3, '端到端应保留所选比例');
         for (let count = 2; count <= 3; count++) {
           await waitFor(() => generate() && !generate().disabled, '独立生图应可用');
           generate().click();
@@ -118,14 +102,13 @@ const run = async () => {
         const repeated = await getJob(created.id);
         assert(new Set(repeated.generations.map(item => item.id)).size === 3 && repeated.generations.every(item => item.prompt === generation.prompt), '每次生成应保留独立历史并沿用同一提示词');
         assert(starts.length === 1 && generates.length === 2, '重复生图不得重新逆向');
-        if (!popup) assert(repeated.generations.every(item => item.aspectRatio?.width === 3 && item.aspectRatio?.height === 2), '重复生图应沿用端到端选择的比例');
+        assert(repeated.generations.every(item => item.aspectRatio?.width === 3 && item.aspectRatio?.height === 2), '重复生图应沿用端到端选择的比例');
         await waitFor(() => reverse() && !reverse().disabled, '仅逆向入口应恢复');
         const before = (await jobs()).map(job => job.id);
         reverse().click();
         const only = await newJob(before);
         await waitFor(async () => (await getJob(only.id)).status === 'completed', '独立逆向应完成');
         assert(!starts.at(-1).generation && !(await getJob(only.id)).generations?.length && !(await getJob(only.id)).autoGeneration, '仅逆向不能自动生图');
-        if (popup) assert(document.documentElement.scrollWidth <= innerWidth, '320px 双入口不能造成页面横向溢出');
       }
     }
   }

@@ -101,11 +101,11 @@ npm run launcher:install -- chrome
 npm run launcher:install -- codex
 ```
 
-随后重新加载扩展。打开工作台、轻量面板或主动连接时，若 HTTP 连接不可达，后台通过 `com.qc.reframe` 请求启动本安装的 bridge，再执行原有握手。已有服务在线时直接复用；后台提醒不会启动服务，业务写入失败不会自动重放。关闭界面不会停止服务；没有开机自启，也不自动安装、登录或调用 CLI/模型。
+随后重新加载扩展。打开工作台或主动连接时，若 HTTP 连接不可达，后台通过 `com.qc.reframe` 请求启动本安装的 bridge，再执行原有握手。已有服务在线时直接复用；后台提醒不会启动服务，业务写入失败不会自动重放。关闭界面不会停止服务；没有开机自启，也不自动安装、登录或调用 CLI/模型。
 
 注册写入用户级 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.qc.reframe.json` 与 `~/Library/Application Support/OpenAI/Codex/NativeMessagingHosts/com.qc.reframe.json`，两者共用本安装数据目录的 `runtime/native-launcher`。2026-11-26 已在 macOS 真机验证：服务停止后，Chrome 与 Codex 内置浏览器打开 Reframe 时各自都能通过启动器唤醒服务。注册固定当前 Node 可执行文件、安装/数据目录、端口和运行配置，不受浏览器环境中的同名变量影响。移动安装、升级或替换 Node（如 Homebrew 升级）、修改 CLI/skill 路径后，重新运行 `npm run setup` 或一键安装命令。同名注册属于另一份安装时，`setup` 只报告跳过，不覆盖；若该注册指向的启动器文件已不存在（原安装目录已删除或移动），视为失效并替换为本安装。撤销命令只删除本安装自己的注册。
 
-非 macOS 平台不注册启动器；服务离线时，工作台和轻量端显示可复制的 `cd '<安装目录>' && npm start`。`ALCHEMY_APP_SUPPORT_DIR` 仅供隔离测试替换注册根目录。需要撤销某个浏览器的注册时运行：
+非 macOS 平台不注册启动器；服务离线时，工作台显示可复制的 `cd '<安装目录>' && npm start`。`ALCHEMY_APP_SUPPORT_DIR` 仅供隔离测试替换注册根目录。需要撤销某个浏览器的注册时运行：
 
 ```bash
 npm run launcher:uninstall -- chrome
@@ -185,7 +185,7 @@ Windows PowerShell 先设置 `$env:ALCHEMY_EXTENSION_ID = '<实际的32位扩展
 
 按上述步骤停止旧服务并启动新版；已支持插件内重启的托管服务，也可在更新和构建完成后通过设置中心的本机服务重启按钮操作。任务、模型验证或 Agent CLI 操作执行中不可重启。按钮不下载更新、不重载扩展；服务离线时，已注册的 macOS Codex 启动器可在重新打开界面时启动，否则需终端运行 `npm start`。详见 [v0.9.4 升级说明](releases/v0.9.4.md#升级方式与数据)。
 
-v0.7.0 至 v0.9.4 不新增权限。v0.6.0 起新增 `nativeMessaging`（macOS 按需启动本机服务）与 `scripting`（打开网页逆向面板时注入面板脚本）权限，从 v0.5.0 或更早版本升级时按浏览器提示确认；从 v0.2.0 或更早版本升级时，需按浏览器要求确认自 v0.3.0 起新增的 `notifications`、`offscreen`、`alarms` 权限，分别用于任务与新版本提醒、可选提示音和后台检查。默认桌面通知静默，声音需在设置中心主动开启。系统通知关闭时仍可查看界面未读标记。
+v0.7.0 至 v0.9.4 不新增权限；下一版本删除网页逆向面板并移除 `scripting` 权限，升级无需确认新权限。v0.6.0 起新增 `nativeMessaging`（macOS 按需启动本机服务）与 `scripting`（打开网页逆向面板时注入面板脚本）权限，从 v0.5.0 或更早版本升级时按浏览器提示确认；从 v0.2.0 或更早版本升级时，需按浏览器要求确认自 v0.3.0 起新增的 `notifications`、`offscreen`、`alarms` 权限，分别用于任务与新版本提醒、可选提示音和后台检查。默认桌面通知静默，声音需在设置中心主动开启。系统通知关闭时仍可查看界面未读标记。
 
 首次安装需一键安装的运行包或完整仓库，不能仅靠 Chrome ZIP 完成。会话正文索引在「选择对话会话 → 标题和正文」中按需建立；索引是本地可重建数据，清除后可重新建立，不删除 Codex 源会话或已提交任务的创作快照。
 

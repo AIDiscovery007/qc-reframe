@@ -107,8 +107,8 @@ async function runExtension({ progress = () => {}, extensionPath = defaultExtens
   const pageErrors = [];
   const report = { status: 'failed', checks: [], evidence: { directory }, uncovered: [
     'Closed Shadow DOM internals, exact inner geometry and the identity of its focused element are not inspected.',
-    'The extension popup is opened as its real extension URL; the browser toolbar/action popup chrome is not exercised.',
-    'The panel is opened through its existing alchemy:show message; image capture, pairing, projects, bridge and model execution are not covered.',
+    'The workspace is opened as its real extension URL; clicking the browser toolbar button is not exercised.',
+    'Image capture, pairing, projects, bridge and model execution are not covered.',
     'Fresh temporary Chromium profile only; existing user profiles and installed-extension upgrade behavior are not covered.',
     'Only required/optional nativeMessaging permissions are removed from the temporary extension manifest; native host execution is covered separately with fixture installations.',
   ], environment: { platform: process.platform, arch: process.arch, node: process.version, channel: 'chromium', headless: true,
@@ -143,7 +143,7 @@ async function runExtension({ progress = () => {}, extensionPath = defaultExtens
     check(current, 'Build and source fingerprints before launch', beforeState, 'Current source and unchanged stamped build', true);
     current = 'UI-EXTENSION-LOAD';
     const manifest = JSON.parse(await readFile(join(extensionPath, 'manifest.json'), 'utf8'));
-    if (manifest.manifest_version !== 3 || !manifest.background?.service_worker || !manifest.action?.default_popup) throw new Error('Expected an MV3 build with a service worker and popup');
+    if (manifest.manifest_version !== 3 || !manifest.background?.service_worker || !manifest.action || manifest.action.default_popup) throw new Error('Expected an MV3 build with a service worker and a toolbar button without a popup');
     // Native hosts bypass the network proxy and disposable profiles. Remove
     // their browser permission before any production script can execute.
     await cp(extensionPath, isolatedExtension, { recursive: true });
@@ -196,19 +196,27 @@ async function runExtension({ progress = () => {}, extensionPath = defaultExtens
       blockedStatus === 403 && report.environment.blockedRequests.some(request => request.target === blockedOrigin));
     const httpsBlocked = await worker.evaluate(async url => { try { await fetch(url); return false; } catch { return true; } }, blockedOrigin.replace('http:', 'https:'));
     check(current, 'HTTPS CONNECT is rejected by the local proxy', httpsBlocked, true, httpsBlocked && report.environment.blockedRequests.some(request => request.method === 'CONNECT' && request.target === new URL(blockedOrigin).host));
-    current = 'UI-EXTENSION-POPUP';
-    const popup = await context.newPage();
-    await popup.goto(`chrome-extension://${extensionId}/${manifest.action.default_popup}`);
-    await popup.locator('.app').waitFor({ state: 'visible' });
-    const popupState = await popup.evaluate(() => ({ token: getComputedStyle(document.querySelector('.app')).getPropertyValue('--yellow').trim(), sheets: document.styleSheets.length, text: document.body.innerText }));
-    check(current, 'Production popup loads styles and unpaired UI', { token: popupState.token, sheets: popupState.sheets, unpaired: popupState.text.includes('本机未连接') }, 'Brand token, stylesheet and unpaired state', !!popupState.token && popupState.sheets > 0 && popupState.text.includes('本机未连接'));
-    const settings = popup.getByRole('button', { name: '设置', exact: true });
+    current = 'UI-EXTENSION-WORKSPACE';
+    const workspace = await context.newPage();
+    await workspace.goto(`chrome-extension://${extensionId}/workspace.html`);
+    await workspace.locator('.app').waitFor({ state: 'visible' });
+    const workspaceState = await workspace.evaluate(() => ({ token: getComputedStyle(document.querySelector('.app')).getPropertyValue('--yellow').trim(), sheets: document.styleSheets.length, alert: !!document.querySelector('.app [role="alert"]')?.textContent }));
+    check(current, 'Production workspace loads styles and shows the disconnected service', workspaceState, 'Brand token, stylesheet and a visible service alert', !!workspaceState.token && workspaceState.sheets > 0 && workspaceState.alert);
+    check(current, 'The toolbar button has no popup to open', { action: !!manifest.action, popup: manifest.action.default_popup ?? null }, 'Toolbar action without default_popup', !!manifest.action && !manifest.action.default_popup);
+    await screenshot(workspace, 'workspace');
+    current = 'UI-EXTENSION-FOCUS';
+    const settings = workspace.getByRole('button', { name: '设置中心', exact: true });
     await settings.click();
-    const firstState = await settings.getAttribute('aria-expanded');
-    await settings.press('Enter');
-    const secondState = await settings.getAttribute('aria-expanded');
-    check(current, 'Real click and Enter toggle connection settings', { firstState, secondState }, 'Opposite aria-expanded states', ['true', 'false'].includes(firstState) && firstState !== secondState);
-    await screenshot(popup, 'popup');
+    const dialog = workspace.locator('.settings-center');
+    await dialog.waitFor({ state: 'visible' });
+    const settingsOpen = await dialog.evaluate(node => ({ modal: node.matches(':modal'), focusInside: node.contains(document.activeElement) }));
+    check(current, 'Real click opens the settings center as a native modal holding focus', settingsOpen, { modal: true, focusInside: true }, settingsOpen.modal && settingsOpen.focusInside);
+    await screenshot(workspace, 'settings-open');
+    await workspace.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    const restored = await settings.evaluate(node => node === document.activeElement);
+    check(current, 'Escape closes the settings center and restores focus to its trigger', { restored }, { restored: true }, restored);
+    await screenshot(workspace, 'settings-closed');
     current = 'UI-EXTENSION-CLOSED-SHADOW';
     host = await context.newPage();
     await host.goto(fixture.origin);
@@ -219,7 +227,7 @@ async function runExtension({ progress = () => {}, extensionPath = defaultExtens
     check(current, 'Strong host styles and document stylesheets are isolated', before, 'One host stylesheet, no leaked --yellow, expected sentinel styles',
       before.styleSheets === 1 && !before.leakedToken && before.background === 'rgb(237, 51, 159)' && before.color === 'rgb(7, 13, 29)' && before.fontSize === '23px' && before.radius === '0px' && before.width === 240 && before.height === 54);
     await screenshot(host, 'host');
-    progress('真实扩展：service worker、popup 与 closed Shadow host 已加载，验证真实点击及 Escape 焦点恢复。');
+    progress('真实扩展：service worker、工作台与 closed Shadow host 已加载，验证真实点击及 Escape 焦点恢复。');
     current = 'UI-EXTENSION-MENU';
     await host.locator('#fixture-image').hover();
     const triggerHandle = await host.waitForFunction(visibleHostControls, hostSelector);
@@ -241,23 +249,6 @@ async function runExtension({ progress = () => {}, extensionPath = defaultExtens
     const reopenedPixels = await changedPixels(escaped, reopened);
     check(current, 'Escape closes controls and the restored trigger accepts ArrowDown', { closedPixels, reopenedPixels, escapeSamples, reopenSamples }, 'Visible close/reopen and matching hit-testable area', closedPixels > 100 && reopenedPixels > 100 && escapeSamples === trigger.samples && reopenSamples > escapeSamples + 20);
     await host.keyboard.press('Escape');
-    current = 'UI-EXTENSION-FOCUS';
-    await host.locator('#sentinel').click();
-    const beforePanel = await screenshot(host, 'panel-before');
-    const response = await worker.evaluate(async origin => {
-      const [tab] = await chrome.tabs.query({ url: `${origin}/*` });
-      if (!tab?.id) throw new Error('Fixture tab not found');
-      return chrome.tabs.sendMessage(tab.id, { type: 'alchemy:show' });
-    }, fixture.origin);
-    await host.waitForFunction(selector => document.activeElement === document.querySelector(selector), hostSelector);
-    const panelOpen = await screenshot(host, 'panel-open');
-    const panelOpenedPixels = await changedPixels(beforePanel, panelOpen);
-    check(current, 'Existing runtime command opens the real panel and transfers focus into its host', { response, changedPixels: panelOpenedPixels }, 'Acknowledged command and visible panel', response?.ok === true && panelOpenedPixels > 1000);
-    await host.keyboard.press('Escape');
-    await host.locator('#sentinel').evaluate(element => { if (document.activeElement !== element) throw new Error('Escape did not restore host-page focus'); });
-    const panelClosed = await screenshot(host, 'panel-closed');
-    const panelClosedPixels = await changedPixels(panelOpen, panelClosed);
-    check(current, 'Escape closes panel and restores the original host button focus', { focused: 'sentinel', changedPixels: panelClosedPixels }, 'Visible close and exact host focus restoration', panelClosedPixels > 1000);
     const after = await sentinel(host);
     check('UI-EXTENSION-CLOSED-SHADOW', 'Host styles remain unchanged after interactions', after, before, JSON.stringify(after) === JSON.stringify(before));
     check('UI-EXTENSION-PAGE-ERROR', 'Uncaught errors in extension and fixture pages', pageErrors, [], pageErrors.length === 0);

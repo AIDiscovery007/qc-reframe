@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { operationFor, allowsOperation, messageSource, bridgeTimeout } from "../lib/operation-policy.ts";
+import { operationFor, allowsOperation, messageSource, bridgeTimeout, uiOperations } from "../lib/operation-policy.ts";
 
 test("only this extension's pages and top-frame web content acquire an operation source", () => {
   const source = sender => messageSource(sender, "test", "chrome-extension://test/");
@@ -15,7 +15,17 @@ test("only this extension's pages and top-frame web content acquire an operation
   ]) assert.equal(source(sender), undefined);
 });
 
-test("session requests cannot inherit UI or object-prototype permissions; legacy one-shot calls remain supported", () => {
+test("user's web pages can only pick or collect an image and read the motion setting; everything else comes from Reframe's own pages", () => {
+  // Given every request the background answers.
+  for (const [type, operation] of Object.entries(uiOperations)) {
+    const picking = ["alchemy:select", "alchemy:collect"].includes(type), shared = type === "alchemy:get-motion-preference";
+    // When the web-page overlay or an extension page sends it, Then web content passes only for the overlay's own needs.
+    assert.equal(allowsOperation(operation, "content"), picking || shared, type);
+    assert.equal(allowsOperation(operation, "extension"), !picking, type);
+  }
+});
+
+test("session requests cannot inherit object-prototype permissions; legacy one-shot calls remain supported", () => {
   for (const type of ["alchemy:sessions-list", "alchemy:sessions-index"]) {
     const operation = operationFor(type);
     for (const transport of ["message", "port"]) {
@@ -28,8 +38,8 @@ test("session requests cannot inherit UI or object-prototype permissions; legacy
   assert.equal(allowsOperation(operationFor("alchemy:service-restart"), "extension", "port"), true);
   for (const type of ["constructor", "toString", "__proto__", "alchemy:unknown", null, { toString: () => "alchemy:start" }])
     assert.equal(operationFor(type), undefined);
-  assert.equal(allowsOperation(operationFor("alchemy:start"), "content", "port"), true);
-  assert.equal(allowsOperation(operationFor("alchemy:state"), "content", "message"), true);
+  assert.equal(allowsOperation(operationFor("alchemy:start"), "extension", "port"), true);
+  assert.equal(allowsOperation(operationFor("alchemy:state"), "extension", "message"), true);
   assert.equal(allowsOperation(operationFor("alchemy:query"), "extension", "port"), false);
   assert.equal(allowsOperation(operationFor("alchemy:collect"), "extension"), false);
 });

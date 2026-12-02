@@ -30,7 +30,7 @@ test('isolated real extension loads and preserves host styling, menu behavior an
   assert.equal(report.summaryPath, report.evidence.markdown);
   assert.equal(report.environment.before.sourceHash, report.environment.after.sourceHash);
   assert.equal(report.environment.before.buildHash, report.environment.after.buildHash);
-  await access(report.evidence['panel-closed']);
+  await access(report.evidence['settings-closed']);
   assert.ok(report.uncovered.some(item => item.includes('Closed Shadow DOM')));
   console.log(`Extension evidence: ${report.evidence.report}`);
 });
@@ -80,8 +80,8 @@ test('Chromium failing to load an invalid isolated extension returns failure and
   const extensionPath = join(directory, 'chrome-mv3');
   await mkdir(extensionPath);
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await writeFile(join(extensionPath, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Intentional missing worker fixture', version: '1.0.0', background: { service_worker: 'missing.js' }, action: { default_popup: 'popup.html' } }));
-  await writeFile(join(extensionPath, 'popup.html'), '<!doctype html><title>Invalid extension fixture</title>');
+  await writeFile(join(extensionPath, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Intentional missing worker fixture', version: '1.0.0', background: { service_worker: 'missing.js' }, action: {} }));
+  await writeFile(join(extensionPath, 'workspace.html'), '<!doctype html><title>Invalid extension fixture</title>');
   await writeFile(join(directory, 'ui-build.json'), JSON.stringify({ sourceHash: (await sourceState()).hash, buildHash: await fingerprint(extensionPath) }));
   const report = await verifyExtension({ extensionPath });
   assert.equal(report.status, 'failed');

@@ -22,7 +22,7 @@ const transpile = async path => ts.transpileModule(await readFile(new URL(path, 
 }).outputText;
 const compiled = await transpile("../entrypoints/background.ts");
 // Background-owned modules run for real against each fake browser; only the network edge is replaced.
-const ownedModules = Object.fromEntries(await Promise.all(["service-connection", "session-drafts", "message-validation", "page-panel"]
+const ownedModules = Object.fromEntries(await Promise.all(["service-connection", "handoff-store", "message-validation"]
   .map(async name => [`../lib/${name}`, await transpile(`../lib/${name}.ts`)])));
 const instantiate = (source, modules) => {
   const exports = {};
@@ -45,6 +45,7 @@ function background(local = { preferences: { token: "private-token" } }) {
   const browser = {
     storage: { local: area(local), session: area(session) },
     runtime: { id: "test", getURL: path => `chrome-extension://test${path}`, sendMessage: async message => runtimeMessages.push(message), onConnect: { addListener() {} }, onInstalled: { addListener() {} }, onMessage: { addListener(fn) { listener = fn; } } },
+    action: { onClicked: { addListener() {} } },
     contextMenus: { onClicked: { addListener() {} } },
     tabs: { query: async () => [{ id: 1 }, { id: 2 }], sendMessage: async (id, message) => { if (id === 2) throw new Error("no content script"); tabMessages.push(message); }, create: async () => {} },
   };
@@ -109,9 +110,9 @@ test("visibility messages reject malformed or untrusted input before any bridge 
   ]) assert.match((await bg.send(message)).error, /无效|有效/);
   const message = { type: "alchemy:set-project-hidden", ids: [projectId], hidden: true };
   assert.equal(await bg.send(message, { ...sender, id: "foreign" }), undefined);
-  assert.equal(await bg.send(message, { ...contentSender, frameId: 1 }), undefined);
+  assert.equal(await bg.send(message, contentSender), undefined, "web pages cannot hide projects");
   assert.equal(bg.calls.length, 0);
-  assert.equal((await bg.send(message, contentSender)).value.hidden, true);
+  assert.equal((await bg.send(message)).value.hidden, true);
   assert.equal(bg.calls[0].path, "/projects/visibility");
   assert.equal(bg.calls[0].token, "private-token");
 });
@@ -216,22 +217,20 @@ test("legacy selections without project ids are checked through their migrated j
   assert.equal(bg.calls[0].path, "/jobs/00000000-0000-0000-0000-000000000001");
 });
 
-test("web selection conceals a duplicate hidden image and collecting it preserves the current project", async () => {
+test("user opening a hidden image from the web is told it is hidden, and collecting it preserves the current project", async () => {
   const bg = background({ preferences: { token: "private-token" }, selection: { id: "old", projectId: "b".repeat(64), image } });
   bg.hidden = true;
   const target = { src: "https://example.com/image.png" };
   assert.equal((await bg.send({ type: "alchemy:collect", target }, contentSender)).value.created, false);
   assert.equal(bg.local.selection.id, "old");
   assert.equal(bg.tabMessages.length, 0);
-  await bg.send({ type: "alchemy:select", target }, contentSender);
-  assert.match(bg.local.selection.error, /已隐藏/);
-  assert.equal(bg.local.selection.image, undefined);
-  assert.equal(bg.local.selection.projectId, undefined);
+  assert.match((await bg.send({ type: "alchemy:select", target }, contentSender)).error, /已隐藏/);
+  assert.equal(bg.local.selection.id, "old", "the hidden project is not opened or selected");
   assert.equal(bg.session.showHiddenProjects, undefined);
   assert.ok(!bg.calls.some(call => call.path === "/projects/visibility"));
 });
 
-test('public motion messages preserve trusted storage and notify extension pages and reachable content scripts', async () => {
+test('motion messages preserve trusted storage, are set only from extension pages and notify extension pages and reachable content scripts', async () => {
   const bg = background({ preferences: { token: 'private-token' }, motionPreference: 'full' });
   // Startup reads its own keys (the post-upgrade reopen mark); the public message may read only the preference.
   const startup = bg.storageReads.length;
@@ -239,7 +238,8 @@ test('public motion messages preserve trusted storage and notify extension pages
   assert.equal(read.value, 'full');
   assert.deepEqual(bg.storageReads.slice(startup), ['motionPreference']);
   assert.deepEqual(bg.accessLevels, ['TRUSTED_CONTEXTS']);
-  const saved = await bg.send({ type: 'alchemy:set-motion-preference', preference: 'reduce', token: 'injected' }, contentSender);
+  assert.equal(await bg.send({ type: 'alchemy:set-motion-preference', preference: 'reduce' }, contentSender), undefined, 'web pages cannot change it');
+  const saved = await bg.send({ type: 'alchemy:set-motion-preference', preference: 'reduce', token: 'injected' });
   assert.equal(saved.ok, true);
   assert.equal(bg.local.motionPreference, 'reduce');
   assert.equal(bg.local.preferences.token, 'private-token');

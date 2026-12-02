@@ -56,12 +56,12 @@ node agent-tool/ui.mjs gate --tier browser             # 全部登记场景 + �
 三个执行环境，业务规则集中在拥有它的 module，UI 只保留导航、布局与效果，HTTP 入口只保留鉴权、解析与装配。
 
 **扩展端**
-- 入口：`entrypoints/content.ts`（网页选图，closed Shadow DOM 浮层，不含 React 面板）、`page-panel.ts`（面板按需 bundle，首次打开时由后台 `scripting` 注入顶层 frame）、`background.ts`（消息路由与编排；连接/草稿/校验在 `lib/service-connection.ts`、`lib/session-drafts.ts`、`lib/message-validation.ts`，令牌只留在后台）、`popup/`（共用 React 组件与轻量界面 `QuickWorkspace`）、`workspace/`（独立工作台）。
-- 请求链：UI → `lib/client.ts` → background → bridge（Bearer + Host/Origin 校验）。`lib/operation-policy.ts` 是请求来源、transport 与超时的共同目录。
-- `lib/creation-context.ts`：草稿/当前输入/历史快照的优先级，以及唯一的持久输入 writer（`inputRevision` CAS）。响应的上下文核对与 commit 必须在同一段同步代码中完成，中间不得 `await`。
-- `lib/generation-session.ts` + `lib/use-generation.ts`：工作台与快捷端共用的生图资格、提交和取消，改一处覆盖两端。
+- 入口：`entrypoints/content.ts`（网页唯一的内容脚本：选图、悬浮菜单与收集/打开反馈，closed Shadow DOM 浮层，不含 React 面板）、`background.ts`（消息路由与编排，工具栏图标打开工作台；连接/交接/校验在 `lib/service-connection.ts`、`lib/handoff-store.ts`、`lib/message-validation.ts`，令牌只留在后台）、`popup/`（工作台使用的 React 组件、`App.tsx` 与样式）、`workspace/`（独立工作台，唯一的扩展页面）。
+- 请求链：UI → `lib/client.ts` → background → bridge（Bearer + Host/Origin 校验）。`lib/operation-policy.ts` 是请求来源、transport 与超时的共同目录；网页内容脚本只能发送 `alchemy:select`、`alchemy:collect`、`alchemy:get-motion-preference`，其余操作只接受扩展页面。
+- `lib/creation-context.ts`：未提交任务指令/当前输入/历史快照的优先级，以及唯一的持久输入 writer（`inputRevision` CAS）。响应的上下文核对与 commit 必须在同一段同步代码中完成，中间不得 `await`。
+- `lib/generation-session.ts` + `lib/use-generation.ts`：工作台的生图资格、提交和取消。
 - 界面、后台与 bridge 共用的请求规则：创作路径 `lib/creation-modes.mjs`（输入判断的唯一来源：路径输入、主体列表、图片 data URL 与字节上限、是否接受主体、通用风格能否生图、逆向意图与生图附图复查）、生图要求 `lib/generation-request.mjs`、编号 `lib/ids.mjs`；提示逐字相同，不在调用处重写。
-- 每个界面的状态只有一个所有者：`lib/surface-store.ts`（`SurfaceState` + `deriveSurface` 推导模式、当前上下文、能否开始与逆向动作）；`lib/creation-surface.ts` 的 `createCreationSurface(io, workspace)` 把 store 与各 module 装配成用户可做的动作和各效果的主体。`entrypoints/popup/App.tsx` 只订阅 store、在 effect 中调用 surface 方法并布局。启动/轮询/交接/提醒以及打开项目、画廊作品的导航在 `lib/surface-sync.ts`，服务健康在 `service-health.ts`，渠道设置在 `generation-settings.ts`，项目输入与可见性在 `project-inputs.ts`、`project-visibility.ts`，逆向提交与取消在 `reverse-action.ts`，交接草稿在 `workspace-handoff.ts`；这些 module 都读写同一个 store。新规则放进这些 module，测试经真实 store 与 surface 调用，不从 App 源码提取闭包。
+- 每个界面的状态只有一个所有者：`lib/surface-store.ts`（`SurfaceState` + `deriveSurface` 推导模式、当前上下文、能否开始与逆向动作）；`lib/creation-surface.ts` 的 `createCreationSurface(io)` 把 store 与各 module 装配成用户可做的动作和各效果的主体。`entrypoints/popup/App.tsx` 只订阅 store、在 effect 中调用 surface 方法并布局。启动/轮询/交接/提醒以及打开项目、画廊作品的导航在 `lib/surface-sync.ts`，服务健康在 `service-health.ts`，渠道设置在 `generation-settings.ts`，项目输入与可见性在 `project-inputs.ts`、`project-visibility.ts`，逆向提交与取消在 `reverse-action.ts`；这些 module 都读写同一个 store。新规则放进这些 module，测试经真实 store 与 surface 调用，不从 App 源码提取闭包。
 
 **bridge（`bridge/*.mjs`）**
 - `server.mjs`：鉴权、Host/Origin、mutation lock 与装配；路由在 `routes/{service,projects,jobs}.mjs`（`(request, app) → handled`），请求体/图片解码在 `http.mjs`，批次泵在 `batch-scheduler.mjs`。无 Origin 的本机客户端（如未来 CLI）凭 `.local/config/token` 的 Bearer 访问同一接口。
@@ -81,8 +81,8 @@ node agent-tool/ui.mjs gate --tier browser             # 全部登记场景 + �
 - **不静默回退**：模型、Agent、生图渠道不可用时明确失败，不自动重试、不回退到其他配置或全局默认模型。
 - **迟到响应**：前端按项目/模式/版本上下文与 revision 丢弃旧响应；失败保留原输入。
 - **密钥边界**：配对令牌不进入 UI、页面 DOM 或交接数据；生图 API Key 只在私有配置（`0600`）与执行期内存中，不写入任务或批次记录。
-- **CSS 装载**：共用组件不得直接 import CSS，统一经 `entrypoints/popup/style.css` 的 `@import` 汇总（网页浮层以 `?inline` 注入 ShadowRoot）；`img-fx`/`three` 只由工作台入口加载，不进 content 包。
-- **UI 复用**：下拉框用 `SelectField.tsx`，带蒙板弹窗用 `lib/motion-dialog.ts`，图片预览用 `ImagePreview`/`ImageViewer`，色值用 `style.css` 已有变量；按用户要求不显示额外的焦点 outline；动效统一遵循 `lib/motion-preference.ts`。
+- **CSS 装载**：共用组件不得直接 import CSS，统一经 `entrypoints/popup/style.css` 的 `@import` 汇总；品牌变量在 `tokens.css`（`:root, :host`），网页浮层只以 `?inline` 把 `tokens.css` 与 `shell.css` 注入 ShadowRoot；`img-fx`/`three` 只由工作台入口加载，不进 content 包。
+- **UI 复用**：下拉框用 `SelectField.tsx`，带蒙板弹窗用 `lib/motion-dialog.ts`，图片预览用 `ImagePreview`/`ImageViewer`，色值用 `tokens.css` 已有变量；按用户要求不显示额外的焦点 outline；动效统一遵循 `lib/motion-preference.ts`。
 
 ## 验证与交付
 

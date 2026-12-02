@@ -1,5 +1,5 @@
 import { LIMITS, subjectShape, uploadProblem } from "./creation-modes.mjs";
-import { creationKey, type createInputWriter } from "./creation-context.ts";
+import type { createInputWriter } from "./creation-context.ts";
 import { adaptDefaultInstruction } from "./task-instruction.ts";
 import type { SurfaceFacts, SurfaceState, SurfaceStore } from "./surface-store";
 import type { Mode, MultiSubject, Project, ReenactVariant, Selection } from "./types";
@@ -110,7 +110,7 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
     await save(facts().mode, change).catch(() => {});
   };
 
-  /** Uploads a reference as a new project; the quick panel carries its typed instruction and subject over. */
+  /** Uploads a reference as a new project, opened in the current mode. */
   const uploadReference = async (file?: Blob) => {
     if (!file || store.getState().busy) return;
     const shown = store.scope(), { mode } = facts();
@@ -120,11 +120,6 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
       if (!shown()) return;
       const next = await io.request<Selection>({ type: "alchemy:upload-reference", image });
       if (!shown()) throw new Error("当前输入已切换，请重新选择图片");
-      if (!store.getState().workspace && next.projectId && facts().selection) {
-        const context = facts().contextFor(mode);
-        store.dispatch({ type: "edit", key: creationKey(next.projectId, mode), version: "new", instruction: context.instruction,
-          subjectImage: subjectShape(mode, true) === "none" ? undefined : context.subjectImage });
-      }
       store.selectionRevision.current++;
       store.setMode(next.projectId, mode);
       store.update({ selection: next, view: "editor", newProjectOpen: false });
@@ -135,19 +130,6 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
   return {
     save,
     uploadReference,
-    /** Replaces the open project's reference; without a project it starts one. */
-    async replaceReference(file?: Blob) {
-      if (!facts().selection?.projectId) return uploadReference(file);
-      if (!file) return;
-      if (refused()) { setError(REFUSED); return; }
-      const shown = store.scope();
-      store.update({ busy: true, error: "" });
-      let image: string;
-      try { image = await readUpload(file); }
-      catch (error) { if (shown()) setError((error as Error).message); return; }
-      finally { store.update({ busy: false }); }
-      if (shown()) await saveUnawaited({ image });
-    },
     async rotateReference(image: string, onSaved?: () => void) {
       const { mode, context } = facts();
       if (!context.image) throw new Error(REFUSED);

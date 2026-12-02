@@ -21,7 +21,7 @@ function example(scenario) {
 }
 
 export function imageTrigger(page, item) {
-  const canvas = item.imageTarget === 'result' ? (item.surface === 'popup' ? '.quick-result' : '.generation-result-preview') : item.surface === 'popup' ? '.quick-canvas' : '.canvas-large';
+  const canvas = item.imageTarget === 'result' ? '.generation-result-preview' : '.canvas-large';
   return page.locator(`${canvas} .image-preview-trigger`);
 }
 
@@ -32,29 +32,31 @@ export async function prepareExample(page, scenario) {
   await page.evaluate(() => document.fonts.ready);
   if (item.example === 'image') {
     if (item.imageOpenViewport) await page.setViewportSize(item.imageOpenViewport);
-    await page.waitForSelector(item.surface === 'popup' ? '.quick-workspace' : '.canvas-workspace');
+    await page.waitForSelector('.canvas-workspace');
     await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption('recreate');
-    if (item.surface === 'workspace' && item.imageTarget === 'result') {
+    if (item.imageTarget === 'result') {
       const toggle = page.locator('.result-return');
       if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    } else {
+      // A narrow workspace opens on its results when the version has one; the input lives on the other tab.
+      const input = page.getByRole('button', { name: '输入画布', exact: true });
+      if (await input.isVisible() && await input.getAttribute('aria-pressed') === 'false') await input.click();
     }
     const trigger = imageTrigger(page, item);
     await trigger.waitFor({ state: 'visible' });
     await trigger.focus(); await trigger.press('Enter');
     await page.waitForFunction(() => { const img = document.querySelector('.image-viewer-stage img'); return img?.complete && img.naturalWidth > 0 && img.style.width; });
     if (item.imageOpenViewport) await page.setViewportSize(item.viewport);
-  } else if (item.example === 'empty') {
-    if (item.surface === 'workspace') await page.waitForSelector('main > .empty');
-    else await page.waitForSelector('.quick-upload');
-  } else if (item.example === 'loading') {
+  } else if (item.example === 'empty') await page.waitForSelector('main > .empty');
+   else if (item.example === 'loading') {
     await page.waitForSelector('.canvas-large .loading-placeholder');
     await page.waitForFunction(() => document.querySelector('.canvas-reverse-actions button')?.disabled);
   } else if (item.example === 'busy') {
-    await page.getByRole('button', { name: '取消', exact: true }).waitFor();
-    await page.waitForFunction(() => document.querySelector('.quick-compose textarea')?.disabled);
-  } else if (item.example === 'failed') await page.locator('.quick-workspace .error').waitFor();
+    await page.locator('.canvas-generate[aria-busy="true"]').waitFor();
+    await page.waitForFunction(() => document.querySelector('.canvas-composer textarea')?.disabled);
+  } else if (item.example === 'failed') await page.locator('.canvas-error').waitFor();
   else if (item.example === 'disabled') {
-    await page.waitForFunction(() => document.querySelector('.quick-submit .primary')?.disabled);
+    await page.waitForFunction(() => [...document.querySelectorAll('.canvas-generate')].every(button => button.disabled));
   } else {
     await page.waitForSelector('.canvas-workspace');
     await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption('recreate');
@@ -104,24 +106,23 @@ export async function checkExample(page, scenario, capture) {
   const snapshot = async selector => page.locator(selector).first().evaluate(node => ({ disabled: !!node.disabled, length: node.value?.length ?? 0, open: !!node.open, tag: node.tagName }));
   try {
     if (item.example === 'empty') {
-      const selector = item.surface === 'workspace' ? 'main > .empty' : '.quick-upload', shown = await visible(selector);
+      const selector = 'main > .empty', shown = await visible(selector);
       record(shown, selector, 'visible explicit empty state', { visible: shown }, 'No reference selected.');
-      if (item.surface === 'popup') record(await page.locator('.quick-compose').count() === 0, '.quick-compose', 'absent before reference selection', { count: await page.locator('.quick-compose').count() }, 'No premature submit form.');
     } else if (item.example === 'loading') {
       const shown = await visible('.canvas-large .loading-placeholder'), button = await snapshot('.canvas-reverse-actions button');
       record(shown && button.disabled, '.canvas-large / .canvas-reverse-actions', { placeholder: true, submitDisabled: true }, { placeholder: shown, submitDisabled: button.disabled }, 'Reference loading stays in its canvas and blocks submission.');
     } else if (item.example === 'busy') {
-      const input = await snapshot('.quick-compose textarea'), cancel = page.getByRole('button', { name: '取消', exact: true });
-      const actual = { inputDisabled: input.disabled, cancelVisible: await cancel.isVisible(), cancelEnabled: await cancel.isEnabled(), statusPresent: !!(await page.locator('.quick-submit [role="status"]').textContent()) };
-      record(Object.values(actual).every(Boolean), '.quick-compose', { inputDisabled: true, cancelVisible: true, cancelEnabled: true, statusPresent: true }, actual, 'Running fixture preserves progress and cancel while locking the input.');
+      const input = await snapshot('.canvas-composer textarea'), cancel = page.locator('.canvas-generate[aria-busy="true"]');
+      const actual = { inputDisabled: input.disabled, cancelVisible: await cancel.isVisible(), cancelEnabled: await cancel.isEnabled(), statusPresent: !!(await page.locator('.canvas-composer-bar [role="status"]').textContent()) };
+      record(Object.values(actual).every(Boolean), '.canvas-composer', { inputDisabled: true, cancelVisible: true, cancelEnabled: true, statusPresent: true }, actual, 'Running fixture preserves progress and cancel while locking the input.');
     } else if (item.example === 'failed') {
-      const error = page.locator('.quick-workspace .error');
+      const error = page.locator('.canvas-error');
       const actions = await Promise.all((await error.locator('button').all()).map(async button => await button.isVisible() && await button.isEnabled()));
       const actual = { visible: await error.isVisible(), alert: await error.getAttribute('role') === 'alert', recovery: actions.some(Boolean) };
-      record(Object.values(actual).every(Boolean), '.quick-workspace .error', { visible: true, alert: true, recovery: true }, actual, 'Failure has a readable alert and a real recovery action.');
+      record(Object.values(actual).every(Boolean), '.canvas-error', { visible: true, alert: true, recovery: true }, actual, 'Failure has a readable alert and a real recovery action.');
     } else if (item.example === 'disabled') {
-      const submit = await snapshot('.quick-submit .primary'), input = await snapshot('.quick-compose textarea');
-      record(submit.disabled && input.disabled, '.quick-submit / textarea', { submitDisabled: true, inputDisabled: true }, { submitDisabled: submit.disabled, inputDisabled: input.disabled }, 'No verified model cannot submit.');
+      const submit = await page.locator('.canvas-generate').evaluateAll(buttons => buttons.every(button => button.disabled));
+      record(submit, '.canvas-generate', { submitDisabled: true }, { submitDisabled: submit }, 'No verified model cannot submit.');
     } else if (item.example === 'long') {
       const value = await page.locator('textarea[aria-label="任务指令"]').inputValue();
       const open = await page.locator('.canvas-workspace').getAttribute('data-prompt-open') === 'true';
@@ -176,7 +177,7 @@ export async function checkExample(page, scenario, capture) {
       // The short workspace cannot render its background trigger. Restore the opening size before testing focus return.
       if (item.imageOpenViewport) {
         await page.setViewportSize(item.imageOpenViewport);
-        await page.waitForFunction(() => { const trigger = document.querySelector('.generation-result-preview .image-preview-trigger'); return trigger && !trigger.disabled && trigger.getBoundingClientRect().width > 0; });
+        await imageTrigger(page, item).and(page.locator(':enabled')).waitFor({ state: 'visible' });
       }
       await page.keyboard.press('Escape');
       await page.locator(selector).waitFor({ state: 'detached' });

@@ -6,7 +6,7 @@ const empty: ProjectPage = { items: [], total: 0, page: 1, pageSize: 24, revisio
 const readPage = (page: number, limit: number, q = "", status?: "unstarted") =>
   request<ProjectPage>({ type: "alchemy:projects", page, limit, q, status });
 
-export default function useProjectLibrary(paired: boolean, open: boolean, workspace: boolean, revision: string, showHidden: boolean, reload = 0) {
+export default function useProjectLibrary(paired: boolean, open: boolean, revision: string, showHidden: boolean, reload = 0) {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"unstarted" | undefined>();
@@ -17,14 +17,14 @@ export default function useProjectLibrary(paired: boolean, open: boolean, worksp
   const [retry, setRetry] = useState(0);
   useEffect(() => { setPage(1); }, [showHidden]);
   useEffect(() => {
-    if (!paired || !workspace) return;
+    if (!paired) return;
     let cancelled = false;
     void readPage(1, 12).then(
       value => { if (!cancelled) setRecent(value); },
       () => { /* The project library exposes retryable connection errors. */ },
     );
     return () => { cancelled = true; };
-  }, [paired, workspace, revision, retry, showHidden, reload]);
+  }, [paired, revision, retry, showHidden, reload]);
   useEffect(() => {
     if (!paired || !open) return;
     let cancelled = false;

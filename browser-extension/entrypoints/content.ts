@@ -1,7 +1,6 @@
 import { browser } from "wxt/browser";
 import { getMotion, subscribeMotion } from "../lib/motion-preference";
-import { registeredPagePanel } from "../lib/page-panel";
-import panelCss from "./popup/style.css?inline";
+import tokensCss from "./popup/tokens.css?inline";
 import shellCss from "./popup/shell.css?inline";
 import { request } from "../lib/client";
 import { placeImageMenu, type MenuOffsets } from "../lib/image-menu-placement";
@@ -21,11 +20,10 @@ export default defineContentScript({
       "all:initial;position:fixed;z-index:2147483647;pointer-events:none;inset:0;";
     const shadow = host.attachShadow({ mode: "closed" });
     shadow.innerHTML = `<div class="pick-control"><div class="pick-liquid" aria-hidden="true"></div><button class="pick-toggle" type="button" aria-label="Reframe 图片操作" title="Reframe 图片操作" aria-haspopup="menu" aria-expanded="false" aria-controls="reframe-image-menu"><img src="${logo}" alt="" draggable="false"></button></div>
-    <div class="pick-menu" id="reframe-image-menu" role="menu" aria-label="图片操作" hidden><button class="pick-action pick-open" type="button" role="menuitem" tabindex="-1" aria-label="立即逆向" title="立即逆向"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m5 18 6-6 3 3 3-4 3 4"/></svg></button><button class="pick-action pick-collect" type="button" role="menuitem" tabindex="-1" aria-label="加入 Reframe" title="加入 Reframe" data-state="idle"><svg class="pick-add" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><svg class="pick-done" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span class="pick-wait" aria-hidden="true"></span></button><button class="pick-action pick-workspace" type="button" role="menuitem" tabindex="-1" aria-label="打开工作台" title="打开工作台"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg></button></div>
-    <section class="panel" role="dialog" aria-modal="false" aria-label="QC-Reframe 图片逆向" hidden><div class="bar"><span><img src="${logo}" alt="">QC-Reframe</span><button class="close" type="button" aria-label="关闭逆向面板">×</button></div><div class="panel-body"></div></section>
+    <div class="pick-menu" id="reframe-image-menu" role="menu" aria-label="图片操作" hidden><button class="pick-action pick-open" type="button" role="menuitem" tabindex="-1" aria-label="在工作台打开" title="在工作台打开"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg></button><button class="pick-action pick-collect" type="button" role="menuitem" tabindex="-1" aria-label="加入 Reframe" title="加入 Reframe" data-state="idle"><svg class="pick-add" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><svg class="pick-done" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span class="pick-wait" aria-hidden="true"></span></button></div>
     <div class="notice" popover="manual" hidden><div class="notice-copy" role="status" aria-live="polite" aria-atomic="true"><strong></strong><span></span></div><div class="notice-actions"><button class="retry" type="button" hidden>重试</button><button class="refresh" type="button" hidden>刷新网页</button><button class="dismiss" type="button" aria-label="关闭收集提示">×</button></div></div>`;
     const styles = document.createElement("style");
-    styles.textContent = panelCss + shellCss;
+    styles.textContent = tokensCss + shellCss;
     shadow.prepend(styles);
     document.documentElement.append(host);
     const collectButton = shadow.querySelector<HTMLButtonElement>(".pick-collect")!;
@@ -33,16 +31,15 @@ export default defineContentScript({
     const trigger = shadow.querySelector<HTMLButtonElement>(".pick-toggle")!;
     const menu = shadow.querySelector<HTMLElement>(".pick-menu")!;
     const openButton = shadow.querySelector<HTMLButtonElement>(".pick-open")!;
-    const workspaceButton = shadow.querySelector<HTMLButtonElement>(".pick-workspace")!;
     let liquid: ReturnType<typeof mountCollectionLiquid> | undefined;
-    let menuOffsets: MenuOffsets = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+    let menuOffsets: MenuOffsets = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
     let menuPointer = false;
     const updateLiquid = (instant = true) => {
       liquid?.update({ offsets: menuOffsets, open: !menu.hidden, instant: instant || getMotion().reduced });
     };
     let menuTarget: PickedImage | undefined;
     let menuAnimations: Animation[] = [];
-    const actions = [openButton, collectButton, workspaceButton];
+    const actions = [openButton, collectButton];
     let selecting = false;
     const closeMenu = (restoreFocus = false, animate = false) => {
       const wasOpen = !menu.hidden;
@@ -53,9 +50,7 @@ export default defineContentScript({
       trigger.setAttribute("aria-expanded", "false");
       if (restoreFocus && control.getClientRects().length) trigger.focus({ preventScroll: true });
     };
-    const panel = shadow.querySelector<HTMLElement>(".panel")!;
     const notice = shadow.querySelector<HTMLElement>(".notice")!;
-    const closeButton = shadow.querySelector<HTMLButtonElement>(".close")!;
     const records = new WeakMap<Element, { src: string; state: CollectionState }>();
     const captures = new Map<string, PickedImage>();
     const hiddenCaptures = new Set<string>();
@@ -109,60 +104,6 @@ export default defineContentScript({
     notice.addEventListener("focusin", pauseNotice);
     notice.addEventListener("focusout", () => queueMicrotask(resumeNotice));
     ctx.addEventListener(document, "visibilitychange", () => { if (document.hidden) pauseNotice(); else resumeNotice(); });
-    let opening: Animation | undefined;
-    let pointerOpening = false;
-    let returnFocus: HTMLElement | undefined;
-    let unmountPanel: (() => void) | undefined;
-    let panelLoading: Promise<void> | undefined;
-    // The React panel is injected on first use so ordinary pages only carry collection code.
-    const mountPanel = () => {
-      if (unmountPanel || panelLoading) return;
-      const body = shadow.querySelector(".panel-body")!;
-      const injected = registeredPagePanel();
-      if (injected) { unmountPanel = injected(body); return; }
-      panelLoading = request({ type: "alchemy:panel-load" }).then(() => {
-        panelLoading = undefined;
-        const mount = registeredPagePanel();
-        if (!mount) throw new Error("逆向面板未能加载，请刷新网页后重试");
-        if (!disposed && !panel.hidden && !unmountPanel) unmountPanel = mount(body);
-      }).catch(error => {
-        panelLoading = undefined;
-        if (disposed || panel.hidden) return;
-        closePanel();
-        retryTarget = undefined;
-        feedback("error", false, error instanceof Error ? error.message : String(error));
-        notice.querySelector("strong")!.textContent = "打开失败";
-      });
-    };
-    const showPanel = () => {
-      closeMenu();
-      const wasHidden = panel.hidden;
-      hideNotice();
-      panel.hidden = false;
-      mountPanel();
-      position();
-      if (wasHidden) {
-        returnFocus ||= (shadow.activeElement || document.activeElement) as HTMLElement;
-        closeButton.focus({ preventScroll: true });
-        opening?.cancel();
-        if (pointerOpening && !getMotion().reduced)
-          opening = panel.animate([{ opacity: 0, transform: "translateX(18px)" }, { opacity: 1, transform: "none" }],
-            { duration: 180, easing: "cubic-bezier(.23,1,.32,1)" });
-      }
-      pointerOpening = false;
-    };
-    const closePanel = () => {
-      opening?.cancel();
-      panel.hidden = true;
-      unmountPanel?.();
-      unmountPanel = undefined;
-      position();
-      if (returnFocus?.isConnected && returnFocus.getClientRects().length) returnFocus.focus({ preventScroll: true });
-      returnFocus = undefined;
-    };
-    closeButton.addEventListener("click", closePanel);
-    for (const type of ["pointerdown", "focusin"])
-      panel.addEventListener(type, () => closeMenu());
     ctx.addEventListener(host, "keydown", (event) => {
       const key = (event as KeyboardEvent).key;
       if (!menu.hidden && (shadow.activeElement === trigger || actions.includes(shadow.activeElement as HTMLButtonElement))) {
@@ -178,18 +119,13 @@ export default defineContentScript({
           actions[next]!.focus({ preventScroll: true });
         }
       }
-      if ((event as KeyboardEvent).key === "Escape" && !event.defaultPrevented && !panel.hidden) {
-        event.preventDefault();
-        event.stopPropagation();
-        closePanel();
-      }
     });
-    // Isolate panel/menu shortcuts without cancelling native controls or touching page events.
+    // Isolate menu shortcuts without cancelling native controls or touching page events.
     for (const type of ["click", "dblclick", "pointerdown", "pointerup", "keydown", "keyup", "keypress", "wheel"])
       ctx.addEventListener(host, type, event => event.stopPropagation());
     const applyMotion = () => {
       host.dataset.motion = getMotion().reduced ? "reduce" : "full";
-      if (getMotion().reduced) { opening?.cancel(); noticeAnimation?.cancel(); menuAnimations.forEach(animation => animation.cancel()); updateLiquid(); }
+      if (getMotion().reduced) { noticeAnimation?.cancel(); menuAnimations.forEach(animation => animation.cancel()); updateLiquid(); }
     };
     const stopMotion = subscribeMotion(applyMotion);
     applyMotion();
@@ -229,9 +165,7 @@ export default defineContentScript({
     // Shadow-root controls are excluded by page hit-testing, so reserve their bounds explicitly.
     const actionEnvironment = (image: Element) => {
       const environment = imageActionEnvironment(image, host);
-      for (const overlay of [panel, notice]) {
-        if (!overlay.hidden) environment.obstacles.push(overlay.getBoundingClientRect());
-      }
+      if (!notice.hidden) environment.obstacles.push(notice.getBoundingClientRect());
       return environment;
     };
     const position = () => {
@@ -419,19 +353,6 @@ export default defineContentScript({
     ctx.addEventListener(document, "pointerdown", (event) => { if (!event.composedPath().includes(host)) closeMenu(false, menuPointer); });
     // Wait for the new focus target; focusout can run before activeElement is updated.
     ctx.addEventListener(document, "focusin", (event) => { if (!event.composedPath().includes(host)) closeMenu(); });
-    workspaceButton.addEventListener("click", async (event) => {
-      if (!event.isTrusted || menu.hidden) return;
-      event.preventDefault(); event.stopPropagation();
-      closeMenu(true, event.detail > 0);
-      try {
-        await request({ type: "alchemy:open-workspace" });
-      } catch (error) {
-        if (disposed) return;
-        retryTarget = undefined;
-        feedback("error", false, error instanceof Error ? error.message : String(error), event.detail > 0);
-        notice.querySelector("strong")!.textContent = "打开工作台失败";
-      }
-    });
     openButton.addEventListener("click", async (event) => {
       if (!event.isTrusted || !menuTarget || selecting) return;
       event.preventDefault(); event.stopPropagation();
@@ -445,8 +366,6 @@ export default defineContentScript({
       const captureId = crypto.randomUUID();
       captures.set(captureId, picked);
       selecting = true;
-      pointerOpening = event.detail > 0;
-      returnFocus = trigger;
       position();
       try {
         await request({ type: "alchemy:select", target: { src: picked.src, rect: rect(picked.element), captureId } });
@@ -465,7 +384,6 @@ export default defineContentScript({
     shadow.querySelector(".retry")!.addEventListener("click", (event) => {
       if (retryTarget) void collect(retryTarget, (event as MouseEvent).detail > 0);
     });
-    ctx.addEventListener(document, "contextmenu", (event) => { pointerOpening = event.button === 2; });
     const geometry = (
       message: { type: string; src: string; captureId?: string; hidden?: boolean; state?: "saving" | "saved" | "error"; created?: boolean; error?: string },
       _sender: unknown,
@@ -491,13 +409,14 @@ export default defineContentScript({
         feedback(message.state, message.created !== false, message.error);
         reply({ ok: true });
       }
-      if (message.type === "alchemy:show") {
-        showPanel();
+      // The image's own right-click menu has no other place to report a failed open.
+      if (message.type === "alchemy:open-feedback") {
+        retryTarget = undefined;
+        feedback("error", false, message.error);
+        notice.querySelector("strong")!.textContent = "打开失败";
         reply({ ok: true });
       }
       if (message.type === "alchemy:hide") {
-        opening?.cancel();
-        panel.hidden = true;
         hideNotice();
         schedulePosition();
         reply({ ok: true });
@@ -511,10 +430,8 @@ export default defineContentScript({
       noticeAnimation?.cancel();
       menuAnimations.forEach(animation => animation.cancel());
       captures.clear();
-      opening?.cancel();
       cancelAnimationFrame(positioningFrame);
       liquid?.dispose();
-      unmountPanel?.();
       host.remove();
       browser.runtime.onMessage.removeListener(geometry);
     });

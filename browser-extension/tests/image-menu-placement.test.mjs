@@ -7,8 +7,8 @@ const viewport = rect(0, 0, 900, 800);
 const boxes = (trigger, offsets) => offsets.map(({ x, y }) => rect(trigger.left + x, trigger.top + y, 40, 40));
 const overlaps = (a, b) => a.left < b.right + 6 && a.right > b.left - 6 && a.top < b.bottom + 6 && a.bottom > b.top - 6;
 function verify(image, trigger, offsets, view = viewport) {
-  assert.ok(offsets, 'three actions must fit');
-  assert.equal(offsets.length, 3);
+  assert.ok(offsets, 'both actions must fit');
+  assert.equal(offsets.length, 2);
   const actions = boxes(trigger, offsets);
   for (const action of actions) {
     assert.ok(action.left >= Math.max(image.left, view.left) + 8 && action.right <= Math.min(image.right, view.right) - 8);
@@ -17,6 +17,14 @@ function verify(image, trigger, offsets, view = viewport) {
   }
   actions.forEach((action, index) => actions.slice(index + 1).forEach(other => assert.ok(!overlaps(action, other))));
 }
+
+test("user's two menu circles fan 30° either side of the inward direction, 68px from the logo", () => {
+  // Given a logo at the top edge of a tall image, When the menu opens, Then the circles sit below it at ±30°.
+  const image = rect(20, 20, 300, 400);
+  assert.deepEqual(placeImageMenu(image, viewport, rect(150, 30, 40, 40)), [{ x: 34, y: 59 }, { x: -34, y: 59 }]);
+  // Given an image too narrow for the fan, Then the circles line up inward at 52px and 104px.
+  assert.deepEqual(placeImageMenu(rect(20, 20, 80, 300), viewport, rect(30, 30, 40, 40)), [{ x: 0, y: 52 }, { x: 0, y: 104 }]);
+});
 
 test('top, bottom, left and right edge triggers fan inward', () => {
   const image = rect(20, 20, 300, 400);
@@ -27,7 +35,7 @@ test('top, bottom, left and right edge triggers fan inward', () => {
   }
 });
 
-test('corner triggers keep all three circles inside the image', () => {
+test('corner triggers keep both circles inside the image', () => {
   const image = rect(20, 20, 300, 400);
   for (const x of [30, 270]) for (const y of [30, 370]) {
     const trigger = rect(x, y, 40, 40);

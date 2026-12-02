@@ -104,7 +104,6 @@
 .workspace-app .head-actions .workspace-project-search { border: 1px solid transparent;border-radius: 9px;background: var(--surface-muted);padding:8px 10px;font-size:11px;max-width:190px; }
 @media(max-width:650px) { .workspace-app .head-actions .workspace-project-search { width:100px; } }
 
-.workspace-app .button-row > .async-action { flex:1;margin-top:0; }
 
 /* Keep path selection in the header and prompt actions beside their content. */
 .workspace-app .head-actions .select-field { margin:0;gap:0;width:132px; }

@@ -72,18 +72,16 @@ test('synchronous duplicate writes are rejected before a render and cannot unloc
   assert.equal(writer.pending, false);
 });
 
-test('a successful subject-only save removes its working draft and preserves historical drafts', async () => {
+test('a successful subject-only save removes its working instruction draft and preserves historical drafts', async () => {
   const next = { ...selection, inputVersions: { style: 'v1' }, inputs: { style: { subjectImage: 'replacement' } } };
   const { writer, calls } = fixture(() => next);
   const committed = await writer.save({ ...input('style'), image: undefined, subjectImage: 'replacement' }, () => {});
   assert.equal(calls[0].image, undefined);
-  const before = { ...emptyCreationState, subjectDrafts: { 'A:style:v1': 'old draft', 'A:style:v0': 'historical' },
-    instructions: { 'A:style:v1': 'old instruction', 'B:style:new': 'other project' } };
+  const before = { ...emptyCreationState, instructions: { 'A:style:v1': 'old instruction', 'A:style:v0': 'historical', 'B:style:new': 'other project' } };
   const after = creationContext(before, { type: 'adopt', selection: committed, savedMode: 'style' });
-  assert.deepEqual(after.subjectDrafts, { 'A:style:v0': 'historical' });
-  assert.deepEqual(after.instructions, { 'B:style:new': 'other project' });
+  assert.deepEqual(after.instructions, { 'A:style:v0': 'historical', 'B:style:new': 'other project' });
   assert.equal(after.versions['A:style'], 'v1');
-  assert.equal(before.subjectDrafts['A:style:v1'], 'old draft', 'previous state is immutable');
+  assert.equal(before.instructions['A:style:v1'], 'old instruction', 'previous state is immutable');
 });
 
 

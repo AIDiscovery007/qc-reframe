@@ -1,9 +1,9 @@
 import type { Box } from "./image-action-placement";
 
 export type MenuOffset = { x: number; y: number };
-export type MenuOffsets = [MenuOffset, MenuOffset, MenuOffset];
+export type MenuOffsets = [MenuOffset, MenuOffset];
 
-/** Keep all three 40px actions inside the visible image, clear of the trigger and page controls. */
+/** Keep both 40px actions inside the visible image, clear of the trigger and page controls. */
 export function placeImageMenu(image: Box, viewport: Box, trigger: Box, obstacles: Box[] = [], isClear: (box: Box) => boolean = () => true, previous?: MenuOffsets): MenuOffsets | undefined {
   const bounds = { left: Math.max(image.left, viewport.left) + 8, top: Math.max(image.top, viewport.top) + 8,
     right: Math.min(image.right, viewport.right) - 8, bottom: Math.min(image.bottom, viewport.bottom) - 8 };
@@ -22,8 +22,8 @@ export function placeImageMenu(image: Box, viewport: Box, trigger: Box, obstacle
   if (previous && valid(previous)) return previous;
   // Try a small fan first; straight layouts cover narrow/tall or short/wide images.
   for (const fan of [true, false]) for (const direction of directions) {
-    const offsets: MenuOffsets = fan ? [point(direction - Math.PI / 6, 68), point(direction + Math.PI / 6, 68), point(direction, 116)]
-      : [point(direction, 52), point(direction, 104), point(direction, 156)];
+    const offsets: MenuOffsets = fan ? [point(direction - Math.PI / 6, 68), point(direction + Math.PI / 6, 68)]
+      : [point(direction, 52), point(direction, 104)];
     if (valid(offsets)) return offsets;
   }
 }
