@@ -130,15 +130,42 @@ test("user runs a board in 主体重演: each reference reverses alone with the 
   for (const call of s.generation) call.resolve(decodeImage(s.subject));
   const run = await s.settled(board.id);
   assert.deepEqual(run.items.map(item => [item.status, item.reversed, item.images.length, item.images.every(image => image.status === "completed")]), Array(3).fill(["completed", true, 2, true]));
-  // Then the new versions are only history: no project's current version or input changed.
+  // Then the new versions are only history: a path that had no version stays empty, so neither the workspace
+  // nor the project's input falls back to the board's version as the newest one.
   for (const projectId of s.projects.slice(1)) {
     const project = (await s.request(`/projects/${projectId}/reference`)).body;
-    assert.equal(project.inputVersions.reenact, undefined);
+    assert.equal(project.inputVersions.reenact, "new");
     assert.equal(project.inputRevision, 0);
+    assert.equal(project.inputs?.reenact?.instruction, undefined, JSON.stringify(project.inputs));
+    assert.equal(project.inputs?.reenact?.subjectAsset, undefined);
   }
   const job = (await s.request(`/jobs/${run.items[1].jobId}`)).body;
   assert.deepEqual([job.batchId, job.mode, job.reenact.basePrompt, job.generations.length], [run.id, "reenact", "以主体图提供主体身份，以参考图提供风格", 2]);
   s.reverse[0].resolve(result);
+});
+
+test("user compares a run's result with the reference that run used, even after the project's reference is replaced", async t => {
+  // Given a finished 完整复刻 run of one reference, When the project's reference is replaced afterwards,
+  // Then the run still shows the reference it reversed, and a reference not in the run is not found.
+  const s = await setup(t, { count: 1, sizes: [[2, 2]] });
+  const board = await s.configure(await s.board(), { settings: { mode: "recreate", count: 1 } });
+  const before = (await s.request(`/projects/${s.projects[0]}/thumbnail?reference=1`)).body.image;
+  const started = await s.request(`/boards/${board.id}/runs`, { requestId: "run-1", expectedRevision: board.revision });
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  await waitFor(() => s.reverse.length === 1, "reverse");
+  s.reverse[0].resolve(result);
+  await waitFor(() => s.generation.length === 1, "image");
+  s.generation[0].resolve(decodeImage(s.subject));
+  const run = await s.settled(board.id);
+  const project = (await s.request(`/projects/${s.projects[0]}/reference`)).body;
+  const replaced = await s.request(`/projects/${s.projects[0]}/input`, { expectedRevision: project.inputRevision, image: await png(6, 3, "#ff0000"), mode: "recreate", instruction: "换图" });
+  assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+  const after = (await s.request(`/projects/${s.projects[0]}/thumbnail?reference=1`)).body.image;
+  assert.notEqual(after, before);
+  const shown = await s.request(`/batches/${run.id}/references/${s.projects[0]}/thumbnail`);
+  assert.equal(shown.status, 200, JSON.stringify(shown.body));
+  assert.equal(shown.body.image, before);
+  assert.equal((await s.request(`/batches/${run.id}/references/${"f".repeat(64)}/thumbnail`)).status, 404);
 });
 
 test("user's board paths: 主体重演 needs a subject, 完整复刻 takes none, and a style without subject only reverses", async t => {

@@ -105,6 +105,28 @@ test('user leaves a board before its edit or reload answers and the late answer 
   assert.equal(f.session.getState().detail.name, '另一个');
 });
 
+test('user creates a board and can run or delete it right away, and deleting it leaves nothing pending', async () => {
+  // Given the board list, When a board is created, Then it opens with no action pending, so run and delete are enabled;
+  // When it is then deleted, Then the list shows with no action pending either.
+  const f = fixture();
+  const list = f.session.close();
+  f.requests.shift().resolve([]);
+  await list;
+  const create = f.session.create('冬日');
+  f.requests.shift().resolve(board({ name: '冬日', projectIds: [], members: [] }));
+  await create;
+  assert.equal(f.session.getState().detail.name, '冬日');
+  assert.equal(f.session.getState().pending, '');
+  const remove = f.session.remove();
+  await tick();
+  f.requests.shift().resolve({ deletedId: BOARD });
+  await tick();
+  f.requests.shift().resolve([]);
+  await remove;
+  assert.equal(f.session.getState().openId, undefined);
+  assert.equal(f.session.getState().pending, '');
+});
+
 test('user sees why a board cannot run yet', () => {
   // Given boards missing a reference, a reenact subject or an instruction, Then each says what is missing.
   assert.equal(boardRunBlocked(board({ projectIds: [] })), '先加入参考图');

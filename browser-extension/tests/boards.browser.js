@@ -68,6 +68,7 @@ try {
     // When a result is opened, Then reference and result show side by side, and Escape returns.
     find('.board-result-image').click();
     await waitFor(() => find('dialog.board-compare[open]') && find('.board-compare figcaption')?.textContent === '参考', '应打开参考与结果对比');
+    await waitFor(() => all('dialog.board-compare figure img').length === 2, '对比应显示这次运行的参考图与结果');
     if (flow === 'narrow') assert(find('dialog.board-compare').getBoundingClientRect().width <= innerWidth, '对比窗口应在窄屏内');
     assert(button('在工作台打开', find('dialog.board-compare')), '对比窗口应能在工作台打开');
     find('dialog.board-compare').dispatchEvent(new Event('cancel', { cancelable: true }));

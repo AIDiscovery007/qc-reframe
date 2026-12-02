@@ -469,6 +469,8 @@ export default defineBackground(() => {
       need(isTaskId(id) && ["reenact", "style"].includes(mode), "无效灵感板主体");
       return [`/boards/${id}/subject?mode=${mode}`];
     }),
+    // A run's reference as the run froze it, for comparing with its results.
+    "alchemy:run-reference": forward(({ id, projectId }) => { need(isTaskId(id) && isProjectId(projectId), "无效运行参考图"); return [`/batches/${id}/references/${projectId}/thumbnail`]; }),
     "alchemy:board-delete": forward(({ id }) => { need(isTaskId(id), "无效灵感板"); return [`/boards/${id}/delete`, {}]; }),
     "alchemy:board-run-preview": forward(({ id, expectedRevision }) => {
       need(isTaskId(id) && Number.isSafeInteger(expectedRevision), "无效灵感板");

@@ -229,7 +229,7 @@ export async function createBridge({
     try {
       await save(job);
       if (record.becomesCurrent) await projects.selectInputVersion(projectId, job);
-      else if (record.pinCurrent) await projects.selectInputVersion(projectId, jobs.get(record.pinCurrent), true);
+      else if (record.pinCurrent) await projects.pinInputVersion(projectId, job.mode, record.pinCurrent);
     } catch (error) {
       Object.assign(job, { status: "failed", stage: "任务保存失败", error: "任务未启动，请重试" });
       if (job.autoGeneration) Object.assign(job.autoGeneration, { status: "failed", error: job.error });

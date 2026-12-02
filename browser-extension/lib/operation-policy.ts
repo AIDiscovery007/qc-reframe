@@ -21,6 +21,7 @@ export const uiOperations = {
   "alchemy:board-add": page,
   "alchemy:board-upload": connected,
   "alchemy:board-subject": page,
+  "alchemy:run-reference": page,
   "alchemy:board-delete": page,
   "alchemy:board-run-preview": connected,
   "alchemy:board-run": connected,

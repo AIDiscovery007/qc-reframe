@@ -10,7 +10,7 @@ const RUNS_SHOWN = 20;
 /** Mood board routes, and retrying a run's failed items. Returns true when the request was handled. */
 export async function boardRoutes(request, app) {
   const { req, path, query, json, validateQuery, submission } = request;
-  const { boards, batches, batchAdmission, publicBatch, projects, images, scheduler, batchGenerationSettings, taskFeed } = app;
+  const { boards, batches, batchAdmission, publicBatch, projects, images, thumbnails, scheduler, batchGenerationSettings, taskFeed } = app;
   const view = board => ({ id: board.id, name: board.name, createdAt: board.createdAt, updatedAt: board.updatedAt, revision: board.revision,
     projectIds: board.projectIds, settings: board.settings, subjects: board.subjects || {},
     running: batches.all.some(batch => batch.boardId === board.id && batch.items.some(batchActive)) });
@@ -112,6 +112,16 @@ export async function boardRoutes(request, app) {
       }
     }
     json(200, detail(await boards.put(next)));
+    return true;
+  }
+  // A run's reference as that run froze it, not the project's current one: replacing or rotating it later changes nothing here.
+  const referenceMatch = /^\/batches\/([\da-f-]{36})\/references\/([a-f0-9]{64})\/thumbnail$/.exec(path);
+  if (req.method === "GET" && referenceMatch) {
+    validateQuery([]);
+    const item = batches.all.find(batch => batch.id === referenceMatch[1])?.items.find(value => value.projectId === referenceMatch[2]);
+    if (!item?.snapshot?.imageAsset) throw bad("这次运行没有这张参考图", 404);
+    try { json(200, { ...await thumbnails.read(item.snapshot.imageAsset), source: { kind: "reference" } }); }
+    catch (error) { if (error.code === "ENOENT") throw bad("这次运行的参考图已不存在", 404); throw error; }
     return true;
   }
   const retryMatch = /^\/batches\/([\da-f-]{36})\/retry$/.exec(path);

@@ -33,6 +33,8 @@ function imageCache() {
 }
 type Cache = ReturnType<typeof imageCache>;
 const referenceImage = (cache: Cache, projectId: string) => cache(`p:${projectId}`, () => request({ type: "alchemy:project-thumbnail", id: projectId, reference: true }));
+/** The reference a run reversed, as the run froze it; the project's own reference may have changed since. */
+const runReference = (cache: Cache, runId: string, projectId: string) => cache(`r:${runId}:${projectId}`, () => request({ type: "alchemy:run-reference", id: runId, projectId }));
 const resultImage = (cache: Cache, jobId: string, generationId: string) => cache(`g:${generationId}`, () => request({ type: "alchemy:generation-thumbnail", id: jobId, generationId }));
 
 /** An image read when it scrolls into view; `id` names what it shows, so a new render with the same image keeps it. */
@@ -291,7 +293,7 @@ function Runs({ session, detail, run, cache, connected, onOpenWork }: { session:
           ? <button key={image.id} className="board-result-image" aria-label={`对比参考图与结果：${item.title}`} onClick={() => setCompare({ item, generationId: image.id })}><LazyImage id={image.id} alt={`${item.title} · 生成结果`} load={() => resultImage(cache, item.jobId!, image.id)} /></button>
           : <span key={image.id} className="board-result-image board-result-pending" data-status={image.status}>{image.status === "running" ? image.stage || "生图中" : image.status === "failed" ? "生图失败" : "已取消"}</span>)
           : <span className="board-result-image board-result-pending">{runCellPhase(item)}</span>}
-          <LazyImage id={item.projectId} className="board-result-reference" alt={`参考图：${item.title}`} load={() => referenceImage(cache, item.projectId)} /></div>
+          <LazyImage id={`${run.id}:${item.projectId}`} className="board-result-reference" alt={`参考图：${item.title}`} load={() => runReference(cache, run.id, item.projectId)} /></div>
         <div className="board-result-meta"><strong>{item.title}</strong><small>{runCellPhase(item)}</small>{item.error && <small className="task-error">{item.error}</small>}</div>
       </li>)}</ul>
     </>}
@@ -312,7 +314,7 @@ function Compare({ run, item, generationId, cache, connected, onOpenWork, onClos
   return <dialog ref={dialog} className="gallery-preview board-compare" aria-label={`参考与结果：${item.title}`} onCancel={event => { event.preventDefault(); onClose(); }}>
     <button className="preview-close" aria-label="关闭对比" onClick={onClose}><Icon name="close" /></button>
     <div className="board-compare-pair">
-      <figure><LazyImage id={item.projectId} alt={`参考图：${item.title}`} load={() => referenceImage(cache, item.projectId)} /><figcaption>参考</figcaption></figure>
+      <figure><LazyImage id={`${run.id}:${item.projectId}`} alt={`参考图：${item.title}`} load={() => runReference(cache, run.id, item.projectId)} /><figcaption>参考</figcaption></figure>
       <figure><LazyImage id={generationId} alt={`${item.title} · 生成结果`} load={() => resultImage(cache, item.jobId!, generationId)} /><figcaption>结果</figcaption></figure>
     </div>
     <div className="board-compare-actions"><strong>{item.title}</strong>{error && <span className="error" role="alert">{error}</span>}

@@ -132,5 +132,8 @@ export const boardMessages = `
     return {ok:true,value:structuredClone(run)};
   }
   if(message.type==='alchemy:batches'&&boardRuns.length)return {ok:true,value:[...structuredClone(boardRuns.map(run=>({...run,boardName:boards.find(b=>b.id===run.boardId)?.name}))),...structuredClone(batches.map(batch=>({...batch,items:batch.items.filter(item=>showHiddenProjects||!projects.find(p=>p.id===item.projectId)?.hidden)})).filter(batch=>batch.items.length))].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
+  if(message.type==='alchemy:run-reference'){const run=boardRuns.find(item=>item.id===message.id),project=projects.find(p=>p.id===message.projectId);
+    if(!run?.items.some(item=>item.projectId===message.projectId))return {ok:false,error:'这次运行没有这张参考图'};
+    return {ok:true,value:{image:project?.image||'/gallery-fixture/thumb/'+boardSample(message.projectId),source:{kind:'reference'}}};}
   if(state==='works'&&message.type==='alchemy:project-thumbnail'&&message.reference&&!projects.find(p=>p.id===message.id)?.image)return {ok:true,value:{image:'/gallery-fixture/thumb/'+boardSample(message.id),source:{kind:'reference'}}};
 `;

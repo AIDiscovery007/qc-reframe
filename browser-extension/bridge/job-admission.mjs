@@ -28,7 +28,7 @@ import { bad, decodeImage, decodeSubjects, sourceUrlFor } from "./http.mjs";
  * - `autoGeneration?`: { options, modelSettings, sizeSnapshot, count?, followReference? } for the generation that follows the reverse
  * - `jobId?`: the id a batch gave the item at acceptance
  * - `becomesCurrent`: whether the job becomes its project's current version for the mode
- * - `pinCurrent?`: otherwise, the job to record as current, so the new job does not take over as the newest of the mode
+ * - `pinCurrent?`: otherwise, the job to record as current, or "new" when the mode has none, so the new job does not take over as the newest of the mode
  */
 // A pixel size of about one megapixel at a reference's ratio, for Magpie to normalize into one of its legal sizes.
 const ratioSize = ({ width, height }) => {
@@ -55,7 +55,9 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
     const currentJobId = project.inputVersions?.[mode] ?? projects.get(project.id).jobs.find(job => job.mode === mode)?.id;
     const historical = referenceJobId !== undefined && referenceJobId !== currentJobId;
     const becomesCurrent = !history && asset === project.imageAsset && !historical && (inputRevision === undefined || inputRevision === project.inputRevision);
-    return { becomesCurrent, ...(!becomesCurrent && project.inputVersions?.[mode] === undefined && jobs.has(currentJobId) ? { pinCurrent: currentJobId } : {}) };
+    // Without a recorded version the newest job of the mode counts as current, so a job that must not become current
+    // records the one before it, or "new" when there is none.
+    return { becomesCurrent, ...(!becomesCurrent && project.inputVersions?.[mode] === undefined ? { pinCurrent: jobs.has(currentJobId) ? currentJobId : "new" } : {}) };
   };
 
   return {

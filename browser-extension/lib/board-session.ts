@@ -152,6 +152,8 @@ export function createBoardSession(io: BoardIO) {
     edit(detail => { const projectIds = change([...detail.projectIds]); return projectIds && { projectIds }; });
 
   // One action at a time: the synchronous flag stops a repeated click before the next render disables the button.
+  // `pending` always belongs to the one running action, so it ends with that action even after a round change
+  // (creating or deleting a board opens another page); only the action's other results are dropped as stale.
   const act = async <T>(pending: BoardPending, action: (ticket: number) => Promise<T>): Promise<T | undefined> => {
     if (busy) return;
     busy = true;
@@ -163,7 +165,7 @@ export function createBoardSession(io: BoardIO) {
       const message = (error as Error).message;
       update({ actionError: message });
       if (refused(message)) await loadDetail();
-    } finally { busy = false; if (ticket === round) update({ pending: "" }); }
+    } finally { busy = false; update({ pending: "" }); }
   };
 
   return {
