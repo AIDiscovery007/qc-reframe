@@ -8,7 +8,7 @@ import { isProjectId } from "../../lib/ids.mjs";
 /** Project, gallery, batch and task-feed routes. Returns true when the request was handled. */
 export async function projectRoutes(request, app) {
   const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { state, gate, sessions, projects, batches, batchAdmission, publicBatch, scheduler, jobs, runtime, images, thumbnails, gallery, generationOutputs, imageCollection, taskFeed } = app;
+  const { state, gate, sessions, projects, boards, batches, batchAdmission, publicBatch, scheduler, jobs, runtime, images, thumbnails, gallery, generationOutputs, imageCollection, taskFeed } = app;
   if (req.method === "GET" && path === "/gallery") {
     validateQuery(["offset", "limit", "search", "projectId", "ratio", "sort", "includeHidden"]);
     const integer = (key, fallback, minimum, maximum) => {
@@ -47,7 +47,8 @@ export async function projectRoutes(request, app) {
     const showHidden = includeHidden();
     const visible = id => !!projects.summary(id) && (showHidden || !projects.isHidden(id));
     let recent = 0;
-    json(200, [...batches.all].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(batch => publicBatch(batch, visible))
+    // A deleted board's runs are kept only to cover their tasks, so they are not listed.
+    json(200, [...batches.all].filter(batch => !batch.boardId || boards.get(batch.boardId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(batch => publicBatch(batch, visible))
       .filter(batch => batch.items.length && (batch.items.some(batchActive) || recent++ < 30)));
     return true;
   }

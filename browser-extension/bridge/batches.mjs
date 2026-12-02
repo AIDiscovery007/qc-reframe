@@ -48,11 +48,6 @@ export async function createBatchStore(path, onChange) {
     },
     hasProject(id) { return this.active.some(item => item.projectId === id); },
     async put(batch) { await write([...batches.filter(item => item.id !== batch.id), structuredClone(batch)], batch.items.map(item => item.projectId)); },
-    /** Forget the runs of a deleted mood board; their tasks stay in each project's history. */
-    async remove(ids) {
-      const removed = batches.filter(batch => ids.includes(batch.id));
-      if (removed.length) await write(batches.filter(batch => !ids.includes(batch.id)), removed.flatMap(batch => batch.items.map(item => item.projectId)));
-    },
     async reload() {
       const ids = batches.flatMap(batch => batch.items.map(item => item.projectId));
       batches = await readBatches(path);

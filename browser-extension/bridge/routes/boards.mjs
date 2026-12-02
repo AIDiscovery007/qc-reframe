@@ -81,16 +81,16 @@ export async function boardRoutes(request, app) {
     }
     if (action === "/delete") {
       allowed(body, []);
-      // Deleting a board cancels its running runs and forgets them; every task stays in its project's history.
+      // Deleting a board cancels its running runs; every task stays in its project's history. The run records stay,
+      // unlisted, so their reverses and images stay covered by the run and never come back as new tasks.
       const runs = batches.all.filter(batch => batch.boardId === id);
       for (const run of runs) {
         if (!run.items.some(batchActive)) continue;
         const next = structuredClone(run);
         for (const item of next.items) if (batchActive(item)) await scheduler.cancelItem(item);
         await batches.put(next);
+        batchGenerationSettings.delete(run.id);
       }
-      await batches.remove(runs.map(run => run.id));
-      for (const run of runs) batchGenerationSettings.delete(run.id);
       await boards.remove(id);
       taskFeed.touch();
       json(200, { deletedId: id });
@@ -142,7 +142,7 @@ export async function boardRoutes(request, app) {
   const retryMatch = /^\/batches\/([\da-f-]{36})\/retry$/.exec(path);
   if (req.method === "POST" && retryMatch) {
     const source = batches.all.find(batch => batch.id === retryMatch[1]);
-    if (!source || !isTaskId(source.id)) throw bad("运行不存在", 404);
+    if (!source || !isTaskId(source.id) || source.boardId && !boards.get(source.boardId)) throw bad("运行不存在", 404);
     const body = await readBody(req);
     allowed(body, ["requestId"]);
     json(202, publicBatch(await batchAdmission.retry(source, body, submission.signal)));

@@ -4,6 +4,7 @@ import { validateGenerationOptions } from "./generation-preparation.mjs";
 import { admitInput } from "../lib/creation-modes.mjs";
 import { boardRunCounts, boardRunGenerates, boardRunProblem } from "../lib/boards.mjs";
 import { isProjectId, isRequestId } from "../lib/ids.mjs";
+import { groupMembers } from "../lib/generation-groups.mjs";
 import { bad } from "./http.mjs";
 
 
@@ -143,6 +144,11 @@ export function createBatchAdmission({
     ...(run.sizeMode ? { sizeMode: run.sizeMode } : {}), ...(run.aspectRatio ? { aspectRatio: run.aspectRatio } : {}), ...(sizeSnapshot || {}),
     ...extra,
   });
+  // How many of a reference's images failed in the run it settled in; a retry makes only those again.
+  const failedImages = (item, job) => {
+    const first = item.generationId && job.generations?.find(value => value.id === item.generationId);
+    return first ? groupMembers(job.generations, first).filter(value => value.status === "failed").length : 0;
+  };
   const runItems = items => items.map(({ eligible, generateOnly, jobId, ...item }) => eligible
     ? { ...item, status: "queued", stage: generateOnly ? "等待生图" : "等待逆向", jobId: generateOnly ? jobId : randomUUID(), ...(generateOnly ? { generateOnly: true } : {}) }
     : { ...item, status: "rejected", stage: "未受理" });
@@ -170,7 +176,8 @@ export function createBatchAdmission({
     },
     /**
      * Run a mood board run's failed items again as a new run: the same frozen path, subject, instruction, count, size
-     * and references, under the current Agent and channel. An item whose reverse succeeded only generates again.
+     * and references, under the current Agent and channel. An item whose reverse succeeded only generates again, as
+     * many images as failed (`count`), so a reference that made some of its images gets only the missing ones.
      */
     async retry(source, body, signal) {
       if (!source.boardId) throw bad("只有灵感板运行可以重试失败项");
@@ -185,7 +192,9 @@ export function createBatchAdmission({
         const prepared = await prepareRun(run, signal);
         const items = await inspectAll(failed.map(item => {
           const job = item.jobId && jobs.get(item.jobId);
-          return { projectId: item.projectId, ...(run.generates && job?.status === "completed" && job.result ? { generateOnly: true, jobId: job.id } : {}) };
+          if (!(run.generates && job?.status === "completed" && job.result)) return { projectId: item.projectId };
+          const missing = failedImages(item, job);
+          return { projectId: item.projectId, generateOnly: true, jobId: job.id, ...(missing ? { count: missing } : {}) };
         }), entry => entry.generateOnly ? (inspectGenerateOnly(entry.projectId, entry.jobId), { ...item(source, entry.projectId).snapshot })
           : inspectRetryItem(entry.projectId, item(source, entry.projectId).snapshot, run));
         if (!items.some(item => item.eligible)) throw bad("失败项都已无法重试", 409);

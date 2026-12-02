@@ -293,13 +293,14 @@ export async function createBridge({
   const batchAdmission = createBatchAdmission({
     batches, projects, jobs, runtime, agents, gate, images, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
   });
-  // A retried mood board item whose reverse succeeded generates again on its prompt version, at batch priority.
+  // A retried mood board item whose reverse succeeded generates again on its prompt version, at batch priority:
+  // as many images as it is missing (`item.count`), else the run's count.
   const generateItem = async (batch, item) => {
     const job = jobs.get(item.jobId);
     if (!job) throw new Error("提示词版本已不存在，请重新运行");
     const { options, modelSettings, sizeSnapshot, count = 1, followReference } = await jobAdmission.batchGeneration(batch, await images.load(job));
     const before = job.generations?.length || 0;
-    await launchGeneration(job, await generationAdmission.admit(job, { ...options, count }, { modelSettings, sizeSnapshot, followReference }), { priority: "batch" });
+    await launchGeneration(job, await generationAdmission.admit(job, { ...options, count: item.count ?? count }, { modelSettings, sizeSnapshot, followReference }), { priority: "batch" });
     return job.generations[before].id;
   };
   const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, generateItem, acquireMutation,

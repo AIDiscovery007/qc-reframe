@@ -323,6 +323,29 @@ test("user retries a run's failed references: a failed reverse starts over and a
   assert.deepEqual(Object.values(await s.request(`/batches/${done.id}/retry`, { requestId: "again" })), [409, { error: "这次运行没有失败项" }]);
 });
 
+test("user retries a reference where only some of its images failed: the run counts it failed and the retry makes only the missing image", async t => {
+  const s = await setup(t, { count: 1 });
+  const board = await s.configure(await s.board(), { settings: reenact, subject: { mode: "reenact", image: s.subject } });
+  const first = (await s.request(`/boards/${board.id}/runs`, { requestId: "partial", expectedRevision: board.revision })).body;
+  await waitFor(() => s.reverse.length === 1, "1 reverse");
+  s.reverse[0].resolve(result);
+  await waitFor(() => s.generation.length === 2, "2 images");
+  // Given one of the reference's two images fails, Then the reference counts as failed and keeps the image it made.
+  s.generation[0].reject(new Error("生图失败")); s.generation[1].resolve(decodeImage(s.subject));
+  const [item] = (await s.settled(board.id)).items;
+  assert.deepEqual([item.status, item.images.map(image => image.status).sort()], ["failed", ["completed", "failed"]]);
+  assert.deepEqual((await s.request("/task-feed")).body.tasks.map(task => task.run), [{ boardId: board.id, boardName: "测试灵感板", size: 1, completed: 0, failed: 1 }]);
+  // When the user retries, Then only the one missing image generates again, on the same prompt and without a reverse.
+  const retried = await s.request(`/batches/${first.id}/retry`, { requestId: "partial-retry" });
+  assert.equal(retried.status, 202, JSON.stringify(retried.body));
+  await waitFor(() => s.generation.length === 3, "one new image");
+  await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual([s.generation.length, s.reverse.length], [3, 1]);
+  s.generation[2].resolve(decodeImage(s.subject));
+  const done = await waitFor(async () => { const [run] = await s.runs(board.id); return run.id === retried.body.id && run.items.every(value => value.status === "completed") && run; }, "retry completed");
+  assert.equal(done.items[0].images.length, 1);
+});
+
 test("user sees one task per run that reminds once when it ends, not one per reverse or image", async t => {
   const s = await setup(t, { count: 2 });
   const board = await s.configure(await s.board(), { settings: reenact, subject: { mode: "reenact", image: s.subject } });
@@ -336,9 +359,9 @@ test("user sees one task per run that reminds once when it ends, not one per rev
   s.generation[0].reject(new Error("生图失败"));
   for (const call of s.generation.slice(1)) call.resolve(decodeImage(s.subject));
   await s.settled(board.id);
-  // When it ends, Then the one task completes with how many references completed.
+  // When it ends, Then the one task completes with how many references completed; the one missing an image failed.
   const [task] = await feed();
-  assert.deepEqual([task.id, task.status, task.run, task.hidden], [run.id, "completed", { boardId: board.id, boardName: "测试灵感板", size: 2, completed: 2, failed: 0 }, false]);
+  assert.deepEqual([task.id, task.status, task.run, task.hidden], [run.id, "completed", { boardId: board.id, boardName: "测试灵感板", size: 2, completed: 1, failed: 1 }, false]);
   assert.equal((await feed()).length, 1);
 });
 
@@ -365,7 +388,7 @@ test("user deletes projects and boards: deleted projects leave every board, and 
   assert.equal((await s.request(`/boards/${board.id}/subject?mode=reenact`)).status, 200);
   const stored = JSON.parse(await readFile(join(s.dir, "records", "boards.json"), "utf8"));
   assert.equal(stored.length, 2);
-  // Given a run in progress, When the board is deleted, Then the run stops and is forgotten while the projects remain.
+  // Given a run in progress, When the board is deleted, Then the run stops and no longer shows, while the projects remain.
   const current = (await s.request(`/boards/${board.id}`)).body;
   await s.request(`/boards/${board.id}/runs`, { requestId: "delete", expectedRevision: current.revision });
   await waitFor(() => s.reverse.length === 2, "2 reverses");
@@ -374,4 +397,25 @@ test("user deletes projects and boards: deleted projects leave every board, and 
   assert.equal((await s.request(`/boards/${board.id}`)).status, 404);
   assert.equal((await s.request("/batches")).body.some(batch => batch.boardId === board.id), false);
   for (const projectId of s.projects.slice(0, 2)) assert.equal((await s.request(`/projects/${projectId}/reference`)).status, 200);
+});
+
+test("user deletes a board after its run ended: the run's reverses and images never come back as new tasks", async t => {
+  const s = await setup(t, { count: 1 });
+  const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", image: s.subject } });
+  const run = (await s.request(`/boards/${board.id}/runs`, { requestId: "ended", expectedRevision: board.revision })).body;
+  await waitFor(() => s.reverse.length === 1, "1 reverse");
+  s.reverse[0].resolve(result);
+  await waitFor(() => s.generation.length === 1, "1 image");
+  s.generation[0].resolve(decodeImage(s.subject));
+  await s.settled(board.id);
+  const feed = async () => (await s.request("/task-feed")).body.tasks.map(task => task.id);
+  assert.deepEqual(await feed(), [run.id]);
+  // When the board is deleted, Then the feed shows neither the run nor its reverse or image, also after a restart,
+  // the task center lists no run of it, and the run cannot be retried.
+  assert.equal((await s.request(`/boards/${board.id}/delete`, {})).status, 200);
+  assert.deepEqual(await feed(), []);
+  await s.restart();
+  assert.deepEqual(await feed(), []);
+  assert.equal((await s.request("/batches")).body.some(batch => batch.boardId === board.id), false);
+  assert.equal((await s.request(`/batches/${run.id}/retry`, { requestId: "gone" })).status, 404);
 });

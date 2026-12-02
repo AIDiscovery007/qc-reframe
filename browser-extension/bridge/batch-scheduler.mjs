@@ -42,6 +42,12 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
       ...(batch.variant ? { variant: batch.variant } : {}), ...(batch.sizeMode ? { sizeMode: batch.sizeMode } : {}), ...(batch.retryOf ? { retryOf: batch.retryOf } : {}) } : {}),
     // The hidden-projects switch does not apply to a mood board run.
     items: batchItems(batch).filter(item => batch.boardId || visible(item.projectId)) });
+  // What an item's finished images make it. A mood board reference missing any image it asked for failed, so 重试失败项
+  // makes the missing ones; a 批量完整复刻 item is done once one image completes.
+  const imagesStatus = (batch, images) => {
+    const progress = groupProgress(images);
+    return batch.boardId && progress.status === 'completed' && progress.failed ? 'failed' : progress.status;
+  };
   // A running item reverses until its job settles; an item whose job is not created yet is starting its reverse.
   const reversing = () => batches.active.filter(item => item.status === 'running' && !item.generateOnly && (!jobs.get(item.jobId) || runtime.has(item.jobId))).length;
   // Settle a running item from its committed job: its reverse alone when the run does not generate, else the group of images it made.
@@ -59,7 +65,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
     }
     const progress = groupProgress(images);
     const failed = images.filter(value => value.status === 'failed');
-    item.status = progress.status;
+    item.status = imagesStatus(batch, images);
     item.stage = images.length > 1 ? `${progress.completed}/${images.length} 张已完成` : images[0].stage;
     item.error = failed.length ? images.length > 1 ? `${failed.length} 张失败：${failed[0].error || '生图失败'}` : failed[0].error : undefined;
     item.generationId = images[0].id;
@@ -79,7 +85,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
           for (const item of next.items) {
             const job = jobs.get(item.jobId);
             const images = itemImages(item, job);
-            if (item.status !== 'running' && !(item.status === 'failed' && images.length && groupProgress(images).status === 'completed')) continue;
+            if (item.status !== 'running' && !(item.status === 'failed' && images.length && imagesStatus(next, images) === 'completed')) continue;
             if (runtime.has(item.jobId) && !item.generateOnly) continue;
             if (!job) {
               Object.assign(item, { status: 'failed', stage: '启动失败', error: '任务未能创建，请重新发起' });
@@ -135,6 +141,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
   /**
    * Mood board runs for the task feed: one task per run, and the reverse and image tasks each run covers.
    * A run task's `run` counts the references that took part and how many of them completed or failed.
+   * A deleted board's runs show no task but still cover theirs, so those never turn up as new tasks to remind of.
    */
   const runFeed = () => {
     const covered = new Set(), tasks = [];
@@ -147,8 +154,10 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
         const images = itemImages(item, job);
         if (images.length) covered.add(generationGroupId(images[0]));
       }
+      const name = boardName(batch.boardId);
+      if (name === undefined) continue;
       const { status, size, completed, failed } = runProgress(batch.items);
-      if (size) tasks.push({ id: batch.id, jobId: batch.id, projectId: '', mode: batch.mode, status, run: { boardId: batch.boardId, boardName: boardName(batch.boardId) ?? "灵感板", size, completed, failed }, createdAt: batch.createdAt });
+      if (size) tasks.push({ id: batch.id, jobId: batch.id, projectId: '', mode: batch.mode, status, run: { boardId: batch.boardId, boardName: name, size, completed, failed }, createdAt: batch.createdAt });
     }
     return { tasks, covered };
   };
