@@ -34,6 +34,21 @@ test("user switching to 身材重建 gets a default instruction that takes style
   assert.equal(adaptDefaultInstruction("保留主体的蓝色外套", "reenact", 1, 0, "figure"), "保留主体的蓝色外套");
 });
 
+test("user's default 主体重演 instruction names the template's art style and wearables, and an unedited old default adapts to it", () => {
+  // Given the default method with the subject as image 2 and the reference as image 1.
+  const text = numberedDefaultInstruction("reenact", 1, 0);
+  // Then the instruction gives the subject's identity and lists the template's art style and what the subject wears and holds.
+  assert.equal(text, "以图 2（主体图）提供主体身份，以图 1（参考图）提供画风、穿戴与手持物、构图、姿态与关系，生成风格转换与主体重演提示词。");
+  // When an input still holds the old unedited default, Then it shows the new default for the current order and method.
+  const old = "以图 2（主体图）提供主体身份，以图 1（参考图）提供风格、构图、姿态与关系，生成风格转换与主体重演提示词。";
+  assert.equal(adaptDefaultInstruction(old, "reenact", 1, 0), text);
+  assert.equal(adaptDefaultInstruction(old, "reenact", 1, 1), numberedDefaultInstruction("reenact", 1, 1));
+  assert.equal(adaptDefaultInstruction(old, "reenact", 1, 0, "figure"), numberedDefaultInstruction("reenact", 1, 0, "figure"));
+  assert.equal(adaptDefaultInstruction("以主体图提供主体身份，以参考图提供风格、构图、姿态与关系，生成风格转换与主体重演提示词。", "reenact", 1, 0), text);
+  // Failure branch: an edited old default is the user's own text and stays as written.
+  assert.equal(adaptDefaultInstruction(`${old}保留旗袍。`, "reenact", 1, 0), `${old}保留旗袍。`);
+});
+
 test("user's saved 身材重建 choice drives the working input and marks an older prompt stale", () => {
   // Given a completed reenact prompt made before the choice existed.
   const job = { id: "j1", mode: "reenact", status: "completed", result: { promptZh: "旧" }, referenceIndex: 1, reenact: { basePrompt: defaultInstructions.reenact } };
@@ -97,8 +112,9 @@ test("user's 身材重建 reverse keeps the subject entering the template while 
   const intent = figure[0].text;
   // Then the images and their order are unchanged.
   assert.deepEqual(figure.filter(x => x.type === "localImage").map(x => x.path), ["/subject.png", "/template.png"]);
-  // Then the default method keeps its original division.
-  assert.match(plain, /默认以图 1 提供主体身份与辨识特征，以图 2 提供风格、构图、姿态/);
+  // Then the default method keeps its own division: identity from the subject, style from the template.
+  assert.match(plain, /图 1 只提供主体身份特征/);
+  assert.match(plain, /图 2 提供其余全部：画风/);
   assert.doesNotMatch(plain, /生成方式为身材重建/);
   // Then 身材重建 still enters the template scene but takes style, form and appearance from the subject.
   assert.match(intent, /生成方式为身材重建：仍让主体进入模板画面/);
@@ -114,6 +130,38 @@ test("user's 身材重建 reverse keeps the subject entering the template while 
   // Failure branch: the method is refused outside reenact and for unknown values.
   assert.throws(() => agentInput({ ...args, mode: "style", variant: "figure" }), /生成方式/);
   assert.throws(() => agentInput({ ...args, variant: "body" }), /生成方式/);
+});
+
+test("user's default reenact takes only identity from the subject, and art style plus what the subject wears and holds from the template", () => {
+  // Given a default reenact reverse with the subject as image 1 and the template as image 2, and the same request under 身材重建.
+  const args = { name: "alchemy", skillPath: "/skill/SKILL.md", imagePath: "/template.png", subjectImagePath: "/subject.png", basePrompt: "重演", mode: "reenact" };
+  const plain = agentInput(args)[0].text, figure = agentInput({ ...args, variant: "figure" })[0].text;
+  // Then the default states its split item by item: image 1 gives identity only, image 2 gives everything else.
+  assert.match(plain, /图 1 只提供主体身份特征：人物与拟人角色为脸型五官、发型发色、肤色与体型/);
+  assert.match(plain, /图 2 提供其余全部：画风（[^）]+）、穿戴与手持物（人物与拟人角色的服饰、配件、发饰与手持物，动物的佩戴物）、构图/);
+  // Then the subject's own clothing never enters, however recognisable, and the template's is written onto the subject's body.
+  assert.match(plain, /图 1 的服饰、配件、手持物与背景不进入画面，即使它们很有辨识度/);
+  assert.match(plain, /写出图 2 穿戴的款式、颜色、材质与标志细节，按图 1 主体的体型重新穿着/);
+  // Then each method says how it differs from the other, so the two cannot be mistaken for each other.
+  assert.match(plain, /与「身材重建」的区别：身材重建才把外观与画风改取主体图/);
+  assert.match(figure, /与默认方式「主体进入模板画面」的区别：默认方式只取主体图的身份特征/);
+  // Then the Agent commits to the split in its first observation, before writing the prompt.
+  for (const intent of [plain, figure]) assert.match(intent, /observations 第一条写出本次分工/);
+  // Then the shared appearance rule gives the same sources instead of binding all appearance to the identity source.
+  const texts = agentInput(args).filter(x => x.type === "text").map(x => x.text).join("\n");
+  assert.match(texts, /主体重演默认方式的身份特征取主体图、穿戴与手持物取模板，身材重建方式的穿戴与手持物也取主体图/);
+  assert.doesNotMatch(texts, /按身份来源逐个绑定/);
+  // Failure branch: a user who locks the subject's clothing still keeps it.
+  assert.match(plain, /若用户要求保留图 1 的姿势、表情、服饰、背景或构图，就保留对应字段/);
+});
+
+test("user's paired style and multi-image reverses also state their split in the first observation", () => {
+  // Given a paired style reverse and a multi-image reenact reverse.
+  const base = { name: "alchemy", skillPath: "/skill/SKILL.md", imagePath: "/template.png", basePrompt: "按默认分工" };
+  const paired = agentInput({ ...base, mode: "style", subjectImagePath: "/subject.png" })[0].text;
+  const multi = agentInput({ ...base, mode: "multi-reenact", subjectImagePaths: ["/a.png", "/b.png"], subjects: [{ id: "a", role: "人物" }, { id: "b", role: "宠物" }] })[0].text;
+  // Then each asks the Agent to write which image gives what, and what stays out, before writing the prompt.
+  for (const intent of [paired, multi]) assert.match(intent, /observations 第一条写出本次分工/);
 });
 
 test("user's subject reenact with a non-human subject lets the agent identify what the subject is under either method", () => {

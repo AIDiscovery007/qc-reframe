@@ -9,7 +9,7 @@
 | 创作上下文 Creation Context | 项目、路径、提示词版本共同确定的工作状态，负责草稿、当前输入与历史快照的选择顺序。实现位于 `lib/creation-context.ts`。 |
 | 输入写入 Input Writer | 单个工作台输入请求的防重入与响应接收规则。上下文离开再返回也视为新上下文；丢弃旧响应不撤销已经发生的持久写入。 |
 | 生图会话 Generation Session | 一个挂载中的提示词版本对应的生图交互，管理资格、提交、取消及图片读取；不等于 Codex 会话。实现位于 `lib/generation-session.ts`。 |
-| 生成方式 Reenact Variant | 主体重演的可选方式：「主体进入模板画面」为默认，「身材重建」仍让主体进入模板画面，但画风与外观（人物即服饰）取主体图。只存 `variant: "figure"`，缺省即默认方式，旧记录同此；随当前输入保存、随提示词版本冻结。 |
+| 生成方式 Reenact Variant | 主体重演的可选方式：「主体进入模板画面」为默认，主体图只提供身份特征，画风与穿戴、手持物取模板；「身材重建」仍让主体进入模板画面，但画风与外观（人物即服饰）取主体图。只存 `variant: "figure"`，缺省即默认方式，旧记录同此；随当前输入保存、随提示词版本冻结。 |
 | 生图记录 Generation | 绑定一个提示词版本的一次生图，保存语言、尺寸要求、提示词及有序图片引用快照。 |
 | 生成中的提示词 Partial Prompt | 逆向最后输出阶段，从 Agent 尚未写完的 JSON 答案中取出的本次语种提示词，只作进度显示；不保存、不能复制或生图，逆向结束即由结果取代或清除。实现位于 `browser-extension/bridge/partial-prompt.mjs`。 |
 | 补译 Prompt Translation | 只有一种语言提示词的版本，按用户要求由当前 Agent 以纯文字调用补出另一语言并写回同一版本；不看图、不重新逆向。实现位于 `browser-extension/bridge/prompt-translation.mjs`。 |

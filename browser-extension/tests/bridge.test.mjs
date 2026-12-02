@@ -762,7 +762,7 @@ test("user reverse on every path asks for subject appearance from category prior
     assert.match(block, /类别先验.*外层造型.*部位名.*清晰度分布/s);
     assert.match(block, /行业词/);
     assert.match(block, /画面位置加类别先验逐个起句/);
-    assert.match(block, /完整复刻取参考图.*通用风格把具体外貌留给 \[SUBJECT\].*重演与多图按身份来源逐个绑定/s);
+    assert.match(block, /完整复刻取参考图.*通用风格把具体外貌留给 \[SUBJECT\].*主体重演默认方式的身份特征取主体图、穿戴与手持物取模板.*多图按每图职责逐个绑定/s);
     assert.match(block, /外貌、身材与神态分层写/);
     assert.match(block, /只描述可见外貌，专名及具名后的外貌简写按下一条规则/);
   }
