@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import sharp from "sharp";
 import { runPi, readPiCatalog } from "../bridge/pi-agent.mjs";
+import { runAgent } from "../bridge/agent.mjs";
 import { createReframeTools } from "../bridge/reframe-tools.mjs";
 
 async function fixture(t, body) {
@@ -66,6 +67,42 @@ test("user sees a Pi model error even when the CLI exits successfully", async t 
   // Then the model error is surfaced instead of returning partial output.
   await fixture(t, `process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({type:'message_end',message:{role:'assistant',stopReason:'error',errorMessage:'model unavailable',content:[{type:'text',text:'partial'}]}})));`);
   await assert.rejects(runPi({ input: [], probe: true, modelSettings: { model: "test/vision" } }), /model unavailable/);
+});
+
+test("user sees the Pi prompt as it is written from Pi's latest message, cleared when Pi moves on, and never as raw output", async t => {
+  // Given a Chinese reverse whose Pi run thinks and calls a tool quoting the prompt field, writes a message before that
+  // tool call (Pi marks no narration, so its text counts until the next message), then streams its final JSON answer
+  const answer = ['{"title":"t","observations":[],"pro', 'mptZh":"红色', '机甲\\n站', '在圆形前","negativePrompt":""'];
+  const final = JSON.stringify({ title: "t", observations: [], promptZh: "猫", negativePrompt: "", uncertainties: [] });
+  const { dir } = await fixture(t, `
+const say = event => console.log(JSON.stringify(event));
+const update = (type, contentIndex, delta) => say({type:'message_update',assistantMessageEvent:{type,contentIndex,delta}});
+process.stdin.resume();
+process.stdin.on('end', () => {
+  say({type:'reframe_tools_ready'});
+  say({type:'message_start',message:{role:'assistant',content:[]}});
+  update('thinking_delta', 0, '{"promptZh":"思考');
+  update('text_delta', 1, '{"promptZh":"旁白');
+  update('toolcall_delta', 2, '{"promptZh":"取证');
+  say({type:'message_end',message:{role:'assistant',provider:'test',model:'vision',stopReason:'toolUse',content:[]}});
+  say({type:'message_start',message:{role:'assistant',content:[]}});
+  for (const delta of ${JSON.stringify(answer)}) update('text_delta', 0, delta);
+  say({type:'message_end',message:{role:'assistant',provider:'test',model:'vision',stopReason:'stop',content:[{type:'text',text:${JSON.stringify(final)}}]}});
+});`);
+  const skillPath = join(dir, "SKILL.md"), imagePath = join(dir, "reference.png");
+  await writeFile(skillPath, "---\nname: alchemy\n---\nTest");
+  await sharp({ create: { width: 3, height: 2, channels: 3, background: "blue" } }).png().toFile(imagePath);
+  const updates = [];
+  // When the reverse runs
+  const result = await runAgent({ run: runPi, mode: "style", imagePath, skillPath, cwd: dir, language: "zh",
+    modelSettings: { model: "test/vision" }, onProgress: update => updates.push(update) });
+  // Then the earlier message's prompt is cleared once the next message starts, each chunk of the final answer shows the
+  // prompt written so far, and thinking and tool arguments show nothing
+  assert.deepEqual(updates.filter(update => "partialPrompt" in update).map(update => update.partialPrompt),
+    ["旁白", "", "", "红色", "红色机甲\n站", "红色机甲\n站在圆形前"]);
+  assert.ok(updates.every(update => !("output" in update)), "the raw answer never reaches the task");
+  // And the committed result still comes from the completed final message alone
+  assert.equal(result.promptZh, "猫");
 });
 
 test("user can cancel a ready Pi task and release its temporary resources", async t => {

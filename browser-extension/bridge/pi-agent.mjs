@@ -70,6 +70,9 @@ export async function runPi({ input, schema, cwd, signal, onProgress = () => {},
     args.push(...images.map(path => `@${path}`));
     let final, toolsReady = probe;
     const running = new Map();
+    // Pi's JSON mode sends only text increments and marks no narration, so the answer so far is the latest assistant
+    // message's text, joined the way the final text is; a new message clears what the last one showed.
+    let answer = [];
     metrics.mark("process");
     onProgress({ stage: "Pi 正在读取图片分析规则…", model: modelSettings?.model });
     await invoke({ dir, args, signal, manifest, dataDir, timeoutMs: probe ? 90_000 : 600_000,
@@ -86,8 +89,16 @@ export async function runPi({ input, schema, cwd, signal, onProgress = () => {},
         if (event.type === "agent_end") metrics.mark("turnEnd");
         if (event.type === "tool_execution_start") onProgress({ stage: event.toolName === "alchemy_inspect_image"
           ? `Pi 正在检查图 ${event.args?.image || ""}${event.args?.regions || event.args?.bbox ? " 的局部细节" : ""}…` : "Pi 正在读取技能参考资料…" });
-        if (event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta") metrics.mark("firstOutput");
-        if (event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta") onProgress({ stage: "Pi 正在整理提示词…" });
+        if (event.type === "message_start" && event.message?.role === "assistant") {
+          if (answer.length) onProgress({ output: "" });
+          answer = [];
+        }
+        if (event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta") {
+          const { contentIndex = 0, delta } = event.assistantMessageEvent;
+          metrics.mark("firstOutput");
+          if (Number.isInteger(contentIndex) && contentIndex >= 0 && typeof delta === "string") answer[contentIndex] = (answer[contentIndex] ?? "") + delta;
+          onProgress({ stage: "Pi 正在整理提示词…", output: answer.filter(Boolean).join("\n") });
+        }
       } });
     signal?.throwIfAborted();
     if (!final || final.stopReason !== "stop") throw new Error(final?.stopReason === "length" ? "Pi 输出被截断，请重试。" : `Pi 未完成任务${final?.errorMessage ? `：${String(final.errorMessage).slice(0, 1200)}` : "。"}`);

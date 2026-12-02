@@ -158,7 +158,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 批次受理将含密钥的生图设置放入既有内存 Map，写盘前剔除 API Key，提交失败立即移除该内存项。server 中的调度器沿用两条完整流程槽位、执行与取消规则，并在终态保存后或服务关闭时释放密钥快照。请求收尾释放 mutation lock 后才触发调度；持久提交后的客户端断开不取消批次，也不阻止自动衔接。请求信号只用于受理前准备，不传给已受理任务。
 
-生成中的提示词：adapter 可在 `onProgress` 中附带最终答案到目前为止的原文 `output`（目前只有 Codex：只取非 commentary 的 agentMessage 增量）。`runAgent` 用 `partial-prompt.mjs` 从中取出本次语种的提示词字段，作为 `partialPrompt` 放进进度，原文本身不外传；没有 `language` 的旧任务只显示阶段。实时任务对象经项目 revision 失效让界面在健康轮询时取到，`task-runtime` 在完成、失败与取消时删除它，`task-records` 保存时剔除它，因此它从不落盘、不进任务 feed。
+生成中的提示词：adapter 可在 `onProgress` 中附带最终答案到目前为止的原文 `output`，Agent 开始新答案时从空字符串重新开始：Codex 只取非 commentary 的 agentMessage 增量；Claude Code 以 `--include-partial-messages` 读取 StructuredOutput 调用参数的 `input_json_delta`，思考、正文与其他工具参数不算；Pi 的 JSON 模式只发增量且不区分旁白，取最新一条 assistant 消息的正文，新消息开始时清空。`runAgent` 用 `partial-prompt.mjs` 从中取出本次语种的提示词字段，作为 `partialPrompt` 放进进度（字段尚未出现时为空，界面不显示），原文本身不外传；没有 `language` 的旧任务只显示阶段。实时任务对象经项目 revision 失效让界面在健康轮询时取到，`task-runtime` 在完成、失败与取消时删除它，`task-records` 保存时剔除它，因此它从不落盘、不进任务 feed。
 
 `bridge/task-runtime.mjs` 统一逆向和生图的执行占用及完成路径。`reserve` 为每个任务保留独立 AbortController；`cancel` 标记取消、发出信号并保存，直到 `run` 的最终保存结束才释放占用。跨项目并行不共享取消信号。读取占用和运行占用都参与维护操作的忙碌判断。
 
@@ -201,7 +201,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 完整复刻原图编辑与参考比例 | `recreate-edit.test.mjs`（共享规则、Agent 解析、消息形状、会话资格）；`bridge.test.mjs`、`image-api-bridge.test.mjs`、`image-api.test.mjs` 验证受理、附图与比例；`recreate-edit.browser.js` 验证弹窗与模式切换 |
 | 单语言逆向与补译 | `reverse-language.test.mjs`（输出合同与任务文字）、`prompt-translation.test.mjs`（补译计划、输出校验与并发改动）；`bridge.test.mjs`、`job-admission.test.mjs`、`generation-admission.test.mjs` 验证受理与缺语言拒绝；`prompt-translate.browser.js` 验证两端补译与失败重试 |
 | 执行、取消、保存失败与重启 | `task-runtime.test.mjs`、`task-records.test.mjs`，现有 server/storage 集成测试 |
-| 生成中的提示词 | `partial-prompt.test.mjs`（未完成 JSON 的取值与转义）、`inspection-rpc.test.mjs`（Codex 只流最终答案、不外传原文）、`task-runtime.test.mjs`（不保存、各终态清除）；`partial-prompt.browser.js` 验证两端显示、增长、只读与完成后取代 |
+| 生成中的提示词 | `partial-prompt.test.mjs`（未完成 JSON 的取值与转义）、`inspection-rpc.test.mjs`、`claude-agent.test.mjs`、`pi-agent.test.mjs`（各 Agent 只流最终答案、重新开始时清空、不外传原文）、`task-runtime.test.mjs`（不保存、各终态清除）；`partial-prompt.browser.js` 验证两端显示、增长、只读与完成后取代 |
 | 任务受理（手动与批次条目） | `job-admission.test.mjs` 直接调用 `fromRequest`/`fromBatchItem`，使用真实项目、图片与设置 store；`bridge.test.mjs`、`batches.test.mjs` 验证 HTTP 接线与启动 |
 | 生图受理（手动与自动生图） | `generation-admission.test.mjs` 直接调用 `admit`，使用真实图片与设置 store，断言已保存主体按引用附加、受理不写盘、各项拒绝的提示与顺序；`bridge.test.mjs`、`image-api-bridge.test.mjs` 验证 HTTP 接线与执行 |
 | 批次预检、受理、同键恢复与响应丢失 | `batch-admission.test.mjs`、`batches.test.mjs` 的真实 HTTP 与临时磁盘集成测试 |

@@ -63,7 +63,7 @@ The app's labels are in Chinese, so each step shows the Chinese text in brackets
    - **Extract style** (提取风格): upload your own photo and give it the look of the reference.
    - **Full recreate** (完整复刻): describe the reference image itself. In the workspace you can also pick **Edit original** (原图编辑): Reframe lists what can be changed (face, pose, background, text…), you fill in the changes, and the original is edited instead of redrawn.
    - There are also paths to put your subject into the reference scene, or to combine several images.
-5. **Get your prompt and image.** Click **Reverse only** (仅逆向) to get just the prompt, or **Reverse and generate** (逆向并生图) to make the image too. Jobs run in the background, so you can keep browsing. You get a notice when one finishes. With Codex, you can watch the prompt being written while it finishes; you can edit, copy and generate from it once it is done.
+5. **Get your prompt and image.** Click **Reverse only** (仅逆向) to get just the prompt, or **Reverse and generate** (逆向并生图) to make the image too. Jobs run in the background, so you can keep browsing. You get a notice when one finishes. You can watch the prompt being written while it finishes; you can edit, copy and generate from it once it is done.
 6. **Come back any time.** Your projects, prompts and images are saved in `~/QC-Reframe/.local/`.
 
 ## Good to know

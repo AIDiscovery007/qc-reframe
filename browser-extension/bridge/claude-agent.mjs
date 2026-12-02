@@ -119,12 +119,15 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
     const systemPath = join(dir, "system.txt"), mcpPath = join(dir, "mcp.json");
     await writeFile(systemPath, system, { mode: 0o600 });
     await writeFile(mcpPath, JSON.stringify({ mcpServers: { reframe: { type: "stdio", command: process.execPath, args: [toolServer, manifest] } } }), { mode: 0o600 });
-    const args = [...stream, ...isolation, "--system-prompt-file", systemPath, "--model", modelSettings.model,
+    const args = [...stream, "--include-partial-messages", ...isolation, "--system-prompt-file", systemPath, "--model", modelSettings.model,
       ...(modelSettings.reasoningEffort ? ["--effort", modelSettings.reasoningEffort] : []),
       ...(probe ? [] : ["--mcp-config", mcpPath, "--allowedTools", TOOLS.join(",")]),
       ...(schema ? ["--json-schema", JSON.stringify(schema)] : [])];
     const allowed = new Set([...(probe ? [] : TOOLS), ...(schema ? ["StructuredOutput"] : [])]);
     let init, result, apiError;
+    // The structured result streams as the arguments of the StructuredOutput call; blocks stream one after another, so the
+    // answer is the block that started last if it is that call. A retried call restarts it.
+    let answerBlock, answer = "";
     onProgress({ stage: "Claude Code 正在读取图片分析规则…", model: modelSettings.model });
     metrics.mark("process");
     const { stderr } = await invoke({ executable: context.executable, args, cwd: dir, env, signal, timeoutMs: probe ? 90_000 : 600_000,
@@ -139,6 +142,15 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
           const reframe = (event.mcp_servers || []).find(item => item?.name === "reframe");
           if (!probe && (reframe?.status !== "connected" || TOOLS.some(name => !tools.includes(name))))
             throw new Error("Claude Code 未加载 Reframe 图像工具，请更新 CLI 后重试。");
+        }
+        if (event.type === "stream_event") {
+          const { type, index, content_block: block, delta } = event.event || {};
+          if (type === "content_block_start") {
+            answerBlock = block?.type === "tool_use" && block.name === "StructuredOutput" ? index : undefined;
+            if (answerBlock !== undefined) onProgress({ stage: "Claude Code 正在整理提示词…", output: answer = "" });
+          }
+          if (type === "content_block_delta" && index === answerBlock && delta?.type === "input_json_delta" && typeof delta.partial_json === "string")
+            onProgress({ stage: "Claude Code 正在整理提示词…", output: answer += delta.partial_json });
         }
         if (event.type === "assistant") {
           if (event.error) apiError ||= event.error;

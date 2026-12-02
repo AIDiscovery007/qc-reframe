@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { runClaude, readClaudeCatalog, verifyClaudeModel } from "../bridge/claude-agent.mjs";
+import { runAgent } from "../bridge/agent.mjs";
 
 // A stand-in for `claude`: answers --version, auth status, the initialize handshake and one stream-json user turn.
 const fake = `
@@ -128,6 +129,40 @@ test("user can cancel a running Claude Code task and release its temporary resou
   await assert.rejects(result, { message: "Claude Code 任务已取消。" });
   const { cwd } = await captured();
   await assert.rejects(access(cwd), { code: "ENOENT" });
+});
+
+test("user sees the Claude Code prompt as it is written, from the structured result only and never as raw output", async t => {
+  // Given a Chinese reverse whose Claude Code turn thinks, narrates and inspects an image, each quoting the prompt field,
+  // then streams a structured result that is retried, and streams the retry in chunks
+  const start = (index, block) => ({ type: "stream_event", event: { type: "content_block_start", index, content_block: block } });
+  const delta = (index, value) => ({ type: "stream_event", event: { type: "content_block_delta", index, delta: value } });
+  const json = (index, partial_json) => delta(index, { type: "input_json_delta", partial_json });
+  const structured = { type: "tool_use", name: "StructuredOutput", input: {} };
+  const answer = ['{"title":"t","observations":[],"pro', 'mptZh":"红色', '机甲\\n站', '在圆形前","negativePrompt":""'];
+  const { dir, env, captured } = await fixture(t, { events: [
+    start(0, { type: "thinking", thinking: "" }), delta(0, { type: "thinking_delta", thinking: '{"promptZh":"思考' }),
+    start(1, { type: "text", text: "" }), delta(1, { type: "text_delta", text: '{"promptZh":"旁白' }),
+    start(2, { type: "tool_use", name: "mcp__reframe__alchemy_inspect_image", input: {} }), json(2, '{"promptZh":"取证'),
+    start(0, structured), json(0, '{"title":"t","promptZh":"重试前'),
+    start(0, structured), ...answer.map(chunk => json(0, chunk)),
+    { type: "result", subtype: "success", is_error: false, result: "",
+      structured_output: { title: "t", observations: [], promptZh: "猫", negativePrompt: "", uncertainties: [] } },
+  ] });
+  const skillPath = join(dir, "SKILL.md"), imagePath = join(dir, "reference.png");
+  await writeFile(skillPath, "---\nname: alchemy\n---\nTest");
+  await sharp({ create: { width: 3, height: 2, channels: 3, background: "blue" } }).png().toFile(imagePath);
+  const updates = [];
+  // When the reverse runs
+  const result = await runAgent({ run: options => runClaude({ ...options, env }), mode: "style", imagePath, skillPath, cwd: dir, language: "zh",
+    modelSettings: selected, onProgress: update => updates.push(update) });
+  // Then Claude Code streams its partial messages, each chunk of the structured result shows the prompt written so far,
+  // a retried result clears the earlier attempt, and thinking, narration and tool arguments show nothing
+  assert.ok((await captured()).args.includes("--include-partial-messages"));
+  assert.deepEqual(updates.filter(update => "partialPrompt" in update).map(update => update.partialPrompt),
+    ["", "重试前", "", "", "红色", "红色机甲\n站", "红色机甲\n站在圆形前"]);
+  assert.ok(updates.every(update => !("output" in update)), "the raw answer never reaches the task");
+  // And the committed result still comes from the completed structured result alone
+  assert.equal(result.promptZh, "猫");
 });
 
 test("user's Claude Code task does not inherit the Claude Code session that started the bridge", async t => {
