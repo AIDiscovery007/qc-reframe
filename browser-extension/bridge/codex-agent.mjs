@@ -1,4 +1,5 @@
 import { withCodex } from "./codex-rpc.mjs";
+import { codexRateLimitError } from "./errors.mjs";
 import { createModelStore } from "./models.mjs";
 import { createCliManager } from "./cli.mjs";
 import { withPrivateFolder } from "./agent-process.mjs";
@@ -104,6 +105,15 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
     }
     if (message.method === "error" && !p.willRetry)
       fail(new Error(p.error?.message || "Codex 请求失败"));
+    else if (message.method === "error") {
+      // A 429 retry waits out the rate limit (minutes, silently): stop now. Any other retry is a brief reconnect.
+      const limited = codexRateLimitError(p.error);
+      if (limited) fail(limited);
+      else {
+        const attempt = /(\d+)\s*\/\s*(\d+)/.exec(p.error?.message || "");
+        onProgress({ stage: `Codex 连接中断，正在重连${attempt ? `（${attempt[1]}/${attempt[2]}）` : ""}…` });
+      }
+    }
   };
   try {
     return await withCodex({ cwd, signal, onNotification, dynamicTools, timeoutMs: probe ? 90_000 : 600_000 }, async (request) => {
