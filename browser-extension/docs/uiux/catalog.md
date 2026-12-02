@@ -20,6 +20,7 @@
 | 组件 | 用法 | 源码 |
 | --- | --- | --- |
 | GenerationModelField | Magpie 工作台目标尺寸旁的目录模型选择；保存全局设置并跟随健康快照，失败保留当前选择。 | [browser-extension/entrypoints/popup/GenerationModelField.tsx](../../../browser-extension/entrypoints/popup/GenerationModelField.tsx) |
+| GenerationGrid | 一组多张生图的宫格；行列随画布与预期比例计算，生成一张显示一张，格子是原生按钮，生成中只用静态占位。 | [browser-extension/entrypoints/popup/GenerationGrid.tsx](../../../browser-extension/entrypoints/popup/GenerationGrid.tsx) |
 | GenerationSizeFields | 原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。 | [browser-extension/entrypoints/popup/GenerationSizeFields.tsx](../../../browser-extension/entrypoints/popup/GenerationSizeFields.tsx) |
 | ImageGenerationSettings | 设置中的生图渠道、私有凭据及保存反馈。 | [browser-extension/entrypoints/popup/ImageGenerationSettings.tsx](../../../browser-extension/entrypoints/popup/ImageGenerationSettings.tsx) |
 | AgentCliSettings | 按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。 | [browser-extension/entrypoints/popup/AgentCliSettings.tsx](../../../browser-extension/entrypoints/popup/AgentCliSettings.tsx) |
@@ -150,6 +151,9 @@
 | magpie-workflows-unknown-auto | workspace 360×740 | /workspace.html?state=projects&count=4&mode=style&magpieWorkflowsRegression=unknown-auto&imageModel=fixture/unknown&generationDelay=1000&reverseDelay=300 | magpieWorkflowsRegression |
 | magpie-workflows-model-switch | workspace 360×740 | /workspace.html?state=projects&count=4&mode=style&magpieWorkflowsRegression=model-switch&generationDelay=1000&reverseDelay=300 | magpieWorkflowsRegression |
 | magpie-workflows-batch-snapshot | workspace 1440×1000 | /workspace.html?state=library&count=4&mode=style&magpieWorkflowsRegression=batch-snapshot&generationDelay=1000&reverseDelay=300 | magpieWorkflowsRegression |
+| generation-groups | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationGroupsRegression=1&generationDelay=1000&generationStagger=4000 | generationGroupsRegression |
+| generation-group-grid-wide | workspace 1440×1000 | /workspace.html?state=alignment&group=8&groupState=mixed | UI-EXAMPLE-STATE, UI-LAYOUT-CANVAS |
+| generation-group-grid-narrow | workspace 360×740 | /workspace.html?state=alignment&group=8&groupState=mixed | UI-EXAMPLE-STATE, UI-LAYOUT-CANVAS |
 | image-settings-wide | workspace 1440×1000 | /workspace.html?state=library&imageSettingsRegression=wide | imageSettingsRegression |
 | image-settings-narrow | workspace 360×740 | /workspace.html?state=library&imageSettingsRegression=narrow | imageSettingsRegression |
 | example-workspace-empty | workspace 1440×1000 | /workspace.html?state=empty | UI-EXAMPLE-STATE |
@@ -198,7 +202,7 @@
 | --shadow-floating | 0 16px 48px rgb(40 34 24 / .12), 0 2px 8px rgb(40 34 24 / .04) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):12 |
 | --ease-out | cubic-bezier(.23, 1, .32, 1) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):13 |
 | --font | "Space Grotesk", "Trebuchet MS", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):14 |
-| --prompt-editor-height | max(240px,min(56dvh,calc(100dvh - 420px),600px)) | .workspace-app | [browser-extension/entrypoints/workspace/canvas-workspace.css](../../../browser-extension/entrypoints/workspace/canvas-workspace.css):114 |
+| --prompt-editor-height | max(240px,min(56dvh,calc(100dvh - 420px),600px)) | .workspace-app | [browser-extension/entrypoints/workspace/canvas-workspace.css](../../../browser-extension/entrypoints/workspace/canvas-workspace.css):116 |
 | --result-drawer-width | 50cqw | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
 | --canvas-label-height | 26px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
 | --canvas-strip-height | 56px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |

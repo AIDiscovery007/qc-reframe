@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PROMPT_LANGUAGES, validAspectRatio, admitGenerationRequest, admitAutoGeneration } from "../lib/generation-request.mjs";
+import { PROMPT_LANGUAGES, validAspectRatio, admitGenerationRequest, admitAutoGeneration, admitGenerationCount, MAX_GENERATION_COUNT } from "../lib/generation-request.mjs";
 
 const refuses = (admit, value, message) => assert.throws(() => admit(value), error => {
   assert.equal(error.message, message, JSON.stringify(value));
@@ -49,4 +49,18 @@ test("user's automatic generation carries only a language and size requirement",
   for (const generation of [undefined, null, [], true, { language: "zh", subjectImage: "data:" }]) refuses(admitAutoGeneration, generation, "无效自动生图参数");
   refuses(admitAutoGeneration, {}, "无效提示词语言");
   refuses(admitAutoGeneration, { language: "en", aspectRatio: { width: 0, height: 1 } }, "宽高须为 1–10000 的整数，比例须在 1:20 至 20:1 之间");
+});
+
+test("user asks for 1 to 8 images in one generation and anything else is refused in one message", () => {
+  // Given no count, When admitted, Then one image is meant.
+  assert.equal(admitGenerationCount(undefined), 1);
+  // Given each whole count up to the limit, Then it comes back unchanged.
+  assert.equal(MAX_GENERATION_COUNT, 8);
+  for (let count = 1; count <= 8; count++) assert.equal(admitGenerationCount(count), count);
+  // Given a count outside 1–8 or not a whole number, Then the same rule refuses it with status 400.
+  for (const count of [0, 9, -1, 1.5, "2", null, NaN, Infinity, [2]]) refuses(admitGenerationCount, count, "生图数量须为 1–8 的整数");
+  // Given an automatic generation after a reverse, Then a count is not one of its fields: it always makes one image.
+  refuses(admitAutoGeneration, { language: "zh", count: 2 }, "无效自动生图参数");
+  // Given a batch or generation request, Then the shared request rule never passes a count along.
+  assert.deepEqual(admitGenerationRequest({ language: "zh", count: 3 }), { language: "zh" });
 });

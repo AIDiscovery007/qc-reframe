@@ -2,6 +2,7 @@ import { readFile, lstat } from "node:fs/promises";
 import sharp from "sharp";
 import { bad, readBody } from "../http.mjs";
 import { readSnapshot, takesSubject } from "../../lib/creation-modes.mjs";
+import { groupMembers } from "../../lib/generation-groups.mjs";
 
 /** Reverse task and generation routes; POST /jobs itself stays with the request preamble because it is probed before the mutation lock. Returns true when the request was handled. */
 export async function jobRoutes(request, app) {
@@ -90,7 +91,8 @@ export async function jobRoutes(request, app) {
       return true;
     }
     if (req.method === "POST" && generationMatch[3] === "cancel") {
-      await runtime.cancel(job, generation);
+      // Cancelling any image of a group cancels the rest of that group; finished images stay.
+      await runtime.cancelAll(job, groupMembers(job.generations, generation));
       json(200, job);
       return true;
     }

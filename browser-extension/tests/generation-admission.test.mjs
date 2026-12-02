@@ -28,12 +28,13 @@ async function setup(t) {
   const generation = createGenerationPreparation({ imageSettings: await createImageSettingsStore({ dataDir: dir }), generationContext: async () => codexImages,
     gate, magpieInspector: async () => ({ models: [] }), requireFeature: async () => {} });
   const held = new Set();
-  const admission = createGenerationAdmission({ images, runtime: { has: id => held.has(id) }, generation, gate });
+  const runtime = { has: id => held.has(id), generationCalls: 0 };
+  const admission = createGenerationAdmission({ images, runtime, generation, gate });
   const files = async () => (await readdir(dir, { recursive: true })).sort();
   const put = async dataUrl => images.put(decodeImage(dataUrl));
   const job = async (mode, extra = {}) => ({ id: randomUUID(), projectId: "a".repeat(64), mode, status: "completed", result: structuredClone(result),
     imageAsset: await put(image), createdAt: new Date().toISOString(), ...extra });
-  return { dir, admission, images, generation, gate, held, files, put, job };
+  return { dir, admission, images, generation, gate, held, runtime, files, put, job };
 }
 
 test("user generates again from a multi-image prompt: the stored subjects are kept by reference and nothing is written", async t => {
@@ -125,4 +126,18 @@ test("user generates while a previous result is unsaved, running or being prepar
   await assert.rejects(context.admission.admit({ ...job, autoGeneration: { status: "pending" } }, { language: "en" }), { status: 409, message: "这条提示词正在准备自动生图，请等待完成或取消" });
   // Failure branch: a 完整复刻 does not take a subject at generation either.
   await assert.rejects(context.admission.admit(job, { language: "en", subjectImage: jpeg([8]) }), { status: 400, message: "完整复刻不接受主体图" });
+});
+
+test("user's manual images wait for room among the service's 8 running calls, while an automatic generation never does", async t => {
+  // Given a completed 完整复刻 and 6 image calls running across the service.
+  const context = await setup(t);
+  const job = await context.job("recreate", { referenceIndex: 0 });
+  context.runtime.generationCalls = 6;
+  // When the user asks for 2 images, Then both are admitted as one record; 3 are refused whole.
+  assert.equal((await context.admission.admit(job, { language: "zh", count: 2 })).count, 2);
+  await assert.rejects(context.admission.admit(job, { language: "zh", count: 3 }), { status: 409, message: "本机最多同时生成 8 张图片，正在生成 6 张，本次最多还能生成 2 张" });
+  // Given the service already past the limit, When a reverse's automatic generation starts, Then it is admitted as one image and ignores any count.
+  context.runtime.generationCalls = 9;
+  assert.equal((await context.admission.admit(job, { language: "zh", count: 5 }, { automatic: true })).count, 1);
+  await assert.rejects(context.admission.admit(job, { language: "zh" }), { status: 409, message: "本机最多同时生成 8 张图片，正在生成 9 张，请等待部分完成后再试" });
 });

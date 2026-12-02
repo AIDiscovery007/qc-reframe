@@ -114,6 +114,24 @@ for (const mode of ['recreate', 'session']) test(`${mode} submits without subjec
   assert.equal(f.updates[0][1], undefined);
 });
 
+test('user asks for several images in one submission and cancels the rest of that group', async () => {
+  // Given a ready version, When the user asks for 1 or 3 images, Then only a count above 1 is sent.
+  const f = fixture();
+  const single = f.session.act(input({ count: 1 }), false, f.callbacks);
+  assert.equal('count' in f.requests[0].message, false);
+  f.requests[0].resolve(job()); await single;
+  const group = f.session.act(input({ count: 3 }), false, f.callbacks);
+  assert.equal(f.requests[1].message.count, 3);
+  f.requests[1].resolve(job()); await group;
+  // Given one image of a group of 3 finished, When the view asks what is left, Then 2 images still run and generation is locked.
+  const members = ['a', 'b', 'c'].map((id, index) => ({ id, status: index ? 'running' : 'completed', group: { id: 'group', size: 3, index } }));
+  const readiness = generationReadiness(input({ job: { ...job(), generations: [{ id: 'old', status: 'completed' }, ...members] } }));
+  assert.equal(readiness.running.id, 'b');
+  assert.equal(readiness.remaining, 2);
+  assert.equal(readiness.canGenerate, false);
+  assert.equal(generationReadiness(input()).remaining, 0);
+});
+
 test('cancel targets only the captured running generation and remains available for invalid edited inputs', async () => {
   const f = fixture();
   assert.equal(await f.session.act(input(), true, f.callbacks), false);

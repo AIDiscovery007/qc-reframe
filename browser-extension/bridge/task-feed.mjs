@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { generationGroups, groupProgress } from '../lib/generation-groups.mjs';
 
 // Only committed task metadata enters this feed; no prompts, paths or image bytes.
 export function createTaskFeed() {
@@ -8,13 +9,16 @@ export function createTaskFeed() {
   const touch = () => { revision++; for (const resolve of [...listeners]) resolve(); };
   return {
     update(job) {
-      const tasks = [...(job.autoGeneration?.status === "started" ? [] : [job]), ...(job.generations || [])].map(task => ({
-        id: task.id, jobId: job.id, projectId: job.projectId, mode: job.mode,
-        generationId: task === job ? undefined : task.id,
-        status: task === job && job.autoGeneration ? ({ pending: "running", failed: "failed", cancelled: "cancelled" }[job.autoGeneration.status] || task.status) : task.status,
-        ...(task === job && job.autoGeneration ? { autoGeneration: true } : {}),
-        createdAt: task.createdAt,
-      }));
+      const reverse = job.autoGeneration?.status === "started" ? [] : [{ id: job.id, jobId: job.id, projectId: job.projectId, mode: job.mode, generationId: undefined,
+        status: job.autoGeneration ? ({ pending: "running", failed: "failed", cancelled: "cancelled" }[job.autoGeneration.status] || job.status) : job.status,
+        ...(job.autoGeneration ? { autoGeneration: true } : {}), createdAt: job.createdAt }];
+      // A group of images is one task: it ends, and reminds, once every image has ended. Its ID opens the whole group.
+      const images = generationGroups(job.generations).map(({ id, size, items }) => {
+        const { status, completed, failed } = groupProgress(items);
+        return { id, jobId: job.id, projectId: job.projectId, mode: job.mode, generationId: id, status,
+          ...(size > 1 ? { group: { size, completed, failed } } : {}), createdAt: items[0].createdAt };
+      });
+      const tasks = [...reverse, ...images];
       if (JSON.stringify(records.get(job.id)) === JSON.stringify(tasks)) return;
       records.set(job.id, tasks); touch();
     },

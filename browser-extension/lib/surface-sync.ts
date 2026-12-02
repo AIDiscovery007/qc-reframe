@@ -105,7 +105,8 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       if (event.kind !== "reminder") return;
       const { job, selection } = event;
       const generationId = params.get("generation");
-      const shown = generationId && job.generations?.some(item => item.id === generationId) ? generationId : undefined;
+      // The target is one image, or a whole group of images.
+      const shown = generationId && job.generations?.some(item => item.id === generationId || item.group?.id === generationId) ? generationId : undefined;
       // The reader only delivers a reminder after resolving the job's project reference.
       showJob(selection, { projectId: job.projectId!, mode: job.mode, jobId: job.id, generationId: shown }, revision);
     });

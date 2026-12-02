@@ -116,6 +116,8 @@ export type Batch = {
 };
 export type MagpieModels = { version: string; models: { id: string; name: string; inputImages: boolean }[] };
 export type Generation = {
+  /** One of `size` images accepted together (lib/generation-groups.mjs); a single image has none. */
+  group?: { id: string; size: number; index: number };
   submittedImageSize?: ImageSize | null;
   sizeRule?: string;
   sizeMode?: "gateway-default" | "explicit";

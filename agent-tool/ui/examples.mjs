@@ -67,6 +67,13 @@ export async function prepareExample(page, scenario) {
       await page.waitForSelector('.canvas-workspace[data-prompt-open="true"]');
     } else if (item.example.startsWith('narrow-')) {
       await page.getByRole('button', { name: item.example === 'narrow-input' ? '输入画布' : '生成结果', exact: true }).click();
+    } else if (item.example === 'grid') {
+      const results = page.getByRole('button', { name: '生成结果', exact: true });
+      if (await results.isVisible() && await results.getAttribute('aria-pressed') === 'false') await results.click();
+      await page.waitForFunction(() => {
+        const cells = [...document.querySelectorAll('.generation-grid .generation-cell')];
+        return cells.length > 1 && cells.filter(cell => cell.dataset.status === 'completed').every(cell => cell.querySelector('img')?.complete && cell.querySelector('img').naturalWidth > 0);
+      });
     } else if (item.example === 'controls') {
       const trigger = page.getByRole('button', { name: '设置中心', exact: true });
       await trigger.focus(); await trigger.press('Enter');
@@ -131,6 +138,26 @@ export async function checkExample(page, scenario, capture) {
       const actual = await page.evaluate(() => ({ editorInert: !!document.querySelector('.workspace-editor')?.inert, resultInert: !!document.querySelector('.workspace-results')?.inert, resultsOpen: document.querySelector('.workspace-body')?.dataset.resultsOpen === 'true' }));
       const result = item.example === 'narrow-result';
       record(actual.editorInert === result && actual.resultInert !== result && actual.resultsOpen === result, '.workspace-body', { editorInert: result, resultInert: !result, resultsOpen: result }, actual, 'Only the selected narrow workspace is interactive.');
+    } else if (item.example === 'grid') {
+      const actual = await page.evaluate(() => {
+        const grid = document.querySelector('.generation-grid'), cells = [...grid.querySelectorAll('.generation-cell')];
+        const box = node => node.getBoundingClientRect();
+        const overlaps = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        const rects = cells.map(box), area = box(grid.parentElement), actions = document.querySelector('.canvas-generation-actions');
+        const byStatus = status => cells.filter(cell => cell.dataset.status === status);
+        return {
+          cells: cells.length, nativeButtons: cells.every(cell => cell.tagName === 'BUTTON' && cell.type === 'button' && cell.getAttribute('aria-label')),
+          runningPlaceholder: byStatus('running').length === 1 && !!byStatus('running')[0].querySelector('.static-effect'),
+          failedReason: byStatus('failed').map(cell => cell.querySelector('.generation-cell-note')?.textContent).join(),
+          completedImages: byStatus('completed').every(cell => cell.querySelector('img')?.naturalWidth > 0),
+          noWebgl: !grid.querySelector('canvas'),
+          cellsSeparate: rects.every((a, i) => rects.every((b, j) => i === j || !overlaps(a, b))),
+          insideCanvas: rects.every(rect => rect.left >= area.left - 1 && rect.right <= area.right + 1 && rect.top >= area.top - 1 && rect.bottom <= area.bottom + 1),
+          clearOfActions: !actions || rects.every(rect => !overlaps(rect, box(actions))),
+        };
+      });
+      const expected = { cells: 8, nativeButtons: true, runningPlaceholder: true, failedReason: '示例：生图服务暂时不可用', completedImages: true, noWebgl: true, cellsSeparate: true, insideCanvas: true, clearOfActions: true };
+      record(JSON.stringify(actual) === JSON.stringify(expected), '.generation-grid', expected, actual, 'A group shows each image as a native button: finished images, one static running placeholder and a readable failure, inside the result canvas.');
     } else {
       const selector = item.example === 'image' ? '.image-preview-dialog' : '.settings-center';
       const modal = await page.locator(selector).evaluate(node => ({ nativeModal: node.matches(':modal'), focusInside: node.contains(document.activeElement) }));

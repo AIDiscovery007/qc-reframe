@@ -5,7 +5,7 @@ import { createServiceConnection } from "../lib/service-connection";
 import { createHandoffStore } from "../lib/handoff-store";
 import { handoffContext, need, validEditRequest } from "../lib/message-validation";
 import { admitInput, admitReference, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.mjs";
-import { admitAutoGeneration, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.mjs";
+import { admitAutoGeneration, admitGenerationCount, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.mjs";
 import { isProjectId, isRequestId, isTaskId } from "../lib/ids.mjs";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE, type OperationType } from "../lib/operation-policy";
 import { captureImage } from "../lib/capture";
@@ -392,6 +392,7 @@ export default defineBackground(() => {
     "alchemy:generate": async message => {
       need(isTaskId(message.id), "无效任务");
       const options = admitGenerationRequest(message);
+      const count = admitGenerationCount(message.count);
       if (message.subjectImage !== undefined) {
         admitSubject(imageBytes(message.subjectImage));
         need(parseImageDataUrl(message.subjectImage), "请上传有效的主体图");
@@ -404,7 +405,7 @@ export default defineBackground(() => {
         "无效的原图编辑参数");
       const subjects = message.subjects?.map(({ id, subjectImage, role, detail }: MultiSubject) => ({ id, subjectImage, role, detail }));
       const edit = message.edit && { changes: message.edit.changes.map(({ id, value }: { id: string; value: string }) => ({ id, value })), ...(message.edit.note !== undefined ? { note: message.edit.note } : {}) };
-      return waking(bridge(`/jobs/${message.id}/generations`, await token(), { ...options, subjectImage: message.subjectImage, subjects, ...(edit ? { edit } : {}) }));
+      return waking(bridge(`/jobs/${message.id}/generations`, await token(), { ...options, ...(count > 1 ? { count } : {}), subjectImage: message.subjectImage, subjects, ...(edit ? { edit } : {}) }));
     },
     "alchemy:save-generation": async ({ jobId, generationId }) => {
       need([jobId, generationId].every(isTaskId), "无效生图记录");

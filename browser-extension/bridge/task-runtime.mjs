@@ -2,16 +2,23 @@
 export function createTaskRuntime({ save, onProgress, onIdle, onFailure }) {
   const controllers = new Map();
   let readers = 0;
-  async function cancel(job, task = job) {
-    if (task.status !== "running") return;
-    Object.assign(task, { status: "cancelled", stage: "已取消" });
-    controllers.get(task.id)?.controller.abort();
+  // Cancel every running task given, then save their job once.
+  async function cancelAll(job, tasks) {
+    const running = tasks.filter(task => task.status === "running");
+    if (!running.length) return;
+    for (const task of running) {
+      Object.assign(task, { status: "cancelled", stage: "已取消" });
+      controllers.get(task.id)?.controller.abort();
+    }
     await save(job);
   }
+  const cancel = (job, task = job) => cancelAll(job, [task]);
   return {
     get count() { return controllers.size; },
     get busy() { return controllers.size > 0 || readers > 0; },
     get reading() { return readers > 0; },
+    /** Image generation calls running now, across the service; reverse tasks and save retries do not count. */
+    get generationCalls() { return [...controllers.values()].filter(item => item.generation).length; },
     visibleCount(visible) { return [...controllers.values()].filter(item => visible(item.projectId)).length; },
     has(id) { return controllers.has(id); },
     read() {
@@ -19,14 +26,15 @@ export function createTaskRuntime({ save, onProgress, onIdle, onFailure }) {
       let released = false;
       return () => { if (!released) { released = true; readers--; } };
     },
-    reserve(id, projectId) {
+    reserve(id, projectId, { generation = false } = {}) {
       if (controllers.has(id)) throw new Error("任务已经在执行");
       const controller = new AbortController();
-      controllers.set(id, { controller, projectId });
+      controllers.set(id, { controller, projectId, generation });
       return controller;
     },
     release(id) { controllers.delete(id); },
     cancel,
+    cancelAll,
     /**
      * Cancel what a job is doing now: its pending automatic generation (and the reverse still running before it),
      * the automatic generation once started, or else the reverse itself.

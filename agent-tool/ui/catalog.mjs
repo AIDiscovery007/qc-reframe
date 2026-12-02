@@ -14,6 +14,7 @@ export const rules = [
 
 export const components = [
   { name: 'GenerationModelField', source: popup + 'GenerationModelField.tsx', use: 'Magpie 工作台目标尺寸旁的目录模型选择；保存全局设置并跟随健康快照，失败保留当前选择。' },
+  { name: 'GenerationGrid', source: popup + 'GenerationGrid.tsx', use: '一组多张生图的宫格；行列随画布与预期比例计算，生成一张显示一张，格子是原生按钮，生成中只用静态占位。' },
   { name: 'GenerationSizeFields', source: popup + 'GenerationSizeFields.tsx', use: '原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。' },
   { name: 'ImageGenerationSettings', source: popup + 'ImageGenerationSettings.tsx', use: '设置中的生图渠道、私有凭据及保存反馈。' },
   { name: 'AgentCliSettings', source: popup + 'AgentCliSettings.tsx', use: '按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。' },
@@ -125,6 +126,13 @@ export const exampleScenarios = [
     path: `/workspace.html?state=${flow.startsWith('batch') ? 'library' : 'projects'}&count=4&mode=style&magpieWorkflowsRegression=${flow}${flow === 'gemini-ratios' ? '&imageModel=fixture/gemini-3-pro-image' : flow === 'unknown-auto' ? '&imageModel=fixture/unknown' : ''}&generationDelay=1000&reverseDelay=300`,
     viewport: ['custom', 'custom-invalid', 'gemini-ratios', 'unknown-auto', 'model-switch'].includes(flow) ? { width: 360, height: 740 } : wide, regression: 'magpieWorkflowsRegression', rules: [],
   })),
+  { example: 'generation-groups', title: '多张并行生图宫格', states: ['busy', 'failed', 'keyboard', 'focus'], components: ['GenerationGrid', 'SelectField'],
+    steps: '合成消息选择 3 张并生成：逐张填入宫格、打开单张与返回宫格的焦点、按记录切换数量、取消剩余；不调用真实模型。',
+    id: 'generation-groups', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&generationGroupsRegression=1&generationDelay=1000&generationStagger=4000',
+    viewport: wide, regression: 'generationGroupsRegression' },
+  ...[['wide', wide], ['narrow', { width: 360, height: 740 }]].map(([variant, viewport]) => ({ example: 'grid', title: `生图宫格：${variant === 'wide' ? '宽屏' : '窄屏'}`,
+    states: ['busy', 'failed', ...(variant === 'narrow' ? ['narrow'] : [])], components: ['GenerationGrid'], steps: '8 张一组，其中 1 张生成中、1 张失败并显示原因；检查宫格与操作栏不重叠。',
+    id: `generation-group-grid-${variant}`, surface: 'workspace', path: '/workspace.html?state=alignment&group=8&groupState=mixed', viewport })),
   ...['wide', 'narrow'].map(variant => ({ id: `image-settings-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&imageSettingsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'imageSettingsRegression', example: 'image-settings', title: '生图渠道设置', states: ['saved', 'failure', 'narrow'], components: ['ImageGenerationSettings'], steps: '打开设置保存直连API与Magpie，检查连接失败、旧目录迟到、保存恢复、重开与密钥不回显。', rules: [] })),
   { id: 'example-workspace-empty', title: '工作台新项目空态', surface: 'workspace', path: '/workspace.html?state=empty', viewport: wide, example: 'empty', states: ['empty'], components: ['CanvasWorkspace'], steps: '首次打开直接查看尚未选择参考图的工作台。' },
   { id: 'example-input-loading', title: '参考图读取中', surface: 'workspace', path: '/workspace.html?state=alignment&reference=pending&referenceDelay=60000', viewport: wide, example: 'loading', states: ['loading', 'disabled'], components: ['CanvasWorkspace'], steps: '读取延迟60秒，检查原画布等待反馈与提交保护。' },
@@ -156,7 +164,7 @@ export const exampleScenarios = [
     states: ['failed', 'disabled', 'focus', ...(variant === 'narrow' ? ['narrow'] : [])],
     components: ['AgentSettings', 'AgentCliSettings', 'SelectField'], steps: '自动打开插件模型：验证切换失败保留、独立模型、Pi安装失败重试/更新、模型与CLI互斥、管理目标恢复与迟到响应、重开恢复。仅使用合成消息。',
   })),
-].map(scenario => ({ ...scenario, rules: [scenario.example === 'image' || scenario.example === 'controls' ? 'UI-EXAMPLE-KEYBOARD' : 'UI-EXAMPLE-STATE', ...(scenario.example === 'image' ? ['UI-IMAGE-VIEWPORT'] : []), ...(['long', 'narrow-input', 'narrow-result'].includes(scenario.example) ? ['UI-LAYOUT-CANVAS'] : [])] }));
+].map(scenario => ({ ...scenario, rules: [scenario.example === 'image' || scenario.example === 'controls' ? 'UI-EXAMPLE-KEYBOARD' : 'UI-EXAMPLE-STATE', ...(scenario.example === 'image' ? ['UI-IMAGE-VIEWPORT'] : []), ...(['long', 'narrow-input', 'narrow-result', 'grid'].includes(scenario.example) ? ['UI-LAYOUT-CANVAS'] : [])] }));
 scenarios.push(...exampleScenarios);
 for (const component of components) component.examples = exampleScenarios.filter(scenario => scenario.components.includes(component.name)).map(scenario => scenario.id);
 
