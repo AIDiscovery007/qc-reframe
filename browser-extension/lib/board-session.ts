@@ -88,7 +88,8 @@ export const runActive = (run: Pick<Batch, "items">) => run.items.some(item => i
 export function createBoardSession(io: BoardIO) {
   let state = initial();
   const listeners = new Set<() => void>();
-  let round = 0, writes = 0, busy = false;
+  // `failures` counts edits that did not save, so an action waiting on the queue can tell its inputs did not land.
+  let round = 0, writes = 0, failures = 0, busy = false;
   let queue: Promise<unknown> = Promise.resolve();
   const update = (patch: Partial<BoardPageState> | ((current: BoardPageState) => Partial<BoardPageState>)) => {
     state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
@@ -140,6 +141,7 @@ export function createBoardSession(io: BoardIO) {
         const saved = await io.request<BoardDetail>(body);
         if (current(ticket, id)) applyDetail(saved);
       } catch (error) {
+        failures++;
         if (!current(ticket, id)) return;
         const text = (error as Error).message;
         update({ actionError: text });
@@ -262,8 +264,10 @@ export function createBoardSession(io: BoardIO) {
      * its default first, so the run freezes the text the user saw.
      */
     preview: () => act("preview", async ticket => {
-      const id = state.openId;
+      const id = state.openId, failed = failures;
       await queue;
+      // An edit queued before this (the instruction just typed) did not save: checking now would run other inputs.
+      if (failures !== failed) return;
       let detail = state.detail;
       if (!current(ticket, id) || !detail) return;
       const { mode, paths } = detail.settings;

@@ -57,6 +57,14 @@ try {
     // When the user asks for 1 image per reference, Then it saves and the summary says so.
     setValue(find('select[aria-label="每张参考图生成数量"]'), '1');
     await waitFor(() => find('.board-run-bar .hint')?.textContent.includes('各生成 1 张'), '数量应保存为每张 1 张');
+    if (flow === 'wide') {
+      // When an edited instruction is left unsaved and the generation method changes, Then the edit stays and is saved.
+      setValue(find('textarea[aria-label="任务指令"]'), '只换主体，保留模板的一切');
+      setValue(find('select[aria-label="生成方式"]'), 'figure');
+      const saving = () => all('.board-settings [role="status"]').some(item => item.textContent.includes('正在保存'));
+      await waitFor(() => find('select[aria-label="生成方式"]').value === 'figure' && !saving() && !button('撤销修改'), '生成方式与编辑过的指令应一起保存');
+      assert(find('textarea[aria-label="任务指令"]').value === '只换主体，保留模板的一切', `改生成方式不应丢掉编辑过的指令，实际：${find('textarea[aria-label="任务指令"]').value}`);
+    }
     // When the user runs the board and confirms twice quickly, Then one run starts.
     button('运行灵感板').click();
     await waitFor(() => find('dialog.board-preview[open]')?.textContent.includes('将逆向 6 张参考图，生成 6 张图片'), '预检应说明逆向与生图数量');

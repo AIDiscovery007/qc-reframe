@@ -193,7 +193,7 @@ function RunSettings({ session, detail, cache, connected, magpie, generationMode
         {BOARD_MODES.map(value => <option key={value} value={value}>{MODE_LABELS[value]}</option>)}
       </SelectField>
       {mode === "reenact" && <SelectField label="生成方式" aria-label="生成方式" value={settings.paths.reenact.variant ?? "template"} disabled={locked}
-        onChange={event => void session.setVariant(event.target.value === "figure" ? "figure" : undefined)}>
+        onChange={event => { commitInstruction(); void session.setVariant(event.target.value === "figure" ? "figure" : undefined); }}>
         <option value="template">{VARIANT_LABELS.template}</option><option value="figure">{VARIANT_LABELS.figure}</option>
       </SelectField>}
       <SelectField label="每张参考图生成" aria-label="每张参考图生成数量" value={settings.count} disabled={locked} onChange={event => void session.setCount(Number(event.target.value))}>

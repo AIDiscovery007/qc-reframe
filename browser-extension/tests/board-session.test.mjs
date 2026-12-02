@@ -177,6 +177,23 @@ test('user edits an instruction and switches paths twice before it saves: each i
   assert.equal(paths.style.instruction, undefined);
 });
 
+test('user edits an instruction and runs the board, but the save is refused: nothing is checked or run on the old instruction', async () => {
+  // Given an edited instruction whose save is still in flight, When the user runs the board and the save fails,
+  // Then the run is not checked (no preview to confirm) and the save error shows.
+  const f = await opened();
+  const save = f.session.setInstruction('新指令', 'reenact');
+  const preview = f.session.preview();
+  await tick();
+  assert.equal(f.requests.length, 1);
+  f.requests.shift().reject(new Error('保存失败'));
+  await Promise.all([save, preview]);
+  await tick();
+  assert.deepEqual(f.requests.map(item => item.message.type), []);
+  assert.equal(f.session.getState().preview, undefined);
+  assert.equal(f.session.getState().actionError, '保存失败');
+  assert.equal(f.session.getState().pending, '');
+});
+
 test('user sees why a board cannot run yet', () => {
   // Given boards missing a reference, a reenact subject or an instruction, Then each says what is missing.
   assert.equal(boardRunBlocked(board({ projectIds: [] })), '先加入参考图');
