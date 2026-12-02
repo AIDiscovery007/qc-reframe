@@ -181,7 +181,7 @@ function RunSettings({ session, detail, cache, connected, magpie, generationMode
   const uploadSubject = async (file?: File) => {
     if (!file || !subjectMode) return;
     setSubjectError("");
-    try { await session.setSubject(subjectMode, { image: await normalizeImage(file) }); }
+    try { await session.setSubject(subjectMode, normalizeImage(file).then(image => ({ image }))); }
     catch (reason) { setSubjectError((reason as Error).message); }
   };
   const locked = !connected || state.pending === "preview" || state.pending === "run";
@@ -241,12 +241,17 @@ function References({ session, detail, cache, connected, currentProject }: { ses
   const upload = async (files: File[]) => {
     const images = files.filter(file => /^image\/(png|jpeg|webp)$/.test(file.type));
     setUploadError(images.length < files.length ? "只支持 PNG、JPEG 或 WebP 图片" : images.length > room ? `最多 ${MAX_BOARD_REFERENCES} 张参考图` : "");
-    const normalized: string[] = [];
-    for (const file of images.slice(0, Math.max(0, room))) {
-      try { normalized.push(await normalizeImage(file)); }
-      catch (reason) { setUploadError((reason as Error).message); }
-    }
-    if (normalized.length) await session.upload(normalized);
+    const accepted = images.slice(0, Math.max(0, room));
+    if (!accepted.length) return;
+    // The session takes the board now, before decoding: leaving it meanwhile saves nothing elsewhere.
+    await session.upload((async () => {
+      const normalized: string[] = [];
+      for (const file of accepted) {
+        try { normalized.push(await normalizeImage(file)); }
+        catch (reason) { setUploadError((reason as Error).message); }
+      }
+      return normalized;
+    })());
   };
   const drop = (event: DragEvent) => { event.preventDefault(); setDragging(false); if (connected) void upload([...event.dataTransfer.files]); };
   const canAddCurrent = currentProject && !detail.projectIds.includes(currentProject.id) && room > 0;
@@ -280,7 +285,7 @@ function Runs({ session, detail, run, cache, connected, onOpenWork }: { session:
   return <section className="board-runs" aria-label="运行记录">
     <div className="board-section-head"><h2>运行记录</h2>
       <SelectField label="" aria-label="选择运行" value={run?.id ?? ""} onChange={event => session.showRun(event.target.value)}>
-        {detail.runs.map((item, index) => <option key={item.id} value={item.id}>{`第 ${detail.runs.length - index} 次 · ${when(item.createdAt)} · ${MODE_LABELS[item.mode ?? "recreate"]}${runActive(item) ? " · 进行中" : ""}`}</option>)}
+        {detail.runs.map((item, index) => <option key={item.id} value={item.id}>{`第 ${item.ordinal ?? detail.runs.length - index} 次 · ${when(item.createdAt)} · ${MODE_LABELS[item.mode ?? "recreate"]}${runActive(item) ? " · 进行中" : ""}`}</option>)}
       </SelectField></div>
     {run && summary && <>
       <div className="board-run-summary" role="status"><strong>{summary.status === "completed" && summary.failed ? "部分失败" : runStatus[summary.status]}</strong>

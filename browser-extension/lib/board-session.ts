@@ -114,15 +114,21 @@ export function createBoardSession(io: BoardIO) {
     const id = state.openId, ticket = round, written = writes;
     if (!id) return;
     try {
-      const detail = await io.request<BoardDetail>({ type: "alchemy:board", id });
+      // The shown run is asked for by name, so an older one past the newest twenty still comes back.
+      const detail = await io.request<BoardDetail>({ type: "alchemy:board", id, ...(state.runId ? { run: state.runId } : {}) });
       // A read that overlapped a write may describe the board before it; the write's own answer wins.
       if (current(ticket, id) && written === writes) applyDetail(detail);
     } catch (error) { if (current(ticket, id)) update({ detailError: (error as Error).message }); }
   };
 
-  /** Queue an edit of the open board. `message` is built when its turn comes; returning nothing skips it. */
-  const write = (message: (detail: BoardDetail) => Record<string, unknown> | undefined, counter: "saving" | "uploading" = "saving") => {
-    const ticket = round, id = state.openId;
+  /** The board and round an edit belongs to, taken when the user starts it. */
+  const capture = () => ({ ticket: round, id: state.openId });
+  /**
+   * Queue an edit of the board open when the user started it (`target`). `message` is built when its turn comes;
+   * returning nothing skips it, and so does leaving that board first.
+   */
+  const write = (message: (detail: BoardDetail) => Record<string, unknown> | undefined, counter: "saving" | "uploading" = "saving", target = capture()) => {
+    const { ticket, id } = target;
     update(current => ({ [counter]: current[counter] + 1, actionError: "" }));
     const step = queue.then(async () => {
       const detail = state.detail;
@@ -144,8 +150,20 @@ export function createBoardSession(io: BoardIO) {
     queue = step;
     return step;
   };
-  const edit = (patch: (detail: BoardDetail) => Record<string, unknown> | undefined) =>
-    write(detail => { const body = patch(detail); return body && { type: "alchemy:board-update", id: detail.id, expectedRevision: detail.revision, ...body }; });
+  const edit = (patch: (detail: BoardDetail) => Record<string, unknown> | undefined, target = capture()) =>
+    write(detail => { const body = patch(detail); return body && { type: "alchemy:board-update", id: detail.id, expectedRevision: detail.revision, ...body }; }, "saving", target);
+  /**
+   * Images take a while to decode. The upload belongs to the board open when it started; finishing after the user
+   * left that board saves nothing anywhere. Decoding already counts as uploading.
+   */
+  const prepared = async <T>(value: T | Promise<T>, save: (value: T, target: ReturnType<typeof capture>) => Promise<unknown>) => {
+    const target = capture();
+    update(count => ({ uploading: count.uploading + 1 }));
+    let ready: T;
+    // Saving counts itself, so the decoding count ends just before the save starts (in the same synchronous step).
+    try { ready = await value; } finally { update(count => ({ uploading: count.uploading - 1 })); }
+    if (current(target.ticket, target.id)) await save(ready, target);
+  };
   const editSettings = (change: (settings: BoardSettings, detail: BoardDetail) => BoardSettings) =>
     edit(detail => ({ settings: change(detail.settings, detail) }));
   const setReferences = (change: (ids: string[]) => string[] | undefined) =>
@@ -208,8 +226,10 @@ export function createBoardSession(io: BoardIO) {
     setCount: (count: number) => editSettings(settings => ({ ...settings, count })),
     setSize: (size: BoardSettings["size"]) => editSettings(settings => ({ ...settings, size })),
     setLanguage: (language: "zh" | "en") => editSettings(settings => ({ ...settings, language })),
-    setSubject: (mode: "reenact" | "style", subject: { image: string } | { projectId: string } | { clear: true }) =>
-      edit(() => ({ subject: { mode, ...subject } })),
+    /** Set a path's subject; an image still decoding is saved only if its board is still open. */
+    setSubject: (mode: "reenact" | "style", subject: { image: string } | { projectId: string } | { clear: true } | Promise<{ image: string }>) =>
+      subject instanceof Promise ? prepared(subject, (value, target) => edit(() => ({ subject: { mode, ...value } }), target))
+        : edit(() => ({ subject: { mode, ...subject } })),
     /** Move one reference by `delta` places; the order is the order a run reverses and shows them. */
     move: (projectId: string, delta: number) => setReferences(ids => {
       const index = ids.indexOf(projectId), target = index + delta;
@@ -220,8 +240,9 @@ export function createBoardSession(io: BoardIO) {
     removeReference: (projectId: string) => setReferences(ids => ids.includes(projectId) ? ids.filter(id => id !== projectId) : undefined),
     /** Add projects at the end; adding needs no revision, so it never conflicts with an edit. */
     add: (projectIds: string[]) => write(detail => ({ type: "alchemy:board-add", id: detail.id, projectIds })),
-    /** Upload images as references, one at a time; each becomes (or reuses) its project and joins the board. */
-    upload: (images: string[]) => Promise.all(images.map(image => write(detail => ({ type: "alchemy:board-upload", id: detail.id, image }), "uploading"))),
+    /** Upload images as references, one at a time; each becomes (or reuses) its project and joins the board it started on. */
+    upload: (images: string[] | Promise<string[]>) => prepared(images, (list, target) =>
+      Promise.all(list.map(image => write(detail => ({ type: "alchemy:board-upload", id: detail.id, image }), "uploading", target)))),
     remove: () => act("delete", async ticket => {
       const id = state.openId;
       if (!id) return;

@@ -120,6 +120,8 @@ export type Batch = {
   id: string; createdAt: string; language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: ImageSize; provider?: ImageProvider; model: string;
   /** Set on a mood board run (code calls it a batch; the UI says 运行). */
   boardId?: string; boardName?: string; mode?: BoardMode; count?: number; generates?: boolean; hasSubject?: boolean; variant?: ReenactVariant; sizeMode?: "reference"; retryOf?: string;
+  /** A board run's number among the board's runs, oldest first (第 N 次). */
+  ordinal?: number;
   items: BatchItem[];
 };
 /** A mood board: references (projects) in order, and the settings its next run uses. `subjects` names each path's stored subject. */

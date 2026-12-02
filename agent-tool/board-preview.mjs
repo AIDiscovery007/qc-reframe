@@ -13,7 +13,7 @@ export const boardSetup = `
   const boardRunActive=run=>run.items.some(item=>item.status==='queued'||item.status==='running');
   const boardView=board=>({...structuredClone(board),running:boardRuns.some(run=>run.boardId===board.id&&boardRunActive(run))});
   const boardDetail=board=>({...boardView(board),members:board.projectIds.map(id=>{const p=projects.find(item=>item.id===id);return p?{projectId:id,title:p.title}:{projectId:id,title:'项目不存在',missing:true};}),
-    runs:structuredClone(boardRuns.filter(run=>run.boardId===board.id).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(run=>({...run,boardName:board.name})))});
+    runs:structuredClone(boardRuns.filter(run=>run.boardId===board.id).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).map((run,index)=>({...run,boardName:board.name,ordinal:index+1})).reverse())});
   const boardSample=projectId=>Math.max(0,projects.findIndex(p=>p.id===projectId))%10;
   // A run item's images live as a real job in its project, so the gallery and 在工作台打开 find them.
   const boardJob=(run,item,images)=>{

@@ -437,7 +437,10 @@ export default defineBackground(() => {
       return waking(bridge(`/batches/${id}/retry`, await token(), { requestId }, signal));
     },
     "alchemy:boards": forward(() => ["/boards"]),
-    "alchemy:board": forward(({ id }) => { need(isTaskId(id), "无效灵感板"); return [`/boards/${id}`]; }),
+    "alchemy:board": forward(({ id, run }) => {
+      need(isTaskId(id) && (run === undefined || isTaskId(run)), "无效灵感板");
+      return [run === undefined ? `/boards/${id}` : `/boards/${id}?run=${run}`];
+    }),
     "alchemy:board-create": forward(({ name, projectIds }) => ["/boards", { name: admitBoardName(name), projectIds: admitBoardProjects(projectIds ?? [], isProjectId) }]),
     "alchemy:board-update": forward(({ id, expectedRevision, name, projectIds, settings, subject }) => {
       need(isTaskId(id) && Number.isSafeInteger(expectedRevision), "无效灵感板");

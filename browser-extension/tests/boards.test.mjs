@@ -168,6 +168,27 @@ test("user compares a run's result with the reference that run used, even after 
   assert.equal((await s.request(`/batches/${run.id}/references/${"f".repeat(64)}/thumbnail`)).status, 404);
 });
 
+test("user opens a board's older run past the newest twenty, numbered as it was", async t => {
+  // Given a board with 21 runs, When the board is read, Then the newest 20 show, numbered 21 down to 2;
+  // When the first run is asked for, Then it is included as run 1.
+  const s = await setup(t, { count: 1 });
+  const board = await s.configure(await s.board(), { settings: { mode: "style", count: 1 } });
+  const ids = [];
+  for (let i = 0; i < 21; i++) {
+    const started = await s.request(`/boards/${board.id}/runs`, { requestId: `run-${i}`, expectedRevision: board.revision });
+    assert.equal(started.status, 202, JSON.stringify(started.body));
+    ids.push(started.body.id);
+    await waitFor(() => s.reverse.length === i + 1, `reverse ${i}`);
+    s.reverse[i].resolve(result);
+    await waitFor(async () => (await s.runs(board.id)).find(run => run.id === started.body.id)?.items.every(item => item.status === "completed"), `run ${i}`);
+  }
+  const latest = (await s.request(`/boards/${board.id}`)).body.runs;
+  assert.deepEqual([latest.length, latest[0].id, latest[0].ordinal, latest.at(-1).ordinal, latest.some(run => run.id === ids[0])], [20, ids[20], 21, 2, false]);
+  const asked = (await s.request(`/boards/${board.id}?run=${ids[0]}`)).body.runs;
+  assert.deepEqual([asked.length, asked.at(-1).id, asked.at(-1).ordinal], [21, ids[0], 1]);
+  assert.equal((await s.request(`/boards/${board.id}?run=not-a-run`)).status, 400);
+});
+
 test("user's board paths: 主体重演 needs a subject, 完整复刻 takes none, and a style without subject only reverses", async t => {
   const s = await setup(t, { count: 2 });
   let board = await s.board();

@@ -127,6 +127,37 @@ test('user creates a board and can run or delete it right away, and deleting it 
   assert.equal(f.session.getState().pending, '');
 });
 
+test('user uploads to a board and leaves it before the images are ready: nothing lands on the board opened next', async () => {
+  // Given board A open, When references and a subject start uploading and the user opens board B before decoding ends,
+  // Then neither A's images nor A's subject are saved into B.
+  const f = await opened();
+  const images = deferred(), subject = deferred();
+  const upload = f.session.upload(images.promise);
+  const setSubject = f.session.setSubject('reenact', subject.promise);
+  assert.equal(f.session.getState().uploading, 2, 'decoding the references and the subject already counts as uploading');
+  const other = f.session.open(OTHER);
+  f.requests.shift().resolve(board({ id: OTHER, name: '另一个' }));
+  await other;
+  images.resolve(['data:image/png;base64,AAAA']);
+  subject.resolve({ image: 'data:image/png;base64,BBBB' });
+  await Promise.all([upload, setSubject]);
+  assert.deepEqual(f.requests.map(item => item.message.type), []);
+  assert.equal(f.session.getState().detail.id, OTHER);
+  assert.equal(f.session.getState().uploading, 0);
+});
+
+test('user opens an older run from a reminder: the board asks for that run, so it shows even past the newest twenty', async () => {
+  // Given a board with many runs, When a reminder opens its first run, Then the read names that run and it stays selected.
+  const f = fixture();
+  const open = f.session.open(BOARD, 'run-1');
+  const read = f.requests.shift();
+  assert.deepEqual(read.message, { type: 'alchemy:board', id: BOARD, run: 'run-1' });
+  const runs = [...Array.from({ length: 20 }, (_, index) => ({ id: `run-${21 - index}`, createdAt: '', items: [] })), { id: 'run-1', createdAt: '', items: [] }];
+  read.resolve(board({ runs }));
+  await open;
+  assert.equal(f.session.getState().runId, 'run-1');
+});
+
 test('user sees why a board cannot run yet', () => {
   // Given boards missing a reference, a reenact subject or an instruction, Then each says what is missing.
   assert.equal(boardRunBlocked(board({ projectIds: [] })), '先加入参考图');

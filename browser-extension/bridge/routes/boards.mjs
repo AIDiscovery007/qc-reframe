@@ -15,9 +15,17 @@ export async function boardRoutes(request, app) {
     projectIds: board.projectIds, settings: board.settings, subjects: board.subjects || {},
     running: batches.all.some(batch => batch.boardId === board.id && batch.items.some(batchActive)) });
   // A board's references in order; one whose project is gone (only until deletion cleanup) shows as missing.
-  const detail = board => ({ ...view(board),
-    members: board.projectIds.map(projectId => { const project = projects.summary(projectId); return project ? { projectId, title: project.title } : { projectId, title: "项目不存在", missing: true }; }),
-    runs: batches.all.filter(batch => batch.boardId === board.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, RUNS_SHOWN).map(batch => publicBatch(batch)) });
+  // Runs are the newest twenty plus `shown`, the run the user asked for by name (a reminder can name an older one);
+  // each keeps its number (第 N 次) counted from the board's first run, so dropping older ones renumbers nothing.
+  const detail = (board, shown) => {
+    const all = batches.all.filter(batch => batch.boardId === board.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const numbered = all.map((batch, index) => ({ ...publicBatch(batch), ordinal: index + 1 })).reverse();
+    const runs = numbered.slice(0, RUNS_SHOWN);
+    const asked = shown && !runs.some(run => run.id === shown) && numbered.find(run => run.id === shown);
+    return { ...view(board),
+      members: board.projectIds.map(projectId => { const project = projects.summary(projectId); return project ? { projectId, title: project.title } : { projectId, title: "项目不存在", missing: true }; }),
+      runs: asked ? [...runs, asked] : runs };
+  };
   const find = id => {
     const board = boards.get(id);
     if (!board) throw bad("灵感板不存在", 404);
@@ -45,7 +53,12 @@ export async function boardRoutes(request, app) {
   const match = /^\/boards\/([\da-f-]{36})(\/add|\/subject|\/delete|\/runs\/preview|\/runs)?$/.exec(path);
   if (match) {
     const [, id, action = ""] = match;
-    if (req.method === "GET" && !action) { validateQuery([]); json(200, detail(find(id))); return true; }
+    if (req.method === "GET" && !action) {
+      validateQuery(["run"]);
+      const run = query.get("run");
+      if (run !== null && !isTaskId(run)) throw bad("无效运行");
+      json(200, detail(find(id), run)); return true;
+    }
     if (req.method === "GET" && action === "/subject") {
       validateQuery(["mode"]);
       const asset = find(id).subjects?.[query.get("mode")];
