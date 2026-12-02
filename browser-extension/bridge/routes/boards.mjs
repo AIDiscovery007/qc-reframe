@@ -13,7 +13,9 @@ export async function boardRoutes(request, app) {
   const { boards, batches, batchAdmission, publicBatch, projects, images, thumbnails, scheduler, batchGenerationSettings, taskFeed } = app;
   const view = board => ({ id: board.id, name: board.name, createdAt: board.createdAt, updatedAt: board.updatedAt, revision: board.revision,
     projectIds: board.projectIds, settings: board.settings, subjects: board.subjects || {},
-    running: batches.all.some(batch => batch.boardId === board.id && batch.items.some(batchActive)) });
+    running: batches.all.some(batch => batch.boardId === board.id && batch.items.some(batchActive)),
+    // The first four references and their current image, so a page showing an older image reloads it.
+    cover: board.projectIds.slice(0, 4).map(projectId => ({ projectId, imageAsset: projects.summary(projectId)?.imageAsset })) });
   // A board's references in order; one whose project is gone (only until deletion cleanup) shows as missing.
   // Runs are the newest twenty plus `shown`, the run the user asked for by name (a reminder can name an older one);
   // each keeps its number (第 N 次) counted from the board's first run, so dropping older ones renumbers nothing.
@@ -23,7 +25,7 @@ export async function boardRoutes(request, app) {
     const runs = numbered.slice(0, RUNS_SHOWN);
     const asked = shown && !runs.some(run => run.id === shown) && numbered.find(run => run.id === shown);
     return { ...view(board),
-      members: board.projectIds.map(projectId => { const project = projects.summary(projectId); return project ? { projectId, title: project.title } : { projectId, title: "项目不存在", missing: true }; }),
+      members: board.projectIds.map(projectId => { const project = projects.summary(projectId); return project ? { projectId, title: project.title, imageAsset: project.imageAsset } : { projectId, title: "项目不存在", missing: true }; }),
       runs: asked ? [...runs, asked] : runs };
   };
   const find = id => {

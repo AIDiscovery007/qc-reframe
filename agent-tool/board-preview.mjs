@@ -11,8 +11,8 @@ export const boardSetup = `
   const boardUuid=(kind,n)=>kind+'0a2d000-0000-4000-8000-'+String(n).padStart(12,'0');
   const boardDefaults=()=>({mode:'reenact',paths:{reenact:{},style:{},recreate:{}},count:1,size:{mode:'reference'},language:'zh'});
   const boardRunActive=run=>run.items.some(item=>item.status==='queued'||item.status==='running');
-  const boardView=board=>({...structuredClone(board),running:boardRuns.some(run=>run.boardId===board.id&&boardRunActive(run))});
-  const boardDetail=board=>({...boardView(board),members:board.projectIds.map(id=>{const p=projects.find(item=>item.id===id);return p?{projectId:id,title:p.title}:{projectId:id,title:'项目不存在',missing:true};}),
+  const boardView=board=>({...structuredClone(board),running:boardRuns.some(run=>run.boardId===board.id&&boardRunActive(run)),cover:board.projectIds.slice(0,4).map(projectId=>({projectId,imageAsset:projects.find(p=>p.id===projectId)?.imageAsset}))});
+  const boardDetail=board=>({...boardView(board),members:board.projectIds.map(id=>{const p=projects.find(item=>item.id===id);return p?{projectId:id,title:p.title,imageAsset:p.imageAsset}:{projectId:id,title:'项目不存在',missing:true};}),
     runs:structuredClone(boardRuns.filter(run=>run.boardId===board.id).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).map((run,index)=>({...run,boardName:board.name,ordinal:index+1})).reverse())});
   const boardSample=projectId=>Math.max(0,projects.findIndex(p=>p.id===projectId))%10;
   // A run item's images live as a real job in its project, so the gallery and 在工作台打开 find them.

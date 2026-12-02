@@ -73,13 +73,23 @@ export function createBatchAdmission({
     };
   };
   // Every reference reverses alone under the run's path; the run never makes a version current, so a project may run alongside its own tasks.
+  const admitRunReference = (run, reference) =>
+    admitInput(run.mode, { instruction: run.instruction, ...(run.subjectImage ? { reenact: { subjectImage: run.subjectImage, ...(run.variant ? { variant: run.variant } : {}) } } : {}) },
+      { stage: "reverse", reference: { bytes: reference.bytes.length, entering: false } });
   const inspectRunItem = async (projectId, run) => {
     const project = projects.summary(projectId);
     if (!project) throw bad("项目不存在", 404);
-    const reference = await images.load(project);
-    admitInput(run.mode, { instruction: run.instruction, ...(run.subjectImage ? { reenact: { subjectImage: run.subjectImage, ...(run.variant ? { variant: run.variant } : {}) } } : {}) },
-      { stage: "reverse", reference: { bytes: reference.bytes.length, entering: false } });
+    admitRunReference(run, await images.load(project));
     return { imageAsset: project.imageAsset, referenceIndex: 0, sourceUrl: project.sourceUrl, capture: project.capture };
+  };
+  // A failed reverse retries on the reference its run froze; the project may have replaced its reference since.
+  const inspectRetryItem = async (projectId, snapshot, run) => {
+    if (!projects.summary(projectId)) throw bad("项目不存在", 404);
+    let reference;
+    try { reference = await images.load({ imageAsset: snapshot.imageAsset }); }
+    catch (error) { if (error.status === 404) throw bad("这次运行的参考图已不存在，请重新运行灵感板", 409); throw error; }
+    admitRunReference(run, reference);
+    return { imageAsset: snapshot.imageAsset, referenceIndex: snapshot.referenceIndex ?? 0, sourceUrl: snapshot.sourceUrl, capture: snapshot.capture };
   };
   // An item whose reverse succeeded only generates again from its prompt.
   const inspectGenerateOnly = (projectId, jobId) => {
@@ -159,8 +169,8 @@ export function createBatchAdmission({
       });
     },
     /**
-     * Run a mood board run's failed items again as a new run: the same frozen path, subject, instruction, count and size,
-     * under the current Agent and channel. An item whose reverse succeeded only generates again.
+     * Run a mood board run's failed items again as a new run: the same frozen path, subject, instruction, count, size
+     * and references, under the current Agent and channel. An item whose reverse succeeded only generates again.
      */
     async retry(source, body, signal) {
       if (!source.boardId) throw bad("只有灵感板运行可以重试失败项");
@@ -176,7 +186,8 @@ export function createBatchAdmission({
         const items = await inspectAll(failed.map(item => {
           const job = item.jobId && jobs.get(item.jobId);
           return { projectId: item.projectId, ...(run.generates && job?.status === "completed" && job.result ? { generateOnly: true, jobId: job.id } : {}) };
-        }), entry => entry.generateOnly ? (inspectGenerateOnly(entry.projectId, entry.jobId), { ...item(source, entry.projectId).snapshot }) : inspectRunItem(entry.projectId, run));
+        }), entry => entry.generateOnly ? (inspectGenerateOnly(entry.projectId, entry.jobId), { ...item(source, entry.projectId).snapshot })
+          : inspectRetryItem(entry.projectId, item(source, entry.projectId).snapshot, run));
         if (!items.some(item => item.eligible)) throw bad("失败项都已无法重试", 409);
         return { batch: runRecord(body, requestHash, run, prepared, { boardId: source.boardId, retryOf: source.id, items: runItems(items) }), generationModelSettings: prepared.generationModelSettings };
       });

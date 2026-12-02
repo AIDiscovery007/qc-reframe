@@ -32,7 +32,9 @@ function imageCache() {
   };
 }
 type Cache = ReturnType<typeof imageCache>;
-const referenceImage = (cache: Cache, projectId: string) => cache(`p:${projectId}`, () => request({ type: "alchemy:project-thumbnail", id: projectId, reference: true }));
+/** A project's current reference; `imageAsset` names that image, so a reference replaced elsewhere reads again. */
+const referenceImage = (cache: Cache, projectId: string, imageAsset = "") =>
+  cache(`p:${projectId}:${imageAsset}`, () => request({ type: "alchemy:project-thumbnail", id: projectId, reference: true }));
 /** The reference a run reversed, as the run froze it; the project's own reference may have changed since. */
 const runReference = (cache: Cache, runId: string, projectId: string) => cache(`r:${runId}:${projectId}`, () => request({ type: "alchemy:run-reference", id: runId, projectId }));
 const resultImage = (cache: Cache, jobId: string, generationId: string) => cache(`g:${generationId}`, () => request({ type: "alchemy:generation-thumbnail", id: jobId, generationId }));
@@ -117,9 +119,9 @@ function BoardList({ session, cache, connected, currentProject }: { session: Ses
 }
 
 function BoardCard({ board, cache, onOpen }: { board: Board; cache: Cache; onOpen(): void }) {
-  const cover = board.projectIds.slice(0, 4);
+  const cover: NonNullable<Board["cover"]> = board.cover ?? board.projectIds.slice(0, 4).map(projectId => ({ projectId }));
   return <button className="board-card" onClick={onOpen} aria-label={`打开灵感板：${board.name}，${board.projectIds.length} 张参考图${board.running ? "，运行中" : ""}`}>
-    <span className="board-cover" data-count={cover.length}>{cover.length ? cover.map(id => <LazyImage key={id} id={id} alt="" load={() => referenceImage(cache, id)} />) : <span className="board-image-status"><Icon name="image" /></span>}</span>
+    <span className="board-cover" data-count={cover.length}>{cover.length ? cover.map(({ projectId, imageAsset }) => <LazyImage key={projectId} id={`${projectId}:${imageAsset ?? ""}`} alt="" load={() => referenceImage(cache, projectId, imageAsset)} />) : <span className="board-image-status"><Icon name="image" /></span>}</span>
     <span className="board-card-caption"><strong>{board.name}</strong><small>{board.projectIds.length} 张参考图 · {MODE_LABELS[board.settings.mode]}{board.running ? " · 运行中" : ""}</small></span>
   </button>;
 }
@@ -265,7 +267,7 @@ function References({ session, detail, cache, connected, currentProject }: { ses
     {uploadError && <p className="error" role="alert">{uploadError}</p>}
     {!detail.members.length ? <p className="board-drop-hint">把图片拖到这里，或从「全部项目」多选后加入灵感板。</p>
       : <ol className="board-members">{detail.members.map((member, index) => <li key={member.projectId} className="board-member" data-missing={member.missing || undefined}>
-        <LazyImage id={member.projectId} alt={`参考图 ${index + 1}：${member.title}`} load={() => referenceImage(cache, member.projectId)} />
+        <LazyImage id={`${member.projectId}:${member.imageAsset ?? ""}`} alt={`参考图 ${index + 1}：${member.title}`} load={() => referenceImage(cache, member.projectId, member.imageAsset)} />
         <span className="board-member-title"><b>{index + 1}</b>{member.title}</span>
         <span className="board-member-actions" role="group" aria-label={`调整参考图 ${index + 1}`}>
           <button className="quiet-button" aria-label={`前移：${member.title}`} disabled={!connected || index === 0} onClick={() => void session.move(member.projectId, -1)}><Icon name="back" /></button>

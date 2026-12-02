@@ -168,6 +168,44 @@ test("user compares a run's result with the reference that run used, even after 
   assert.equal((await s.request(`/batches/${run.id}/references/${"f".repeat(64)}/thumbnail`)).status, 404);
 });
 
+test("user retries a failed reverse after the project's reference was replaced: the retry reverses the reference that run used", async t => {
+  // Given a 完整复刻 run whose reverse failed, When the project's reference is replaced and the user retries,
+  // Then the retry reverses the run's original reference, not the replacement.
+  const s = await setup(t, { count: 1, sizes: [[2, 2]] });
+  const board = await s.configure(await s.board(), { settings: { mode: "recreate", count: 1 } });
+  const first = (await s.request(`/boards/${board.id}/runs`, { requestId: "first", expectedRevision: board.revision })).body;
+  await waitFor(() => s.reverse.length === 1, "reverse");
+  s.reverse[0].reject(new Error("逆向失败"));
+  const failed = await s.settled(board.id);
+  const project = (await s.request(`/projects/${s.projects[0]}/reference`)).body;
+  const replaced = await s.request(`/projects/${s.projects[0]}/input`, { expectedRevision: project.inputRevision, image: await png(6, 3, "#ff0000"), mode: "recreate", instruction: "换图" });
+  assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+  const retried = await s.request(`/batches/${first.id}/retry`, { requestId: "retry" });
+  assert.equal(retried.status, 202, JSON.stringify(retried.body));
+  await waitFor(() => s.reverse.length === 2, "reverse again");
+  assert.equal(s.reverse[1].args.imagePath, s.reverse[0].args.imagePath);
+  const shown = async run => (await s.request(`/batches/${run}/references/${s.projects[0]}/thumbnail`)).body.image;
+  assert.equal(await shown(retried.body.id), await shown(failed.id));
+});
+
+test("user replaces a board reference's image elsewhere: the board and its cover name the new image", async t => {
+  // Given a board, When a member project's reference is replaced, Then the board detail and the board list name the
+  // new reference image, so a page showing the old one loads the new one.
+  const s = await setup(t, { count: 2 });
+  const board = await s.board();
+  const before = (await s.request(`/boards/${board.id}`)).body;
+  const listed = async () => (await s.request("/boards")).body.find(item => item.id === board.id);
+  assert.deepEqual((await listed()).cover.map(item => item.projectId), s.projects);
+  assert.equal((await listed()).cover[0].imageAsset, before.members[0].imageAsset);
+  const project = (await s.request(`/projects/${s.projects[0]}/reference`)).body;
+  assert.equal((await s.request(`/projects/${s.projects[0]}/input`, { expectedRevision: project.inputRevision, image: await png(6, 3, "#ff0000"), mode: "recreate", instruction: "换图" })).status, 200);
+  const after = (await s.request(`/boards/${board.id}`)).body;
+  assert.ok(before.members[0].imageAsset && after.members[0].imageAsset);
+  assert.notEqual(after.members[0].imageAsset, before.members[0].imageAsset);
+  assert.equal(after.members[1].imageAsset, before.members[1].imageAsset);
+  assert.equal((await listed()).cover[0].imageAsset, after.members[0].imageAsset);
+});
+
 test("user opens a board's older run past the newest twenty, numbered as it was", async t => {
   // Given a board with 21 runs, When the board is read, Then the newest 20 show, numbered 21 down to 2;
   // When the first run is asked for, Then it is included as run 1.

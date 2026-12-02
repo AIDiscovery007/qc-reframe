@@ -126,8 +126,10 @@ export type Batch = {
 };
 /** A mood board: references (projects) in order, and the settings its next run uses. `subjects` names each path's stored subject. */
 export type Board = { id: string; name: string; createdAt: string; updatedAt: string; revision: number; projectIds: string[];
-  settings: BoardSettings; subjects: Partial<Record<"reenact" | "style", string>>; running: boolean };
-export type BoardDetail = Board & { members: { projectId: string; title: string; missing?: boolean }[]; runs: Batch[] };
+  settings: BoardSettings; subjects: Partial<Record<"reenact" | "style", string>>; running: boolean;
+  /** The first four references with their current image (`imageAsset` changes when a reference is replaced). */
+  cover?: { projectId: string; imageAsset?: string }[] };
+export type BoardDetail = Board & { members: { projectId: string; title: string; imageAsset?: string; missing?: boolean }[]; runs: Batch[] };
 export type BoardRunPreview = { revision: number; mode: BoardMode; model: string; reverses: number; images: number;
   items: { projectId: string; title: string; eligible: boolean; error?: string }[] };
 export type MagpieModels = { version: string; models: { id: string; name: string; inputImages: boolean }[] };
