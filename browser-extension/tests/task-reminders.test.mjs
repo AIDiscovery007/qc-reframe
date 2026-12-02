@@ -10,7 +10,7 @@ const exports = {};
 runInNewContext(ts.transpileModule(await readFile(new URL('../lib/task-reminders.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports });
-const { newReminderState, reconcileReminders, markRemindersRead } = exports;
+const { newReminderState, reconcileReminders, markRemindersRead, noticeLabel } = exports;
 const task = (id, status = 'running', extra = {}) => ({ id, jobId: id, projectId: 'a'.repeat(64), mode: 'style', status, createdAt: new Date(2000).toISOString(), hidden: false, ...extra });
 
 test('first use ignores history, catches fast new tasks and tracks restored running tasks', () => {
@@ -75,4 +75,21 @@ test('toast sync removes read, hidden and deleted results; unchanged polling pre
   assert.equal(reconcileToast(current, current, current, ['prompt', 'image']).length, 0);
   // A queued delivery cannot resurrect an already-read/hidden result.
   assert.equal(reconcileToast([], current, [{ ...current[0], hidden: true }], []).length, 0);
+});
+
+test("user's group of images reminds once when all end: all made, some failed or none made; a cancelled group is silent", () => {
+  const image = (id, status, group) => task(id, status, { jobId: 'job', generationId: id, ...(group ? { group } : {}) });
+  let state = reconcileReminders(newReminderState(1000), [image('all', 'running', { size: 3, completed: 0, failed: 0 }), image('cancelled', 'running', { size: 2, completed: 0, failed: 0 })], 2000);
+  // When images of a group end one by one, Then the group stays running and nothing reminds.
+  state = reconcileReminders(state, [image('all', 'running', { size: 3, completed: 2, failed: 0 }), image('cancelled', 'running', { size: 2, completed: 0, failed: 0 })], 3000);
+  assert.equal(state.unread.length, 0);
+  // When the last image ends, Then the group reminds once; a group whose images were all cancelled does not.
+  state = reconcileReminders(state, [image('all', 'completed', { size: 3, completed: 3, failed: 0 }), image('cancelled', 'cancelled', { size: 2, completed: 0, failed: 0 })], 4000);
+  assert.deepEqual([...state.unread.map(item => item.id)], ['all']);
+  assert.equal(noticeLabel(state.unread[0]), '3 张图片已生成');
+  assert.equal(noticeLabel(image('some', 'completed', { size: 4, completed: 3, failed: 1 })), '3 张已生成，1 张失败');
+  assert.equal(noticeLabel(image('none', 'failed', { size: 2, completed: 0, failed: 2 })), '图片生成未完成');
+  // A single image reminds as before.
+  assert.equal(noticeLabel(image('single', 'completed')), '图片已生成');
+  assert.equal(noticeLabel(image('single', 'failed')), '图片生成未完成');
 });

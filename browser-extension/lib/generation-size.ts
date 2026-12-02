@@ -37,7 +37,8 @@ export function chainTargetSize({ pixelSize, chainSize, drawerKey, job, targetGe
   job?: { id: string; generations?: Generation[]; autoGeneration?: SizeSource };
   targetGeneration?: { jobId: string; id: string };
 }) {
-  const shown = targetGeneration?.jobId === job?.id ? job?.generations?.find(item => item.id === targetGeneration?.id) : undefined;
+  // A target names one image or a whole group of images.
+  const shown = targetGeneration?.jobId === job?.id ? job?.generations?.find(item => item.id === targetGeneration?.id || item.group?.id === targetGeneration?.id) : undefined;
   const inherited = inheritedGenerationSize(pixelSize, shown || job?.generations?.at(-1) || job?.autoGeneration);
   return chainSize?.key === drawerKey && chainSize.pixelSize === pixelSize ? chainSize.size : inherited;
 }

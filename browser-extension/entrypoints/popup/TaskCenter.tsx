@@ -5,9 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { query, request } from "../../lib/client";
 import type { Batch, Generation, Job } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
+import { generationGroups, groupProgress } from "../../lib/generation-groups.mjs";
 import Icon from "./Icon";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { logo } from "../../lib/brand";
+
+type GroupRow = { id: string; size: number; running: number };
 import { MODE_LABELS as modes } from "../../lib/creation-modes.mjs";
 
 const statuses = { running: "进行中", completed: "已完成", failed: "失败", cancelled: "已取消" };
@@ -81,8 +84,8 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
     finally { batchPending.current.delete(key); if (alive.current) setPending(items => items.filter(item => item !== key)); }
   };
 
-  const cancel = async (job: Job, generation?: Generation) => {
-    const id = generation?.id || job.id;
+  /** Cancels a reverse, an image, or through its running image the rest of a group; `id` names the row. */
+  const cancel = async (job: Job, generation?: Generation, id = generation?.id || job.id) => {
     setPending((items) => [...items, id]);
     setActionError("");
     revision.current++;
@@ -97,11 +100,12 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
     finally { if (alive.current) setPending((items) => items.filter((item) => item !== id)); }
   };
 
-  const open = async (job: Job, generation?: Generation) => {
+  /** Opens a job at an image or a whole group, or at its prompt. */
+  const open = async (job: Job, target?: string) => {
     if (!job.projectId) return;
     setOpening(job.id);
     setActionError("");
-    try { await onOpen(job.id, generation?.id); if (alive.current) onClose(); }
+    try { await onOpen(job.id, target); if (alive.current) onClose(); }
     catch (e) { if (alive.current) setActionError((e as Error).message); }
     finally { if (alive.current) setOpening(""); }
   };
@@ -120,8 +124,18 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
   const batchJobs = new Set(visibleBatches.flatMap(batch => batch.items.map(item => item.jobId)));
   const batchGenerations = new Set(visibleBatches.flatMap(batch => batch.items.map(item => item.generationId)));
   const tasks = jobs.filter(job => showHidden || !hiddenProjectIds.includes(job.projectId || "")).flatMap((job) => [
-    { job, task: job.autoGeneration?.status === "pending" ? { ...job, status: "running" as const, stage: job.result ? "正在准备生图…" : job.stage } : job, generation: undefined as Generation | undefined },
-    ...(job.generations || []).map((generation) => ({ job, task: generation, generation })),
+    { job, task: job.autoGeneration?.status === "pending" ? { ...job, status: "running" as const, stage: job.result ? "正在准备生图…" : job.stage } : job, generation: undefined as Generation | undefined, group: undefined as GroupRow | undefined },
+    // One row per group of images; it cancels and opens the whole group.
+    ...generationGroups(job.generations).map(({ id, size, items }) => {
+      const generation = items.find(item => item.status === "running") || items[0]!;
+      if (size === 1) return { job, task: generation, generation, group: undefined };
+      const progress = groupProgress(items);
+      const failed = items.filter(item => item.status === "failed");
+      const task = { id, status: progress.status, createdAt: items[0]!.createdAt,
+        stage: `${progress.completed}/${size} 张已完成${progress.running ? ` · ${progress.running} 张生成中` : ""}`,
+        error: failed.length ? `${failed.length} 张失败：${failed[0]!.error || "生图失败"}` : undefined };
+      return { job, task, generation, group: { id, size, running: progress.running } };
+    }),
   ]).filter(({ job, generation }) => generation ? !batchGenerations.has(generation.id) && !(batchJobs.has(job.id) && job.autoGeneration?.generationId === generation.id) : !batchJobs.has(job.id)).map((item) => {
     const timestamp = Date.parse(item.task.createdAt || item.job.createdAt);
     return { ...item, timestamp: Number.isFinite(timestamp) ? timestamp : null };
@@ -161,17 +175,17 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
           }}>查看项目</button>}
         </li>)}</ul>
       </section>)}
-      <ul>{tasks.map(({ job, task, generation, timestamp }) => <li key={task.id} className="task-item" data-status={task.status}>
-        <button type="button" className="task-image-open" aria-label={`打开项目：${job.result?.title || "参考图项目"} · ${modes[job.mode]}`} disabled={!job.projectId || !!opening} onClick={() => void open(job, generation)}>
+      <ul>{tasks.map(({ job, task, generation, group, timestamp }) => <li key={task.id} className="task-item" data-status={task.status}>
+        <button type="button" className="task-image-open" aria-label={`打开项目：${job.result?.title || "参考图项目"} · ${modes[job.mode]}`} disabled={!job.projectId || !!opening} onClick={() => void open(job, group?.id ?? generation?.id)}>
           <TaskImage image={images[job.projectId || job.id]} onVisible={() => loadImage(job)} />
         </button>
         <div className="task-meta" role="status" aria-atomic="true"><strong>{job.result?.title || "参考图项目"} · {modes[job.mode]}</strong>
-          <small title={timestamp === null ? "时间未知" : new Date(timestamp).toLocaleString("zh-CN")}>{generation ? "生成图片" : "逆向提示词"} / <i className={task.status === "running" ? "activity-dot" : "task-status-dot"} aria-hidden="true" /> {statuses[task.status]}</small>
+          <small title={timestamp === null ? "时间未知" : new Date(timestamp).toLocaleString("zh-CN")}>{group ? `生成 ${group.size} 张图片` : generation ? "生成图片" : "逆向提示词"} / <i className={task.status === "running" ? "activity-dot" : "task-status-dot"} aria-hidden="true" /> {statuses[task.status]}</small>
           {task.status === "running" && <small className="task-stage" title={task.stage}>{task.stage}</small>}
           {(task.error || !generation && job.autoGeneration?.error) && <small className="task-error">{task.error || job.autoGeneration?.error}</small>}
         </div>
-        <button type="button" className="text-link task-cancel" style={{ visibility: task.status === "running" ? "visible" : "hidden" }} disabled={pending.includes(task.id)} onClick={() => void cancel(job, generation)}>{pending.includes(task.id) ? "正在取消…" : "取消"}</button>
-        {job.projectId && <button type="button" className="outline-button" title={`打开逆向版本 ${job.id}`} disabled={!!opening} onClick={() => void open(job, generation)}>{opening === job.id ? "正在打开…" : "查看项目"}</button>}
+        <button type="button" className="text-link task-cancel" style={{ visibility: task.status === "running" ? "visible" : "hidden" }} disabled={pending.includes(task.id)} onClick={() => void cancel(job, generation, task.id)}>{pending.includes(task.id) ? "正在取消…" : group ? `取消剩余 ${group.running} 张` : "取消"}</button>
+        {job.projectId && <button type="button" className="outline-button" title={`打开逆向版本 ${job.id}`} disabled={!!opening} onClick={() => void open(job, group?.id ?? generation?.id)}>{opening === job.id ? "正在打开…" : "查看项目"}</button>}
       </li>)}</ul>
     </div>
   </dialog>;

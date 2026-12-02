@@ -33,6 +33,17 @@ export function admitGenerationRequest({ language, aspectRatio, imageSize } = {}
   };
 }
 
+/** 一次手动生图最多生成的张数；每张是一次独立的生图调用。 */
+export const MAX_GENERATION_COUNT = 8;
+export const GENERATION_COUNT_RULE = `生图数量须为 1–${MAX_GENERATION_COUNT} 的整数`;
+
+/** 一次手动生图的张数：1–8 的整数，缺省为 1。批量复刻和逆向后的自动生图不接受张数，只生成一张。 */
+export function admitGenerationCount(value) {
+  if (value === undefined) return 1;
+  if (!Number.isInteger(value) || value < 1 || value > MAX_GENERATION_COUNT) throw fail(GENERATION_COUNT_RULE);
+  return value;
+}
+
 /** 自动生图（逆向完成后接着生图）只带生图要求本身，其他形状或字段一律拒绝。 */
 export function admitAutoGeneration(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !FIELDS.includes(key))) throw fail("无效自动生图参数");

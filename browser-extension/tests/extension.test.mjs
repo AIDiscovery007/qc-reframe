@@ -255,6 +255,25 @@ test("generation ratio messages only forward bounded numeric width and height", 
   }
 });
 
+test("user's image count reaches the local service only when more than one image is asked for", async () => {
+  // Given the workspace asks for a count, When it is 1–8, Then only counts above 1 are sent;
+  // When it is anything else, Then the user sees the shared rule and the local service is not called.
+  const calls = [];
+  const { handlers } = await background(async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => ({ status: "running" }) };
+  });
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
+  const id = "00000000-0000-0000-0000-000000000001";
+  const send = count => new Promise(resolve => handlers.message({ type: "alchemy:generate", id, language: "zh", count }, sender, resolve));
+  for (const count of [0, 9, 2.5, "3", null, -1]) assert.equal((await send(count)).error, "生图数量须为 1–8 的整数");
+  assert.equal(calls.length, 0);
+  assert.equal((await send(1)).ok, true);
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), { language: "zh" });
+  assert.equal((await send(8)).ok, true);
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), { language: "zh", count: 8 });
+});
+
 test("built extension opens the workspace page without a popup or native side panel", async () => {
   const manifest = JSON.parse(await readFile(new URL("manifest.json", build), "utf8"));
   assert.equal(manifest.action.default_popup, undefined);

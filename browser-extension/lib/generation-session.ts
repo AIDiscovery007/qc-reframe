@@ -1,12 +1,15 @@
 import { isGenericStyle, LIMITS, takesSubject } from "./creation-modes.mjs";
 import { requestedImageSize, validImageSizeRequest } from "./image-size.mjs";
 import { validAspectRatio } from "./generation-request.mjs";
+import { groupMembers } from "./generation-groups.mjs";
 import { editRequested, validEditProfile, type EditRequest } from "./recreate-edit.mjs";
 import type { AspectRatio, Generation, ImageSize, Job, MultiSubject } from "./types";
 
 export type GenerationInput = {
   job: Job; lang: "zh" | "en"; disabled: boolean; subjectImage?: string; subjects?: MultiSubject[];
   aspectRatio?: AspectRatio; imageSize?: ImageSize; pixelSize?: boolean; allowMulti?: boolean; requestPending?: boolean;
+  /** 本次生成的张数，1–8；缺省为 1。 */
+  count?: number;
   /** 完整复刻原图编辑的修改项；缺省为文生图。 */
   edit?: EditRequest;
 };
@@ -26,6 +29,8 @@ type Request = <T>(message: Record<string, unknown>) => Promise<T>;
 
 export function generationReadiness({ job, lang, disabled, subjectImage, subjects, aspectRatio, imageSize, pixelSize = false, allowMulti = true, requestPending }: GenerationInput) {
   const running = job.generations?.find(item => item.status === "running");
+  // Cancelling the running image cancels the rest of its group.
+  const remaining = running ? groupMembers(job.generations, running).filter(item => item.status === "running").length : 0;
   const recovery = job.generations?.find(item => item.resultSavePending);
   const multi = job.mode === "multi-reenact";
   const inputsReady = !takesSubject(job.mode) || (multi
@@ -37,7 +42,7 @@ export function generationReadiness({ job, lang, disabled, subjectImage, subject
   const validSize = pixelSize ? aspectRatio === undefined && validImageSizeRequest(imageSize) : imageSize === undefined && validRatio;
   // 原图编辑只用于逆向时扫描出可编辑元素的完整复刻版本。
   const editable = job.mode === "recreate" && validEditProfile(job.result?.editProfile);
-  return { running, recovery, multi, inputsReady, generic, incomplete, validRatio, validSize, editable,
+  return { running, remaining, recovery, multi, inputsReady, generic, incomplete, validRatio, validSize, editable,
     canGenerate: !!job.result && job.autoGeneration?.status !== "pending" && !disabled && !requestPending && !running && !recovery && inputsReady && !generic && !incomplete && validSize && (allowMulti || !multi) };
 }
 
@@ -76,7 +81,7 @@ export function createGenerationSession(jobId: string, request: Request) {
         ...(input.edit.note?.trim() ? { note: input.edit.note.trim() } : {}),
       } : undefined;
       const message = cancel ? { type: "alchemy:generation-cancel", id: jobId, generationId: readiness.running!.id }
-        : { type: "alchemy:generate", id: jobId, language: input.lang,
+        : { type: "alchemy:generate", id: jobId, language: input.lang, ...(input.count && input.count > 1 ? { count: input.count } : {}),
           ...(input.aspectRatio ? { aspectRatio: { ...input.aspectRatio } } : {}),
           ...(imageSize ? { imageSize } : {}),
           ...(readiness.multi ? { subjects } : subjectImage !== undefined ? { subjectImage } : {}),

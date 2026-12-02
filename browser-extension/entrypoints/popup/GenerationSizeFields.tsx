@@ -7,8 +7,8 @@ import SelectField from "./SelectField";
 
 const ratios = ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16"];
 
-export default function GenerationSizeFields({ modeControl, modelControl, generationModel, pixelSize = false, value, onChange, disabled, label = pixelSize ? "目标尺寸" : "图片比例" }: {
-  modeControl?: ReactNode; modelControl?: ReactNode; generationModel?: string; pixelSize?: boolean; value?: ImageSize; onChange(size?: ImageSize): void; disabled?: boolean; label?: string;
+export default function GenerationSizeFields({ countControl, modeControl, modelControl, generationModel, pixelSize = false, value, onChange, disabled, label = pixelSize ? "目标尺寸" : "图片比例" }: {
+  countControl?: ReactNode; modeControl?: ReactNode; modelControl?: ReactNode; generationModel?: string; pixelSize?: boolean; value?: ImageSize; onChange(size?: ImageSize): void; disabled?: boolean; label?: string;
 }) {
   const presets: { label: string; key: string; value: ImageSize; group?: string }[] = pixelSize ? magpieSizePresets(generationModel).map(item => ({ ...item, key: `${item.value.width}:${item.value.height}` }))
     : ratios.map(ratio => ({ label: ratio, key: ratio, value: parseImageDimensions(...ratio.split(":") as [string, string]) }));
@@ -40,6 +40,7 @@ export default function GenerationSizeFields({ modeControl, modelControl, genera
           : presets.filter(option => !option.group).map(option => <option key={option.key} value={option.key}>{option.label}</option>))}
         <option value="custom">自定义</option>
       </SelectField>
+      {countControl}
       {modeControl}
       {modelControl}
       {choice === "custom" && <div className="custom-ratio">

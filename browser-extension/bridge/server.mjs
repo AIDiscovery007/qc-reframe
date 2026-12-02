@@ -126,44 +126,52 @@ export async function createBridge({
     await previous;
     return release;
   };
-  // Launch an admitted generation (bridge/generation-admission.mjs): store the images sent with it, reserve it, persist it on its job, then run it.
+  // Launch an admitted generation (bridge/generation-admission.mjs): store the images sent with it once, reserve its `count` images,
+  // persist all of them on the job in one save (all or none), then run each as its own call that settles and saves on its own.
   const launchGeneration = async (job, record, { automatic = false, signal } = {}) => {
-    const { modelSettings, sizeSnapshot, imageSize, language, prompt, negativePrompt, aspectRatio, referenceAspectRatio, edit, imagePath, referenceIndex } = record;
-    const id = randomUUID();
+    const { modelSettings, sizeSnapshot, imageSize, language, prompt, negativePrompt, aspectRatio, referenceAspectRatio, edit, imagePath, referenceIndex, count = 1 } = record;
     const subjectAsset = record.subject && (record.subject.asset ?? await images.put(record.subject));
     const subjectImagePath = subjectAsset ? images.path(subjectAsset) : undefined;
     const subjects = record.subjects && await images.putSubjects(record.subjects);
     const subjectImagePaths = subjects?.map((item) => images.path(item.subjectAsset));
     signal?.throwIfAborted();
-    const controller = runtime.reserve(id, job.projectId);
-    const next = { id, referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: modelSettings.imageProvider ? "正在连接生图 API…" : "正在连接 Codex 生图…", createdAt: new Date().toISOString(), language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects } : {}) };
+    const createdAt = new Date().toISOString();
+    const group = count > 1 ? { id: randomUUID(), size: count } : undefined;
+    const launched = Array.from({ length: count }, (_, index) => {
+      const id = randomUUID();
+      const controller = runtime.reserve(id, job.projectId, { generation: true });
+      const next = { id, ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: modelSettings.imageProvider ? "正在连接生图 API…" : "正在连接 Codex 生图…", createdAt, language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
+      return { next, controller };
+    });
     job.generations ||= [];
-    job.generations.push(next);
-    if (automatic) Object.assign(job.autoGeneration, { status: "started", generationId: id });
+    job.generations.push(...launched.map(item => item.next));
+    if (automatic) Object.assign(job.autoGeneration, { status: "started", generationId: launched[0].next.id });
     try {
       await save(job);
     } catch (error) {
-      runtime.release(id);
-      job.generations.pop();
+      for (const { next } of launched) runtime.release(next.id);
+      job.generations.splice(-count, count);
       if (automatic) { job.autoGeneration.status = "pending"; delete job.autoGeneration.generationId; }
       throw error;
     }
-    if (signal?.aborted) { controller.abort(); Object.assign(next, { status: "cancelled", stage: "已取消" }); }
-    void runtime.run(job, next, { modelSettings, completedStage: "图片已生成", failedStage: "生图失败",
-      onSaveFailure: () => { if (next.status !== "cancelled") generationOutputs.markPending(next); },
-      onSettled: () => generationOutputs.settled(next),
-      execute: async ({ signal, progress }) => {
-        const output = await (modelSettings.imageProvider ? apiGenerator : generator)({ ...(modelSettings.imageProvider ? { settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize } : {}), mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
-          signal, modelSettings, onProgress: progress });
-        signal.throwIfAborted();
-        if (!["png", "jpeg", "webp"].includes(output.extension)) throw new Error("生图返回了不支持的文件格式");
-        generationOutputs.remember(next, output);
-        const saved = { id: next.id, provider: next.provider };
-        try { await generationOutputs.write(saved, job.id); }
-        catch (error) { if (next.status === "running") generationOutputs.markPending(next); throw error; }
-        return saved;
-      },
-    });
+    for (const { next, controller } of launched) {
+      if (signal?.aborted) { controller.abort(); Object.assign(next, { status: "cancelled", stage: "已取消" }); }
+      void runtime.run(job, next, { modelSettings, completedStage: "图片已生成", failedStage: "生图失败",
+        onSaveFailure: () => { if (next.status !== "cancelled") generationOutputs.markPending(next); },
+        onSettled: () => generationOutputs.settled(next),
+        execute: async ({ signal, progress }) => {
+          const output = await (modelSettings.imageProvider ? apiGenerator : generator)({ ...(modelSettings.imageProvider ? { settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize } : {}), mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
+            signal, modelSettings, onProgress: progress });
+          signal.throwIfAborted();
+          if (!["png", "jpeg", "webp"].includes(output.extension)) throw new Error("生图返回了不支持的文件格式");
+          generationOutputs.remember(next, output);
+          const saved = { id: next.id, provider: next.provider };
+          try { await generationOutputs.write(saved, job.id); }
+          catch (error) { if (next.status === "running") generationOutputs.markPending(next); throw error; }
+          return saved;
+        },
+      });
+    }
     return job;
   };
   const startGeneration = async (job, body, options = {}) => launchGeneration(job, await generationAdmission.admit(job, body, options), options);

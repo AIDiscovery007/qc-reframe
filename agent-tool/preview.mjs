@@ -52,7 +52,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit']
+const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'generation-groups']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -149,6 +149,10 @@ const server = createServer(async (req, res) => {
           job.mode='recreate';job.instruction='分析参考图的主体、内容、构图、配色、光影与材质，生成可用于文生图的完整提示词。';
           job.result.title='双画布对齐示例';
           if(state==='alignment')job.generations=Array.from({length:Math.min(12,Math.max(1,Number(previewOptions.get('results'))||1))},(_,i)=>({...job.generations[0],id:'alignment-result-'+i}));
+          // group=n shows the latest record as a group of n images; groupState=mixed leaves one running and one failed.
+          if(state==='alignment'&&previewOptions.has('group')){const size=Math.min(8,Math.max(2,Number(previewOptions.get('group'))||4)),mixed=previewOptions.get('groupState')==='mixed';
+            job.generations.push(...Array.from({length:size},(_,i)=>({...job.generations[0],id:'00000000-0000-4000-8000-00000000000'+i,group:{id:'00000000-0000-4000-8000-0000000000ff',size,index:i},
+              ...(mixed&&i===1?{status:'running',stage:'正在生成图片…'}:mixed&&i===size-1?{status:'failed',stage:'生图失败',error:'示例：生图服务暂时不可用'}:{})})));}
           // 完整复刻逆向时扫描出的可编辑元素；editProfile=none 模拟升级前的旧版本。
           if(previewOptions.get('editProfile')!=='none')job.result.editProfile={styleZh:'暖米色纸底上的平涂几何色块，边缘清晰，带细微印刷颗粒（risograph）。',styleEn:'Flat geometric color blocks on warm cream paper with crisp edges and fine risograph grain.',elements:[
             {id:'e1',label:'主体形状',currentZh:'画面中央的橄榄绿圆形',currentEn:'the olive green circle in the center'},
@@ -264,7 +268,11 @@ const server = createServer(async (req, res) => {
           await new Promise(resolve=>setTimeout(resolve,Math.min(60000,Math.max(0,Number(previewOptions.get('generationStartDelay'))||0))));
           if(chained&&saved.autoGeneration.status!=='pending')return;
           if(previewOptions.get('generationStart')==='failed')throw new Error('示例：生成请求提交失败，请重试');
-          const generation={id:crypto.randomUUID(),status:'running',stage:'正在生成图片…',language:message.language,extension:'png',createdAt:new Date().toISOString(),prompt:message.language==='zh'?saved.result.promptZh:saved.result.promptEn,negativePrompt:saved.result.negativePrompt,model:saved.model||models.selected,referenceIndex:savedReferenceIndex(saved),subjectImage:message.subjectImage,subjects:message.subjects?structuredClone(message.subjects):undefined,aspectRatio:message.aspectRatio,...(previewOptions.has('magpieWorkflowsRegression')||imageSettingsSync||workspaceImageModel?{provider:message.provider||imageSettings.provider,imageSize:message.imageSize,sizeMode:message.imageSize?'explicit':(message.provider||imageSettings.provider)==='magpie'?'gateway-default':undefined,outputSize:{width:320,height:400}}:{})};
+          // Mirrors the bridge: count images share one record each, finish one by one, and a group carries {id,size,index}.
+          const count=message.count||1,group=count>1?{id:crypto.randomUUID(),size:count}:undefined;
+          const created=[];
+          for(let index=0;index<count;index++){
+          const generation={id:crypto.randomUUID(),...(group?{group:{...group,index}}:{}),status:'running',stage:'正在生成图片…',language:message.language,extension:'png',createdAt:new Date().toISOString(),prompt:message.language==='zh'?saved.result.promptZh:saved.result.promptEn,negativePrompt:saved.result.negativePrompt,model:saved.model||models.selected,referenceIndex:savedReferenceIndex(saved),subjectImage:message.subjectImage,subjects:message.subjects?structuredClone(message.subjects):undefined,aspectRatio:message.aspectRatio,...(previewOptions.has('magpieWorkflowsRegression')||imageSettingsSync||workspaceImageModel?{provider:message.provider||imageSettings.provider,imageSize:message.imageSize,sizeMode:message.imageSize?'explicit':(message.provider||imageSettings.provider)==='magpie'?'gateway-default':undefined,outputSize:{width:320,height:400}}:{})};
           if(workspaceImageModel)generation.model=message.generationModel||imageSettings.configs.magpie.model;
           if(message.edit) {
             // Mirrors the bridge: the frozen edit snapshot and assembled prompt replace the reverse prompt.
@@ -273,15 +281,17 @@ const server = createServer(async (req, res) => {
             Object.assign(generation,{prompt:editPrompt(saved.result.editProfile,generation.edit,message.language),negativePrompt:''});
           }
           if(generation.provider==='magpie') { const {normalizeMagpieSize}=await import('/preview-image-size.mjs');Object.assign(generation,normalizeMagpieSize(message.generationModel||imageSettings.configs.magpie.model,message.imageSize)); }
-          saved.generations||=[];saved.generations.push(generation);touch(projects.find(p=>p.id===saved.projectId));
+          created.push(generation);
           setTimeout(()=>{if(generation.status==='running'){
-            generation.status=previewOptions.get('fx')==='failed'?'failed':'completed';
+            generation.status=previewOptions.get('fx')==='failed'||Number(previewOptions.get('failImage'))===index+1?'failed':'completed';
             generation.stage=generation.status==='failed'?'预览：生图失败':'图片已生成';
             if(generation.status==='failed')generation.error=generation.stage;
             touch(projects.find(p=>p.id===saved.projectId));
-          }},Math.min(60000,Math.max(1000,Number(previewOptions.get('generationDelay'))||5000)));
-          if(chained)Object.assign(saved.autoGeneration,{status:'started',generationId:generation.id});
-          return generation;
+          }},Math.min(60000,Math.max(1000,Number(previewOptions.get('generationDelay'))||5000))+index*Math.min(10000,Math.max(0,Number(previewOptions.get('generationStagger'))||700)));
+          }
+          saved.generations||=[];saved.generations.push(...created);touch(projects.find(p=>p.id===saved.projectId));
+          if(chained)Object.assign(saved.autoGeneration,{status:'started',generationId:created[0].id});
+          return created[0];
         };
         // Fixed response fixtures only: real queue scheduling belongs to bridge tests.
         const batches=[], batchRequests=new Map();
@@ -669,7 +679,9 @@ const server = createServer(async (req, res) => {
           }
           if(message.type==='alchemy:generation-cancel') {
             const saved=findJob(message.id), generation=saved.generations.find(item=>item.id===message.generationId);
-            generation.status='cancelled';generation.stage='已取消';touch(projects.find(p=>p.id===saved.projectId));return {ok:true,value:structuredClone(saved)};
+            // Mirrors the bridge: cancelling an image of a group cancels the rest of that group.
+            for(const item of saved.generations)if(item.status==='running'&&(item===generation||generation.group&&item.group?.id===generation.group.id))Object.assign(item,{status:'cancelled',stage:'已取消'});
+            touch(projects.find(p=>p.id===saved.projectId));return {ok:true,value:structuredClone(saved)};
           }
           if(message.type==='alchemy:collect'){
             if(state==='invalidated')throw new Error('Extension context invalidated.');
@@ -752,6 +764,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/end-to-end-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationActionsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-actions-regression.js"></script></body>'));
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationGroupsRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-groups-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('recreateEditRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/recreate-edit-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('autoStyleRegression'))
