@@ -2,7 +2,7 @@ import { openWorkspace } from "./workspace-navigation";
 import { browser } from 'wxt/browser';
 import type { bridge as Bridge } from './bridge';
 import { UPGRADE_BADGE_KEY } from './upgrade-reminder';
-import { markRemindersRead, newReminderState, reconcileReminders, reminderSummary, reminderTone, type ReminderState, type TaskNotice } from './task-reminders';
+import { markRemindersRead, newReminderState, noticeParams, reconcileReminders, reminderSummary, reminderTone, type ReminderState, type TaskNotice } from './task-reminders';
 
 const key = 'taskReminders';
 const alarm = 'reframe-task-reminders';
@@ -101,8 +101,7 @@ export function startReminderService(bridge: typeof Bridge) {
     const state = await read();
     const target = (await shown(state.unread)).find(item => item.id === id);
     if (!target) throw new Error('这条提醒已查看或项目已隐藏，请在任务中心查看。');
-    const params = new URLSearchParams({ task: target.jobId, ...(target.generationId ? { generation: target.generationId } : {}) });
-    await openWorkspace(params, sourceTab);
+    await openWorkspace(noticeParams(target), sourceTab);
   };
   const wake = async () => {
     if (watching) { again = true; return; }

@@ -41,9 +41,18 @@ export async function createBatchStore(path, onChange) {
   return {
     get all() { return batches; },
     get active() { return batches.flatMap(batch => batch.items).filter(batchActive); },
-    get assets() { return this.active.map(item => item.snapshot?.imageAsset).filter(Boolean); },
+    // Accepted work keeps its reference and, for a mood board run, the subject it froze.
+    get assets() {
+      return batches.filter(batch => batch.items.some(batchActive))
+        .flatMap(batch => [batch.subject?.asset, ...batch.items.filter(batchActive).map(item => item.snapshot?.imageAsset)]).filter(Boolean);
+    },
     hasProject(id) { return this.active.some(item => item.projectId === id); },
     async put(batch) { await write([...batches.filter(item => item.id !== batch.id), structuredClone(batch)], batch.items.map(item => item.projectId)); },
+    /** Forget the runs of a deleted mood board; their tasks stay in each project's history. */
+    async remove(ids) {
+      const removed = batches.filter(batch => ids.includes(batch.id));
+      if (removed.length) await write(batches.filter(batch => !ids.includes(batch.id)), removed.flatMap(batch => batch.items.map(item => item.projectId)));
+    },
     async reload() {
       const ids = batches.flatMap(batch => batch.items.map(item => item.projectId));
       batches = await readBatches(path);

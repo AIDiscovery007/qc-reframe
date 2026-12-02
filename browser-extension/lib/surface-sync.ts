@@ -3,7 +3,7 @@ import { creationKey, versionKey } from "./creation-context.ts";
 import { isTaskId } from "./ids.mjs";
 import type { UiState } from "./client";
 import { recoveryTargetFrom } from "./recovery.ts";
-import type { TaskNotice } from "./task-reminders";
+import { noticeParams, type TaskNotice } from "./task-reminders.ts";
 import type { SurfaceStore } from "./surface-store";
 import type { GalleryWork, Mode, Selection } from "./types";
 
@@ -97,6 +97,9 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
     const revision = ++selectionRevision.current;
     store.update({ settings: false, newProjectOpen: false });
     if (params.get("tasks") === "unread") { store.update({ tasksOpen: true }); return; }
+    // A mood board run opens its board at that run; the board page reads it and reports a missing board itself.
+    const boardId = params.get("board"), runId = params.get("run");
+    if (isTaskId(boardId)) { store.update({ view: "boards", tasksOpen: false, error: "", boardTarget: { boardId, ...(isTaskId(runId) ? { runId } : {}) } }); return; }
     const taskId = params.get("task");
     if (!isTaskId(taskId)) return;
     ownContext = true;
@@ -157,9 +160,9 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       store.update({ viewsReady: true });
     } catch (error) { if (!cancelled) store.update({ error: `项目选择恢复失败：${(error as Error).message}` }); }
     const params = new URLSearchParams(io.location.search);
-    if (params.has("task") || params.get("tasks") === "unread") {
+    if (params.has("task") || params.has("board") || params.get("tasks") === "unread") {
       await navigateReminder(params);
-      consumeSearch(params, ["task", "tasks", "generation"]);
+      consumeSearch(params, ["task", "tasks", "generation", "board", "run"]);
     }
     if (params.has("handoff")) {
       await navigateHandoff(params);
@@ -183,10 +186,12 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       io.window.removeEventListener("hashchange", onHashChange);
     },
     /** Opens a toast/unread entry inside this surface; never opens a tab or changes the host URL. */
-    openNotice(notice?: Pick<TaskNotice, "jobId" | "generationId">) {
-      return route(new URLSearchParams(notice
-        ? { task: notice.jobId, ...(notice.generationId ? { generation: notice.generationId } : {}) }
-        : { tasks: "unread" }));
+    openNotice(notice?: Pick<TaskNotice, "id" | "jobId" | "generationId" | "run">) {
+      return route(notice ? noticeParams(notice) : new URLSearchParams({ tasks: "unread" }));
+    },
+    /** Task center: opens a mood board at one of its runs. */
+    openRun(boardId: string, runId: string) {
+      return route(new URLSearchParams({ board: boardId, run: runId }));
     },
     /** Task-center navigation; silently waits for initialization instead of reporting an error. */
     async openTask(jobId: string, generationId?: string) {

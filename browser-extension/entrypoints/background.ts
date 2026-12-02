@@ -7,6 +7,7 @@ import { handoffContext, need, validEditRequest } from "../lib/message-validatio
 import { admitInput, admitReference, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.mjs";
 import { admitAutoGeneration, admitGenerationCount, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.mjs";
 import { isProjectId, isRequestId, isTaskId } from "../lib/ids.mjs";
+import { admitBoardName, admitBoardProjects, admitBoardSettings } from "../lib/boards.mjs";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE, type OperationType } from "../lib/operation-policy";
 import { captureImage } from "../lib/capture";
 import { splitStartLocation, startCommand, startLocationKey } from "../lib/start-command";
@@ -431,6 +432,52 @@ export default defineBackground(() => {
       need(isTaskId(id) && (projectId === undefined || isProjectId(projectId)), "无效批量任务");
       return [`/batches/${id}/cancel`, projectId ? { projectId } : {}];
     }),
+    "alchemy:batch-retry": async ({ id, requestId }, { signal }) => {
+      need(isTaskId(id) && isRequestId(requestId), "无效运行");
+      return waking(bridge(`/batches/${id}/retry`, await token(), { requestId }, signal));
+    },
+    "alchemy:boards": forward(() => ["/boards"]),
+    "alchemy:board": forward(({ id }) => { need(isTaskId(id), "无效灵感板"); return [`/boards/${id}`]; }),
+    "alchemy:board-create": forward(({ name, projectIds }) => ["/boards", { name: admitBoardName(name), projectIds: admitBoardProjects(projectIds ?? [], isProjectId) }]),
+    "alchemy:board-update": forward(({ id, expectedRevision, name, projectIds, settings, subject }) => {
+      need(isTaskId(id) && Number.isSafeInteger(expectedRevision), "无效灵感板");
+      if (subject !== undefined) {
+        need(subject && ["reenact", "style"].includes(subject.mode) && [subject.image, subject.projectId, subject.clear].filter(value => value !== undefined).length === 1
+          && (subject.projectId === undefined || isProjectId(subject.projectId)) && (subject.clear === undefined || subject.clear === true), "请提供一张主体图");
+        if (subject.image !== undefined) { admitSubject(imageBytes(subject.image)); need(parseImageDataUrl(subject.image), "请上传有效的主体图"); }
+      }
+      return [`/boards/${id}`, { expectedRevision,
+        ...(name !== undefined ? { name: admitBoardName(name) } : {}),
+        ...(projectIds !== undefined ? { projectIds: admitBoardProjects(projectIds, isProjectId) } : {}),
+        ...(settings !== undefined ? { settings: admitBoardSettings(settings) } : {}),
+        ...(subject !== undefined ? { subject: { mode: subject.mode, ...(subject.image !== undefined ? { image: subject.image } : subject.projectId !== undefined ? { projectId: subject.projectId } : { clear: true }) } } : {}) }];
+    }),
+    "alchemy:board-add": forward(({ id, projectIds }) => {
+      need(isTaskId(id), "无效灵感板");
+      return [`/boards/${id}/add`, { projectIds: admitBoardProjects(projectIds, isProjectId) }];
+    }),
+    // An uploaded reference becomes (or reuses) its project first, then joins the board; the workspace selection does not change.
+    "alchemy:board-upload": async ({ id, image }, { signal }) => {
+      need(isTaskId(id), "无效灵感板");
+      admitReference(imageBytes(image));
+      need(parseImageDataUrl(image), "请上传有效的参考图");
+      const token_ = await token();
+      const project = await bridge<Project>("/projects", token_, { image, sourceUrl: "", capture: "original" }, signal);
+      return bridge(`/boards/${id}/add`, token_, { projectIds: [project.id] }, signal);
+    },
+    "alchemy:board-subject": forward(({ id, mode }) => {
+      need(isTaskId(id) && ["reenact", "style"].includes(mode), "无效灵感板主体");
+      return [`/boards/${id}/subject?mode=${mode}`];
+    }),
+    "alchemy:board-delete": forward(({ id }) => { need(isTaskId(id), "无效灵感板"); return [`/boards/${id}/delete`, {}]; }),
+    "alchemy:board-run-preview": forward(({ id, expectedRevision }) => {
+      need(isTaskId(id) && Number.isSafeInteger(expectedRevision), "无效灵感板");
+      return [`/boards/${id}/runs/preview`, { expectedRevision }];
+    }),
+    "alchemy:board-run": async ({ id, expectedRevision, requestId }, { signal }) => {
+      need(isTaskId(id) && Number.isSafeInteger(expectedRevision) && isRequestId(requestId), "无效灵感板运行");
+      return waking(bridge(`/boards/${id}/runs`, await token(), { expectedRevision, requestId }, signal));
+    },
     "alchemy:sessions-list": forward(({ searchTerm, cursor, archived, scope }) => ["/sessions/list", { searchTerm, cursor, archived, scope }]),
     "alchemy:sessions-index": forward(({ action }) => ["/sessions/index", { action }]),
     "alchemy:service-restart": forward(() => ["/restart", {}]),

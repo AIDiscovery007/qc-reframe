@@ -47,6 +47,8 @@ export function createGenerationPreparation({ imageSettings, generationContext, 
       if (modelSettings.imageProvider) return;
       await requireFeature("generation");
     },
+    /** The size a Magpie generation submits for `imageSize`; other channels take no pixel size. */
+    sizeFor(modelSettings, imageSize) { return generationSizeSnapshot(modelSettings, imageSize); },
     restoreBatch(batch, modelSettings) {
       const sizeSnapshot = modelSettings.imageProvider === "magpie" ? {
         ...(batch.imageSize ? { imageSize: { ...batch.imageSize } } : {}),

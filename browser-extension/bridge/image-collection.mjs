@@ -1,13 +1,13 @@
 // Startup calls collect after recovery; HTTP mutations already hold the mutation
 // lock. Only idle cleanup acquires it here. Strict callers retain their failures.
-export function createImageCollection({ images, thumbnails, runtime, records, batches, generationOutputs, jobs, acquireMutation }) {
+export function createImageCollection({ images, thumbnails, runtime, records, batches, boards, generationOutputs, jobs, acquireMutation }) {
   let pending = false;
   const collect = async () => {
     pending = true;
     if (runtime.count || !records.canCollect) return;
     // The image store scans durable project/task references and protects damaged
-    // records. These additional roots cover accepted work and uncommitted output.
-    await images.collect([...batches.assets, ...generationOutputs.assets]);
+    // records. These additional roots cover accepted work, mood board subjects and uncommitted output.
+    await images.collect([...batches.assets, ...boards.assets, ...generationOutputs.assets]);
     await thumbnails.collect();
     pending = false;
   };

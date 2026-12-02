@@ -31,6 +31,7 @@
 | TaskInstruction | 共用任务指令；沿用领域层的提交保护。 | [browser-extension/entrypoints/popup/TaskInstruction.tsx](../../../browser-extension/entrypoints/popup/TaskInstruction.tsx) |
 | InlineHelp | 低频文字帮助；错误、费用和禁用原因保持可见。 | [browser-extension/entrypoints/popup/InlineHelp.tsx](../../../browser-extension/entrypoints/popup/InlineHelp.tsx) |
 | motion-dialog | 原生 dialog 的蒙板关闭、忙碌保护与焦点恢复。 | [browser-extension/lib/motion-dialog.ts](../../../browser-extension/lib/motion-dialog.ts) |
+| BoardsView | 灵感板列表与详情：运行设置、参考图排序与上传、运行记录与参考/结果对比；状态只在 lib/board-session.ts。 | [browser-extension/entrypoints/workspace/BoardsView.tsx](../../../browser-extension/entrypoints/workspace/BoardsView.tsx) |
 
 ## 可重现场景
 
@@ -180,6 +181,9 @@
 | agent-settings-layout-custom | workspace 320×740 | /workspace.html?state=library&settingsUi=custom&cli=custom | UI-EXAMPLE-STATE |
 | agent-settings-layout-updating | workspace 320×740 | /workspace.html?state=library&settingsUi=updating&cli=updating | UI-EXAMPLE-STATE |
 | agent-settings-layout-installing | workspace 320×740 | /workspace.html?state=library&settingsUi=installing&cli=installing | UI-EXAMPLE-STATE |
+| boards-wide | workspace 1440×1000 | /workspace.html?state=works&boards=run&boardsRegression=wide&boardRunDelay=300 | boardsRegression |
+| boards-narrow | workspace 360×740 | /workspace.html?state=works&boards=run&boardsRegression=narrow&boardRunDelay=300 | boardsRegression |
+| boards-conflict | workspace 1440×1000 | /workspace.html?state=works&boards=run&boardsRegression=conflict&boardRunDelay=300&boardConflict=1 | boardsRegression |
 | agent-settings-wide | workspace 1440×1000 | /workspace.html?state=library&agentSettingsRegression=wide | agentSettingsRegression |
 | agent-settings-narrow | workspace 320×740 | /workspace.html?state=library&agentSettingsRegression=narrow | agentSettingsRegression |
 

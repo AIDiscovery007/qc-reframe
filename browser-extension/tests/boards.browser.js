@@ -1,0 +1,127 @@
+// Build + preview, then /workspace.html?state=works&boards=run&boardsRegression=wide|narrow|conflict&boardRunDelay=300
+// Runs the real React bundle with fake extension messages (agent-tool/board-preview.mjs); no CLI/model calls.
+const flow = new URLSearchParams(location.search).get('boardsRegression');
+const find = selector => document.querySelector(selector);
+const all = selector => [...document.querySelectorAll(selector)];
+const assert = (value, message) => { if (!value) throw new Error(message); };
+const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+const waitFor = async (predicate, message, timeout = 10000) => {
+  const deadline = Date.now() + timeout;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(message);
+    await tick();
+  }
+};
+const setValue = (element, value) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value').set.call(element, value);
+  element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+};
+const button = (name, root = document) => [...root.querySelectorAll('button')].find(item => (item.getAttribute('aria-label') || item.textContent.trim()) === name);
+const phases = () => all('.board-result-meta small:first-of-type').map(item => item.textContent);
+const runOptions = () => all('select[aria-label="选择运行"] option');
+const noOverflow = () => document.documentElement.scrollWidth <= innerWidth && (find('.boards-content')?.scrollWidth ?? 0) <= (find('.boards-content')?.clientWidth ?? 0) + 1;
+const openBoard = async name => {
+  button('灵感板').click();
+  await waitFor(() => all('.board-card').length === 2, '灵感板列表应显示两个灵感板');
+  all('.board-card').find(card => card.textContent.includes(name)).click();
+  await waitFor(() => find('.board-settings') && find('.board-members'), '应打开灵感板详情');
+};
+try {
+  await waitFor(() => button('灵感板'), '侧栏应有灵感板入口');
+  if (flow === 'conflict') {
+    // Given a board another window renames, When the user renames it here, Then the edit is refused and the saved name shows.
+    await openBoard('夏日海报');
+    button('重命名').click();
+    await waitFor(() => find('.board-rename'), '应出现名称输入');
+    setValue(find('.board-rename'), '冬日海报');
+    find('.board-rename').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await waitFor(() => find('.board-detail > .error')?.textContent.includes('其他窗口'), '被拒绝的修改应说明已在其他窗口更新');
+    await waitFor(() => find('.board-title h1')?.textContent === '夏日海报 · 别处已改', '应显示已保存的名称，而不是覆盖');
+    // When the user renames again on the reloaded board, Then it saves.
+    button('重命名').click();
+    await waitFor(() => find('.board-rename'), '应再次出现名称输入');
+    setValue(find('.board-rename'), '冬日海报');
+    find('.board-rename').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await waitFor(() => find('.board-title h1')?.textContent === '冬日海报', '重新打开后的修改应保存');
+  } else {
+    await openBoard('夏日海报');
+    // Given a run in progress, Then each reference shows its phase and the run offers 取消剩余.
+    await waitFor(() => phases().length === 6, '运行记录应逐张显示参考图');
+    assert(['已完成', '逆向中', '排队中', '生图中', '失败', '排队中'].every((phase, index) => phases()[index] === phase), `各参考图阶段不对：${phases()}`);
+    assert(find('.board-result[data-status="failed"] .task-error'), '失败项应显示原因');
+    assert(button('取消剩余'), '进行中的运行应能取消剩余');
+    if (flow === 'narrow') {
+      assert(noOverflow(), '窄屏灵感板详情不应横向溢出');
+      assert(find('.board-run').getBoundingClientRect().right <= innerWidth, '运行按钮应在窗口内');
+    }
+    // When the user asks for 1 image per reference, Then it saves and the summary says so.
+    setValue(find('select[aria-label="每张参考图生成数量"]'), '1');
+    await waitFor(() => find('.board-run-bar .hint')?.textContent.includes('各生成 1 张'), '数量应保存为每张 1 张');
+    // When the user runs the board and confirms twice quickly, Then one run starts.
+    button('运行灵感板').click();
+    await waitFor(() => find('dialog.board-preview[open]')?.textContent.includes('将逆向 6 张参考图，生成 6 张图片'), '预检应说明逆向与生图数量');
+    const start = button('开始运行 6 张', find('dialog.board-preview'));
+    start.click(); start.click();
+    await waitFor(() => !find('dialog.board-preview[open]') && runOptions().length === 2, '确认后应只新增一次运行');
+    await waitFor(() => find('.board-run-summary strong')?.textContent === '已完成', '新运行应逐张完成', 20000);
+    assert(all('.board-result-image').length === 6, `每张参考图应显示一张结果，实际 ${all('.board-result-image').length}`);
+    // When a result is opened, Then reference and result show side by side, and Escape returns.
+    find('.board-result-image').click();
+    await waitFor(() => find('dialog.board-compare[open]') && find('.board-compare figcaption')?.textContent === '参考', '应打开参考与结果对比');
+    if (flow === 'narrow') assert(find('dialog.board-compare').getBoundingClientRect().width <= innerWidth, '对比窗口应在窄屏内');
+    assert(button('在工作台打开', find('dialog.board-compare')), '对比窗口应能在工作台打开');
+    find('dialog.board-compare').dispatchEvent(new Event('cancel', { cancelable: true }));
+    await waitFor(() => !find('dialog.board-compare'), 'Escape 应关闭对比');
+    // When the earlier run's rest is cancelled and its failed reference retried, Then a new run holds only that reference.
+    setValue(find('select[aria-label="选择运行"]'), runOptions().at(-1).value);
+    await waitFor(() => button('取消剩余'), '应切回进行中的运行');
+    button('取消剩余').click();
+    await waitFor(() => button('重试失败项'), '取消后应能重试失败项');
+    assert(find('.board-run-summary strong').textContent === '部分失败', '有完成也有失败的运行应标为部分失败');
+    button('重试失败项').click();
+    await waitFor(() => runOptions().length === 3 && phases().length === 1, '重试应只运行失败的参考图');
+    // When a reference moves later and another leaves, Then the order and count follow.
+    const first = find('.board-member-title').textContent;
+    button(`后移：${first.replace(/^\d+/, '')}`).click();
+    await waitFor(() => all('.board-member-title')[1]?.textContent.endsWith(first.replace(/^\d+/, '')), '后移后应排在第二');
+    button(`移出灵感板：${first.replace(/^\d+/, '')}`).click();
+    await waitFor(() => find('.board-references h2 small')?.textContent === '5 / 100', '移出后应剩 5 张');
+    // When an image is uploaded, Then it joins the board as a reference.
+    const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
+    canvas.getContext('2d').fillRect(0, 0, 40, 30);
+    const file = new File([await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))], 'upload.png', { type: 'image/png' });
+    const transfer = new DataTransfer(); transfer.items.add(file);
+    const input = find('input[aria-label="上传参考图到灵感板"]');
+    input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => find('.board-references h2 small')?.textContent === '6 / 100', '上传后应加入灵感板');
+    // When the task center opens, Then each run is one row.
+    button('任务中心').click();
+    await waitFor(() => all('.board-run-task').length === 3, '任务中心应每次运行一行');
+    button('关闭窗口', find('dialog.task-center')).click();
+    await waitFor(() => !find('dialog.task-center'), '任务中心应关闭');
+    if (flow === 'wide') {
+      // When projects are added from the project library, Then they join the chosen board.
+      button('全部项目').click();
+      await waitFor(() => button('批量管理'), '项目库应可批量管理');
+      button('批量管理').click();
+      await waitFor(() => find('.history-toolbar input[type="checkbox"]'), '应出现选择本页');
+      find('.history-toolbar input[type="checkbox"]').click();
+      await waitFor(() => button('加入灵感板') && !button('加入灵感板').disabled, '选中后应能加入灵感板');
+      button('加入灵感板').click();
+      await waitFor(() => find('dialog.add-to-board[open] select[aria-label="选择灵感板"]'), '应选择灵感板');
+      setValue(find('select[aria-label="选择灵感板"]'), all('select[aria-label="选择灵感板"] option').find(option => option.textContent.startsWith('人物习作')).value);
+      await waitFor(() => find('dialog.add-to-board .hint')?.textContent.startsWith('将加入'), '应说明要加入几张');
+      find('dialog.add-to-board button[type="submit"]').click();
+      await waitFor(() => find('.history-notice')?.textContent.includes('人物习作'), '加入后应提示');
+      button('打开灵感板').click();
+      await waitFor(() => find('.board-title h1')?.textContent.startsWith('人物习作') && find('.board-references h2 small')?.textContent !== '3 / 100', '应打开加入后的灵感板');
+      // Then a style board without a subject only reverses.
+      assert(find('.board-run-bar .hint')?.textContent.includes('不生图'), '没有主体图的风格灵感板应只逆向');
+    }
+  }
+  document.documentElement.dataset.boardsRegression = 'passed';
+  console.info('boards regression passed');
+} catch (error) {
+  document.documentElement.dataset.boardsRegression = 'failed';
+  console.error(error);
+}

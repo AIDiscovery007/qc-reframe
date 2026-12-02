@@ -6,6 +6,7 @@ import { query, request } from "../../lib/client";
 import type { Batch, Generation, Job } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
 import { generationGroups, groupProgress } from "../../lib/generation-groups.mjs";
+import { runProgress } from "../../lib/boards.mjs";
 import Icon from "./Icon";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { logo } from "../../lib/brand";
@@ -16,11 +17,13 @@ import { MODE_LABELS as modes } from "../../lib/creation-modes.mjs";
 const statuses = { running: "进行中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const batchStatuses = { ...statuses, queued: "排队中", rejected: "未受理" };
 
-export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUpdate, showHidden, hiddenProjectIds, busy, onToggleHidden, visibilityError }: {
+export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOpenRun, onUpdate, showHidden, hiddenProjectIds, busy, onToggleHidden, visibilityError }: {
   unread: TaskNotice[]; onNoticeOpen(notice: TaskNotice): void;
   visibilityError?: string; showHidden: boolean; hiddenProjectIds: string[]; busy: boolean; onToggleHidden(): void;
   onClose(): void;
   onOpen(jobId: string, generationId?: string): Promise<void>;
+  /** Opens a mood board at one of its runs. */
+  onOpenRun(boardId: string, runId: string): Promise<void>;
   onUpdate?(job: Job): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -120,9 +123,11 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
     );
   };
 
-  const visibleBatches = batches.map(batch => ({ ...batch, items: batch.items.filter(item => showHidden || !hiddenProjectIds.includes(item.projectId)) })).filter(batch => batch.items.length);
-  const batchJobs = new Set(visibleBatches.flatMap(batch => batch.items.map(item => item.jobId)));
-  const batchGenerations = new Set(visibleBatches.flatMap(batch => batch.items.map(item => item.generationId)));
+  // A mood board run is one row; the hidden-projects switch does not apply to it, and its reverses and images are not listed again.
+  const runs = batches.filter(batch => batch.boardId && batch.items.some(item => item.status !== "rejected"));
+  const visibleBatches = batches.filter(batch => !batch.boardId).map(batch => ({ ...batch, items: batch.items.filter(item => showHidden || !hiddenProjectIds.includes(item.projectId)) })).filter(batch => batch.items.length);
+  const batchJobs = new Set([...visibleBatches, ...runs].flatMap(batch => batch.items.filter(item => !item.generateOnly).map(item => item.jobId)));
+  const batchGenerations = new Set([...visibleBatches, ...runs].flatMap(batch => batch.items.flatMap(item => [item.generationId, ...(item.images ?? []).map(image => image.id)])));
   const tasks = jobs.filter(job => showHidden || !hiddenProjectIds.includes(job.projectId || "")).flatMap((job) => [
     { job, task: job.autoGeneration?.status === "pending" ? { ...job, status: "running" as const, stage: job.result ? "正在准备生图…" : job.stage } : job, generation: undefined as Generation | undefined, group: undefined as GroupRow | undefined },
     // One row per group of images; it cancels and opens the whole group.
@@ -140,7 +145,13 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
     const timestamp = Date.parse(item.task.createdAt || item.job.createdAt);
     return { ...item, timestamp: Number.isFinite(timestamp) ? timestamp : null };
   }).sort((a, b) => Number(b.task.status === "running") - Number(a.task.status === "running") || (b.timestamp ?? 0) - (a.timestamp ?? 0));
-  const running = tasks.filter(({ task }) => task.status === "running").length + visibleBatches.reduce((count, batch) => count + batch.items.filter(item => item.status === "running").length, 0);
+  const running = tasks.filter(({ task }) => task.status === "running").length + [...visibleBatches, ...runs].reduce((count, batch) => count + batch.items.filter(item => item.status === "running").length, 0);
+  const openRun = async (run: Batch) => {
+    setOpening(run.id); setActionError("");
+    try { await onOpenRun(run.boardId!, run.id); if (alive.current) onClose(); }
+    catch (e) { if (alive.current) setActionError((e as Error).message); }
+    finally { if (alive.current) setOpening(""); }
+  };
 
   return <dialog ref={dialog} className="task-center" aria-labelledby="task-center-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}
@@ -158,7 +169,18 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
       {batchError && <div className="error" role="alert">{batchError}</div>}
       {visibilityError && <div className="error" role="alert">{visibilityError}</div>}
       {actionError && <div className="error" role="alert">{actionError}</div>}
-      {loaded && !tasks.length && !visibleBatches.length && !error && !batchError && <div className="empty-canvas"><h3>暂无任务</h3></div>}
+      {loaded && !tasks.length && !visibleBatches.length && !runs.length && !error && !batchError && <div className="empty-canvas"><h3>暂无任务</h3></div>}
+      {runs.length > 0 && <ul aria-label="灵感板运行">{runs.map(run => {
+        const progress = runProgress(run.items), active = run.items.some(item => item.status === "queued" || item.status === "running");
+        return <li key={run.id} className="task-item board-run-task" data-status={progress.status}>
+          <span className="task-image"><Icon name="compare" /></span>
+          <div className="task-meta" role="status" aria-atomic="true"><strong>灵感板「{run.boardName || "灵感板"}」· {modes[run.mode ?? "recreate"]}</strong>
+            <small title={new Date(run.createdAt).toLocaleString("zh-CN")}>{progress.size} 张参考图 / <i className={progress.status === "running" ? "activity-dot" : "task-status-dot"} aria-hidden="true" /> {statuses[progress.status]}</small>
+            <small className="task-stage">{progress.completed} 项完成{progress.failed ? ` · ${progress.failed} 项失败` : ""}{progress.active ? ` · ${progress.active} 项进行中` : ""}</small></div>
+          <button type="button" className="text-link task-cancel" style={{ visibility: active ? "visible" : "hidden" }} disabled={pending.includes(`${run.id}:queued`)} onClick={() => void cancelBatch(run)}>{pending.includes(`${run.id}:queued`) ? "正在取消…" : "取消剩余"}</button>
+          <button type="button" className="outline-button" disabled={!!opening} onClick={() => void openRun(run)}>{opening === run.id ? "正在打开…" : "查看运行"}</button>
+        </li>;
+      })}</ul>}
       {visibleBatches.map(batch => <section key={batch.id} className="batch-tasks" aria-label="批量完整复刻任务">
         <div className="batch-task-heading"><div><strong>批量完整复刻 · {batch.items.length} 个项目</strong>
           <small>{new Date(batch.createdAt).toLocaleString("zh-CN")} · {batch.items.filter(item => item.status === "completed").length} 已完成 · {batch.items.filter(item => item.status === "queued").length} 排队中</small></div>

@@ -23,9 +23,14 @@ export function createTaskFeed() {
       records.set(job.id, tasks); touch();
     },
     touch,
-    snapshot(jobs, projects) {
-      return { revision: `${epoch}:${revision}`, tasks: [...records.entries()]
-        .filter(([id]) => jobs.has(id)).flatMap(([, tasks]) => tasks.map(task => ({ ...task, hidden: projects.isHidden(task.projectId) }))) };
+    /**
+     * Every task now. A mood board run is one task (`runs.tasks`, never hidden) that stands in for the reverses and images
+     * it made (`runs.covered`), so the run reminds once when it ends.
+     */
+    snapshot(jobs, projects, runs = { tasks: [], covered: new Set() }) {
+      return { revision: `${epoch}:${revision}`, tasks: [...[...records.entries()]
+        .filter(([id]) => jobs.has(id)).flatMap(([, tasks]) => tasks.filter(task => !runs.covered.has(task.id)).map(task => ({ ...task, hidden: projects.isHidden(task.projectId) }))),
+      ...runs.tasks.map(task => ({ ...task, hidden: false }))] };
     },
     async wait(cursor, response, timeout = 10_000) {
       if (cursor !== `${epoch}:${revision}` || response.destroyed) return;

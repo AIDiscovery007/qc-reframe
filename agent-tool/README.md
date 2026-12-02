@@ -12,6 +12,7 @@
 | [ui.mjs](ui.mjs) | UIUX 规范/诊断入口：`node agent-tool/ui.mjs --help` | 源码、规则目录、构建及合成预览 | 上下文、静态问题、生成目录、浏览器测量与截图/trace |
 | [preview.mjs](preview.mjs) | 构建后界面与消息契约预览：`node agent-tool/preview.mjs` | 扩展构建产物、公开示例图片；可选下述环境变量 | stdout 本机 URL，HTTP 页面、图片与回归脚本 |
 | [gallery-preview.mjs](gallery-preview.mjs) | preview 内部画廊 fixture helper，无独立 CLI | 仓库示例图与合成数据 | 内存缩略图、fixture 路由与消息模拟片段 |
+| [board-preview.mjs](board-preview.mjs) | preview 内部灵感板 fixture helper，无独立 CLI | 预览查询参数 `boards`、`boardRunDelay`、`boardConflict` | 内存灵感板与运行、`alchemy:board*` 与灵感板批次的消息模拟片段 |
 | [benchmark-session-index.mjs](benchmark-session-index.mjs) | 合成数据索引基准：`node agent-tool/benchmark-session-index.mjs 500` | 可选会话数，整数 1–1000，默认 500 | stdout JSON：字符量、数据库大小、写入与 100 次搜索耗时 |
 | [benchmark-session-search.mjs](benchmark-session-search.mjs) | 比较逐次启动与复用只读会话连接：`node agent-tool/benchmark-session-search.mjs 5` | 可选每策略请求数，整数 2–20，默认 5；`CODEX_BIN` 默认 `codex` | stdout JSON：CLI 版本、进程数、启动与请求耗时 |
 
@@ -71,6 +72,7 @@ Magpie 工作流：`node agent-tool/ui.mjs verify --scenarios magpie-workflows-m
 - 连续生图：`node agent-tool/ui.mjs verify --scenario end-to-end-workspace`；另有 `end-to-end-cancel`、`end-to-end-phase-cancel`、`end-to-end-context`、`end-to-end-reverse-failed`、`end-to-end-generation-failed`。验证一次提交、独立逆向、同提示词重复生图、语言比例、阶段取消、跨上下文及失败恢复；预览新增 `endToEndRegression`、`reverse=failed`、`reverseDelay` 等仅用于合成场景，不调用真实模型或写入真实项目。API持久化及服务重启另由后端隔离测试覆盖。真实键盘场景为 `end-to-end-keyboard-workspace-{cancel|failure|tab|tab-failure|project|project-failure}`，使用 Playwright Enter/Tab 验证提交、取消、失败及迟到响应焦点，复用统一 runner；项目切换用公开消息或工作台导航 hash 触发，不代表点击提交期间被禁用的项目按钮，仍仅操作合成预览。
 - 批量完整复刻：`node agent-tool/ui.mjs verify --scenario batch-recreate-mixed`；另有 `batch-recreate-retry`、`batch-recreate-late`、`batch-recreate-narrow`、`batch-recreate-keyboard`、`batch-recreate-history`、`batch-recreate-hidden`、`batch-recreate-all-accepted`、`batch-recreate-preflight-hidden`、`batch-recreate-retry-hidden`。验证全受理后的键盘焦点与 Tab 续行、预检在途/完成后外部隐藏及全隐藏零提交、包含开关恢复、隐藏后未知请求保持同键同体、批次之后手动生图仍可见、隐藏项目不被取消回包重新显示、预检失败、提交时部分拒绝、仅清受理选择、语言比例、同键重试、迟到预检、批次停止剩余与单项取消；键盘场景使用真实 Enter/Space/Tab/Escape 检查对话框焦点约束和返回；跨窗口隐藏通过公开消息模拟，并触发既有可见性轮询读取健康状态，不直接修改 React 状态。预览提供固定的 running/queued/rejected 响应及取消结果，不实现生产调度；不证明并发、持久化、服务重启、关闭工作台继续执行或真实模型成功，这些分别由后端隔离测试或实机验证覆盖。`batchPreviewDelay`/`batchStartDelay` 和 `batchRecreateRegression` 仅控制合成消息。
 - 批量操作栏响应式：`node agent-tool/ui.mjs verify --scenarios batch-toolbar-360 batch-toolbar-650 batch-toolbar-651 batch-toolbar-877 batch-toolbar-1440`。沿现有合成项目覆盖卡片/列表、隐藏范围、0/1/10/24项及取消选择；记录操作栏、按钮和内容区几何，检查文字完整、无底色、无横溢出及键盘焦点，保留各宽度截图。不调用模型或改真实项目。
+- 灵感板：`node agent-tool/ui.mjs verify --scenarios boards-wide boards-narrow boards-conflict`。预览 `state=works&boards=1` 预置两个灵感板，`boards=run` 另加一次进行中的运行（已完成、逆向中、排队中、生图中、失败各一）；`boardRunDelay` 为新运行每步的毫秒数，`boardConflict=1` 让第一次修改被「已在其他窗口更新」拒绝。验证各阶段显示、预检与连点只启动一次、参考与结果对比、取消剩余与重试失败项、排序移出上传、任务中心每次运行一行、从项目库加入（宽屏）与窄屏无横溢出；仅使用合成消息，不调用模型。
 - 查询参数和界面场景见 [扩展预览文档](../browser-extension/README.md)。回归脚本仍位于 `browser-extension/tests/`；预览只负责加载。
 
 预览读取构建文件、示例图及显式指定的图片，缩略图在内存生成。浏览器 fixture 会使用当前预览 origin 的 localStorage/sessionStorage；不写真实项目资产、不连接 bridge、不调用 Codex。模拟行为及 HTTP 资源测试不能替代实际扩展与真实模型验收。
@@ -103,7 +105,7 @@ Magpie 工作流：`node agent-tool/ui.mjs verify --scenarios magpie-workflows-m
 
 完整 UI 工具测试：`node --test --test-concurrency=1 agent-tool/ui/*.test.mjs`。其中门禁取消持久化测试在独立子进程中只保留三个核心视觉场景，以验证信号、失败报告和资源清理；它不替代 `gate --tier browser` 的全场景验收。
 
-报告另外记录预览 fixture 指纹及文件清单，覆盖 `ui.mjs`、`preview.mjs`、`gallery-preview.mjs`、浏览器回归脚本和画廊 fixture 文件。结束时再次核对；运行中这些输入变化会使结果作废。它独立于产品构建指纹，纯 fixture 修改可以用 `--no-build` 重新验证。
+报告另外记录预览 fixture 指纹及文件清单，覆盖 `ui.mjs`、`preview.mjs`、`gallery-preview.mjs`、`board-preview.mjs`、浏览器回归脚本和画廊 fixture 文件。结束时再次核对；运行中这些输入变化会使结果作废。它独立于产品构建指纹，纯 fixture 修改可以用 `--no-build` 重新验证。
 
 ## 开发反馈、最终证据与耗时
 

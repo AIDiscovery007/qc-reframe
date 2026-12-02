@@ -1,0 +1,291 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, writeFile, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import sharp from "sharp";
+import { createBridge } from "../bridge/server.mjs";
+import { decodeImage } from "../bridge/http.mjs";
+
+const result = { title: "board", promptZh: "一只猫", promptEn: "A cat", negativePrompt: "", observations: [], uncertainties: [] };
+const png = async (width, height, color) => `data:image/png;base64,${(await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer()).toString("base64")}`;
+const waitFor = async (fn, what = "condition") => {
+  for (let i = 0; i < 400; i++) { const value = await fn(); if (value) return value; await new Promise(r => setTimeout(r, 10)); }
+  assert.fail(`timed out: ${what}`);
+};
+
+// A real bridge on a temporary folder whose reverses and images each wait until the test settles them.
+async function setup(t, { count = 3, sizes, magpie } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), "reframe-boards-")), skillPath = join(dir, "SKILL.md");
+  await writeFile(skillPath, "test");
+  const reverse = [], generation = [];
+  const hold = calls => args => new Promise((resolve, reject) => { calls.push({ args, resolve, reject }); args.signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }); });
+  const models = { busy: false, selectedModel: "test", selection: () => ({ model: "test", reasoningEffort: "low" }), invalidate: async () => {}, close() {} };
+  const options = { dataDir: dir, skillPath, agentOverrides: { codex: { models, cli: { close() {} } } },
+    generationContext: async () => ({ model: "test", provider: "fixture", reasoningEffort: "low", codexGeneration: true }),
+    agent: hold(reverse), generator: hold(generation), apiGenerator: hold(generation),
+    magpieInspector: async () => ({ version: "test", models: [{ id: "fixture/gpt-image-2" }] }),
+    compatibility: { getCompatibility: async () => ({}), snapshot: () => ({}) } };
+  let app = await createBridge(options);
+  app.server.listen(0, "127.0.0.1"); await once(app.server, "listening");
+  const request = async (path, body) => {
+    const res = await fetch(`http://127.0.0.1:${app.server.address().port}${path}`, { method: body ? "POST" : "GET",
+      headers: { Authorization: `Bearer ${app.token}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: res.status, body: await res.json() };
+  };
+  t.after(async () => {
+    for (const call of [...reverse, ...generation]) call.reject(new Error("cleanup"));
+    app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); await new Promise(r => setTimeout(r, 50));
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  });
+  if (magpie) {
+    await request("/image-models", { baseUrl: "http://127.0.0.1:3425" });
+    assert.equal((await request("/image-settings", { provider: "magpie", baseUrl: "http://127.0.0.1:3425", model: "fixture/gpt-image-2" })).status, 200);
+  }
+  const projects = [];
+  for (let i = 0; i < count; i++) {
+    const [width, height] = sizes?.[i] ?? [1, 1];
+    const created = await request("/projects", { image: await png(width, height, { r: i * 20, g: 10, b: 200 - i }) });
+    assert.equal(created.status, 200);
+    projects.push(created.body.id);
+  }
+  const subject = await png(4, 4, "#00ff00");
+  const board = async (body = {}) => (await request("/boards", { name: "测试灵感板", projectIds: projects, ...body })).body;
+  // Save settings (and a subject) on a board, returning its new revision.
+  const configure = async (value, { settings, subject: subjectBody } = {}) => {
+    const saved = await request(`/boards/${value.id}`, { expectedRevision: value.revision, ...(settings ? { settings } : {}), ...(subjectBody ? { subject: subjectBody } : {}) });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    return saved.body;
+  };
+  const runs = async id => (await request(`/boards/${id}`)).body.runs;
+  const settled = async id => waitFor(async () => { const [run] = await runs(id); return run?.items.every(item => !["queued", "running"].includes(item.status)) && run; }, "run settled");
+  return { dir, request, reverse, generation, projects, subject, board, configure, runs, settled,
+    restart: async () => {
+      app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); await new Promise(r => setTimeout(r, 50));
+      app = await createBridge(options); app.server.listen(0, "127.0.0.1"); await once(app.server, "listening");
+    } };
+}
+
+const reenact = { mode: "reenact", paths: { reenact: { instruction: "以主体图提供主体身份，以参考图提供风格" } }, count: 2 };
+
+test("user builds a board of references, reorders and renames it, and an edit from an older revision is refused", async t => {
+  const s = await setup(t);
+  // Given a new board of 3 references, Then it keeps them in order with default settings.
+  const created = await s.board();
+  assert.deepEqual(created.members.map(item => item.projectId), s.projects);
+  assert.equal(created.settings.mode, "reenact");
+  assert.deepEqual((await s.request("/boards")).body.map(item => item.id), [created.id]);
+  // When the user reorders and renames it, Then the board saves a new revision.
+  const reordered = await s.request(`/boards/${created.id}`, { expectedRevision: created.revision, name: "  人像  ", projectIds: [s.projects[2], s.projects[0], s.projects[1]] });
+  assert.equal(reordered.status, 200);
+  assert.equal(reordered.body.name, "人像");
+  assert.deepEqual(reordered.body.projectIds, [s.projects[2], s.projects[0], s.projects[1]]);
+  // When another window saves with the revision it read before, Then it is refused and nothing changes.
+  const stale = await s.request(`/boards/${created.id}`, { expectedRevision: created.revision, projectIds: [] });
+  assert.deepEqual([stale.status, stale.body.error], [409, "灵感板已在其他窗口更新，请重新打开"]);
+  // When adding from the project library, Then only new references are appended and no revision is needed.
+  const added = await s.request(`/boards/${created.id}/add`, { projectIds: [s.projects[1]] });
+  assert.deepEqual(added.body.projectIds, reordered.body.projectIds);
+  // Invalid names, duplicates, unknown projects and modes outside the board are refused.
+  for (const [body, error] of [
+    [{ name: " " }, "灵感板名称须为 1–40 字"],
+    [{ projectIds: [s.projects[0], s.projects[0]] }, "灵感板包含重复的参考图"],
+    [{ projectIds: ["0".repeat(64)] }, "项目不存在，请刷新后重试"],
+    [{ settings: { mode: "multi-reenact" } }, "灵感板只支持主体重演、提取风格和完整复刻"],
+    [{ settings: { paths: { style: { variant: "figure" } } } }, "只有主体重演可以选择身材重建"],
+    [{ settings: { count: 9 } }, "生图数量须为 1–8 的整数"],
+  ]) assert.equal((await s.request(`/boards/${created.id}`, { expectedRevision: reordered.body.revision, ...body })).body.error, error, JSON.stringify(body));
+  // The board survives a restart.
+  await s.restart();
+  assert.equal((await s.request(`/boards/${created.id}`)).body.name, "人像");
+});
+
+test("user runs a board in 主体重演: each reference reverses alone with the subject, images go only into each project's history", async t => {
+  const s = await setup(t);
+  const board = await s.configure(await s.board(), { settings: reenact, subject: { mode: "reenact", image: s.subject } });
+  assert.ok(board.subjects.reenact);
+  assert.equal((await s.request(`/boards/${board.id}/subject?mode=reenact`)).body.image.startsWith("data:image/png;base64,"), true);
+  // Given a manual reverse running on the first project, When the user previews the run, Then every reference can take part.
+  const manual = await s.request("/jobs", { image: (await s.request(`/projects/${s.projects[0]}/reference`)).body.image, projectId: s.projects[0], mode: "recreate" });
+  assert.equal(manual.status, 202);
+  const preview = await s.request(`/boards/${board.id}/runs/preview`, { expectedRevision: board.revision });
+  assert.equal(preview.status, 200);
+  assert.deepEqual([preview.body.reverses, preview.body.images, preview.body.items.every(item => item.eligible)], [3, 6, true]);
+  // When the user runs it, Then each reference reverses in its own call with the board's subject and instruction, alongside the manual task.
+  const started = await s.request(`/boards/${board.id}/runs`, { requestId: "run-1", expectedRevision: board.revision });
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  assert.deepEqual([started.body.mode, started.body.count, started.body.hasSubject], ["reenact", 2, true]);
+  await waitFor(() => s.reverse.length === 4, "3 board reverses");
+  const boardCalls = s.reverse.slice(1);
+  assert.ok(boardCalls.every(call => call.args.mode === "reenact" && call.args.subjectImagePath && call.args.basePrompt === "以主体图提供主体身份，以参考图提供风格" && call.args.referenceIndex === 0));
+  assert.equal(new Set(boardCalls.map(call => call.args.imagePath)).size, 3);
+  // The same request returns the same run.
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "run-1", expectedRevision: board.revision })).body.id, started.body.id);
+  // When the reverses finish, Then each asks for 2 images, at batch priority.
+  for (const call of boardCalls) call.resolve(result);
+  await waitFor(() => s.generation.length === 6, "6 images");
+  // Each image follows its reference's ratio, which Codex receives in the prompt.
+  assert.ok(s.generation.every(call => call.args.prompt.includes("输出画面宽高比例与参考图一致：1:1")), s.generation[0].args.prompt);
+  for (const call of s.generation) call.resolve(decodeImage(s.subject));
+  const run = await s.settled(board.id);
+  assert.deepEqual(run.items.map(item => [item.status, item.reversed, item.images.length, item.images.every(image => image.status === "completed")]), Array(3).fill(["completed", true, 2, true]));
+  // Then the new versions are only history: no project's current version or input changed.
+  for (const projectId of s.projects.slice(1)) {
+    const project = (await s.request(`/projects/${projectId}/reference`)).body;
+    assert.equal(project.inputVersions.reenact, undefined);
+    assert.equal(project.inputRevision, 0);
+  }
+  const job = (await s.request(`/jobs/${run.items[1].jobId}`)).body;
+  assert.deepEqual([job.batchId, job.mode, job.reenact.basePrompt, job.generations.length], [run.id, "reenact", "以主体图提供主体身份，以参考图提供风格", 2]);
+  s.reverse[0].resolve(result);
+});
+
+test("user's board paths: 主体重演 needs a subject, 完整复刻 takes none, and a style without subject only reverses", async t => {
+  const s = await setup(t, { count: 2 });
+  let board = await s.board();
+  // Given 主体重演 without a subject, Then the preview and the run are refused.
+  board = await s.configure(board, { settings: reenact });
+  assert.deepEqual(Object.values(await s.request(`/boards/${board.id}/runs/preview`, { expectedRevision: board.revision })), [400, { error: "主体重演需要主体图" }]);
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "no-subject", expectedRevision: board.revision })).status, 400);
+  // Given 完整复刻 with a subject saved for 主体重演, Then the run sends no subject.
+  board = await s.configure(board, { subject: { mode: "reenact", image: s.subject } });
+  board = await s.configure(board, { settings: { ...reenact, mode: "recreate", count: 1 } });
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "recreate", expectedRevision: board.revision })).status, 202);
+  await waitFor(() => s.reverse.length === 2, "2 recreate reverses");
+  assert.ok(s.reverse.every(call => call.args.mode === "recreate" && !call.args.subjectImagePath));
+  for (const call of s.reverse) call.resolve(result);
+  await waitFor(() => s.generation.length === 2, "2 images");
+  for (const call of s.generation) call.resolve(decodeImage(s.subject));
+  await s.settled(board.id);
+  // Given 提取风格 without a subject, Then it previews no images, reverses each reference and completes without generating.
+  board = await s.configure(board, { settings: { mode: "style", count: 3 } });
+  assert.deepEqual([(await s.request(`/boards/${board.id}/runs/preview`, { expectedRevision: board.revision })).body.images], [0]);
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "style", expectedRevision: board.revision })).status, 202);
+  await waitFor(() => s.reverse.length === 4, "2 style reverses");
+  for (const call of s.reverse.slice(2)) call.resolve(result);
+  const run = await s.settled(board.id);
+  assert.deepEqual(run.items.map(item => [item.status, item.images.length]), [["completed", 0], ["completed", 0]]);
+  assert.equal(s.generation.length, 2);
+  // A run on a revision the user did not confirm is refused.
+  assert.deepEqual(Object.values(await s.request(`/boards/${board.id}/runs`, { requestId: "stale", expectedRevision: board.revision - 1 })), [409, { error: "灵感板已更新，请重新预检" }]);
+});
+
+test("user's board run follows each reference's own ratio, and Magpie gets a legal size of that ratio", async t => {
+  const s = await setup(t, { count: 2, sizes: [[30, 20], [20, 40]], magpie: true });
+  const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", projectId: s.projects[0] } });
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "ratio", expectedRevision: board.revision })).status, 202);
+  await waitFor(() => s.reverse.length === 2, "2 reverses");
+  for (const call of s.reverse) call.resolve(result);
+  await waitFor(() => s.generation.length === 2, "2 images");
+  // Then each image asks for a legal Magpie size at its own reference's ratio.
+  const sizes = Object.fromEntries(s.generation.map(call => [call.args.imagePath, call.args.imageSize]));
+  const ratios = s.reverse.map(call => sizes[call.args.imagePath]).map(size => size.width / size.height);
+  assert.ok(Math.abs(ratios[0] - 1.5) < 0.05 && Math.abs(ratios[1] - 0.5) < 0.05, JSON.stringify(ratios));
+  assert.ok(s.generation.every(call => call.args.imageSize.width % 16 === 0 && call.args.imageSize.height % 16 === 0));
+  for (const call of s.generation) call.resolve(decodeImage(s.subject));
+  await s.settled(board.id);
+});
+
+test("user cancels the rest of a run: waiting references, running reverses and their images all stop", async t => {
+  const s = await setup(t, { count: 10 });
+  const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", image: s.subject } });
+  const run = (await s.request(`/boards/${board.id}/runs`, { requestId: "cancel", expectedRevision: board.revision })).body;
+  // Given 8 reverses running and 2 waiting, When one reverse finishes, Then its image starts and the ninth reference reverses.
+  await waitFor(() => s.reverse.length === 8, "8 reverses");
+  s.reverse[0].resolve(result);
+  await waitFor(() => s.generation.length === 1 && s.reverse.length === 9, "image and ninth reverse");
+  // When the user cancels the rest of the run, Then every reverse and image stops and the waiting reference never starts.
+  const cancelled = await s.request(`/batches/${run.id}/cancel`, {});
+  assert.equal(cancelled.status, 200);
+  assert.ok(s.reverse.slice(1).every(call => call.args.signal.aborted));
+  assert.equal(s.generation[0].args.signal.aborted, true);
+  const done = await s.settled(board.id);
+  assert.deepEqual(done.items.map(item => item.status), Array(10).fill("cancelled"));
+  assert.equal(s.reverse.length, 9);
+});
+
+test("user retries a run's failed references: a failed reverse starts over and a failed image only generates again", async t => {
+  const s = await setup(t, { count: 3 });
+  const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", image: s.subject } });
+  const first = (await s.request(`/boards/${board.id}/runs`, { requestId: "first", expectedRevision: board.revision })).body;
+  await waitFor(() => s.reverse.length === 3, "3 reverses");
+  // Given the first reverse fails, the second's image fails and the third succeeds.
+  s.reverse[0].reject(new Error("逆向失败"));
+  s.reverse[1].resolve(result); s.reverse[2].resolve(result);
+  await waitFor(() => s.generation.length === 2, "2 images");
+  const byImage = s.reverse.findIndex(call => call.args.imagePath === s.generation[0].args.imagePath);
+  s.generation[0].reject(new Error("生图失败")); s.generation[1].resolve(decodeImage(s.subject));
+  const failed = await s.settled(board.id);
+  assert.deepEqual(failed.items.map(item => item.status).sort(), ["completed", "failed", "failed"]);
+  // When the user retries, Then a new run takes only the failed references.
+  const retried = await s.request(`/batches/${first.id}/retry`, { requestId: "retry" });
+  assert.equal(retried.status, 202, JSON.stringify(retried.body));
+  assert.deepEqual([retried.body.retryOf, retried.body.items.length], [first.id, 2]);
+  // Then the failed reverse runs again, and the failed image generates again on its existing prompt without a reverse.
+  await waitFor(() => s.reverse.length === 4 && s.generation.length === 3, "one new reverse, one new image");
+  assert.equal(s.reverse[3].args.imagePath, s.reverse[0].args.imagePath);
+  assert.equal(s.generation[2].args.imagePath, s.reverse[byImage].args.imagePath);
+  const retriedItem = retried.body.items.find(item => item.generateOnly);
+  assert.equal(retriedItem.jobId, failed.items.find(item => item.projectId === retriedItem.projectId).jobId);
+  s.reverse[3].resolve(result);
+  await waitFor(() => s.generation.length === 4, "image after the new reverse");
+  for (const call of s.generation.slice(2)) call.resolve(decodeImage(s.subject));
+  const done = await waitFor(async () => { const [run] = await s.runs(board.id); return run.id === retried.body.id && run.items.every(item => item.status === "completed") && run; }, "retry completed");
+  assert.equal(done.items.length, 2);
+  // A run with nothing failed has nothing to retry.
+  assert.deepEqual(Object.values(await s.request(`/batches/${done.id}/retry`, { requestId: "again" })), [409, { error: "这次运行没有失败项" }]);
+});
+
+test("user sees one task per run that reminds once when it ends, not one per reverse or image", async t => {
+  const s = await setup(t, { count: 2 });
+  const board = await s.configure(await s.board(), { settings: reenact, subject: { mode: "reenact", image: s.subject } });
+  const run = (await s.request(`/boards/${board.id}/runs`, { requestId: "feed", expectedRevision: board.revision })).body;
+  await waitFor(() => s.reverse.length === 2, "2 reverses");
+  const feed = async () => (await s.request("/task-feed")).body.tasks;
+  // While it runs, the feed has one running task for the run and none for its reverses.
+  assert.deepEqual((await feed()).map(task => [task.id, task.status, task.run?.size]), [[run.id, "running", 2]]);
+  for (const call of s.reverse) call.resolve(result);
+  await waitFor(() => s.generation.length === 4, "4 images");
+  s.generation[0].reject(new Error("生图失败"));
+  for (const call of s.generation.slice(1)) call.resolve(decodeImage(s.subject));
+  await s.settled(board.id);
+  // When it ends, Then the one task completes with how many references completed.
+  const [task] = await feed();
+  assert.deepEqual([task.id, task.status, task.run, task.hidden], [run.id, "completed", { boardId: board.id, boardName: "测试灵感板", size: 2, completed: 2, failed: 0 }, false]);
+  assert.equal((await feed()).length, 1);
+});
+
+test("user's service restarts mid-run: running references fail and nothing replays", async t => {
+  const s = await setup(t, { count: 2 });
+  const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", image: s.subject } });
+  await s.request(`/boards/${board.id}/runs`, { requestId: "restart", expectedRevision: board.revision });
+  await waitFor(() => s.reverse.length === 2, "2 reverses");
+  await s.restart();
+  const [run] = await s.runs(board.id);
+  assert.deepEqual(run.items.map(item => [item.status, item.stage]), Array(2).fill(["failed", "批量任务中断"]));
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(s.reverse.length, 2);
+});
+
+test("user deletes projects and boards: deleted projects leave every board, and deleting a running board keeps its projects", async t => {
+  const s = await setup(t, { count: 3 });
+  const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", image: s.subject } });
+  const other = await s.board({ name: "另一个" });
+  // When a project is deleted, Then it leaves both boards, and the saved subject survives image cleanup.
+  assert.equal((await s.request("/projects/delete", { ids: [s.projects[2]] })).status, 200);
+  assert.deepEqual((await s.request(`/boards/${board.id}`)).body.projectIds, s.projects.slice(0, 2));
+  assert.deepEqual((await s.request(`/boards/${other.id}`)).body.projectIds, s.projects.slice(0, 2));
+  assert.equal((await s.request(`/boards/${board.id}/subject?mode=reenact`)).status, 200);
+  const stored = JSON.parse(await readFile(join(s.dir, "records", "boards.json"), "utf8"));
+  assert.equal(stored.length, 2);
+  // Given a run in progress, When the board is deleted, Then the run stops and is forgotten while the projects remain.
+  const current = (await s.request(`/boards/${board.id}`)).body;
+  await s.request(`/boards/${board.id}/runs`, { requestId: "delete", expectedRevision: current.revision });
+  await waitFor(() => s.reverse.length === 2, "2 reverses");
+  assert.equal((await s.request(`/boards/${board.id}/delete`, {})).status, 200);
+  assert.ok(s.reverse.every(call => call.args.signal.aborted));
+  assert.equal((await s.request(`/boards/${board.id}`)).status, 404);
+  assert.equal((await s.request("/batches")).body.some(batch => batch.boardId === board.id), false);
+  for (const projectId of s.projects.slice(0, 2)) assert.equal((await s.request(`/projects/${projectId}/reference`)).status, 200);
+});

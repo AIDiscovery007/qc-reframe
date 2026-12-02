@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { validateGenerationOptions } from "./generation-preparation.mjs";
 import { admitInput } from "../lib/creation-modes.mjs";
+import { boardRunCounts, boardRunGenerates, boardRunProblem } from "../lib/boards.mjs";
 import { isProjectId, isRequestId } from "../lib/ids.mjs";
 import { bad } from "./http.mjs";
 
@@ -15,11 +16,16 @@ function validateProjects(body, allowed) {
   return selected;
 }
 
-// Both entry points run under the bridge mutation lock, including the durable commit.
+// Batch admission: a 批量完整复刻 from the project library (`preview`, `admit`) and a mood board run (`previewRun`, `admitRun`, `retry`).
+// Every entry point runs under the bridge mutation lock, including the durable commit.
 // Generation policies are shared with single tasks; the scheduler owns execution and
 // releases batchGenerationSettings on terminal persistence or service shutdown.
+// A mood board run freezes `boardId`, `mode`, `subject?` ({ asset }), `instruction?`, `variant?`, `count`, `generates`
+// and `sizeMode?` ("reference": each reference's own ratio) on the batch; records without them are 完整复刻 batches.
+const item = (batch, projectId) => batch.items.find(value => value.projectId === projectId);
+
 export function createBatchAdmission({
-  batches, projects, runtime, agents, gate, images, skillPath, requireFeature,
+  batches, projects, jobs, runtime, agents, gate, images, skillPath, requireFeature,
   generation, batchGenerationSettings, pluginInstructions,
 }) {
   const inspectProject = async item => {
@@ -51,7 +57,130 @@ export function createBatchAdmission({
     return { modelSettings, generationModelSettings, sizeSnapshot, items };
   };
 
+  // A mood board run: its path, subject, instruction, count and size come from the board as saved at one revision.
+  const runSettings = async board => {
+    const { mode, paths, count, size, language } = board.settings;
+    const { instruction, variant } = paths[mode] || {};
+    const subjectAsset = mode === "recreate" ? undefined : board.subjects?.[mode];
+    const problem = boardRunProblem(mode, { hasSubject: !!subjectAsset, instruction });
+    if (problem) throw bad(problem);
+    const subjectImage = subjectAsset ? await images.stored({ subjectAsset }, true) : undefined;
+    return {
+      mode, count, language, generates: boardRunGenerates(mode, !!subjectAsset), subjectImage,
+      ...(subjectAsset ? { subject: { asset: subjectAsset } } : {}),
+      ...(instruction?.trim() ? { instruction: instruction.trim() } : {}), ...(mode === "reenact" && variant ? { variant } : {}),
+      ...(size.mode === "reference" ? { sizeMode: "reference" } : size.mode === "ratio" ? { aspectRatio: size.aspectRatio } : { imageSize: size.imageSize }),
+    };
+  };
+  // Every reference reverses alone under the run's path; the run never makes a version current, so a project may run alongside its own tasks.
+  const inspectRunItem = async (projectId, run) => {
+    const project = projects.summary(projectId);
+    if (!project) throw bad("项目不存在", 404);
+    const reference = await images.load(project);
+    admitInput(run.mode, { instruction: run.instruction, ...(run.subjectImage ? { reenact: { subjectImage: run.subjectImage, ...(run.variant ? { variant: run.variant } : {}) } } : {}) },
+      { stage: "reverse", reference: { bytes: reference.bytes.length, entering: false } });
+    return { imageAsset: project.imageAsset, referenceIndex: 0, sourceUrl: project.sourceUrl, capture: project.capture };
+  };
+  // An item whose reverse succeeded only generates again from its prompt.
+  const inspectGenerateOnly = (projectId, jobId) => {
+    if (!projects.summary(projectId)) throw bad("项目不存在", 404);
+    const job = jobs.get(jobId);
+    if (job?.status !== "completed" || !job.result) throw bad("提示词版本已不存在，请重新运行", 409);
+  };
+  const prepareRun = async (run, signal) => {
+    gate.assert("task");
+    const modelSettings = agents.selection();
+    let generated = {};
+    if (run.generates) {
+      const options = { language: run.language, ...(run.aspectRatio ? { aspectRatio: run.aspectRatio } : {}), ...(run.imageSize ? { imageSize: run.imageSize } : {}) };
+      validateGenerationOptions(options);
+      const { modelSettings: generationModelSettings, sizeSnapshot } = await generation.prepare(options, { signal });
+      await generation.check(generationModelSettings, signal);
+      generated = { generationModelSettings, sizeSnapshot };
+    }
+    await Promise.all([...(agents.get().compatibility ? [requireFeature("reverse")] : []), readFile(skillPath)]);
+    signal.throwIfAborted();
+    return { modelSettings, ...generated };
+  };
+  const inspectAll = async (entries, inspect) => {
+    const items = [];
+    for (const entry of entries) {
+      const title = projects.summary(entry.projectId)?.title || "项目不存在";
+      try { items.push({ ...entry, title, eligible: true, snapshot: await inspect(entry) }); }
+      catch (error) { items.push({ ...entry, title, eligible: false, error: error.message }); }
+    }
+    return items;
+  };
+  // Accept a run once per request: what it froze is durable before dispatch, and the same request ID returns it again.
+  const acceptRun = async (body, requestHash, build) => {
+    if (!isRequestId(body.requestId)) throw bad("运行请求编号无效");
+    const existing = batches.all.find(batch => batch.requestId === body.requestId);
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw bad("同一运行请求编号不能用于不同输入", 409);
+      return existing;
+    }
+    const { batch, generationModelSettings } = await build();
+    if (generationModelSettings) batchGenerationSettings.set(batch.id, generationModelSettings);
+    try { await batches.put(batch); }
+    catch (error) { batchGenerationSettings.delete(batch.id); throw error; }
+    return batch;
+  };
+  const runRecord = (body, requestHash, run, { modelSettings, generationModelSettings, sizeSnapshot }, extra) => ({
+    id: randomUUID(), requestId: body.requestId, requestHash, createdAt: new Date().toISOString(), modelSettings, pluginInstructions: pluginInstructions.snapshot(),
+    ...(generationModelSettings ? { generationModelSettings: Object.fromEntries(Object.entries(generationModelSettings).filter(([key]) => key !== "apiKey")) } : {}),
+    mode: run.mode, count: run.count, language: run.language, generates: run.generates,
+    ...(run.subject ? { subject: run.subject } : {}), ...(run.instruction ? { instruction: run.instruction } : {}), ...(run.variant ? { variant: run.variant } : {}),
+    ...(run.sizeMode ? { sizeMode: run.sizeMode } : {}), ...(run.aspectRatio ? { aspectRatio: run.aspectRatio } : {}), ...(sizeSnapshot || {}),
+    ...extra,
+  });
+  const runItems = items => items.map(({ eligible, generateOnly, jobId, ...item }) => eligible
+    ? { ...item, status: "queued", stage: generateOnly ? "等待生图" : "等待逆向", jobId: generateOnly ? jobId : randomUUID(), ...(generateOnly ? { generateOnly: true } : {}) }
+    : { ...item, status: "rejected", stage: "未受理" });
+
   return {
+    /** What a run of `board` would do now: per reference whether it can take part, and how many reverses and images in all. */
+    async previewRun(board, signal) {
+      const run = await runSettings(board);
+      const { modelSettings } = await prepareRun(run, signal);
+      const items = await inspectAll(board.projectIds.map(projectId => ({ projectId })), ({ projectId }) => inspectRunItem(projectId, run));
+      return { revision: board.revision, mode: run.mode, model: modelSettings.model, ...boardRunCounts(items.filter(item => item.eligible).length, { mode: run.mode, hasSubject: !!run.subject, count: run.count }),
+        items: items.map(({ snapshot, ...item }) => item) };
+    },
+    /** Accept a run of `board` at the revision the user confirmed. */
+    async admitRun(board, body, signal) {
+      if (body.expectedRevision !== board.revision) throw bad("灵感板已更新，请重新预检", 409);
+      const requestHash = createHash("sha256").update(JSON.stringify({ boardId: board.id, revision: board.revision })).digest("hex");
+      return acceptRun(body, requestHash, async () => {
+        const run = await runSettings(board);
+        const prepared = await prepareRun(run, signal);
+        const items = await inspectAll(board.projectIds.map(projectId => ({ projectId })), ({ projectId }) => inspectRunItem(projectId, run));
+        if (!items.some(item => item.eligible)) throw bad("没有可以运行的参考图", 409);
+        return { batch: runRecord(body, requestHash, run, prepared, { boardId: board.id, items: runItems(items) }), generationModelSettings: prepared.generationModelSettings };
+      });
+    },
+    /**
+     * Run a mood board run's failed items again as a new run: the same frozen path, subject, instruction, count and size,
+     * under the current Agent and channel. An item whose reverse succeeded only generates again.
+     */
+    async retry(source, body, signal) {
+      if (!source.boardId) throw bad("只有灵感板运行可以重试失败项");
+      const failed = source.items.filter(item => item.status === "failed");
+      if (!failed.length) throw bad("这次运行没有失败项", 409);
+      const requestHash = createHash("sha256").update(JSON.stringify({ retryOf: source.id, projects: failed.map(item => item.projectId) })).digest("hex");
+      return acceptRun(body, requestHash, async () => {
+        const run = { mode: source.mode, count: source.count, language: source.language, generates: source.generates !== false,
+          ...(source.subject ? { subject: source.subject, subjectImage: await images.stored({ subjectAsset: source.subject.asset }, true) } : {}),
+          ...(source.instruction ? { instruction: source.instruction } : {}), ...(source.variant ? { variant: source.variant } : {}),
+          ...(source.sizeMode ? { sizeMode: source.sizeMode } : {}), ...(source.aspectRatio ? { aspectRatio: source.aspectRatio } : {}), ...(source.imageSize ? { imageSize: source.imageSize } : {}) };
+        const prepared = await prepareRun(run, signal);
+        const items = await inspectAll(failed.map(item => {
+          const job = item.jobId && jobs.get(item.jobId);
+          return { projectId: item.projectId, ...(run.generates && job?.status === "completed" && job.result ? { generateOnly: true, jobId: job.id } : {}) };
+        }), entry => entry.generateOnly ? (inspectGenerateOnly(entry.projectId, entry.jobId), { ...item(source, entry.projectId).snapshot }) : inspectRunItem(entry.projectId, run));
+        if (!items.some(item => item.eligible)) throw bad("失败项都已无法重试", 409);
+        return { batch: runRecord(body, requestHash, run, prepared, { boardId: source.boardId, retryOf: source.id, items: runItems(items) }), generationModelSettings: prepared.generationModelSettings };
+      });
+    },
     async preview(body, signal) {
       const selected = validateProjects(body, ["projects"]);
       const { modelSettings, items } = await prepare(body, selected, signal);

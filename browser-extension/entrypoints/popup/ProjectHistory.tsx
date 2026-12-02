@@ -4,11 +4,14 @@ import { logo } from "../../lib/brand";
 import { useEffect, useRef, useState } from "react";
 import type { Batch, ProjectSummary } from "../../lib/types";
 import BatchRecreate from "./BatchRecreate";
+import AddToBoard from "../workspace/AddToBoard";
 import ProjectItem from "./ProjectItem";
 import Icon from "./Icon";
 
-export default function ProjectHistory({ generationModel, projects, busy, onOpen, onDelete, searchTarget, page, total, pageSize, search, status, loading, loadError, onPage, onSearch, onStatus, onRetry, showHidden, hiddenProjectIds, onSetHidden, batchDisabled = false, pixelSize = false, onTasks }: {
+export default function ProjectHistory({ generationModel, projects, busy, onOpen, onDelete, searchTarget, page, total, pageSize, search, status, loading, loadError, onPage, onSearch, onStatus, onRetry, showHidden, hiddenProjectIds, onSetHidden, batchDisabled = false, pixelSize = false, onTasks, onOpenBoard }: {
   generationModel?: string; batchDisabled?: boolean; pixelSize?: boolean; onTasks?(): void;
+  /** Opens a mood board after projects were added to it. */
+  onOpenBoard?(boardId: string): void;
   page: number; total: number; pageSize: number; search: string; loading: boolean; loadError: string;
   status?: "unstarted"; onStatus(value: "unstarted" | undefined): void;
   onPage(page: number): void; onSearch(value: string): void; onRetry(): void;
@@ -25,6 +28,8 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   const [selected, setSelected] = useState<string[]>([]);
   const [batchProjects, setBatchProjects] = useState<ProjectSummary[]>();
   const [batchStarted, setBatchStarted] = useState(false);
+  const [boardProjects, setBoardProjects] = useState<string[]>();
+  const [addedBoard, setAddedBoard] = useState<string>();
   const [pending, setPending] = useState<ProjectSummary[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -46,7 +51,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     try { localStorage.setItem("reframe:project-view", value); }
     catch { /* Keep switching available when browser storage is unavailable. */ }
   };
-  useEffect(() => { setSelected([]); setNotice(""); setBatchProjects(undefined); setBatchStarted(false); }, [page, search, status, showHidden]);
+  useEffect(() => { setSelected([]); setNotice(""); setBatchProjects(undefined); setBatchStarted(false); setAddedBoard(undefined); }, [page, search, status, showHidden]);
   useEffect(() => {
     if (batchProjects || !restoreBatchFocus.current) return;
     restoreBatchFocus.current = false;
@@ -122,6 +127,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
         disabled={unavailable || !eligible.length} onChange={(event) => setSelected(event.target.checked ? eligible.map((project) => project.id) : [])} />选择本页</label>
       <div className="history-management-actions">
       <button className="primary" disabled={unavailable || batchDisabled || !checked.length} onClick={() => setBatchProjects([...checked])}>批量完整复刻</button>
+      <button className="text-button" disabled={unavailable || !checked.length} onClick={() => { setNotice(""); setAddedBoard(undefined); setBoardProjects(checked.map(project => project.id)); }}>加入灵感板</button>
       <button className="text-button" aria-busy={visibilityAction === true || undefined} disabled={unavailable || !checked.some(project => !project.hidden)} onClick={() => void setHidden(true)}>隐藏所选</button>
       {showHidden && <button className="text-button" aria-busy={visibilityAction === false || undefined} disabled={unavailable || !checked.some(project => project.hidden)} onClick={() => void setHidden(false)}>恢复所选</button>}
       <button className="text-button danger" disabled={unavailable || !checked.length || checked.some(project => project.busy)} onClick={() => confirm(checked)}>
@@ -133,6 +139,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     <div className="workspace-library-content" tabIndex={0} role="region" aria-label="项目内容">
     <p className="history-notice" role="status">{notice}</p>
     {batchStarted && onTasks && <button ref={taskButton} className="text-button" onClick={onTasks}>查看任务</button>}
+    {addedBoard && onOpenBoard && <button className="text-button" onClick={() => onOpenBoard(addedBoard)}>打开灵感板</button>}
     {error && !pending.length && <p className="error" role="alert">{error}</p>}
     {!loading && !loadError && !projects.length && !search.trim() && <p className="muted">{status ? "暂无待逆向项目。" : "暂无可见项目。"}</p>}
     {!loading && !loadError && !visible.length && !!search.trim() && <p className="muted">{status ? "没有找到匹配的待逆向项目。" : "没有找到匹配的项目。"}</p>}
@@ -145,6 +152,10 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     </nav>}
     <div className={listView ? "workspace-project-list" : "workspace-project-grid"} role="list" aria-label="项目" aria-busy={loading} data-loading={loading}>{items}</div>
     </div>
+    {boardProjects && <AddToBoard projectIds={boardProjects} onClose={() => setBoardProjects(undefined)} onAdded={(board, added) => {
+      setBoardProjects(undefined); setSelected([]); setAddedBoard(board.id);
+      setNotice(added ? `已把 ${added} 张参考图加入灵感板「${board.name}」` : `所选项目已在灵感板「${board.name}」里`);
+    }} />}
     {batchProjects && <BatchRecreate generationModel={generationModel} pixelSize={pixelSize} projects={batchProjects} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds} onClose={() => setBatchProjects(undefined)} onStarted={started} />}
     <dialog ref={dialog} className="result-dialog modal dialog-small" aria-labelledby="delete-title" aria-describedby="delete-description"
       onCancel={(event) => { event.stopPropagation(); event.preventDefault(); if (!busy) setPending([]); }}

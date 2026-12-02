@@ -4,6 +4,7 @@ import { createImageCollection } from "./image-collection.mjs";
 import { createBatchStore } from "./batches.mjs";
 import { createBatchScheduler } from "./batch-scheduler.mjs";
 import { createBatchAdmission } from "./batch-admission.mjs";
+import { createBoardStore } from "./boards.mjs";
 import { createJobAdmission } from "./job-admission.mjs";
 import { createSessionStore } from "./sessions.mjs";
 import { prepareRestart } from "./restart.mjs";
@@ -40,6 +41,7 @@ import { createServiceGate } from "./service-gate.mjs";
 import { serviceRoutes } from "./routes/service.mjs";
 import { projectRoutes } from "./routes/projects.mjs";
 import { jobRoutes } from "./routes/jobs.mjs";
+import { boardRoutes } from "./routes/boards.mjs";
 import { bad, readBody } from "./http.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -108,13 +110,13 @@ export async function createBridge({
     await writeFile(tokenPath, token, { mode: 0o600 });
   }
   const taskFeed = createTaskFeed();
-  let projects, batches;
+  let projects, batches, boards;
   const records = await createTaskRecords({ dataDir: paths.records, onCommit: (job, committed) => {
     projects?.updateJob(job);
     taskFeed.update(committed);
   } });
   const { jobs, save } = records;
-  projects = await createProjectStore({ dataDir: paths.records, legacyDir: dataDir, jobs, images, saveJob: save, batchBusy: id => !!batches?.hasProject(id), onBatchCleanup: () => batches.reload(), readReference: id => images.load(jobs.get(id)) });
+  projects = await createProjectStore({ dataDir: paths.records, legacyDir: dataDir, jobs, images, saveJob: save, batchBusy: id => !!batches?.hasProject(id), onBatchCleanup: async () => { await batches.reload(); await boards.reload(); }, readReference: id => images.load(jobs.get(id)) });
   for (const job of jobs.values()) taskFeed.update(job);
   const gallery = createGalleryStore({ projects, images });
   const runtime = createTaskRuntime({ save, onProgress: job => projects.updateJob(job),
@@ -194,7 +196,7 @@ export async function createBridge({
     if (selectedSessions) assertSessionRequestActive();
     const projectId = record.projectId ?? (await projects.register(reference, { sourceUrl: record.sourceUrl, capture: record.capture })).id;
     const imageAsset = reference.asset ?? await images.put(reference);
-    const subjectAsset = record.subject ? await images.put(record.subject) : undefined;
+    const subjectAsset = record.subject && (record.subject.asset ?? await images.put(record.subject));
     const reenact = record.reenact && { ...record.reenact, ...(record.subjects ? { subjects: await images.putSubjects(record.subjects) } : {}) };
     if (selectedSessions) assertSessionRequestActive();
     signal?.throwIfAborted();
@@ -246,7 +248,7 @@ export async function createBridge({
         } else {
           try {
             await startGeneration(job, autoGeneration.options, { modelSettings: autoGeneration.modelSettings, promptResult: promptSnapshot, automatic: true, sizeSnapshot: autoGeneration.sizeSnapshot, signal,
-              priority: job.batchId ? "batch" : "interactive" });
+              count: autoGeneration.count, followReference: autoGeneration.followReference, priority: job.batchId ? "batch" : "interactive" });
             return;
           } catch (error) { Object.assign(job.autoGeneration, { status: "failed", error: error.message }); }
         }
@@ -283,21 +285,31 @@ export async function createBridge({
   const upgrade = await createUpgradeService({ root, current: version, channel, paths, allowShutdown, blocked: () => gate.blocked("upgrade"),
     port: () => app.server.address().port, ...upgradeOptions });
   batches = await createBatchStore(join(paths.records, 'batches.json'), ids => { taskFeed.touch(); projects.touch(ids); });
+  boards = await createBoardStore(join(paths.records, 'boards.json'));
   const generation = createGenerationPreparation({ imageSettings, generationContext, gate, magpieInspector, requireFeature });
   const generationAdmission = createGenerationAdmission({ images, runtime, generation, gate });
   const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, gate, skillPath, batchGenerationSettings });
-  const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, generationOutputs, jobs, acquireMutation });
+  const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, boards, generationOutputs, jobs, acquireMutation });
   const batchAdmission = createBatchAdmission({
-    batches, projects, runtime, agents, gate, images, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
+    batches, projects, jobs, runtime, agents, gate, images, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
   });
-  const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, acquireMutation,
-    stopped: () => state.shuttingDown || state.deletionFailed, idle: () => !(cliBusy() || agents.busy || runtime.reading || sessions.busy) });
+  // A retried mood board item whose reverse succeeded generates again on its prompt version, at batch priority.
+  const generateItem = async (batch, item) => {
+    const job = jobs.get(item.jobId);
+    if (!job) throw new Error("提示词版本已不存在，请重新运行");
+    const { options, modelSettings, sizeSnapshot, count = 1, followReference } = await jobAdmission.batchGeneration(batch, await images.load(job));
+    const before = job.generations?.length || 0;
+    await launchGeneration(job, await generationAdmission.admit(job, { ...options, count }, { modelSettings, sizeSnapshot, followReference }), { priority: "batch" });
+    return job.generations[before].id;
+  };
+  const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, generateItem, acquireMutation,
+    stopped: () => state.shuttingDown || state.deletionFailed, idle: () => !(cliBusy() || agents.busy || runtime.reading || sessions.busy), boardName: id => boards.get(id)?.name });
   const publicBatch = scheduler.view;
   await generationOutputs.recover(jobs, save);
   await imageCollection.collect();
 
   // Everything the route modules may use; `server` is attached once created.
-  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, root, runtime, startDataDir, save, sessions, skillPath, startGeneration, state, taskFeed, thumbnails, upgrade, version };
+  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batchGenerationSettings, batches, boards, scheduler, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, root, runtime, startDataDir, save, sessions, skillPath, startGeneration, state, taskFeed, thumbnails, upgrade, version };
   const server = createServer(async (req, res) => {
     const submission = new AbortController();
     const abortSubmission = () => submission.abort(bad("请求已取消", 499));
@@ -429,7 +441,7 @@ export async function createBridge({
         return result;
       };
       const request = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive };
-      if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await jobRoutes(request, app)) return;
+      if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await boardRoutes(request, app) || await jobRoutes(request, app)) return;
       if (req.method !== "POST" || path !== "/jobs")
         throw bad("Not found", 404);
       const record = await jobAdmission.fromRequest(submittedJob, { readSessions, signal: submission.signal });

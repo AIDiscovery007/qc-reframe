@@ -28,6 +28,8 @@ import CanvasWorkspace from "../workspace/CanvasWorkspace";
 import PromptEditor from "../workspace/PromptEditor";
 import RecentProject from "../workspace/RecentProject";
 import ResultGallery from "../workspace/ResultGallery";
+import BoardsView from "../workspace/BoardsView";
+import AddToBoard from "../workspace/AddToBoard";
 import SettingsCenter from "./SettingsCenter";
 import TaskCenter from "./TaskCenter";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
@@ -79,8 +81,11 @@ export default function App() {
   const referenceInput = useRef<HTMLInputElement>(null);
   const [canvasSelections, setCanvasSelections] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
+  const [boardProject, setBoardProject] = useState<string>();
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const historyOpen = view === "history", galleryOpen = view === "gallery";
+  const historyOpen = view === "history", galleryOpen = view === "gallery", boardsOpen = view === "boards";
+  // The gallery and mood boards are pages of their own: no editor, result drawer or canvas actions behind them.
+  const pageOpen = galleryOpen || boardsOpen;
   const library = useProjectLibrary(preferences.paired, historyOpen, dataRevision, showHidden, state.libraryReload);
   const visibleProject = (item: ProjectSummary) => showHidden || (!item.hidden && !hiddenProjectIds.includes(item.id));
   const recentProjects = library.recent.items.filter(visibleProject);
@@ -144,7 +149,7 @@ export default function App() {
               {modeJobs.map((item, i, items) => <option key={item.id} value={item.id}>{`版本 ${items.length - i}${i === 0 ? " · 最新" : ""}`}</option>)}
             </SelectField>;
   const drawer = resultDrawerView(drawers, contextKey, job?.generations);
-  const drawerOpen = !historyOpen && !galleryOpen && drawer.open;
+  const drawerOpen = !historyOpen && !pageOpen && drawer.open;
   const openResults = () => store.drawer({ type: "toggle", key: contextKey, open: true, seen: drawer.completed });
   const closeResults = () => {
     store.drawer({ type: "toggle", key: contextKey, open: false, seen: drawer.completed });
@@ -206,21 +211,23 @@ export default function App() {
         <button className="new-project" aria-label="新建项目" disabled={busy || !connected} onClick={() => update({ error: "", newProjectOpen: true })}><Icon name="plus" /><span>新建项目</span></button>
         <input ref={referenceInput} hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传参考图新建项目" onChange={(e) => { void inputs.uploadReference(e.target.files?.[0]); e.target.value = ""; }} />
         <button className={`nav-action ${galleryOpen ? "active" : ""}`} aria-label="作品画廊" onClick={() => update({ view: "gallery", error: "" })}><Icon name="image" /><span>作品画廊</span></button>
+        <button className={`nav-action ${boardsOpen ? "active" : ""}`} aria-label="灵感板" onClick={() => update({ view: "boards", error: "" })}><Icon name="compare" /><span>灵感板</span></button>
         <button className={`nav-action ${historyOpen ? "active" : ""}`} aria-label="全部项目" disabled={busy || !connected} onClick={showHistory}><Icon name="grid" /><span>全部项目</span><span className="count">{library.recent.total}</span></button>
         <button className="nav-action" aria-label="任务中心" disabled={!connected} onClick={() => update({ tasksOpen: true })}><Icon name="clock" /><span>任务中心</span>{reminders.unread.length > 0 && <span className="reminder-dot" data-failed={reminders.unread.some(item => item.status === "failed")} role="img" aria-label={`${reminders.unread.length} 项结果未查看`} />}{activeCount > 0 && <span className="count">{activeCount}</span>}</button>
         <div className="sidebar-label">最近项目</div>
-        <div className="project-nav">{recentProjects.map(item => <RecentProject key={item.id} project={item} currentMode={mode} active={!historyOpen && !galleryOpen && activeProject?.id === item.id} disabled={busy} onOpen={() => openProject(item)} />)}</div>
+        <div className="project-nav">{recentProjects.map(item => <RecentProject key={item.id} project={item} currentMode={mode} active={!historyOpen && !pageOpen && activeProject?.id === item.id} disabled={busy} onOpen={() => openProject(item)} />)}</div>
         <div className="sidebar-bottom"><button className="nav-action" aria-label="设置中心" onClick={() => update({ settings: true })}><Icon name="settings" /><span>设置中心</span></button><div className="connection-state"><i className={`online-dot ${connected ? "" : "offline"}`} />{connected ? "本机服务已连接" : "本机未连接"}{connected && upgrade.hint ? <button className="text-button" onClick={() => surface.openRecovery({ section: "connection" })}>{upgrade.hint === "reload" ? "需重新加载" : "新版本"}</button>
           : connected && cliStatus?.updateAvailable && <button className="text-button" onClick={() => surface.openRecovery({ section: "cli", agent: LEGACY_AGENT })}>{cliStatus.comparisonReference ? "版本参考" : "可更新"}</button>}</div></div>
       </aside>
       <div className="workspace-main">
-      {!galleryOpen && <header className="workspace-head"><div><h1>{historyOpen ? "全部项目" : activeProject?.title || "新项目"}</h1></div><div className="head-actions">
+      {!pageOpen && <header className="workspace-head"><div><h1>{historyOpen ? "全部项目" : activeProject?.title || "新项目"}</h1></div><div className="head-actions">
         {historyOpen && <div ref={setProjectSearchTarget} />}
         {!historyOpen && drawer.content && <button ref={narrow ? undefined : resultReturn} className="outline-button result-return" aria-controls="workspace-results" aria-expanded={drawerOpen} aria-label={drawerOpen ? "收起生成结果" : drawer.label} onClick={drawerOpen ? closeResults : openResults}><Icon name="image" />{drawerOpen ? "收起结果" : drawer.label}</button>}
+        {!historyOpen && activeProject && <button type="button" className="text-button" disabled={busy || !connected} onClick={() => setBoardProject(activeProject.id)}>加入灵感板</button>}
         {historyOpen ? <HiddenProjectsToggle shown={showHidden} disabled={busy || !connected} onToggle={toggleHiddenProjects} /> : activeProject && <button type="button" className="text-button project-visibility-action" disabled={busy || !connected}
           onClick={() => void surface.setProjectsHidden([activeProject.id], !activeProject.hidden).catch(error => update({ visibilityError: error.message }))}>{activeProject.hidden ? "恢复项目" : "隐藏项目"}</button>}
       </div></header>}
-      {!historyOpen && !galleryOpen && drawer.content && <div className="workspace-canvas-tabs" role="group" aria-label="画布视图">
+      {!historyOpen && !pageOpen && drawer.content && <div className="workspace-canvas-tabs" role="group" aria-label="画布视图">
         <button ref={narrow && !drawerOpen ? resultReturn : undefined} aria-pressed={!drawerOpen} onClick={closeResults}>输入画布</button>
         <button ref={narrow && drawerOpen ? resultReturn : undefined} aria-pressed={drawerOpen} onClick={openResults}>生成结果</button>
       </div>}
@@ -242,19 +249,22 @@ export default function App() {
         onDismiss={() => update({ visibilityNotice: undefined, visibilityError: "" })}
         onUndo={() => { if (visibilityNotice) void surface.setProjectsHidden(visibilityNotice.ids, !visibilityNotice.hidden, true).catch(error => update({ visibilityError: error.message })); }} />}
       {sessionPicker === contextKey && mode === "session" && <SessionPicker value={selectedSessions} onClose={() => setSessionPicker(undefined)} onConfirm={inputs.chooseSessions} />}
+      {boardProject && <AddToBoard projectIds={[boardProject]} onClose={() => setBoardProject(undefined)} onAdded={board => { setBoardProject(undefined); update({ view: "boards", boardTarget: { boardId: board.id }, error: "" }); }} />}
       {newProjectOpen && <NewProject busy={busy} error={error} onClose={() => update({ newProjectOpen: false })} onUpload={() => referenceInput.current?.click()} />}
       {settings && <SettingsCenter target={settingsTarget} onTargetChange={target => update({ settingsTarget: target })} connected={connected} serviceVersion={service.serviceVersion} serviceBusy={serviceBusy} cliBusy={cliBusy} onClose={() => update({ settings: false })} onConnected={() => update(current => ({ preferences: { ...current.preferences, paired: true } }))} onUpgradeStatus={upgrade.update} onSaveImageSettings={surface.saveImageSettings} imageSettingsRevision={imageSettingsRevision} />}
       {tasksOpen && <TaskCenter visibilityError={visibilityError} unread={reminders.unread} onNoticeOpen={surface.openNotice} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds} busy={busy} onToggleHidden={toggleHiddenProjects} onClose={() => update({ tasksOpen: false })} onUpdate={surface.updateJob}
-        onOpen={surface.openTask} />}
-      {galleryOpen ? <ResultGallery connected={connected} revision={dataRevision} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds}
+        onOpen={surface.openTask} onOpenRun={surface.openRun} />}
+      {boardsOpen ? <BoardsView connected={connected} magpie={magpie} generationModel={generationModel} target={state.boardTarget} onTargetTaken={() => update({ boardTarget: undefined })}
+        currentProject={activeProject ? { id: activeProject.id, title: activeProject.title } : undefined} onOpenWork={surface.openWork} />
+      : galleryOpen ? <ResultGallery connected={connected} revision={dataRevision} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds}
         visibilityToggle={<HiddenProjectsToggle shown={showHidden} disabled={busy || !connected} onToggle={toggleHiddenProjects} />}
         onOpen={surface.openWork} /> : <div className="workspace-body" data-results-open={drawerOpen} data-history={historyOpen}>
       <div ref={editor} className="workspace-editor" inert={narrow && drawerOpen}>
       {generationSettingsError && <p className="error" role="alert">{generationSettingsError}</p>}
-      {magpieHint && !galleryOpen && <p className="hint" role="status">{magpieHint}</p>}
-      <main className={!historyOpen && !galleryOpen && selection ? "canvas-main" : undefined}>
+      {magpieHint && <p className="hint" role="status">{magpieHint}</p>}
+      <main className={!historyOpen && selection ? "canvas-main" : undefined}>
         {historyOpen ? (
-          <ProjectHistory generationModel={generationModel} hiddenProjectIds={hiddenProjectIds} pixelSize={magpie} batchDisabled={!connected || !selectedModel || generationSettingsPending || !generationReady || modelBusy || cliBusy} onTasks={() => update({ tasksOpen: true })} searchTarget={projectSearchTarget} projects={library.data.items.filter(visibleProject)} page={library.page} total={library.data.total} pageSize={library.data.pageSize} search={library.search} status={library.status} onStatus={library.setStatus} loading={library.loading} loadError={library.error} onPage={library.setPage} onSearch={library.setSearch} onRetry={library.refresh} busy={busy} onOpen={openProject} onDelete={surface.deleteProjects} showHidden={showHidden} onSetHidden={surface.setProjectsHidden} />
+          <ProjectHistory generationModel={generationModel} hiddenProjectIds={hiddenProjectIds} pixelSize={magpie} batchDisabled={!connected || !selectedModel || generationSettingsPending || !generationReady || modelBusy || cliBusy} onTasks={() => update({ tasksOpen: true })} onOpenBoard={boardId => update({ view: "boards", boardTarget: { boardId }, error: "" })} searchTarget={projectSearchTarget} projects={library.data.items.filter(visibleProject)} page={library.page} total={library.data.total} pageSize={library.data.pageSize} search={library.search} status={library.status} onStatus={library.setStatus} loading={library.loading} loadError={library.error} onPage={library.setPage} onSearch={library.setSearch} onRetry={library.refresh} busy={busy} onOpen={openProject} onDelete={surface.deleteProjects} showHidden={showHidden} onSetHidden={surface.setProjectsHidden} />
         ) : selection ? <CanvasWorkspace {...controls} onPromptRevealed={() => update({ targetPrompt: undefined })}
           sessionTitle={selectedSessions.length === 1 ? selectedSessions[0]!.title : selectedSessions.length ? `已选 ${selectedSessions.length} 个会话` : undefined} onSessions={() => setSessionPicker(contextKey)}
           image={displayImage} subjects={multiSubjects} onImageOrder={(referenceIndex, subjects, onSaved) => inputs.save(mode, { referenceIndex, subjects, onSaved })}
@@ -273,11 +283,11 @@ export default function App() {
         /> : <section className="empty"><span className="empty-mark"><Icon name="image" /></span><h1>选择一张参考图</h1></section>}
 
       </main>
-      {!historyOpen && !galleryOpen && resultPane && generationPanel && createPortal(generationPanel, resultPane)}
+      {!historyOpen && !pageOpen && resultPane && generationPanel && createPortal(generationPanel, resultPane)}
       </div>
-      {!historyOpen && !galleryOpen && <div className="result-drawer-slot"><aside id="workspace-results" className="workspace-results" ref={setResultPane} aria-label="生成结果抽屉" aria-hidden={!drawerOpen} inert={!drawerOpen} /></div>}
+      {!historyOpen && <div className="result-drawer-slot"><aside id="workspace-results" className="workspace-results" ref={setResultPane} aria-label="生成结果抽屉" aria-hidden={!drawerOpen} inert={!drawerOpen} /></div>}
       </div>}
-      {!historyOpen && !galleryOpen && selection && <div className="canvas-primary-actions" role="group" aria-label="生成操作">
+      {!historyOpen && !pageOpen && selection && <div className="canvas-primary-actions" role="group" aria-label="生成操作">
         <div className="canvas-reverse-actions" ref={setReverseActions} />
         <div className="canvas-generation-actions" ref={setGenerationActions} role="group" aria-label="图片生成操作">
           {!result && <><GenerationSizeFields modelControl={generationModelControl} generationModel={generationModel} key={`${contextKey}:${magpie}`} pixelSize={magpie} label="目标尺寸" value={targetSize} onChange={size => update({ chainSize: { key: contextKey, pixelSize: magpie, size } })} disabled={blocked || !!running} /><button className="primary generate-button" disabled><Icon name="image" />生成图片</button></>}

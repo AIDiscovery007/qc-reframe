@@ -138,7 +138,7 @@ test('fingerprints are location-independent and detect same-size edits, renames 
 test('user（开发者）预览与采集依赖变化会更新fixture指纹', async t => {
   const directory = await temporary(t);
   // Given an isolated copy of every declared preview dependency.
-  const files = ['agent-tool/ui.mjs', 'agent-tool/preview.mjs', 'agent-tool/gallery-preview.mjs', 'browser-extension/tests/example.browser.js', 'browser-extension/docs/gallery/example/result.png'];
+  const files = ['agent-tool/ui.mjs', 'agent-tool/preview.mjs', 'agent-tool/gallery-preview.mjs', 'agent-tool/board-preview.mjs', 'browser-extension/tests/example.browser.js', 'browser-extension/docs/gallery/example/result.png'];
   for (const file of files) {
     await mkdir(join(directory, file, '..'), { recursive: true });
     await writeFile(join(directory, file), 'original');

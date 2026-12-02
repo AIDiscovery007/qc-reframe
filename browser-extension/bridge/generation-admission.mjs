@@ -17,12 +17,14 @@ const referenceRatioText = (language, edit, { width, height }) => language === "
 /**
  * Check one generation of a completed prompt and freeze what it will send, before anything is stored or reserved.
  * Callers hold the bridge mutation lock from admission through launch, so what admission read stays true.
- * - `admit(job, body, { modelSettings?, sizeSnapshot?, promptResult = job.result, automatic = false, signal })`:
+ * - `admit(job, body, { modelSettings?, sizeSnapshot?, promptResult = job.result, automatic = false, count?, followReference?, signal })`:
  *   a manual POST /jobs/:id/generations, or the automatic generation a reverse admitted with its frozen settings and prompt.
+ *   `followReference` matches the reference's ratio in any path when no ratio is asked for (a mood board run).
+ *   A batch item that only generates again passes its frozen settings and its `count` in the body.
  *
  * A manual generation asks for `count` images (1–8), each its own call sharing this one record. How many run at once is not
  * admission's concern: every call waits for a slot in the service's generation queue (bridge/generation-queue.mjs).
- * An automatic generation is always one image.
+ * An automatic generation is one image, or the `count` a mood board run froze.
  *
  * Images the job stored are attached by reference: they are read once to confirm they still exist, never re-encoded or rechecked.
  * The record:
@@ -35,7 +37,7 @@ const referenceRatioText = (language, edit, { width, height }) => language === "
  */
 export function createGenerationAdmission({ images, runtime, generation, gate }) {
   return {
-    async admit(job, body, { modelSettings, sizeSnapshot, promptResult = job.result, automatic = false, signal } = {}) {
+    async admit(job, body, { modelSettings, sizeSnapshot, promptResult = job.result, automatic = false, count: automaticCount, followReference = false, signal } = {}) {
       if (job.generations?.some(item => item.resultSavePending)) throw bad("已有生成图片尚未保存，请先重试保存，避免重复请求模型。", 409);
       if (job.status !== "completed" || !job.result) throw bad("请先完成提示词逆向", 409);
       admitGeneration(job.mode, !!job.reenact);
@@ -44,7 +46,7 @@ export function createGenerationAdmission({ images, runtime, generation, gate })
       if (job.generations?.some(item => item.status === "running" || runtime.has(item.id)))
         throw bad("这条提示词仍在生图，请等待完成或取消", 409);
       validateGenerationOptions(body);
-      const count = automatic ? 1 : admitGenerationCount(body.count);
+      const count = automatic ? admitGenerationCount(automaticCount) : admitGenerationCount(body.count);
       const { aspectRatio, language } = body;
       let reference;
       const loadReference = async () => reference ??= await images.load(job);
@@ -67,8 +69,8 @@ export function createGenerationAdmission({ images, runtime, generation, gate })
       }));
       const imageSize = sizeSnapshot?.submittedImageSize || undefined;
       const imagePath = job.mode === "recreate" && !edit ? undefined : (await loadReference()).path;
-      // 完整复刻的「自动」比例跟随参考图；Magpie 的自动仍交给网关默认尺寸。A reference that is gone only leaves the size automatic.
-      const referenceAspectRatio = job.mode === "recreate" && !aspectRatio && modelSettings.imageProvider !== "magpie"
+      // 完整复刻（与跟随参考比例的灵感板运行）的「自动」比例跟随参考图；Magpie 的自动仍交给网关默认尺寸。A reference that is gone only leaves the size automatic.
+      const referenceAspectRatio = (job.mode === "recreate" || followReference) && !aspectRatio && modelSettings.imageProvider !== "magpie"
         ? await referenceRatio(imagePath || await loadReference().then(image => image.path, error => { if (error.status === 404) return undefined; throw error; })) : undefined;
       if (referenceAspectRatio) prompt += referenceRatioText(language, edit, referenceAspectRatio);
       let subject, subjects;
