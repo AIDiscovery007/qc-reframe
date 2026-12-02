@@ -10,7 +10,7 @@ import { deriveReverseAction, reverseSubmission } from '../lib/reverse-action.ts
 function fixture(mode, overrides = {}) {
   const calls = [];
   const values = {
-    workspace: true, magpie: false, chainSize: undefined, targetGeneration: undefined, validImageSizeRequest, drawerKey: "project:mode:version", validAspectRatio, preferences: { mode }, result: undefined, job: undefined, blocked: false, generationBlocked: false, promptDraft: undefined,
+    magpie: false, chainSize: undefined, targetGeneration: undefined, validImageSizeRequest, drawerKey: "project:mode:version", validAspectRatio, preferences: { mode }, result: undefined, job: undefined, blocked: false, generationBlocked: false, promptDraft: undefined,
     selection: { image: 'reference' }, referenceError: undefined, displayImage: 'reference', subjectUnavailable: {}, subjectKey: mode => `project:${mode}`,
     taskInstruction: () => 'instruction', subjectImage: () => 'subject', selectedSessions: () => [{ id: 'session-A', title: 'Saved conversation', updatedAt: 1 }],
     multiSubjects: [{ id: 'one', subjectImage: 'one' }, { id: 'two', subjectImage: 'two' }], multiPrompt: 'instruction', multiStale: false,
@@ -128,7 +128,7 @@ test('style follows effective subjects across saves, deletion, history and proje
   assert.equal(references.dedicated.reenact.subjectImage, 'historical-subject');
 });
 
-test('missing subject resources block style extraction; valid replacements and explicit deletion recover', () => {
+test('missing subject resources block style extraction; a saved replacement or explicit deletion recovers', () => {
   const job = { id: 'v1', mode: 'style', instruction: 'instruction', result: {}, reenact: { basePrompt: 'instruction' } };
   const project = { id: 'project', jobs: [job] };
   const selection = { projectId: 'project', inputVersions: { style: 'v1' } };
@@ -150,11 +150,6 @@ test('missing subject resources block style extraction; valid replacements and e
   check(emptyCreationState, { ...selection, inputs: { style: { subjectImage: '', subjectError: '当前主体图损坏' } } }, undefined, true);
   check(emptyCreationState, { ...selection, inputs: { style: { subjectImage: 'replacement' } } }, 'replacement');
   check(emptyCreationState, { ...selection, inputs: { style: { subjectImage: '' } } }, undefined);
-  references.v1 = { image: 'reference', subjectError: '历史主体图损坏' };
-  for (const subjectImage of ['draft-replacement', '']) {
-    const state = creationContext(emptyCreationState, { type: 'edit', key: 'project:style', version: 'v1', subjectImage });
-    check(state, selection, subjectImage || undefined);
-  }
 });
 
 

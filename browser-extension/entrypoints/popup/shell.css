@@ -1,3 +1,6 @@
+/* The overlay carries no page styles: tokens.css plus these rules are everything its shadow root has. */
+[hidden] { display: none !important; }
+:focus, :focus-visible { outline: none; }
 .pick-control { all: initial; position: fixed; display: none; width: 40px; height: 40px; pointer-events: auto; }
 .pick-liquid { position: absolute; inset: 0; pointer-events: none; }
 .pick-toggle, .pick-action { all: initial; box-sizing: border-box; position: relative; display: flex; align-items: center; justify-content: center; height: 40px; border-radius: 999px; cursor: pointer; color: var(--ink); transition: background-color 120ms ease; }
@@ -15,13 +18,6 @@
 .pick-collect[aria-busy="true"] { cursor: progress; }
 @keyframes collect-breathe { 50% { opacity: .3; } }
 .notice[data-state="saving"] strong::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: currentColor; animation: collect-breathe 1100ms ease-in-out infinite; }
-.panel { position: fixed; top: 12px; right: 12px; height: min(680px, calc(100dvh - 24px)); width: min(400px, calc(100vw - 24px)); display: flex; flex-direction: column; pointer-events: auto; border: 0; border-radius: 20px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow-floating); }
-.bar { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 0; background: var(--paper); font: 700 13px/1 var(--font); color: var(--ink); }
-.bar > span { display: flex; align-items: center; gap: 8px; letter-spacing: -.25px; }
-.bar img { width: 24px; height: 24px; }
-.close { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; cursor: pointer; color: var(--ink); font: 22px/1 system-ui; }
-.panel-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c2baab transparent; color: var(--ink); font: 13px/1.6 var(--font); }
-.panel-body .app { min-height: 100%; }
 .notice { position: fixed; inset: auto auto 20px 20px; margin: 0; box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: min(380px, calc(100vw - 40px)); padding: 12px 14px; border: 0; border-radius: 12px; pointer-events: auto; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-floating); font: 13px/1.6 var(--font); }
 .notice[hidden] { display: none; }
 .notice-copy { min-width: 0; overflow-wrap: anywhere; }
@@ -34,7 +30,6 @@
  .pick-action:hover { background: #ffffff40; }
  .pick-action:active:not(:focus-visible) { background: #ffffff70; }
  .notice .dismiss:hover { background: var(--yellow); }
- .close:hover { background: var(--pink); border-color: var(--ink); }
 }
 /* The same stored preference controls CSS and scripted collection motion. */
 :host([data-motion="reduce"]) :is(.pick-toggle, .pick-action) { transition: none; }
@@ -44,5 +39,5 @@
 :host([data-motion="full"]) :is(.pick-toggle img, .pick-action svg) { transition: transform 120ms var(--ease-out); }
 :host([data-motion="full"]) .pick-toggle:active:not(:focus-visible) img,
 :host([data-motion="full"]) .pick-action:active:not(:focus-visible):not([aria-disabled="true"]) svg { transform: scale(.9); }
-:host([data-motion="full"]) :is(.close:not(:focus-visible), .notice button:not(:focus-visible)) { transition: transform 120ms var(--ease-out); }
-:host([data-motion="full"]) :is(.close:active:not(:focus-visible), .notice button:active:not(:focus-visible)) { transform: scale(.94); }
+:host([data-motion="full"]) .notice button:not(:focus-visible) { transition: transform 120ms var(--ease-out); }
+:host([data-motion="full"]) .notice button:active:not(:focus-visible) { transform: scale(.94); }

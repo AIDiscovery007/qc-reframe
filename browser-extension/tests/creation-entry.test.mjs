@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createEntryReader } from "../lib/creation-entry.ts";
 
 const source = { id: "reference-A", projectId: "A", inputRevision: 4, sourceUrl: "", image: "source" };
-const handoff = { mode: "style", selection: source, draft: { instructions: { "A:style:new": "unsaved" } } };
+const handoff = { mode: "style", selection: source, createdAt: 1 };
 const reference = { ...source, image: "durable", inputs: { style: { instruction: "saved" } } };
 const job = { id: "job-A", projectId: "A", mode: "style", generations: [{ id: "generation-A" }] };
 const deferred = () => {
@@ -25,59 +25,49 @@ function fixture(overrides = {}) {
   return { reader, calls, deliveries, read: entry => reader.read(entry, value => deliveries.push(value)), navigate: () => ++revision };
 }
 
-test("handoff shows its source before durable input arrives, then restores only matching revisions", async () => {
+test("handoff shows its source before the project's current reference arrives", async () => {
   const disk = deferred();
   const f = fixture({ request: message => message.type === "alchemy:workspace-handoff" ? handoff : disk.promise });
   const read = f.read({ handoff: "ticket" });
   await Promise.resolve(); await Promise.resolve();
   assert.deepEqual(f.deliveries, [{ kind: "handoff-source", handoff }]);
   disk.resolve(reference); await read;
-  assert.deepEqual(f.deliveries[1], { kind: "handoff", handoff, selection: reference, freshness: "fresh" });
+  assert.deepEqual(f.deliveries[1], { kind: "handoff", handoff, selection: reference });
   assert.deepEqual(f.calls, [{ type: "alchemy:workspace-handoff", id: "ticket" }, { type: "alchemy:project-reference", id: "A" }]);
 });
 
-test("a changed durable revision opens the latest reference without adopting old draft input", async () => {
+test("user opening a project whose input changed since the handoff sees its latest saved input", async () => {
+  // Given a handoff made at revision 4, When the project has since saved revision 5, Then the workspace shows revision 5 as saved.
   const latest = { ...reference, inputRevision: 5 };
   const f = fixture({ request: message => message.type === "alchemy:workspace-handoff" ? handoff : latest });
   await f.read({ handoff: "ticket" });
-  assert.deepEqual(f.deliveries.at(-1), { kind: "handoff", handoff, selection: { ...latest, inputs: undefined }, freshness: "stale" });
+  assert.deepEqual(f.deliveries.at(-1), { kind: "handoff", handoff, selection: latest });
   assert.equal(latest.inputs.style.instruction, "saved", "reader must not mutate durable data");
-  assert.equal(handoff.draft.instructions["A:style:new"], "unsaved", "reader must not mutate caller draft");
 });
 
-test("legacy missing revisions match zero, while missing versus a newer revision stays stale", async () => {
-  for (const inputRevision of [undefined, 0, 1]) {
-    const old = { ...handoff, selection: { ...source, inputRevision: undefined } };
-    const current = { ...reference, inputRevision };
-    const f = fixture({ request: message => message.type === "alchemy:workspace-handoff" ? old : current });
-    await f.read({ handoff: "ticket" });
-    assert.equal(f.deliveries.at(-1).freshness, inputRevision === 1 ? "stale" : "fresh");
-  }
-});
-
-test("an expired handoff reports recovery instructions without changing the selected project", async () => {
+test("user opening an expired workspace link is told to open the project from the list, and keeps the selected project", async () => {
   const f = fixture({ request: () => undefined });
   await f.read({ handoff: "expired" });
-  assert.deepEqual(f.deliveries, [{ kind: "error", message: "接续草稿已失效，请从快捷面板重新打开工作台" }]);
+  assert.deepEqual(f.deliveries, [{ kind: "error", message: "工作台入口已过期，请从项目列表打开项目" }]);
   assert.equal(f.calls.length, 1);
 });
 
-test("a failed reference read keeps source context with an error, never marks its draft restorable", async () => {
+test("a failed reference read keeps the handoff's project with the error", async () => {
   const f = fixture({ request: message => {
     if (message.type === "alchemy:workspace-handoff") return handoff;
     throw new Error("reference unavailable");
   } });
   await f.read({ handoff: "ticket" });
-  assert.deepEqual(f.deliveries.at(-1), { kind: "handoff", handoff, selection: { ...source, error: "reference unavailable" }, freshness: "unavailable" });
+  assert.deepEqual(f.deliveries.at(-1), { kind: "handoff", handoff, selection: { ...source, error: "reference unavailable" } });
 });
 
 test("unsaved and empty handoffs keep their distinct states without requesting a project", async () => {
-  for (const selection of [{ id: "unsaved", image: "temporary", sourceUrl: "" }, undefined]) {
+  for (const selection of [{ id: "unsaved", image: "temporary", sourceUrl: "" }, null]) {
     const value = { ...handoff, selection };
     const f = fixture({ request: () => value });
     await f.read({ handoff: "ticket" });
     assert.deepEqual(f.deliveries.at(-1), { kind: "handoff", handoff: value,
-      selection: selection && { ...selection, error: "参考图尚未保存，请重新上传" }, freshness: "unavailable" });
+      selection: selection ? { ...selection, error: "参考图尚未保存，请重新上传" } : undefined });
     assert.equal(f.calls.length, 1);
   }
 });

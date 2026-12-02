@@ -15,7 +15,7 @@ const shownVersion = (jobs = [job('a1')]) => ({
 
 // One creation surface on fake page io. Background answers come from `answers` by message type, and every request is
 // recorded; anything a scenario does not script fails the test. `state` and `facts` read back what the surface shows.
-function fixture({ workspace = false, answers = {}, state = {} } = {}) {
+function fixture({ answers = {}, state = {} } = {}) {
   const requests = [];
   const surface = createCreationSurface({
     request: async message => {
@@ -26,7 +26,7 @@ function fixture({ workspace = false, answers = {}, state = {} } = {}) {
     query: async path => assert.fail(`Unexpected ${path}`), readState: async () => assert.fail('Unexpected poll'),
     pollWhileVisible: () => () => {}, location: { search: '', hash: '', pathname: '/' }, history: { replaceState() {} },
     window: { addEventListener() {}, removeEventListener() {} },
-  }, workspace);
+  });
   surface.store.update(state);
   return { surface, store: surface.store, requests, get state() { return surface.store.getState(); }, get facts() { return surface.store.derived(); } };
 }
@@ -131,7 +131,7 @@ test('user can start a creation only once drafts are restored, the service is co
 
 test('user opening a task reminder before the surface has restored is asked to retry, not silently ignored', async () => {
   // Given a quick panel that has not started restoring.
-  const f = fixture({ answers: { 'alchemy:project-views': async () => ({}), 'alchemy:quick-draft': async () => undefined } });
+  const f = fixture({ answers: { 'alchemy:project-views': async () => ({}) } });
   // When a reminder is opened, Then the user is told to retry.
   f.surface.openNotice(); assert.equal(f.state.error, '正在恢复界面，请稍后重试');
   // When restoration finished, Then the unread reminders open.
@@ -185,45 +185,12 @@ test('user choices for the open project are saved only after views and drafts ar
   assert.equal(f.state.error, '项目选择暂未保存：存储不可用');
 });
 
-test('user quick panel keeps its unsaved state in the background; the workspace does not, and a failed save shows as a draft error', async () => {
-  let fail = false;
-  const answers = { 'alchemy:quick-draft': async () => { if (fail) throw new Error('存储已满'); } };
-  // Given a workspace, When drafts change, Then nothing is stored for the quick panel.
-  const workspace = fixture({ workspace: true, answers, state: { ...shownVersion(), draftReady: true } });
-  assert.equal(workspace.surface.saveQuickDraft(), undefined); assert.equal(workspace.requests.length, 0);
-  // Given a quick panel still restoring, Then nothing is stored.
-  const quick = fixture({ answers, state: shownVersion() });
-  assert.equal(quick.surface.saveQuickDraft(), undefined); assert.equal(quick.requests.length, 0);
-  // When restored and the user edits the instruction of the shown version, Then that edit is stored with the shown version.
-  quick.store.update({ draftReady: true });
-  quick.surface.changeInstruction('保留这条指令');
-  quick.surface.saveQuickDraft(); await tick();
-  const [sent] = quick.requests;
-  assert.equal(sent.context.mode, 'style'); assert.equal(sent.context.selection.projectId, 'A');
-  assert.equal(sent.draft.instructions['A:style:a1'], '保留这条指令'); assert.equal(sent.draft.versions['A:style'], 'a1');
-  // When storing fails, Then the draft error shows; the next successful save clears it.
-  fail = true; quick.surface.saveQuickDraft(); await tick();
-  assert.equal(quick.state.draftError, '草稿暂未保存：存储已满');
-  fail = false; quick.surface.saveQuickDraft(); await tick();
-  assert.equal(quick.state.draftError, '');
-  // When a save is superseded by a newer one, Then its failure is never shown.
-  fail = true; quick.surface.saveQuickDraft()(); await tick();
-  assert.equal(quick.state.draftError, '');
-});
-
-test('user following a recovery link sees settings open in place in the workspace, while the quick panel hands it to the workspace', async () => {
-  // Given a workspace, When a failure points at one Agent's CLI, Then that settings page opens without leaving.
-  const workspace = fixture({ workspace: true });
+test('user following a recovery link sees settings open in place in the workspace', () => {
+  // Given a workspace, When a failure points at one Agent's CLI, Then that settings page opens without leaving or asking the background.
+  const workspace = fixture();
   workspace.surface.openRecovery({ section: 'cli', agent: 'pi' });
   assert.equal(workspace.state.settings, true); assert.deepEqual(workspace.state.settingsTarget, { section: 'cli', agent: 'pi' });
   assert.deepEqual(workspace.requests, []);
-  // Given the quick panel, Then the workspace is asked to open on the same page, and the panel stays as it is.
-  const quick = fixture({ answers: { 'alchemy:open-workspace': async () => {} } });
-  quick.surface.openRecovery({ section: 'cli', agent: 'pi' }); await tick();
-  assert.equal(quick.requests.length, 1);
-  const [sent] = quick.requests;
-  assert.deepEqual([sent.type, sent.view, sent.section, sent.agent], ['alchemy:open-workspace', 'settings', 'cli', 'pi']);
-  assert.equal(quick.state.settings, false); assert.equal(quick.state.busy, false);
 });
 
 test('user generation result keeps the subjects it was made from on the job frozen reference', () => {

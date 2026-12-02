@@ -1,11 +1,11 @@
 // user: Given a verified reverse model, When image-provider readiness changes,
 // Then composite flows require both capabilities; reverse-only keeps its own guards.
 export async function checkGenerationReadiness(page, scenario) {
-  const checks = [], popup = scenario.surface === 'popup';
-  const reverse = page.locator(popup ? '.quick-submit-actions .text-button' : '.canvas-generate').first();
+  const checks = [];
+  const reverse = page.locator('.canvas-generate').first();
   const chain = page.getByRole('button', { name: '逆向并生图', exact: true });
   await page.waitForFunction(() => {
-    const reverse = document.querySelector('.quick-submit-actions .text-button, .canvas-generate');
+    const reverse = document.querySelector('.canvas-generate');
     return reverse && !reverse.disabled && reverse.getAttribute('aria-disabled') !== 'true';
   });
   await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption('recreate');
@@ -49,31 +49,29 @@ export async function checkGenerationReadiness(page, scenario) {
     await record(`${label}: reverse-only disabled`, reverse, reverseDisabled);
     await record(`${label}: chained generation disabled`, chain, generationDisabled);
   }
-  if (!popup) {
-    await update({ generationModel: 'preview-image' });
-    await page.getByRole('button', { name: '全部项目', exact: true }).click();
-    await page.getByRole('button', { name: '批量管理', exact: true }).click();
-    await page.getByRole('checkbox', { name: '选择本页', exact: true }).check();
-    const batch = page.getByRole('button', { name: '批量完整复刻', exact: true });
-    for (const [label, patch, , disabled] of cases) {
-      await update(patch);
-      await record(`${label}: batch recreation disabled`, batch, disabled);
-    }
+  await update({ generationModel: 'preview-image' });
+  await page.getByRole('button', { name: '全部项目', exact: true }).click();
+  await page.getByRole('button', { name: '批量管理', exact: true }).click();
+  await page.getByRole('checkbox', { name: '选择本页', exact: true }).check();
+  const batch = page.getByRole('button', { name: '批量完整复刻', exact: true });
+  for (const [label, patch, , disabled] of cases) {
+    await update(patch);
+    await record(`${label}: batch recreation disabled`, batch, disabled);
   }
   return checks;
 }
 
 // Real Enter/Tab input; synthetic preview messages observe requests without replacing UI actions.
 export async function checkEndToEndKeyboard(page, scenario) {
-  const checks = [], which = scenario.flowKeyboardCase, popup = scenario.surface === 'popup';
+  const checks = [], which = scenario.flowKeyboardCase;
   const failure = which.includes('failure'), moving = which.startsWith('tab'), switching = which.startsWith('project');
   const record = (target, expected, actual) => checks.push({ ruleId: 'UI-BEHAVIOR', target,
     status: JSON.stringify(actual) === JSON.stringify(expected) ? 'passed' : 'failed', expected, actual });
-  const controls = popup ? '.quick-submit-actions' : '.canvas-primary-actions';
+  const controls = '.canvas-primary-actions';
   const mode = page.getByRole('combobox', { name: '逆向模式', exact: true });
   await page.waitForFunction(() => {
     const mode = document.querySelector('[aria-label="逆向模式"]');
-    const reverse = document.querySelector('.quick-submit-actions .text-button, .canvas-generate');
+    const reverse = document.querySelector('.canvas-generate');
     return mode && !mode.disabled && reverse && !reverse.disabled && reverse.getAttribute('aria-disabled') !== 'true';
   });
   await mode.selectOption('recreate');
@@ -92,7 +90,7 @@ export async function checkEndToEndKeyboard(page, scenario) {
       } finally { window.endToEndKeyboard.settled++; }
     };
   });
-  const reverse = page.locator(popup ? '.quick-submit-actions .text-button' : '.canvas-generate').first();
+  const reverse = page.locator('.canvas-generate').first();
   await reverse.focus(); await page.keyboard.press('Tab');
   record('native Tab reaches the continuous action after independent reverse', true, await chain.evaluate(node => node === document.activeElement));
   // If Tab order regresses, still exercise Enter on the intended action and retain the failed check.
@@ -106,7 +104,7 @@ export async function checkEndToEndKeyboard(page, scenario) {
   // A second real Enter while aria-disabled must not issue a duplicate request.
   await page.keyboard.press('Enter');
   record('pending Enter cannot submit twice', 1, await page.evaluate(() => window.endToEndKeyboard.started));
-  const settings = page.getByRole('button', { name: popup ? '设置' : '设置中心', exact: true });
+  const settings = page.getByRole('button', { name: '设置中心', exact: true });
   if (moving) {
     let tabs = 0;
     // The stable settings control survives task and result rendering. Use actual Tab traversal,
@@ -116,8 +114,7 @@ export async function checkEndToEndKeyboard(page, scenario) {
     record('native Tab can leave submission for a stable control', true, await settings.evaluate(node => node === document.activeElement));
     record('user Tab precedes the delayed response', 0, await page.evaluate(() => window.endToEndKeyboard.settled));
   } else if (switching) {
-    if (popup) await page.evaluate(() => chrome.runtime.sendMessage({ type: 'alchemy:open-project', id: 'b'.repeat(64) }));
-    else await page.evaluate(() => { location.hash = 'workspace=' + new URLSearchParams({ task: '44444444-4444-4444-8444-444444444444', request: crypto.randomUUID() }); });
+    await page.evaluate(() => { location.hash = 'workspace=' + new URLSearchParams({ task: '44444444-4444-4444-8444-444444444444', request: crypto.randomUUID() }); });
     await page.getByRole('heading', { name: '另一个空白项目', exact: true }).waitFor();
     await settings.focus();
     record('external project navigation precedes the delayed response', 0, await page.evaluate(() => window.endToEndKeyboard.settled));
@@ -136,7 +133,7 @@ export async function checkEndToEndKeyboard(page, scenario) {
     await page.keyboard.press('Shift+Tab');
     record('native Shift+Tab reaches independent reverse after failure', true, await reverse.evaluate(node => node === document.activeElement));
   } else {
-    const cancel = page.getByRole('button', { name: popup ? '取消' : '取消流程', exact: true });
+    const cancel = page.getByRole('button', { name: '取消流程', exact: true });
     await cancel.waitFor();
     record('the running cancel action retains keyboard focus', true, await cancel.evaluate(node => node === document.activeElement));
     await page.keyboard.press('Enter');

@@ -13,8 +13,7 @@ import { MODE_LABELS as modes } from "../../lib/creation-modes.mjs";
 const statuses = { running: "进行中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const batchStatuses = { ...statuses, queued: "排队中", rejected: "未受理" };
 
-export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUpdate, showHidden, hiddenProjectIds, busy, onToggleHidden, visibilityError, workspace = false }: {
-  workspace?: boolean;
+export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUpdate, showHidden, hiddenProjectIds, busy, onToggleHidden, visibilityError }: {
   unread: TaskNotice[]; onNoticeOpen(notice: TaskNotice): void;
   visibilityError?: string; showHidden: boolean; hiddenProjectIds: string[]; busy: boolean; onToggleHidden(): void;
   onClose(): void;
@@ -49,15 +48,13 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
     let active = true;
     const refresh = async () => {
       const current = revision.current;
-      if (workspace) {
-        try {
-          const values = await request<Batch[]>({ type: "alchemy:batches" });
-          if (!stopped && current === revision.current) { setBatches(values); setBatchError(""); active = values.some(batch => batch.items.some(item => item.status === "queued" || item.status === "running")); }
-        } catch (e) { if (!stopped && current === revision.current) setBatchError((e as Error).message); }
-      }
+      try {
+        const values = await request<Batch[]>({ type: "alchemy:batches" });
+        if (!stopped && current === revision.current) { setBatches(values); setBatchError(""); active = values.some(batch => batch.items.some(item => item.status === "queued" || item.status === "running")); }
+      } catch (e) { if (!stopped && current === revision.current) setBatchError((e as Error).message); }
       try {
         const values = await query<Job[]>("/jobs");
-        if (!stopped && current === revision.current) { setJobs(values); setError(""); active = (workspace && active) || values.some(jobActive); }
+        if (!stopped && current === revision.current) { setJobs(values); setError(""); active = active || values.some(jobActive); }
       } catch (e) { if (!stopped) setError((e as Error).message); }
       finally { if (!stopped) setLoaded(true); }
       return active ? 2000 : 10_000;
@@ -67,7 +64,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onUp
       stopped = true;
       stopPolling();
     };
-  }, [showHidden, workspace]);
+  }, [showHidden]);
 
   const cancelBatch = async (batch: Batch, projectId?: string) => {
     const key = `${batch.id}:${projectId || "queued"}`;

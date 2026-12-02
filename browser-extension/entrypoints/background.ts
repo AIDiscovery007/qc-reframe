@@ -2,13 +2,12 @@ import { openWorkspace } from "../lib/workspace-navigation";
 import { startReminderService } from "../lib/reminder-background";
 import { browser } from "wxt/browser";
 import { createServiceConnection } from "../lib/service-connection";
-import { createDraftStore } from "../lib/session-drafts";
-import { handoffContext, need, validateDraft, validEditRequest } from "../lib/message-validation";
+import { createHandoffStore } from "../lib/handoff-store";
+import { handoffContext, need, validEditRequest } from "../lib/message-validation";
 import { admitInput, admitReference, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.mjs";
 import { admitAutoGeneration, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.mjs";
 import { isProjectId, isRequestId, isTaskId } from "../lib/ids.mjs";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE, type OperationType } from "../lib/operation-policy";
-import { pagePanelFile } from "../lib/page-panel";
 import { captureImage } from "../lib/capture";
 import { splitStartLocation, startCommand, startLocationKey } from "../lib/start-command";
 import { extensionChannel } from "../lib/extension-channel";
@@ -29,8 +28,8 @@ import type {
 } from "../lib/types";
 
 type Tab = { id?: number; windowId?: number; url?: string };
-// Who asked: `surface` owns quick drafts (the popup, or the page panel of one tab); `tab` is the sender's tab, if any.
-type OperationContext = { surface: string; tab?: Tab; signal?: AbortSignal };
+// `tab` is the sender's tab, if any.
+type OperationContext = { tab?: Tab; signal?: AbortSignal };
 // Every catalog operation has exactly one handler; a missing or unknown one fails to compile.
 type OperationHandlers = { [T in OperationType]: (message: any, context: OperationContext) => Promise<unknown> };
 type BridgeCall = [path: string, body?: unknown];
@@ -42,7 +41,7 @@ export default defineBackground(() => {
   const bridge = connection.request;
   const reminders = startReminderService(bridge);
   const upgrades = startUpgradeReminder({ bridge, extensionVersion: () => browser.runtime.getManifest().version, refreshBadge: reminders.refreshBadge,
-    openSettings: async () => { await dispatch({ type: "alchemy:open-workspace", view: "settings", section: "connection" }, { surface: "popup" }); } });
+    openSettings: async () => { await dispatch({ type: "alchemy:open-workspace", view: "settings", section: "connection" }, {}); } });
   // Health is the one place the installation and data folders arrive; keep them here for the offline hint.
   const openingHealth = async () => {
     const { health, location } = splitStartLocation(await connection.open(async () => `/health${await showsHiddenProjects() ? "?includeHidden=true" : ""}`));
@@ -53,21 +52,20 @@ export default defineBackground(() => {
   void browser.storage.local.setAccessLevel({
     accessLevel: "TRUSTED_CONTEXTS",
   });
-  const openResult = async (tabId: number, selection: Selection) => {
-    try {
-      await browser.tabs.sendMessage(tabId, { type: "alchemy:show" });
-    } catch {
-      const viewKey = selection.projectId ? `projectView:${selection.projectId}` : "preferences";
-      const saved = (await browser.storage.local.get(viewKey))[viewKey] as { mode?: Mode } | undefined;
-      await dispatch({ type: "alchemy:open-workspace", context: { selection, mode: saved?.mode || "style" } }, { surface: `tab:${tabId}`, tab: { id: tabId } });
-    }
+  // The workspace opens on the project in the mode last used for it.
+  const openProjectWorkspace = async (tabId: number, selection: Selection) => {
+    const viewKey = `projectView:${selection.projectId}`;
+    const saved = (await browser.storage.local.get(viewKey))[viewKey] as { mode?: Mode } | undefined;
+    await dispatch({ type: "alchemy:open-workspace", context: { selection, mode: saved?.mode || "style" } }, { tab: { id: tabId } });
   };
+  // The toolbar icon brings the workspace forward without moving an open one off its project.
+  browser.action.onClicked.addListener(tab => { void openWorkspace(undefined, tab.id).catch(error => console.error("无法打开工作台", error)); });
   browser.runtime.onInstalled.addListener(async () => {
     try {
       await browser.contextMenus.removeAll();
       browser.contextMenus.create({
         id: "alchemy-image",
-        title: "用 QC-Reframe 逆向图片风格",
+        title: "在 Reframe 工作台打开",
         contexts: ["image"],
       });
       browser.contextMenus.create({ id: "alchemy-collect", title: "加入 Reframe", contexts: ["image"] });
@@ -95,42 +93,20 @@ export default defineBackground(() => {
       const [path, body] = await call(message);
       return bridge(path, await token(), body, signal);
     };
+  // Captures the image into its project and opens that project in the workspace; a failure rejects for the page to report.
   const select = async (target: ImageTarget, tab: { id: number; windowId: number; url?: string }) => {
-    let selection: Selection = {
-      id: crypto.randomUUID(),
-      sourceUrl: tab.url || "",
-      stage: "正在读取所选图片…",
-    };
-    await exclusive(async () => {
-      try {
-        const { preferences } = await browser.storage.local.get("preferences") as { preferences?: Preferences };
-        await browser.storage.local.set({ selection: storedInput(selection) });
-        await browser.tabs
-          .sendMessage(tab.id, { type: "alchemy:hide" })
-          .catch(() => {});
-        Object.assign(
-          selection,
-          await captureImage(target, tab.id, tab.windowId),
-        );
-        const project = await bridge<Project>("/projects", preferences?.token || "", {
-          image: selection.image,
-          sourceUrl: selection.sourceUrl,
-          capture: selection.capture,
-        });
-        if (project.hidden && !await showsHiddenProjects()) {
-          selection = { id: selection.id, sourceUrl: "" };
-          throw new Error("该项目已隐藏，请先点击小眼睛显示隐藏项目");
-        }
-        selection = { ...await projectReference(project.id, preferences?.token || ""), id: selection.id };
-        selection.stage = "参考模板已就绪，请选择路径生成提示词";
-      } catch (error) {
-        selection.error = error instanceof Error ? error.message : String(error);
-      } finally {
-        await browser.storage.local.set({ selection: storedInput(selection) });
-      }
+    const selection = await exclusive(async () => {
+      const { preferences } = await browser.storage.local.get("preferences") as { preferences?: Preferences };
+      await browser.tabs.sendMessage(tab.id, { type: "alchemy:hide" }).catch(() => {});
+      const captured = await captureImage(target, tab.id, tab.windowId);
+      const project = await bridge<Project>("/projects", preferences?.token || "", { ...captured, sourceUrl: tab.url || "" });
+      if (project.hidden && !await showsHiddenProjects()) throw new Error("该项目已隐藏，请先点击小眼睛显示隐藏项目");
+      const next: Selection = { ...await projectReference(project.id, preferences?.token || ""), id: crypto.randomUUID(), stage: "参考模板已就绪，请选择路径生成提示词" };
+      await browser.storage.local.set({ selection: storedInput(next) });
+      return next;
     });
     // Open after capture so the floating UI cannot cover the selected image.
-    await openResult(tab.id, selection);
+    await openProjectWorkspace(tab.id, selection);
   };
   const collect = async (target: ImageTarget, tab: { id: number; windowId: number; url?: string }): Promise<CollectionResult> => {
     if (!target || typeof target.src !== "string") throw new Error("请选择有效图片");
@@ -190,7 +166,7 @@ export default defineBackground(() => {
       return { selection: next, currentSelection, job };
     });
   };
-  const drafts = createDraftStore();
+  const handoffs = createHandoffStore();
   // Every upgrade status the user sees also updates the icon, so it never points out a release already handled.
   const upgradeRequest = async <T>(request: Promise<T>) => {
     const status = await request;
@@ -225,12 +201,6 @@ export default defineBackground(() => {
       await markReopenAfterReload(browser.storage.local);
       setTimeout(() => browser.runtime.reload(), 100);
     },
-    "alchemy:panel-load": async (_message, { tab }) => {
-      // Inject only into the requesting top frame's isolated world, never into the page world.
-      need(tab?.id != null, "无效请求");
-      try { await browser.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: [pagePanelFile] }); }
-      catch { throw new Error("逆向面板未能加载，请刷新网页后重试"); }
-    },
     "alchemy:select": (message, { tab }) => select(message.target, senderTab(tab)),
     "alchemy:collect": (message, { tab }) => collect(message.target, senderTab(tab)),
     // Expose only this public preference; content scripts cannot read local storage.
@@ -250,32 +220,24 @@ export default defineBackground(() => {
         )),
       ]);
     },
-    "alchemy:open-workspace": async (message, { surface, tab }) => {
+    "alchemy:open-workspace": async (message, { tab }) => {
       need(message.view === undefined || ["tasks", "settings"].includes(message.view), "无效工作台页面");
       const linked = message.section !== undefined || message.agent !== undefined;
       const target = linked ? recoveryTargetFrom(message.section, message.agent) : undefined;
       need(!linked || message.view === "settings" && !!target, "无效设置页面");
       const { preferences, selection } = await stored();
       const id = crypto.randomUUID();
-      // Explicit UI context wins over another view's global selection and mode.
-      const draft = message.draft;
-      validateDraft(draft);
+      // Explicit context wins over the global selection and its mode.
       const viewKey = selection?.projectId ? `projectView:${selection.projectId}` : undefined;
       const savedView = !message.context && viewKey ? (await browser.storage.local.get(viewKey) as Record<string, { mode?: Mode }>)[viewKey] : undefined;
       const context = handoffContext(message.context ?? { mode: viewKey ? savedView?.mode || "style" : preferences?.mode || "style", selection: selection || null });
-      await drafts.store(`workspace:${id}`, { ...context, draft, createdAt: Date.now() }, message.draft ? `quick:${surface}` : undefined);
+      await handoffs.store(`workspace:${id}`, { ...context, createdAt: Date.now() });
       try { await openWorkspace(new URLSearchParams({ handoff: id, ...(message.view ? { view: message.view } : {}), ...(target ? { section: target.section } : {}), ...(target?.agent ? { agent: target.agent } : {}) }), tab?.id); }
-      catch (error) { await drafts.consume(`workspace:${id}`); throw error; }
+      catch (error) { await handoffs.consume(`workspace:${id}`); throw error; }
     },
     "alchemy:workspace-handoff": async message => {
       need(typeof message.id === "string" && /^[\da-f-]{36}$/.test(message.id), "无效工作台入口");
-      return drafts.consume(`workspace:${message.id}`);
-    },
-    "alchemy:quick-draft": async (message, { surface }) => {
-      const key = `quick:${surface}`;
-      if (message.context === undefined) return drafts.readQuick(key);
-      validateDraft(message.draft);
-      await drafts.store(key, { ...handoffContext(message.context), draft: message.draft, createdAt: Date.now() });
+      return handoffs.consume(`workspace:${message.id}`);
     },
     "alchemy:state": async message => {
       const { preferences, selection } = await stored();
@@ -291,7 +253,7 @@ export default defineBackground(() => {
       }
       return {
         preferences: { paired: !!token, mode: preferences?.mode || "style", showHiddenProjects },
-        // The panel already holds this image; avoid resending megabytes each poll.
+        // The workspace already holds this image; avoid resending megabytes each poll.
         selection: visibleSelection && visibleSelection.id === message.selectionId && visibleSelection.jobId === message.selectionJobId
           ? { ...visibleSelection, image: undefined, reenact: undefined, generationSubjectImage: undefined, generationSubjects: undefined } : visibleSelection,
       };
@@ -515,13 +477,12 @@ export default defineBackground(() => {
   };
   const dispatch = (message: { type: string } & Record<string, any>, context: OperationContext) =>
     handlers[message.type as OperationType](message, context);
-  const contextFor = (sender: { tab?: Tab } | undefined, source: string, signal?: AbortSignal): OperationContext =>
-    ({ surface: source === "content" ? `tab:${sender!.tab!.id}` : "popup", tab: sender?.tab, signal });
+  const contextFor = (sender: { tab?: Tab } | undefined, signal?: AbortSignal): OperationContext => ({ tab: sender?.tab, signal });
   // Errors may come from another realm (a test VM), so read the message rather than checking instanceof.
   const failure = (error: any) => ({ error: typeof error?.message === "string" ? error.message : String(error) });
 
   // After a reload that finished an upgrade, return to where the user started it.
-  void reopenAfterReload(browser.storage.local, async () => { await dispatch({ type: "alchemy:open-workspace", view: "settings", section: "connection" }, { surface: "popup" }); })
+  void reopenAfterReload(browser.storage.local, async () => { await dispatch({ type: "alchemy:open-workspace", view: "settings", section: "connection" }, {}); })
     .catch(error => console.error("无法重新打开本机连接设置", error));
   browser.runtime.onConnect.addListener(port => {
     if (port.name !== "alchemy:request") return;
@@ -541,7 +502,7 @@ export default defineBackground(() => {
       const reply = (value: unknown) => { if (!controller.signal.aborted) port.postMessage(value); };
       // Port traffic keeps the MV3 worker alive only while this bounded read runs.
       keepAlive = setInterval(() => reply({ pending: true }), PORT_KEEP_ALIVE);
-      void dispatch(message, contextFor(sender, source, controller.signal))
+      void dispatch(message, contextFor(sender, controller.signal))
         .then(value => reply({ ok: true, value }), error => reply(failure(error)))
         .finally(() => clearInterval(keepAlive));
     });
@@ -549,7 +510,7 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message, sender, reply) => {
     const source = messageSource(sender, browser.runtime.id, browser.runtime.getURL("/"));
     if (!allowsOperation(operationFor(message?.type), source)) return;
-    dispatch(message, contextFor(sender, source!)).then(value => reply({ ok: true, value }), error => reply(failure(error)));
+    dispatch(message, contextFor(sender)).then(value => reply({ ok: true, value }), error => reply(failure(error)));
     return true;
   });
   browser.contextMenus.onClicked.addListener((info, tab) => {
@@ -565,9 +526,7 @@ export default defineBackground(() => {
       })();
       return;
     }
-    void select(
-      { src: info.srcUrl },
-      { id: tab.id, windowId: tab.windowId, url: tab.url },
-    ).catch(() => {});
+    void select({ src: info.srcUrl }, { id: tab.id, windowId: tab.windowId, url: tab.url })
+      .catch(error => browser.tabs.sendMessage(tab.id!, { type: "alchemy:open-feedback", error: error instanceof Error ? error.message : String(error) }).catch(() => {}));
   });
 });

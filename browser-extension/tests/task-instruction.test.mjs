@@ -49,14 +49,12 @@ test('empty and user-edited instructions are never treated as defaults', () => {
     assert.equal(adaptDefaultInstruction(text, 'reenact', 1, 1), text);
 });
 
-test('saved inputs and legacy drafts resolve managed defaults without rewriting snapshots', () => {
+test('saved inputs and cleared drafts resolve managed defaults without rewriting snapshots', () => {
   const input = { instruction: legacy, referenceIndex: 0, subjectImage: 'subject' };
   const snapshot = structuredClone(input);
   assert.match(resolve('reenact', input).instruction, /图 2（主体图）.*图 1（参考图）/);
   assert.deepEqual(input, snapshot);
-  const state = { ...emptyCreationState, instructions: { 'A:reenact:new': legacy }, subjectDrafts: { 'A:reenact:new': 'subject' } };
-  assert.match(resolve('reenact', undefined, { state }).instruction, /图 1（主体图）.*图 2（参考图）/);
-  const cleared = { ...state, instructions: { 'A:reenact:new': '' } };
+  const cleared = { ...emptyCreationState, instructions: { 'A:reenact:new': '' } };
   assert.equal(resolve('reenact', input, { state: cleared }).instruction, '');
 });
 

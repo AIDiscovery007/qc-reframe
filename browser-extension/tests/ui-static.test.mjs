@@ -15,7 +15,7 @@ async function fixture(t, files = {}) {
   const write = async (file, text) => { await mkdir(dirname(join(root, file)), { recursive: true }); await writeFile(join(root, file), text); };
   const git = (...args) => exec('git', args, { cwd: root });
   await git('init', '-q');
-  await write(`${popup}style.css`, ':root, :host { --yellow: #ffd440; --ink: #26241f; }\n');
+  await write(`${popup}tokens.css`, ':root, :host { --yellow: #ffd440; --ink: #26241f; }\n');
   for (const [file, text] of Object.entries(files)) await write(file, text);
   await git('add', '.');
   await git('-c', 'user.name=UI Test', '-c', 'user.email=ui-test@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'fixture');
@@ -44,8 +44,7 @@ test('fallbacks, local tokens, comments, content strings and URLs do not cause f
 .a { --local: 2px; width: var(--local); height: var(--optional, var(--other, 1px));
  content: "var(--fake) #ffd440"; background-image: url("image-#ffd440-var(--fake)"); color: var(--ink); }
 .b { margin: var(--optional,); }`,
-    [`${popup}main.tsx`]: 'import "./style.css";',
-    'browser-extension/entrypoints/workspace/main.tsx': 'import "./local.css";',
+    'browser-extension/entrypoints/workspace/main.tsx': 'import "../popup/style.css";\nimport "./local.css";',
     'browser-extension/entrypoints/content.ts': 'import css from "./popup/style.css?inline";',
     'browser-extension/lib/text.ts': 'const example = "import \\\"./oops.css\\\" var(--fake) #ffd440";',
     'browser-extension/bridge/excluded.ts': 'import "./bad.css";',
@@ -135,7 +134,7 @@ test('removing a token checks unchanged consumers and plain data objects cannot 
     [`${popup}consumer.css`]: '.a { color:var(--ink);background:var(--pretend); }',
     'browser-extension/lib/data.ts': 'const data = { "--pretend": "red" };',
   });
-  await write(`${popup}style.css`, ':root, :host { --yellow:#ffd440; }');
+  await write(`${popup}tokens.css`, ':root, :host { --yellow:#ffd440; }');
   const { findings, coverage } = await checkStyles({ root, changed: true });
   assert.deepEqual(findings.map(item => item.actual), ['--ink', '--pretend']);
   assert.equal(coverage.filesChecked, 1);

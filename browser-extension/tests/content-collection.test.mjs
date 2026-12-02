@@ -48,17 +48,16 @@ class ImageElement extends Element {
   }
 }
 
-function setup(t, { reducedMotion = true, allowPanel = false, realPlacement = false } = {}) {
+function setup(t, { reducedMotion = true, realPlacement = false } = {}) {
   const shadow = new Element(), host = new Element(), document = new Element();
-  const selectors = [".pick-collect", ".pick-control", ".pick-toggle", ".pick-liquid", ".pick-menu", ".pick-open", ".pick-workspace", ".panel", ".notice", ".close", ".refresh", ".dismiss", ".retry", ".panel-body"];
+  const selectors = [".pick-collect", ".pick-control", ".pick-toggle", ".pick-liquid", ".pick-menu", ".pick-open", ".notice", ".refresh", ".dismiss", ".retry"];
   for (const selector of selectors) shadow.children.set(selector, new Element());
   for (const element of shadow.children.values()) element.focus = () => { shadow.activeElement = element; };
   const menu = shadow.querySelector(".pick-menu"), trigger = shadow.querySelector(".pick-toggle"), openButton = shadow.querySelector(".pick-open");
   menu.hidden = true;
   menu.contained = openButton;
   const collectButton = shadow.querySelector(".pick-collect"), notice = shadow.querySelector(".notice"), retry = shadow.querySelector(".retry");
-  shadow.querySelector(".panel").hidden = notice.hidden = retry.hidden = true;
-  shadow.querySelector(".panel").bounds = { x: 568, y: 12, left: 568, top: 12, right: 988, bottom: 788, width: 420, height: 776 };
+  notice.hidden = retry.hidden = true;
   notice.bounds = { x: 20, y: 700, left: 20, top: 700, right: 400, bottom: 780, width: 380, height: 80 };
   notice.children.set("strong", new Element());
   notice.children.set(".notice-copy > span", new Element());
@@ -81,8 +80,7 @@ function setup(t, { reducedMotion = true, allowPanel = false, realPlacement = fa
       },
     },
     "wxt/browser": { browser: { runtime: { onMessage: { addListener(fn) { messageHandler = fn; }, removeListener() {} } } } },
-    "../lib/page-panel": { registeredPagePanel() { assert.ok(allowPanel, "collection must not open the panel"); return pagePanel.mount; } },
-    "./popup/style.css?inline": { default: "" },
+    "./popup/tokens.css?inline": { default: "" },
     "./popup/shell.css?inline": { default: "" },
     "../lib/collection-liquid": { liquidTiming: { duration: 240, ease: "ease-out" }, mountCollectionLiquid: () => ({ update(state) { liquidStates.push({ ...state }); }, dispose() { liquidDisposed = true; } }) },
     "../lib/image-menu-placement": { placeImageMenu },
@@ -93,9 +91,6 @@ function setup(t, { reducedMotion = true, allowPanel = false, realPlacement = fa
       placeImageAction: realPlacement ? placeImageAction : bounds => ({ left: bounds.left + 10, top: bounds.top + 10, right: bounds.left + 50, bottom: bounds.top + 50, compact: false }),
     },
   };
-  // Tests opening the panel start with the bundle already injected unless they model lazy loading.
-  const pagePanel = { mounts: 0, unmounts: 0, mount: undefined };
-  pagePanel.mount = container => { assert.equal(container, shadow.querySelector(".panel-body")); pagePanel.mounts++; return () => { pagePanel.unmounts++; }; };
   const exports = {};
   runInNewContext(compiled, {
     exports, require: name => { assert.ok(name in modules, `unexpected import: ${name}`); return modules[name]; },
@@ -114,8 +109,8 @@ function setup(t, { reducedMotion = true, allowPanel = false, realPlacement = fa
   t.after(() => invalidate());
   return {
     tick() { intervals.forEach(fn => fn()); const pending = [...frames.values()]; frames.clear(); pending.forEach(fn => fn()); },
-    liquidStates, pagePanel, get liquidDisposed() { return liquidDisposed; },
-    requests, notice, retry, timers, document, shadow, host, menu, trigger, openButton, collectButton, workspaceButton: shadow.querySelector(".pick-workspace"), motion, dispose: () => invalidate(),
+    liquidStates, get liquidDisposed() { return liquidDisposed; },
+    requests, notice, retry, timers, document, shadow, host, menu, trigger, openButton, collectButton, motion, dispose: () => invalidate(),
     hover(image) { hit = image; document.emit("pointermove", { composedPath: () => [], clientX: image.bounds.x + 5, clientY: image.bounds.y + 5 }); },
     click(detail = 1) { trigger.emit("click", { detail }); collectButton.emit("click", { detail }); },
     geometry(message) { let value; messageHandler(message, {}, reply => { value = reply; }); return value; },
@@ -123,7 +118,14 @@ function setup(t, { reducedMotion = true, allowPanel = false, realPlacement = fa
 }
 const settle = async () => { await Promise.resolve(); await Promise.resolve(); };
 
-test("the logo trigger opens all three actions without collecting, with Escape restoring focus", t => {
+test("user's hover menu offers exactly 「在工作台打开」 then 「加入 Reframe」", t => {
+  // Given the overlay on a page, When its menu is built, Then it has the two actions in this order and no workspace-only entry.
+  const ui = setup(t);
+  const actions = [...ui.shadow.innerHTML.matchAll(/<button class="pick-action ([^"]+)"[^>]*aria-label="([^"]+)"/g)].map(match => [match[1], match[2]]);
+  assert.deepEqual(actions, [["pick-open", "在工作台打开"], ["pick-collect", "加入 Reframe"]]);
+});
+
+test("the logo trigger opens both actions without collecting, with Escape restoring focus", t => {
   const ui = setup(t, { reducedMotion: false });
   ui.hover(new ImageElement("https://example.com/a.png"));
   ui.trigger.emit("click");
@@ -144,7 +146,7 @@ test("the logo trigger opens all three actions without collecting, with Escape r
   assert.equal(ui.menu.hidden, true);
 });
 
-test("immediate reverse uses the image that opened the menu and never sends collect", async t => {
+test("user's 「在工作台打开」 sends the image that opened the menu, never collects it, and shows a failed open on the page", async t => {
   const ui = setup(t), first = new ImageElement("https://example.com/a.png");
   ui.hover(first); ui.trigger.emit("click", { detail: 0 });
   ui.openButton.emit("click", { detail: 0 });
@@ -333,19 +335,19 @@ test("liquid actions reverse promptly, skip keyboard motion and dispose with the
 });
 
 
-test("the three menu actions support arrow navigation, Home, End and Escape", t => {
+test("the two menu actions support arrow navigation, Home, End and Escape", t => {
   const ui = setup(t);
   ui.hover(new ImageElement("https://example.com/a.png"));
   ui.trigger.emit("keydown", { key: "ArrowUp" });
-  assert.equal(ui.shadow.activeElement, ui.workspaceButton);
+  assert.equal(ui.shadow.activeElement, ui.collectButton);
   ui.host.emit("keydown", { key: "ArrowDown" });
   assert.equal(ui.shadow.activeElement, ui.openButton);
   ui.host.emit("keydown", { key: "ArrowDown" });
   assert.equal(ui.shadow.activeElement, ui.collectButton);
   ui.host.emit("keydown", { key: "ArrowDown" });
-  assert.equal(ui.shadow.activeElement, ui.workspaceButton);
+  assert.equal(ui.shadow.activeElement, ui.openButton);
   ui.host.emit("keydown", { key: "End" });
-  assert.equal(ui.shadow.activeElement, ui.workspaceButton);
+  assert.equal(ui.shadow.activeElement, ui.collectButton);
   ui.host.emit("keydown", { key: "Home" });
   assert.equal(ui.shadow.activeElement, ui.openButton);
   ui.host.emit("keydown", { key: "Escape" });
@@ -364,48 +366,6 @@ test("collecting from the menu uses its pinned image and rejects a recycled sour
   first.currentSrc = "https://example.com/recycled.png";
   ui.collectButton.emit("click");
   assert.equal(ui.requests.length, 1);
-});
-
-test("closing the reverse panel keeps the liquid root available for the next menu", t => {
-  const ui = setup(t, { allowPanel: true });
-  ui.hover(new ImageElement("https://example.com/a.png"));
-  ui.trigger.emit("click");
-  ui.geometry({ type: "alchemy:show" });
-  ui.shadow.querySelector(".close").emit("click");
-  assert.equal(ui.liquidDisposed, false);
-  ui.trigger.emit("click");
-  assert.equal(ui.liquidStates.at(-1).open, true);
-});
-
-
-test("user opening the panel loads it on demand and keeps the page usable when loading fails", async t => {
-  // Given a page without the panel bundle, When the panel opens, Then it requests the bundle once and mounts after it registers.
-  const ui = setup(t, { allowPanel: true });
-  const mount = ui.pagePanel.mount;
-  ui.pagePanel.mount = undefined;
-  ui.geometry({ type: "alchemy:show" });
-  ui.geometry({ type: "alchemy:show" });
-  assert.deepEqual(ui.requests.map(item => item.message.type), ["alchemy:panel-load"]);
-  assert.equal(ui.shadow.querySelector(".panel").hidden, false);
-  ui.pagePanel.mount = mount;
-  ui.requests[0].resolve(); await settle();
-  assert.equal(ui.pagePanel.mounts, 1);
-  ui.shadow.querySelector(".close").emit("click");
-  assert.equal(ui.pagePanel.unmounts, 1);
-  ui.geometry({ type: "alchemy:show" });
-  assert.equal(ui.requests.length, 1, "an injected bundle is reused without another request");
-  assert.equal(ui.pagePanel.mounts, 2);
-
-  // When injection fails, Then the panel closes and the notice offers a page refresh without a retry.
-  const failing = setup(t, { allowPanel: true });
-  failing.pagePanel.mount = undefined;
-  failing.geometry({ type: "alchemy:show" });
-  failing.requests[0].reject(new Error("逆向面板未能加载，请刷新网页后重试")); await settle(); await settle();
-  assert.equal(failing.shadow.querySelector(".panel").hidden, true);
-  assert.equal(failing.notice.querySelector("strong").textContent, "打开失败");
-  assert.equal(failing.shadow.querySelector(".refresh").hidden, false);
-  assert.equal(failing.retry.hidden, true);
-  assert.equal(failing.pagePanel.mounts, 0);
 });
 
 test("position polling keeps the menu open when CSS rounds fractional coordinates", t => {
@@ -444,80 +404,18 @@ test("focus transfer to collect does not dismiss the menu before its click", asy
 });
 
 
-test("workspace entry opens without capturing or collecting the hovered image", async t => {
+test("user's right-click 「在工作台打开」 failure shows on the page without a collection retry", async t => {
+  // Given the overlay, When the background reports that opening an image from its right-click menu failed,
   const ui = setup(t);
-  ui.hover(new ImageElement("https://example.com/a.png"));
-  ui.trigger.emit("click");
-  ui.workspaceButton.emit("click", { isTrusted: false });
-  assert.equal(ui.requests.length, 0);
-  ui.workspaceButton.emit("click");
-  ui.workspaceButton.emit("click");
-  assert.equal(ui.requests.length, 1, "closed menu rejects duplicate clicks");
-  assert.equal(JSON.stringify(ui.requests[0].message), '{"type":"alchemy:open-workspace"}');
-  assert.equal(ui.menu.hidden, true);
-  assert.equal(ui.shadow.activeElement, ui.trigger);
-  ui.requests[0].resolve();
-  await settle();
-  assert.equal(ui.notice.hidden, true);
-});
-
-test("workspace opening errors show feedback without a collection retry", async t => {
-  const ui = setup(t);
-  ui.hover(new ImageElement("https://example.com/a.png"));
-  ui.trigger.emit("click");
-  ui.workspaceButton.emit("click");
-  ui.requests[0].reject(new Error("无法打开标签页"));
-  await settle();
+  assert.equal(ui.geometry({ type: "alchemy:open-feedback", error: "原图无法读取" }).ok, true);
+  // Then the page shows why, titled as a failed open, with no collection retry.
   assert.equal(ui.notice.hidden, false);
-  assert.equal(ui.notice.querySelector("strong").textContent, "打开工作台失败");
-  assert.equal(ui.notice.querySelector(".notice-copy > span").textContent, "无法打开标签页");
+  assert.equal(ui.notice.querySelector("strong").textContent, "打开失败");
+  assert.equal(ui.notice.querySelector(".notice-copy > span").textContent, "原图无法读取");
   assert.equal(ui.retry.hidden, true);
-});
-
-
-test("an open non-modal panel keeps page image actions available and collection leaves it open", async t => {
-  const ui = setup(t, { allowPanel: true, realPlacement: true });
-  ui.geometry({ type: "alchemy:show" });
-  ui.hover(new ImageElement("https://example.com/visible.png")); ui.tick();
-  assert.equal(ui.shadow.querySelector(".pick-control").style.display, "inline-flex");
-  ui.click();
-  assert.equal(ui.requests[0].message.type, "alchemy:collect");
-  ui.requests[0].resolve({ projectId: "collected", created: true }); await settle();
-  assert.equal(ui.shadow.querySelector(".panel").hidden, false);
-  let prevented = false;
-  ui.document.emit("pointerdown", { composedPath: () => [], preventDefault() { prevented = true; } });
-  assert.equal(prevented, false, "page controls keep their default behavior");
-  assert.equal(ui.shadow.querySelector(".panel").hidden, false, "outside clicks do not dismiss the panel");
-});
-
-test("page entry and its menu avoid the open panel, and covered images do not expose an entry", t => {
-  const ui = setup(t, { allowPanel: true, realPlacement: true });
-  ui.geometry({ type: "alchemy:show" });
-  ui.hover(new ImageElement("https://example.com/partial.png", 420)); ui.tick();
-  const control = ui.shadow.querySelector(".pick-control");
-  assert.equal(control.style.display, "inline-flex");
-  assert.ok(parseFloat(control.style.left) + 40 < 568);
-  ui.trigger.emit("click");
-  assert.equal(ui.menu.hidden, false);
-  for (const action of [ui.openButton, ui.collectButton, ui.workspaceButton])
-    assert.ok(parseFloat(ui.menu.style.left) + parseFloat(action.style.left) + 40 < 568);
-  ui.host.emit("keydown", { key: "Escape" });
-  ui.shadow.activeElement = null;
-  ui.hover(new ImageElement("https://example.com/covered.png", 650)); ui.tick();
-  assert.equal(control.style.display, "none");
-  ui.shadow.querySelector(".close").emit("click");
-  assert.equal(control.style.display, "inline-flex", "closing the panel releases the reserved image area");
-});
-
-test("panel visibility polling invalidates an image menu that moves under the panel", t => {
-  const ui = setup(t, { allowPanel: true, realPlacement: true });
-  ui.geometry({ type: "alchemy:show" });
-  const image = new ImageElement("https://example.com/moving.png");
-  ui.hover(image); ui.tick(); ui.trigger.emit("click");
-  Object.assign(image.bounds, { x: 650, left: 650, right: 850 });
-  ui.tick();
-  assert.equal(ui.menu.hidden, true);
-  assert.equal(ui.shadow.querySelector(".pick-control").style.display, "none");
+  // When the extension needs a page refresh, Then the notice offers it instead.
+  ui.geometry({ type: "alchemy:open-feedback", error: "扩展已失效，请刷新网页" });
+  assert.equal(ui.shadow.querySelector(".refresh").hidden, false);
 });
 
 test("extension shortcuts do not bubble to the host site or cancel native field behavior", t => {
@@ -527,30 +425,6 @@ test("extension shortcuts do not bubble to the host site or cancel native field 
   assert.equal(stopped, true);
   assert.equal(prevented, false);
 });
-
-for (const entry of ["pointerdown", "focusin"]) {
-  test(`entering the panel via ${entry} dismisses the image menu without stealing textarea keys`, t => {
-    const ui = setup(t, { allowPanel: true });
-    ui.geometry({ type: "alchemy:show" });
-    ui.hover(new ImageElement("https://example.com/a.png"));
-    ui.trigger.emit("click");
-    assert.equal(ui.menu.hidden, false);
-    const panel = ui.shadow.querySelector(".panel"), textarea = new Element();
-    textarea.focus = () => { ui.shadow.activeElement = textarea; };
-    if (entry === "focusin") textarea.focus();
-    panel.emit(entry, { target: textarea });
-    assert.equal(ui.menu.hidden, true);
-    assert.equal(ui.trigger["aria-expanded"], "false");
-    if (entry === "pointerdown") textarea.focus();
-    for (const key of ["ArrowUp", "ArrowDown", "Home", "End", "Tab"]) {
-      let prevented = false;
-      ui.host.emit("keydown", { key, preventDefault() { prevented = true; } });
-      assert.equal(prevented, false, `${key} retains its native textarea behavior`);
-      assert.equal(ui.shadow.activeElement, textarea, `${key} does not redirect focus to the image actions`);
-    }
-    assert.equal(panel.hidden, false);
-  });
-}
 
 test("an open image menu only handles navigation when its trigger or actions have focus", t => {
   const ui = setup(t);

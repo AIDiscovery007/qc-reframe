@@ -104,7 +104,7 @@ for (const [fault, css, target] of [
 test('production shared CSS separates the toolbar in an isolated closed shadow fixture', async t => {
   const page = await browser.newPage({ viewport: { width: 400, height: 740 } }); t.after(() => page.close());
   const output = new URL('../../browser-extension/.output/chrome-mv3/', import.meta.url);
-  const html = await readFile(new URL('popup.html', output), 'utf8');
+  const html = await readFile(new URL('workspace.html', output), 'utf8');
   const links = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)];
   assert.ok(links.length);
   const css = (await Promise.all(links.map(([, href]) => readFile(new URL(href.replace(/^\//, ''), output), 'utf8')))).join('\n');

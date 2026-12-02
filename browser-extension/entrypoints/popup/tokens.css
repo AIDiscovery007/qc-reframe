@@ -1,0 +1,15 @@
+/* Shared by the extension pages and the web page overlay's shadow root. */
+:root, :host {
+ --paper: #faf9f6;
+ --surface: #fffefa;
+ --surface-muted: #f0ede6;
+ --ink: #26241f;
+ --muted: #746f65;
+ --line: #e5e1d8;
+ --yellow: #ffd440;
+ --pink: #fe7da8;
+ --cyan: #27ccf3;
+ --shadow-floating: 0 16px 48px rgb(40 34 24 / .12), 0 2px 8px rgb(40 34 24 / .04);
+ --ease-out: cubic-bezier(.23, 1, .32, 1);
+ --font: "Space Grotesk", "Trebuchet MS", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}

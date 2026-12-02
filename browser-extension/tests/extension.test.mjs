@@ -8,55 +8,54 @@ import * as operationPolicy from "../lib/operation-policy.ts";
 
 const build = new URL("../.output/chrome-mv3/", import.meta.url);
 
-test("shared component styles ship inside the shadow-root bundle instead of the host page", async () => {
+test("user's visited pages receive only the image overlay's own styles, inside its shadow root", async () => {
+  // Given the built content script, When it runs on a page, Then it carries the overlay's styles but none of the workspace's,
+  // and the manifest injects no stylesheet into the host page.
   const content = await readFile(new URL("content-scripts/content.js", build), "utf8");
   const manifest = JSON.parse(await readFile(new URL("manifest.json", build), "utf8"));
-  const pageStyles = (await Promise.all((manifest.content_scripts || []).flatMap(rule => rule.css || []).map(path => readFile(new URL(path, build), "utf8")))).join("\n");
-  for (const selector of [".fusion-board", ".image-viewer-stage", ".generation-ratio", ".image-file-notice", ".task-center"]) {
-    assert.ok(content.includes(selector), `${selector} must be in the inline panel stylesheet`);
-    assert.ok(!pageStyles.includes(selector), `${selector} must not leak onto visited pages`);
-  }
+  assert.deepEqual((manifest.content_scripts || []).flatMap(rule => rule.css || []), []);
+  for (const selector of [".pick-menu", ".pick-collect", ".notice-actions"]) assert.ok(content.includes(selector), `${selector} must be in the overlay stylesheet`);
+  for (const selector of [".fusion-board", ".image-viewer-stage", ".generation-ratio", ".task-center"]) assert.ok(!content.includes(selector), `${selector} belongs to the workspace only`);
 });
 
-test("user browsing ordinary pages loads only the collection overlay until the panel is opened", async () => {
-  // Given the built extension, When a page loads, Then the React panel is a separate on-demand bundle.
+test("user browsing ordinary pages loads only the image overlay, with no popup or injected panel", async () => {
+  // Given the built extension, When a page loads, Then only the overlay script runs; there is no popup page,
+  // page-panel bundle or scripting permission to inject one.
   const manifest = JSON.parse(await readFile(new URL("manifest.json", build), "utf8"));
   const content = await readFile(new URL("content-scripts/content.js", build), "utf8");
-  const panel = await readFile(new URL("page-panel.js", build), "utf8");
-  assert.ok(manifest.permissions.includes("scripting"));
+  const files = await readdir(build);
+  assert.ok(!manifest.permissions.includes("scripting"));
+  assert.equal(manifest.action.default_popup, undefined);
   assert.deepEqual(manifest.content_scripts.flatMap(rule => rule.js), ["content-scripts/content.js"]);
-  assert.ok(!JSON.stringify(manifest.web_accessible_resources || []).includes("page-panel"), "pages cannot load the panel bundle themselves");
-  const panelOnly = "选择用于逆向提示词的 Agent 和模型";
-  assert.ok(!content.includes(panelOnly), "panel screens stay out of the script injected into every page");
-  assert.ok(panel.includes(panelOnly) && panel.includes("qc-reframe.page-panel"));
+  assert.ok(!files.includes("page-panel.js") && !files.includes("popup.html"));
+  const workspaceOnly = "选择用于逆向提示词的 Agent 和模型";
+  assert.ok(!content.includes(workspaceOnly), "workspace screens stay out of the script injected into every page");
   assert.ok(Buffer.byteLength(content) < 380_000, `content script is ${Buffer.byteLength(content)} bytes`);
 });
 
-test("user opening the page panel injects it only into the requesting top frame", async () => {
-  // Given a content request, When the panel loads, Then only that tab's top-frame isolated world receives it;
-  // other frames, extension pages and injection failures do not.
-  const injections = [];
-  let failInjection = false;
-  const { handlers } = await background(undefined, {}, chrome => {
-    chrome.scripting = { executeScript: async options => { if (failInjection) throw new Error("Cannot access contents of the page"); injections.push(options); return []; } };
-  });
-  const send = (sender, message = { type: "alchemy:panel-load" }) => new Promise(resolve => {
-    if (handlers.message(message, sender, resolve) !== true) resolve(undefined);
-  });
-  const content = { id: "test", frameId: 0, url: "https://pinterest.com/", tab: { id: 4 } };
-  assert.equal((await send(content)).ok, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(injections)), [{ target: { tabId: 4, frameIds: [0] }, files: ["/page-panel.js"] }]);
-  assert.equal(await send({ ...content, frameId: 3 }), undefined, "embedded frames cannot request the panel");
-  assert.equal(await send({ id: "test", url: "chrome-extension://test/popup.html" }), undefined, "extension pages already bundle the panel");
-  assert.equal(injections.length, 1);
-  failInjection = true;
-  assert.match((await send(content)).error, /刷新网页/);
+for (const open of [false, true]) test(`user clicking the toolbar icon ${open ? "brings the open workspace forward on its project" : "opens the workspace"}`, async () => {
+  // Given no workspace tab, or one already showing a project,
+  const { handlers, chrome, tabs, sessionStorage } = await background(() => assert.fail("opening the workspace must not call the service"));
+  const shown = "chrome-extension://test/workspace.html#workspace=handoff%3Dkept";
+  const live = open ? [{ id: 20, windowId: 3, url: shown }] : [];
+  const updates = [], focused = [];
+  chrome.tabs.query = async () => live;
+  chrome.tabs.update = async (id, update) => { updates.push({ id, ...update }); };
+  chrome.windows = { update: async (id, update) => { focused.push({ id, ...update }); } };
+  // When the user clicks the toolbar icon on a web page,
+  handlers.action({ id: 4, windowId: 1, url: "https://example.com/" });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  // Then a new workspace opens on its default entry, or the open one is focused without changing what it shows.
+  assert.deepEqual(JSON.parse(JSON.stringify(tabs)), open ? [] : [{ url: "chrome-extension://test/workspace.html" }]);
+  assert.deepEqual(updates, open ? [{ id: 20, active: true }] : []);
+  assert.deepEqual(focused, open ? [{ id: 3, focused: true }] : []);
+  assert.equal(live[0]?.url, open ? shown : undefined);
+  assert.deepEqual(Object.keys(sessionStorage), [], "the toolbar icon leaves no handoff behind");
 });
 
 test("WebGL generation engine is split out of injected content and initial UI bundles", async () => {
   const content = await readFile(new URL("content-scripts/content.js", build), "utf8");
   assert.ok(!content.includes("THREE.WebGLRenderer"), "every visited page must not load Three.js");
-  assert.ok(!(await readFile(new URL("page-panel.js", build), "utf8")).includes("THREE.WebGLRenderer"), "the page panel must not load Three.js");
   const files = await readdir(new URL("chunks/", build));
   const chunks = await Promise.all(files.filter(name => name.endsWith('.js')).map(async name => ({ name, text: await readFile(new URL(`chunks/${name}`, build), 'utf8') })));
   const engines = chunks.filter(chunk => chunk.text.includes('THREE.WebGLRenderer'));
@@ -64,9 +63,7 @@ test("WebGL generation engine is split out of injected content and initial UI bu
   const entry = chunks.find(chunk => chunk.name.startsWith('workspace-'));
   const dynamicImports = [...entry.text.matchAll(/import\((["'`])([^"'`]+)\1\)/g)].map(match => match[2]);
   assert.ok(dynamicImports.includes(`./${engines[0].name}`), 'only the workspace lazily loads the engine');
-  for (const page of ['popup.html', 'workspace.html']) {
-    assert.ok(!(await readFile(new URL(page, build), 'utf8')).includes(engines[0].name), 'engine must not be eagerly preloaded');
-  }
+  assert.ok(!(await readFile(new URL('workspace.html', build), 'utf8')).includes(engines[0].name), 'engine must not be eagerly preloaded');
 });
 
 test("model messages stay authenticated in background and only reach allowed endpoints", async () => {
@@ -75,7 +72,7 @@ test("model messages stay authenticated in background and only reach allowed end
     calls.push({ url, options });
     return { ok: true, json: async () => ({ selected: null, models: [] }) };
   });
-  const sender = { id: "test", frameId: 0, url: "https://pinterest.com/", tab: { id: 4 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
   assert.equal((await send({ type: "alchemy:query", path: "/models" })).ok, true);
   assert.equal((await send({ type: "alchemy:models-refresh" })).ok, true);
@@ -102,12 +99,12 @@ test("local Codex session listing is extension-only and cannot use generic query
   for (const sender of [content, { ...content, frameId: 1 }, { ...workspace, id: "other" }, { ...workspace, url: "chrome-extension://test.evil/workspace.html" }, { id: "test" }])
     assert.equal(handlers.message(message, sender, () => assert.fail("untrusted session listing reply")), undefined);
   assert.equal(calls.length, 0);
-  for (const sender of [workspace, { ...workspace, url: "chrome-extension://test/popup.html" }])
+  for (const sender of [workspace, { ...workspace, url: "chrome-extension://test/workspace.html" }])
     assert.equal((await send(message, sender)).ok, true);
   assert.ok(calls.every(call => call.url.endsWith("/sessions/list") && call.options.headers.Authorization === "Bearer test"));
   assert.deepEqual(JSON.parse(calls[0].options.body), { searchTerm: "小说", archived: true, cursor: "next-page", scope: "content" });
-  for (const sender of [workspace, content]) for (const path of ["/sessions", "/sessions/list", "/sessions/known-session", "/jobs/../sessions/list"])
-    assert.match((await send({ type: "alchemy:query", path }, sender)).error, /无效/);
+  for (const path of ["/sessions", "/sessions/list", "/sessions/known-session", "/jobs/../sessions/list"])
+    assert.match((await send({ type: "alchemy:query", path })).error, /无效/);
   assert.equal(calls.length, 2, "generic query cannot bypass the dedicated session source check");
 });
 
@@ -121,7 +118,7 @@ test("local index operations are extension-only and strip client paths and conte
   const result = await new Promise(resolve => handlers.message(message, workspace, resolve));
   assert.equal(result.ok, true); assert.equal(calls.length, 1);
   assert.ok(calls[0].url.endsWith("/sessions/index")); assert.deepEqual(JSON.parse(calls[0].options.body), { action: "refresh" });
-  const rejected = await new Promise(resolve => handlers.message({ type: "alchemy:query", path: "/sessions/index" }, content, resolve));
+  const rejected = await new Promise(resolve => handlers.message({ type: "alchemy:query", path: "/sessions/index" }, workspace, resolve));
   assert.match(rejected.error, /无效/); assert.equal(calls.length, 1);
 });
 
@@ -156,28 +153,25 @@ test("session input and reverse messages forward chosen IDs with persisted refer
   assert.equal(calls.filter(call => call.url.endsWith("/jobs")).length, count);
 });
 
-test("session lane and its version survive project-view saving and explicit workspace handoff", async () => {
+test("session lane survives project-view saving and explicit workspace handoff", async () => {
   const { handlers, chrome, tabs, sessionStorage } = await background(() => assert.fail("workspace handoff must not read sessions or start inference"));
   const projectId = "a".repeat(64), jobId = "00000000-0000-0000-0000-000000000001";
   const storage = { preferences: { token: "secret", mode: "style" }, selection: { id: "input-3", projectId, inputRevision: 3 } };
   chrome.storage.local.get = async () => storage;
   chrome.storage.local.set = async value => Object.assign(storage, value);
   const workspace = { id: "test", url: "chrome-extension://test/workspace.html" };
-  const content = { id: "test", frameId: 0, url: "https://pinterest.com/", tab: { id: 4 } };
   const send = (message, sender = workspace) => new Promise(resolve => handlers.message(message, sender, resolve));
   assert.equal((await send({ type: "alchemy:save-project-view", projectId, view: { mode: "session", versions: { session: jobId }, inputRevision: 3 } })).ok, true);
   assert.equal(storage[`projectView:${projectId}`].mode, "session");
   const context = { mode: "session", selection: storage.selection };
-  const draft = { versions: { [`${projectId}:session`]: jobId }, instructions: { [`${projectId}:session:${jobId}`]: "创作要求" } };
   for (const explicit of [false, true]) {
-    assert.equal((await send({ type: "alchemy:open-workspace", ...(explicit ? { context, draft } : {}) }, content)).ok, true);
+    assert.equal((await send({ type: "alchemy:open-workspace", ...(explicit ? { context } : {}) })).ok, true);
     const id = new URL(tabs.at(-1).url).searchParams.get("handoff");
     assert.equal(sessionStorage[`workspace:${id}`].mode, "session");
     const restored = (await send({ type: "alchemy:workspace-handoff", id })).value;
     assert.equal(restored.mode, "session");
     assert.equal(restored.selection.projectId, projectId);
     assert.equal(restored.selection.inputRevision, 3);
-    if (explicit) assert.deepEqual(restored.draft, draft);
     assert.equal(sessionStorage[`workspace:${id}`], undefined);
   }
   assert.equal(JSON.stringify(sessionStorage).includes("secret"), false);
@@ -194,7 +188,7 @@ test("deleting projects validates ids and clears only the deleted active selecti
   const storage = { preferences: { token: "secret" }, selection: { id, projectId: id, image: "saved image", jobId: "saved job" } };
   chrome.storage.local.get = async () => storage;
   chrome.storage.local.remove = async (key) => { delete storage[key]; };
-  const sender = { id: "test", frameId: 0, url: "https://pinterest.com/", tab: { id: 4 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = (ids) => new Promise((resolve) => handlers.message({ type: "alchemy:delete-projects", ids }, sender, resolve));
   for (const ids of [[], [id, "../token"], null, [7], Array(1001).fill(id)]) assert.ok((await send(ids)).error);
   assert.equal(calls.length, 0);
@@ -216,7 +210,7 @@ test("generation messages keep credentials in background and constrain job endpo
     calls.push({ url, options });
     return { ok: true, json: async () => ({ status: "running" }) };
   });
-  const sender = { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = (message) => new Promise((resolve) => handlers.message(message, sender, resolve));
   const id = "00000000-0000-0000-0000-000000000001";
   const generationId = "00000000-0000-0000-0000-000000000002";
@@ -247,7 +241,7 @@ test("generation ratio messages only forward bounded numeric width and height", 
     calls.push({ url, options });
     return { ok: true, json: async () => ({ status: "running" }) };
   });
-  const sender = { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const id = "00000000-0000-0000-0000-000000000001";
   const send = aspectRatio => new Promise(resolve => handlers.message({ type: "alchemy:generate", id, language: "zh", aspectRatio }, sender, resolve));
   for (const ratio of [null, "16:9", [], {}, { width: 16 }, { width: "16", height: 9 }, { width: NaN, height: 9 },
@@ -261,18 +255,12 @@ test("generation ratio messages only forward bounded numeric width and height", 
   }
 });
 
-test("built extension uses a popup without declaring unsupported native side panels", async () => {
-  const manifest = JSON.parse(
-    await readFile(new URL("manifest.json", build), "utf8"),
-  );
-  assert.equal(manifest.action.default_popup, "popup.html");
+test("built extension opens the workspace page without a popup or native side panel", async () => {
+  const manifest = JSON.parse(await readFile(new URL("manifest.json", build), "utf8"));
+  assert.equal(manifest.action.default_popup, undefined);
   assert.equal(manifest.side_panel, undefined);
   assert.ok(!manifest.permissions.includes("sidePanel"));
-  assert.ok(!manifest.web_accessible_resources?.some((rule) => rule.resources.includes("popup.html")));
   assert.ok(!manifest.web_accessible_resources?.some((rule) => rule.resources.includes("workspace.html")));
-  assert.ok(
-    (await readFile(new URL("popup.html", build), "utf8")).includes("root"),
-  );
   assert.ok((await readFile(new URL("workspace.html", build), "utf8")).includes("root"));
 });
 
@@ -290,7 +278,7 @@ test("user's reverse-then-generate request is checked by the shared rules before
   const storage = { preferences: { token: "secret", mode: "recreate" } };
   chrome.storage.local.get = async () => storage;
   chrome.storage.local.set = async (value) => Object.assign(storage, value);
-  const sender = { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = (message) => new Promise(resolve => handlers.message(message, sender, resolve));
   const before = calls.length;
   for (const [generation, error] of [
@@ -318,7 +306,7 @@ test("project messages restore a template and start only the explicitly chosen l
   const storage = { preferences: { token: "secret", mode: "style" }, selection: { id: "old", image: "old-template" } };
   chrome.storage.local.get = async () => storage;
   chrome.storage.local.set = async (value) => Object.assign(storage, value);
-  const sender = { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = (message) => new Promise(resolve => handlers.message(message, sender, resolve));
   assert.equal((await send({ type: "alchemy:query", path: "/projects" })).ok, true);
   assert.equal((await send({ type: "alchemy:open-project", id })).value.image, "saved-template");
@@ -353,7 +341,7 @@ async function background(fetch = async () => ({ ok: true, json: async () => ({ 
   const sessionStorage = {};
   const reminderStorage = {};
   const chrome = {
-    action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {} },
+    action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {}, onClicked: { addListener: fn => { handlers.action = fn; } } },
     alarms: { create: async () => {}, onAlarm: { addListener() {} } },
     runtime: {
       id: "test",
@@ -377,11 +365,11 @@ async function background(fetch = async () => ({ ok: true, json: async () => ({ 
       session: {
         set: async (value) => Object.assign(sessionStorage, structuredClone(value)),
         get: async (key) => key === null ? structuredClone(sessionStorage) : ({ [key]: structuredClone(sessionStorage[key]) }),
-        remove: async (key) => { delete sessionStorage[key]; },
+        remove: async (keys) => { for (const key of [keys].flat()) delete sessionStorage[key]; },
       },
       local: {
         setAccessLevel: async () => {},
-        remove: async key => { delete reminderStorage[key]; },
+        remove: async keys => { for (const key of [keys].flat()) delete reminderStorage[key]; },
         get: async () => ({
           ...reminderStorage,
           preferences: { token: "test" },
@@ -434,38 +422,32 @@ async function background(fetch = async () => ({ ok: true, json: async () => ({ 
   return { handlers, messages, tabs, chrome, sessionStorage };
 }
 
-test("background starts and opens results when sidePanel API is absent", async () => {
-  const { handlers, messages, tabs, chrome } = await background();
-  const send = () =>
-    new Promise((resolve) =>
-      handlers.message(
-        {
-          type: "alchemy:select",
-          target: { src: "https://example.com/image.png" },
-        },
-        {
-          id: "test",
-          frameId: 0,
-          tab: { id: 1, windowId: 1, url: "https://example.com/" },
-        },
-        resolve,
-      ),
-    );
-  assert.equal((await send()).ok, true);
+test("user opening an image the extension cannot read sees the failure on the page and keeps the previous project", async () => {
+  // Given a page image whose pixels cannot be read,
+  const { handlers, messages, tabs } = await background();
+  const tab = { id: 1, windowId: 1, url: "https://example.com/" };
+  // When the user picks 「在工作台打开」 on its hover menu,
+  const reply = await new Promise(resolve => handlers.message({ type: "alchemy:select", target: { src: "https://example.com/image.png" } },
+    { id: "test", frameId: 0, tab }, resolve));
+  // Then the overlay hides for the capture, the request fails with the reason for the page to show,
+  // and no workspace opens and the global selection is left alone.
   assert.equal(messages[0].type, "alchemy:hide");
-  assert.equal(messages.at(-1).type, "alchemy:show");
-  assert.equal(handlers.selection.jobId, undefined);
-  assert.match(handlers.selection.error, /原图无法读取/);
-  chrome.tabs.sendMessage = async () => {
-    throw new Error("No content script");
-  };
-  assert.equal((await send()).ok, true);
-  assert.ok(tabs[0].url.startsWith("chrome-extension://test/workspace.html?handoff="));
+  assert.match(reply.error, /原图无法读取/);
+  assert.equal(handlers.selection, undefined);
+  assert.equal(tabs.length, 0);
+  // When the same image is opened from its right-click menu, Then the page is told why it failed.
+  handlers.menu({ menuItemId: "alchemy-image", srcUrl: "https://example.com/image.png" }, tab);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.match(messages.find(message => message.type === "alchemy:open-feedback")?.error || "", /原图无法读取/);
+  assert.equal(tabs.length, 0);
 });
 
-for (const alreadyOpen of [true, false]) test(`unavailable webpage panel hands each selection to one workspace (existing=${alreadyOpen})`, async () => {
+for (const alreadyOpen of [true, false]) test(`user's 「在工作台打开」 shows each picked image's project in one workspace, in its last mode (existing=${alreadyOpen})`, async () => {
+  // Given saved projects, one last used in recreate mode, and a workspace that is ${alreadyOpen ? "open" : "closed"},
   let projectId = 'a'.repeat(64);
+  const calls = [];
   const { handlers, chrome, tabs, sessionStorage } = await background(async url => {
+    calls.push(url);
     if (url.endsWith('/projects')) return { ok: true, json: async () => ({ id: projectId }) };
     if (url.endsWith('/reference')) return { ok: true, json: async () => ({ id: projectId, projectId, image: 'data:image/png;base64,iVBORw==', inputRevision: 2 }) };
     return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'Content-Type': 'image/png' } });
@@ -487,6 +469,8 @@ for (const alreadyOpen of [true, false]) test(`unavailable webpage panel hands e
   chrome.tabs.update = async (id, update) => { assert.equal(id, 20); updates.push(update); Object.assign(live[0], update); };
   chrome.windows = { update: async () => {} };
   const sender = { id: 'test', frameId: 0, tab: { id: 4, windowId: 1, url: 'https://example.com' } };
+  // When the user opens image after image from the hover menu,
+  // Then one workspace shows each project in the mode last used for it, and no reverse starts.
   for (const next of ['a', 'b', 'a']) {
     projectId = next.repeat(64);
     const reply = await new Promise(resolve => handlers.message({ type: 'alchemy:select', target: { src: 'https://example.com/image.png' } }, sender, resolve));
@@ -500,6 +484,7 @@ for (const alreadyOpen of [true, false]) test(`unavailable webpage panel hands e
   }
   assert.equal(tabs.length, alreadyOpen ? 0 : 1);
   assert.equal(updates.length, alreadyOpen ? 3 : 2);
+  assert.ok(!calls.some(url => url.includes('/jobs')), 'opening must not start a reverse');
   chrome.tabs.update = async () => { throw new Error('workspace unavailable'); };
   const reply = await new Promise(resolve => handlers.message({ type: 'alchemy:select', target: { src: 'https://example.com/image.png' } }, sender, resolve));
   assert.match(reply.error, /workspace unavailable/);
@@ -521,7 +506,7 @@ test("reruns the current or historical image with the explicitly selected mode",
   const storage = { preferences: { token: "secret", mode: "style" }, selection: { id: "current", image: "current-image", sourceUrl: "https://example.com/current", capture: "original" } };
   chrome.storage.local.get = async () => storage;
   chrome.storage.local.set = async (value) => Object.assign(storage, value);
-  const sender = { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4, windowId: 1 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = (message) => new Promise(resolve => handlers.message(message, sender, resolve));
   const current = await send({ type: "alchemy:start", id: "current", mode: "recreate", instruction: "保留构图，移除文字" });
   assert.equal(current.value.job.mode, "recreate");
@@ -578,13 +563,13 @@ test("reruns the current or historical image with the explicitly selected mode",
   assert.equal(submitted[5].reenact, undefined, "recreation uses only the reference even if subject inputs are supplied");
 });
 
-test("page panel can read results without receiving the pairing token", async () => {
+test("workspace reads results without receiving the pairing token, and web pages cannot read them", async () => {
   const { handlers, chrome } = await background();
   chrome.storage.local.get = async () => ({
     preferences: { token: "private-token", mode: "style" },
     selection: { id: "image", image: "data:image/png;base64,test", jobId: "active", reenact: { subjectImage: "subject", basePrompt: "prompt" } },
   });
-  const sender = { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4, windowId: 1 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = (message) => new Promise(resolve => handlers.message(message, sender, resolve));
   const state = (await send({ type: "alchemy:state" })).value;
   assert.equal(state.preferences.paired, true);
@@ -599,7 +584,7 @@ test("page panel can read results without receiving the pairing token", async ()
   assert.equal((await send({ type: "alchemy:query", path: "/jobs/active" })).value.status, "running");
   assert.match((await send({ type: "alchemy:query", path: "https://example.com" })).error, /无效/);
   assert.equal(handlers.message({ type: "alchemy:state" }, { ...sender, id: "another-extension" }, () => assert.fail("untrusted reply")), undefined);
-  assert.equal(handlers.message({ type: "alchemy:state" }, { ...sender, frameId: 1 }, () => assert.fail("iframe reply")), undefined);
+  assert.equal(handlers.message({ type: "alchemy:state" }, { id: "test", frameId: 0, url: "https://www.pinterest.com/", tab: { id: 4, windowId: 1 } }, () => assert.fail("web page reply")), undefined);
 });
 
 for (const mode of ["style", "reenact", "recreate"]) test(`hover in ${mode} mode selects another template while the previous task is active`, async () => {
@@ -640,7 +625,7 @@ test("prompt edits are validated, authenticated and limited to prompt fields", a
     calls.push({ url, options });
     return { ok: true, json: async () => ({ status: "completed" }) };
   });
-  const sender = { id: "test", frameId: 0, url: "https://pinterest.com/", tab: { id: 4 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
   const id = "00000000-0000-0000-0000-000000000001";
   const edits = { promptZh: "修改后的中文", promptEn: "Edited prompt", negativePrompt: "" };
@@ -654,53 +639,51 @@ test("prompt edits are validated, authenticated and limited to prompt fields", a
   assert.equal(handlers.message({ type: "alchemy:save-prompt", id, ...edits }, { ...sender, id: "other" }, () => assert.fail("untrusted reply")), undefined);
 });
 
-test("workspace handoff preserves drafts only in session storage and is consumed only by extension pages", async () => {
+test("workspace handoff keeps only the project and mode in session storage and is consumed only by extension pages", async () => {
   const { handlers, chrome, tabs, sessionStorage } = await background(() => assert.fail("opening workspace must not call bridge"));
   const selection = { id: "selected", projectId: "a".repeat(64), image: "saved-reference" };
   chrome.storage.local.get = async () => ({ preferences: { token: "private-token", mode: "style" }, selection, [`projectView:${selection.projectId}`]: { mode: "reenact", versions: {} } });
-  chrome.storage.local.set = async () => assert.fail("drafts must not be saved to local storage");
+  chrome.storage.local.set = async () => assert.fail("handoffs must not be saved to local storage");
   const content = { id: "test", frameId: 0, url: "https://pinterest.com/", tab: { id: 4 } };
   const workspace = { id: "test", url: "chrome-extension://test/workspace.html" };
-  const send = (message, sender = content) => new Promise(resolve => handlers.message(message, sender, resolve));
-  const draft = { activeJobId: "saved-job", subject: { subjectImage: "subject-draft", basePrompt: "edited instruction" }, promptDraft: { promptZh: "未保存中文", promptEn: "unsaved prompt", negativePrompt: "blur" } };
-  assert.equal((await send({ type: "alchemy:open-workspace", draft, url: "https://untrusted.example/", path: "/other.html" })).ok, true);
+  const send = (message, sender = workspace) => new Promise(resolve => handlers.message(message, sender, resolve));
+  // Older versions left quick-panel drafts and stale handoffs in session storage; the next handoff clears them.
+  Object.assign(sessionStorage, { "quick:popup": { createdAt: Date.now(), draft: {} }, "quick:tab:4": { createdAt: Date.now() },
+    "workspace:stale": { createdAt: Date.now() - 25 * 60 * 60 * 1000 } });
+  assert.equal(handlers.message({ type: "alchemy:open-workspace" }, content, () => assert.fail("web pages cannot open the workspace")), undefined);
+  assert.equal((await send({ type: "alchemy:open-workspace", draft: { instructions: { A: "ignored" } }, url: "https://untrusted.example/", path: "/other.html" })).ok, true);
   const url = new URL(tabs[0].url);
   assert.equal(url.protocol, "chrome-extension:");
   assert.equal(url.host, "test");
   assert.equal(url.pathname, "/workspace.html");
   const id = url.searchParams.get("handoff");
   assert.match(id, /^[\da-f-]{36}$/);
-  assert.equal(url.searchParams.size, 1, "drafts and credentials must not appear in the URL");
-  const expected = { source: "quick:tab:4", mode: "reenact", selection: { id: selection.id, projectId: selection.projectId, sourceUrl: "", capture: undefined, inputRevision: undefined }, draft, createdAt: sessionStorage[`workspace:${id}`].createdAt };
+  assert.equal(url.searchParams.size, 1, "the project and credentials must not appear in the URL");
+  const expected = { mode: "reenact", selection: { id: selection.id, projectId: selection.projectId, sourceUrl: "", capture: undefined, inputRevision: undefined }, createdAt: sessionStorage[`workspace:${id}`].createdAt };
   assert.equal(typeof expected.createdAt, "number");
+  assert.deepEqual(Object.keys(sessionStorage), [`workspace:${id}`]);
   assert.deepEqual(sessionStorage[`workspace:${id}`], expected);
   assert.ok(!JSON.stringify(sessionStorage).includes("saved-reference"), "handoff must not duplicate the durable reference image");
   assert.ok(!JSON.stringify(sessionStorage).includes("private-token"));
   for (const sender of [content, { ...workspace, id: "other" }, { ...workspace, url: "chrome-extension://test.evil/workspace.html" }])
     assert.equal(handlers.message({ type: "alchemy:workspace-handoff", id }, sender, () => assert.fail("untrusted handoff read")), undefined);
-  assert.ok(sessionStorage[`workspace:${id}`], "rejected readers must not consume a draft");
-  const restored = await send({ type: "alchemy:workspace-handoff", id }, workspace);
+  assert.ok(sessionStorage[`workspace:${id}`], "rejected readers must not consume a handoff");
+  const restored = await send({ type: "alchemy:workspace-handoff", id });
   assert.equal(restored.ok, true);
   assert.deepEqual(restored.value, expected);
   assert.equal(sessionStorage[`workspace:${id}`], undefined);
-  assert.equal((await send({ type: "alchemy:workspace-handoff", id }, workspace)).value, undefined, "handoff is one use");
-  assert.ok((await send({ type: "alchemy:workspace-handoff", id: "../preferences" }, workspace)).error);
-  assert.equal(handlers.message({ type: "alchemy:open-workspace", draft }, { ...content, id: "other" }, () => assert.fail("untrusted workspace open")), undefined);
+  assert.equal((await send({ type: "alchemy:workspace-handoff", id })).value, undefined, "handoff is one use");
+  assert.ok((await send({ type: "alchemy:workspace-handoff", id: "../preferences" })).error);
   assert.equal(tabs.length, 1);
 });
 
-test("workspace rejects invalid drafts and removes a handoff if opening the tab fails", async () => {
+test("a workspace that fails to open leaves no handoff behind", async () => {
   const { handlers, chrome, tabs, sessionStorage } = await background();
-  const sender = { id: "test", url: "chrome-extension://test/popup.html" };
-  const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
-  for (const draft of [null, "text", 7, { prompt: "x".repeat(8 * 1024 * 1024) }, { prompt: "图".repeat(3 * 1024 * 1024) }])
-    assert.ok((await send({ type: "alchemy:open-workspace", draft })).error);
-  assert.equal(tabs.length, 0);
-  assert.equal(Object.keys(sessionStorage).length, 0);
+  const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/workspace.html" }, resolve));
   chrome.tabs.create = async () => { throw new Error("Cannot open tab"); };
-  assert.match((await send({ type: "alchemy:open-workspace", draft: { subject: "unsaved" } })).error, /Cannot open tab/);
+  assert.match((await send({ type: "alchemy:open-workspace" })).error, /Cannot open tab/);
+  assert.equal(tabs.length, 0);
   assert.equal(Object.keys(sessionStorage).filter(key => key.startsWith("workspace:")).length, 0, "failed opens must not leave orphaned handoffs");
-  assert.equal(sessionStorage["quick:popup"].draft.subject, "unsaved", "the source draft stays recoverable");
 });
 
 test("reference uploads validate image input and register an authenticated project without starting inference", async () => {
@@ -873,7 +856,7 @@ test("thumbnail reads constrain project and generation endpoints without exposin
     calls.push({ url, options });
     return { ok: true, json: async () => ({ image: "thumbnail" }) };
   });
-  const sender = { id: "test", frameId: 0, url: "https://pinterest.com/", tab: { id: 4 } };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
   const projectId = "b".repeat(64), id = "00000000-0000-0000-0000-000000000001", generationId = "00000000-0000-0000-0000-000000000002";
   assert.equal((await send({ type: "alchemy:project-thumbnail", id: projectId })).value.image, "thumbnail");
@@ -910,7 +893,7 @@ test("local image actions accept only saved IDs and fixed actions from trusted e
   const content = { id: "test", frameId: 0, url: "https://example.com", tab: { id: 4 } };
   const send = (value, sender = workspace) => new Promise(resolve => handlers.message(value, sender, resolve));
   assert.equal((await send(message)).ok, true);
-  assert.equal((await send({ ...message, action: "reveal" }, content)).ok, true);
+  assert.equal((await send({ ...message, action: "reveal" })).ok, true);
   assert.deepEqual(calls.map(call => call.url), ["open", "reveal"].map(action => `http://127.0.0.1:43187/jobs/${id}/generations/${generationId}/${action}`));
   for (const { options } of calls) {
     assert.equal(options.method, "POST");
@@ -919,7 +902,7 @@ test("local image actions accept only saved IDs and fixed actions from trusted e
   }
   for (const value of [{ id: "../token" }, { generationId: 42 }, { action: "open/../../token" }, { action: "delete" }])
     assert.ok((await send({ ...message, ...value })).error);
-  for (const sender of [{ ...workspace, id: "other" }, { ...content, frameId: 2 }, { id: "test", url: "https://example.com" }])
+  for (const sender of [{ ...workspace, id: "other" }, content, { id: "test", url: "https://example.com" }])
     assert.equal(handlers.message(message, sender, () => assert.fail("untrusted message")), undefined);
   assert.equal(calls.length, 2);
 });
@@ -970,7 +953,7 @@ test("collecting images persists projects without replacing the current selectio
   assert.equal(messages.length, 0);
   assert.equal(tabs.length, 0);
   assert.ok(calls.filter(call => call.options?.method === "POST").every(call => /\/(projects|connection)$/.test(call.url)));
-  for (const untrusted of [{ ...sender, id: "other" }, { ...sender, frameId: 1 }, { id: "test", url: "chrome-extension://test/popup.html" }])
+  for (const untrusted of [{ ...sender, id: "other" }, { ...sender, frameId: 1 }, { id: "test", url: "chrome-extension://test/workspace.html" }])
     assert.equal(handlers.message(message, untrusted, () => assert.fail("untrusted collection reply")), undefined);
   storage.preferences.token = "test";
   fail = true;
@@ -1137,38 +1120,17 @@ test("user's extension refuses a path's unaccepted inputs with the local service
   assert.equal(JSON.parse(calls[0].options.body).reenact.basePrompt, "替换人物");
 });
 
-test("workspace handoff carries ordered multi-image drafts and rejects malformed entries", async () => {
-  const { handlers, tabs, sessionStorage } = await background(() => assert.fail("handoff must not invoke inference"));
-  const sender = { id: "test", url: "chrome-extension://test/popup.html" };
-  const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
-  const subject = { id: "person", subjectImage: "data:image/png;base64,iVBORw==", role: "人物", detail: "五官" };
-  const draft = { multiSubjectDrafts: { project: [subject, { ...subject, id: "pending", subjectImage: "" }] } };
-  assert.equal((await send({ type: "alchemy:open-workspace", draft })).ok, true, "incomplete drafts remain transferable");
-  const id = new URL(tabs[0].url).searchParams.get("handoff");
-  assert.deepEqual(sessionStorage[`workspace:${id}`].draft, draft);
-  assert.deepEqual((await send({ type: "alchemy:workspace-handoff", id })).value.draft, draft);
-  for (const multiSubjectDrafts of [null, [], "invalid", { project: null }, { project: [{ ...subject, subjectImage: "file:///private" }] }])
-    assert.ok((await send({ type: "alchemy:open-workspace", draft: { multiSubjectDrafts } })).error);
-  assert.equal(tabs.length, 1);
-});
-
-
-test("explicit handoff pins source, mode and version despite another surface's selection", async () => {
+test("explicit handoff pins project and mode despite the global selection", async () => {
   const { handlers, chrome, tabs, sessionStorage } = await background(() => assert.fail("handoff must not start tasks or read global project assets"));
   chrome.storage.local.get = async () => ({ preferences: { token: "secret", mode: "recreate" }, selection: { id: "B", projectId: "b".repeat(64) } });
-  const sender = { id: "test", url: "chrome-extension://test/popup.html" };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
-  for (const version of ["older-version", "shown-latest-version", "new"]) {
-    const context = { mode: "style", selection: { id: "A", projectId: "a".repeat(64), sourceUrl: "https://example.com/a.png" } };
-    const draft = { versions: { [`${context.selection.projectId}:style`]: version }, instructions: { [`${context.selection.projectId}:style:${version}`]: "unsaved" } };
-    assert.equal((await send({ type: "alchemy:open-workspace", context, draft })).ok, true);
-    const id = new URL(tabs.at(-1).url).searchParams.get("handoff");
-    const stored = sessionStorage[`workspace:${id}`];
-    assert.equal(stored.selection.id, "A");
-    assert.equal(stored.mode, "style");
-    assert.deepEqual(stored.draft.versions, draft.versions);
-    assert.equal(stored.draft.instructions[`${context.selection.projectId}:style:${version}`], "unsaved");
-  }
+  const context = { mode: "style", selection: { id: "A", projectId: "a".repeat(64), sourceUrl: "https://example.com/a.png" } };
+  assert.equal((await send({ type: "alchemy:open-workspace", context })).ok, true);
+  const stored = sessionStorage[`workspace:${new URL(tabs.at(-1).url).searchParams.get("handoff")}`];
+  assert.equal(stored.selection.id, "A");
+  assert.equal(stored.selection.sourceUrl, "https://example.com/a.png");
+  assert.equal(stored.mode, "style");
   assert.equal((await send({ type: "alchemy:open-workspace", context: { mode: "recreate", selection: null } })).ok, true);
   const id = new URL(tabs.at(-1).url).searchParams.get("handoff");
   assert.equal(sessionStorage[`workspace:${id}`].selection, null, "explicit empty source must not pick B");
@@ -1176,77 +1138,18 @@ test("explicit handoff pins source, mode and version despite another surface's s
     assert.ok((await send({ type: "alchemy:open-workspace", context })).error);
 });
 
-test("quick drafts are session-only, source-isolated, ordered and retained on capacity failure", async () => {
-  const { handlers, chrome, sessionStorage } = await background(() => assert.fail("draft storage must not call bridge"));
-  chrome.storage.local.set = async () => assert.fail("drafts must not persist in project or local storage");
-  const popup = { id: "test", url: "chrome-extension://test/popup.html" };
-  const content = { id: "test", frameId: 0, url: "https://example.com/", tab: { id: 4 } };
-  const send = (message, sender = popup) => new Promise(resolve => handlers.message(message, sender, resolve));
-  const context = { mode: "style", selection: { id: "A", projectId: "a".repeat(64) } };
-  const drafts = ["first", "latest"].map(text => ({ type: "alchemy:quick-draft", context, draft: { instructions: { A: text } } }));
-  await Promise.all(drafts.map(message => send(message)));
-  await send({ ...drafts[0], source: "popup" }, content);
-  assert.equal((await send({ type: "alchemy:quick-draft" })).value.draft.instructions.A, "latest");
-  assert.equal((await send({ type: "alchemy:quick-draft" }, content)).value.draft.instructions.A, "first");
-  assert.equal((await send({ type: "alchemy:quick-draft" }, { ...content, tab: { id: 5 } })).value, undefined);
-  const saved = structuredClone(sessionStorage["quick:popup"]);
-  sessionStorage["workspace:occupied"] = { createdAt: Date.now(), draft: { text: "x".repeat(9 * 1024 * 1024) } };
-  assert.match((await send(drafts[0])).error, /空间不足/);
-  assert.deepEqual(sessionStorage["quick:popup"], saved);
-  sessionStorage["workspace:occupied"].createdAt -= 25 * 60 * 60 * 1000;
-  assert.equal((await send(drafts[0])).ok, true);
-  assert.equal(sessionStorage["workspace:occupied"], undefined);
-  sessionStorage["quick:popup"].createdAt -= 25 * 60 * 60 * 1000;
-  assert.equal((await send({ type: "alchemy:quick-draft" })).value, undefined);
-  assert.equal(sessionStorage["quick:popup"], undefined);
-});
-
-
-test("a large quick draft transfers without duplicate image storage and survives failed opening", async () => {
-  const { handlers, chrome, tabs, sessionStorage } = await background(() => assert.fail("draft transfer must not call bridge"));
-  const sender = { id: "test", url: "chrome-extension://test/popup.html" };
+test("handoff consumption is exactly once", async () => {
+  const { handlers, tabs } = await background(() => assert.fail("session operations do not call bridge"));
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
-  const context = { mode: "style", selection: { id: "A", projectId: "a".repeat(64) } };
-  const draft = { subjectDrafts: { 'A:style': 'x'.repeat(5 * 1024 * 1024) }, instructions: { 'A:style:new': 'unsaved' } };
-  assert.equal((await send({ type: "alchemy:quick-draft", context, draft })).ok, true);
-  assert.equal((await send({ type: "alchemy:open-workspace", context, draft })).ok, true);
-  assert.ok(JSON.stringify(sessionStorage).length < 6 * 1024 * 1024);
-  assert.equal((await send({ type: "alchemy:quick-draft" })).value.draft.subjectDrafts['A:style'].length, draft.subjectDrafts['A:style'].length);
-  const id = new URL(tabs[0].url).searchParams.get('handoff');
-  const received = await send({ type: "alchemy:workspace-handoff", id });
-  assert.deepEqual(received.value.draft, { ...draft, multiSubjectDrafts: {}, versions: {}, promptDrafts: {} });
-  assert.ok(JSON.stringify(sessionStorage).length < 6 * 1024 * 1024);
-  assert.equal(sessionStorage['quick:popup'].handoff, undefined);
-  chrome.tabs.create = async () => { throw new Error('tab failed'); };
-  assert.match((await send({ type: "alchemy:open-workspace", context, draft })).error, /tab failed/);
-  assert.equal((await send({ type: "alchemy:quick-draft" })).value.draft.instructions['A:style:new'], 'unsaved');
-  assert.equal(Object.keys(sessionStorage).filter(key => key.startsWith('workspace:')).length, 0);
-});
-
-test("session readers wait for queued writes and handoff consumption is exactly once", async () => {
-  const { handlers, chrome, tabs } = await background(() => assert.fail("session operations do not call bridge"));
-  const sender = { id: "test", url: "chrome-extension://test/popup.html" };
-  const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
-  const context = { mode: "style", selection: null };
-  const originalSet = chrome.storage.session.set;
-  let release, entered;
-  const waiting = new Promise(resolve => { entered = resolve; });
-  chrome.storage.session.set = async value => { entered(); await new Promise(resolve => { release = resolve; }); await originalSet(value); };
-  const write = send({ type: "alchemy:quick-draft", context, draft: { instructions: { key: "latest" } } });
-  await waiting;
-  const read = send({ type: "alchemy:quick-draft" });
-  release();
-  await write;
-  assert.equal((await read).value.draft.instructions.key, "latest");
-  chrome.storage.session.set = originalSet;
-  await send({ type: "alchemy:open-workspace", context, draft: { instructions: { key: "handoff" } } });
+  await send({ type: "alchemy:open-workspace", context: { mode: "style", selection: null } });
   const id = new URL(tabs[0].url).searchParams.get('handoff');
   const consumed = await Promise.all([send({ type: "alchemy:workspace-handoff", id }), send({ type: "alchemy:workspace-handoff", id })]);
   assert.equal(consumed.filter(item => item.value).length, 1);
 });
 
 
-test("all workspace entry points reuse a matching live tab and keep handoffs private", async () => {
+test("every workspace view reuses a matching live tab and keeps handoffs out of its URL", async () => {
   const { handlers, chrome, tabs, sessionStorage } = await background();
   const existing = { id: 20, windowId: 3, active: false, url: 'chrome-extension://test/workspace.html?keep=yes' };
   const updates = [], windows = [];
@@ -1255,22 +1158,21 @@ test("all workspace entry points reuse a matching live tab and keep handoffs pri
   chrome.runtime.getContexts = async () => [{ tabId: existing.id, documentUrl: existing.url }];
   chrome.tabs.update = async (id, update) => { updates.push({ id, ...update }); Object.assign(existing, update); };
   chrome.windows = { update: async (id, update) => windows.push({ id, ...update }) };
-  const popup = { id: 'test', url: 'chrome-extension://test/popup.html' };
-  const send = (message, sender = popup) => new Promise(resolve => handlers.message(message, sender, resolve));
+  const page = { id: 'test', url: 'chrome-extension://test/workspace.html' };
+  const send = (message, sender = page) => new Promise(resolve => handlers.message(message, sender, resolve));
+  const context = { mode: 'style', selection: { id: 'private-selection', projectId: 'a'.repeat(64) } };
   for (const view of [undefined, 'settings', 'tasks']) {
-    const draft = { instructions: { key: 'private draft' } };
-    const sender = view === 'tasks' ? { id: 'test', frameId: 0, url: 'https://www.pinterest.com/', tab: { id: 8, url: 'https://www.pinterest.com/' } } : popup;
-    assert.equal((await send({ type: 'alchemy:open-workspace', view, draft }, sender)).ok, true);
+    assert.equal((await send({ type: 'alchemy:open-workspace', view, context })).ok, true);
     const update = updates.at(-1), url = new URL(update.url), route = new URLSearchParams(url.hash.slice('#workspace='.length));
     assert.equal(update.id, 20); assert.equal(update.active, true); assert.equal(url.search, '?keep=yes');
     assert.equal(route.get('view'), view || null);
-    assert.equal(sessionStorage['workspace:' + route.get('handoff')].draft.instructions.key, 'private draft');
+    assert.equal(sessionStorage['workspace:' + route.get('handoff')].selection.id, 'private-selection');
     assert.ok(!update.url.includes('private'));
   }
   assert.equal(tabs.length, 0); assert.equal(windows.length, 3); assert.equal(windows[0].id, 3);
   chrome.tabs.update = async () => { throw new Error('activation failed'); };
-  assert.match((await send({ type: 'alchemy:open-workspace', draft: { instructions: { key: 'recoverable' } } })).error, /activation failed/);
-  assert.equal(sessionStorage['quick:popup'].draft.instructions.key, 'recoverable');
+  assert.match((await send({ type: 'alchemy:open-workspace', context })).error, /activation failed/);
+  assert.equal(Object.keys(sessionStorage).filter(key => key.startsWith('workspace:')).length, 3, 'a failed open removes only its own handoff');
   assert.equal(tabs.length, 0);
   assert.match((await send({ type: 'alchemy:open-workspace', view: 'https://example.com' })).error, /无效工作台页面/);
 });
@@ -1282,7 +1184,7 @@ test("plain workspace entry restores the selected project's path instead of the 
   const stored = { preferences: { token: "secret", mode: "reenact" }, selection: { id: "selected", projectId },
     [`projectView:${projectId}`]: { mode: "recreate", versions: {} } };
   chrome.storage.local.get = async () => stored;
-  const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/popup.html" }, resolve));
+  const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/workspace.html" }, resolve));
   assert.equal((await send({ type: "alchemy:open-workspace" })).ok, true);
   const id = new URL(tabs.at(-1).url).searchParams.get("handoff");
   assert.equal(sessionStorage[`workspace:${id}`].mode, "recreate");
@@ -1385,7 +1287,7 @@ test("user's second image or project change is refused with one message until th
 //   Then it is refused as an invalid task and the local service is never asked
 test("user's cancel with a malformed task number is refused before reaching the local service", async () => {
   const { handlers } = await background(() => assert.fail("malformed cancel must not reach the service"));
-  const send = id => new Promise(resolve => handlers.message({ type: "alchemy:cancel", id }, { id: "test", url: "chrome-extension://test/popup.html" }, resolve));
+  const send = id => new Promise(resolve => handlers.message({ type: "alchemy:cancel", id }, { id: "test", url: "chrome-extension://test/workspace.html" }, resolve));
   for (const id of ["job", "a_b", "1".repeat(37)]) assert.equal((await send(id)).error, "无效任务");
 });
 
@@ -1413,7 +1315,7 @@ test("legacy ensure-project restores the current project reference without dupli
   const storage = { preferences: { token: "secret" }, selection: { id: "legacy-selection", image: "original-image", sourceUrl: "https://example.com" } };
   chrome.storage.local.get = async () => storage;
   chrome.storage.local.set = async value => Object.assign(storage, value);
-  const sender = { id: "test", url: "chrome-extension://test/popup.html" };
+  const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = () => new Promise(resolve => handlers.message({ type: "alchemy:ensure-project", id: "legacy-selection" }, sender, resolve));
   fail = true;
   assert.match((await send()).error, /保存失败/);
@@ -1479,7 +1381,7 @@ test("a missing current image retains the revision needed to repair the same pro
   const storage = { preferences: { token: "secret" } };
   chrome.storage.local.get = async () => storage;
   chrome.storage.local.set = async value => Object.assign(storage, value);
-  const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/popup.html" }, resolve));
+  const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/workspace.html" }, resolve));
   const opened = await send({ type: "alchemy:open-project", id });
   assert.equal(opened.value.inputRevision, 7);
   assert.match(opened.value.error, /原图已丢失/);
@@ -1875,18 +1777,17 @@ test('request port cannot let a content script query local sessions or invoke ar
 });
 
 
-test("recovery opens the requested settings section with the unsaved workspace draft", async () => {
+test("recovery opens the requested settings section", async () => {
   const { handlers, tabs, sessionStorage } = await background(() => assert.fail("recovery navigation must not call Codex"));
-  const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/popup.html" }, resolve));
+  const send = message => new Promise(resolve => handlers.message(message, { id: "test", url: "chrome-extension://test/workspace.html" }, resolve));
   for (const [section, agent] of [["cli", undefined], ["cli", "cursor"], ["models", "claude"], ["generation", undefined], ["connection", undefined]]) {
-    const draft = { instructions: { key: "keep my pending edit" } };
-    assert.equal((await send({ type: "alchemy:open-workspace", view: "settings", section, agent, draft })).ok, true);
+    assert.equal((await send({ type: "alchemy:open-workspace", view: "settings", section, agent })).ok, true);
     const url = new URL(tabs.at(-1).url);
     assert.equal(url.searchParams.get("section"), section);
     assert.equal(url.searchParams.get("agent"), agent ?? null);
-    assert.deepEqual(sessionStorage["workspace:" + url.searchParams.get("handoff")].draft.instructions, draft.instructions);
+    assert.ok(sessionStorage["workspace:" + url.searchParams.get("handoff")]);
   }
-  // An old popup's per-Agent CLI section opens that Agent's CLI management.
+  // An older link's per-Agent CLI section opens that Agent's CLI management.
   for (const [section, agent] of [["pi-cli", "pi"], ["claude-cli", "claude"]]) {
     assert.equal((await send({ type: "alchemy:open-workspace", view: "settings", section })).ok, true);
     const url = new URL(tabs.at(-1).url);

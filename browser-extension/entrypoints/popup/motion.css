@@ -9,14 +9,14 @@
   .app[data-motion="full"][data-motion-input="pointer"] .select-control > .ui-icon {
     transition: transform 160ms var(--ease-out);
   }
-  .app[data-motion="full"] :is(.async-action-status, .error, .settings.card),
+  .app[data-motion="full"] .error,
   .app[data-motion="full"] details[open] > :not(summary) { transition: opacity 160ms ease-out; }
   .app[data-motion="full"] [data-copied="true"] > .ui-icon {
     transition: opacity 180ms ease-out, transform 180ms var(--ease-out);
   }
   /* Starting styles run only on entry, never when input modality changes. */
   @starting-style {
-    .app[data-motion="full"][data-motion-input="pointer"] :is(.async-action-status, .error, .settings.card),
+    .app[data-motion="full"][data-motion-input="pointer"] .error,
     .app[data-motion="full"][data-motion-input="pointer"] details[open] > :not(summary) { opacity: 0; }
     .app[data-motion="full"][data-motion-input="pointer"] [data-copied="true"] > .ui-icon { opacity: .4; transform: scale(.8); }
   }

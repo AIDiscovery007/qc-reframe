@@ -18,8 +18,7 @@ export const faults = {
   'settings-overflow': { scenario: 'agent-settings-layout-narrow', css: '.agent-settings .settings-model-fields { width:900px!important; }' },
   'settings-focus': { scenario: 'agent-settings-layout-wide', css: '.settings-agent-card:has(:focus-visible) { box-shadow:none!important; }' },
   'canvas-padding': { scenario: 'workspace-wide', css: '.canvas-input { padding-left:8px!important; }' },
-  'quick-height': { scenario: 'popup', css: '.quick-canvas { height:188px!important; }' },
-  'image-offset': { scenario: 'popup', css: '.image-preview-trigger { transform:translateX(-8px)!important; }' },
+  'image-offset': { scenario: 'workspace-wide', css: '.image-preview-trigger { transform:translateX(-8px)!important; }' },
 };
 
 async function startPreview(directory, children) {
@@ -165,30 +164,28 @@ async function checkBatchKeyboard(page, screenshot, allAccepted) {
 }
 
 async function ready(page, scenario) {
-  await page.waitForSelector(scenario.surface === 'workspace' ? '.canvas-workspace' : '.quick-workspace');
+  await page.waitForSelector('.canvas-workspace');
   await page.evaluate(() => document.fonts.ready);
   if (scenario.regression) return;
   await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption('recreate');
   await page.waitForFunction(() => [...document.querySelectorAll('.image-preview img')].some(img => img.complete && img.naturalWidth > 0));
-  if (scenario.surface === 'workspace') {
-    // Start from a declared result state, using the real UI action if initially collapsed.
-    const button = page.locator('.result-return');
-    if (await button.getAttribute('aria-expanded') === 'false') await button.click();
-    await page.waitForSelector('.workspace-results .generated-pane');
-  }
+  // Start from a declared result state, using the real UI action if initially collapsed.
+  const button = page.locator('.result-return');
+  if (await button.getAttribute('aria-expanded') === 'false') await button.click();
+  await page.waitForSelector('.workspace-results .generated-pane');
   if (scenario.prepare === 'prompt') {
     await page.locator('.canvas-workspace textarea').first().fill('长任务指令用于检查换行和空间分配。'.repeat(100));
     await page.getByRole('button', { name: '展开提示词', exact: true }).click();
     await page.waitForSelector('.canvas-workspace[data-prompt-open="true"]');
   }
   if (scenario.prepare === 'image-failed') {
-    await page.locator('.quick-canvas img').evaluate(image => { image.src = 'data:image/png;base64,broken'; });
-    await page.waitForFunction(() => { const image = document.querySelector('.quick-canvas img'); return image?.complete && !image.naturalWidth; });
+    await page.locator('.canvas-large img').evaluate(image => { image.src = 'data:image/png;base64,broken'; });
+    await page.waitForFunction(() => { const image = document.querySelector('.canvas-large img'); return image?.complete && !image.naturalWidth; });
   }
   await page.waitForFunction(() => [...document.querySelectorAll('.image-preview img')].every(img => img.complete));
   // Require geometry to settle; no fixed screenshot delay or image polling side effects.
   await page.evaluate(async () => {
-    const selectors = '.canvas-large,.preview-canvas,.quick-canvas,.quick-filmstrip';
+    const selectors = '.canvas-large,.preview-canvas,.canvas-filmstrip';
     let previous = '', stable = 0;
     for (let frame = 0; frame < 120 && stable < 3; frame++) {
       await new Promise(requestAnimationFrame);

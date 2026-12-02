@@ -15,16 +15,16 @@ async function fixture(t) {
     status: 'passed', source: { hash: 'a'.repeat(64), buildHash: 'b'.repeat(64), revision: 'test-fixture', dirty: false },
     fixture: { hash: 'c'.repeat(64) }, rulesAndRunnerHash: 'd'.repeat(64),
     environment: { platform: 'synthetic', arch: 'test', osRelease: '1', browser: 'test-browser-1', headless: true, dpr: 1, locale: 'zh-CN', timezone: 'Asia/Taipei', motion: 'reduce', previewShell: 'test-shell' },
-    scenarios: ['popup', 'workspace-wide'].map(id => ({ id, status: 'passed', path: '/fixture?state=ready', viewport: { width: 4, height: 3 }, fontsHash: 'f'.repeat(64), evidence: { screenshot: join(directory, id + '.png') } })),
+    scenarios: ['workspace-narrow', 'workspace-wide'].map(id => ({ id, status: 'passed', path: '/fixture?state=ready', viewport: { width: 4, height: 3 }, fontsHash: 'f'.repeat(64), evidence: { screenshot: join(directory, id + '.png') } })),
   };
-  const image = async (id = 'popup', { width = 4, height = 3, color = '#669999' } = {}) => sharp({ create: { width, height, channels: 4, background: color } }).png().toFile(join(directory, id + '.png'));
+  const image = async (id = 'workspace-narrow', { width = 4, height = 3, color = '#669999' } = {}) => sharp({ create: { width, height, channels: 4, background: color } }).png().toFile(join(directory, id + '.png'));
   await image(); await image('workspace-wide');
   const run = async (fn, options = {}) => {
-    const result = await fn(report, { baselineDirectory, scenarioIds: ['popup'], ...options });
+    const result = await fn(report, { baselineDirectory, scenarioIds: ['workspace-narrow'], ...options });
     t.after(() => rm(result.directory, { recursive: true, force: true }));
     return result;
   };
-  const accept = (candidate, options = {}) => acceptVisual(candidate.directory, { baselineDirectory, scenario: 'popup', reason: 'Synthetic fixture approved for this test only', reviewer: 'test fixture', ...options });
+  const accept = (candidate, options = {}) => acceptVisual(candidate.directory, { baselineDirectory, scenario: 'workspace-narrow', reason: 'Synthetic fixture approved for this test only', reviewer: 'test fixture', ...options });
   return { directory, baselineDirectory, report, image, run, accept };
 }
 
@@ -47,12 +47,12 @@ test('identical images pass; color and size changes fail with before/after/diff 
   const f = await fixture(t);
   await f.accept(await f.run(proposeVisual));
   assert.equal((await f.run(compareVisual)).status, 'passed');
-  await f.image('popup', { color: '#ff0000' });
+  await f.image('workspace-narrow', { color: '#ff0000' });
   const changed = await f.run(compareVisual);
   assert.equal(changed.status, 'failed');
   assert.equal(changed.scenarios[0].changedPixels, 12);
   for (const path of Object.values(changed.scenarios[0].evidence)) assert.equal((await sharp(await readFile(path)).metadata()).format, 'png');
-  await f.image('popup', { width: 5 });
+  await f.image('workspace-narrow', { width: 5 });
   const resized = await f.run(compareVisual);
   assert.equal(resized.status, 'failed');
   assert.equal(resized.scenarios[0].reason, 'screenshot-size-changed');
@@ -62,9 +62,9 @@ test('identical images pass; color and size changes fail with before/after/diff 
 test('small channel noise has a fixed ceiling and never permits changed pixels above it', async t => {
   const f = await fixture(t);
   await f.accept(await f.run(proposeVisual));
-  await f.image('popup', { color: '#6e9999' }); // red 102 -> 110, exactly the fixed tolerance.
+  await f.image('workspace-narrow', { color: '#6e9999' }); // red 102 -> 110, exactly the fixed tolerance.
   assert.equal((await f.run(compareVisual)).status, 'passed');
-  await f.image('popup', { color: '#6f9999' });
+  await f.image('workspace-narrow', { color: '#6f9999' });
   assert.equal((await f.run(compareVisual)).status, 'failed');
   assert.deepEqual(visualPolicy, { channelTolerance: 8, maxDiffPixels: 0 });
 });
@@ -91,20 +91,20 @@ test('browser, font, viewport and fixture mismatches cannot report visual succes
 
 test('explicit acceptance updates only the selected scene and preserves review provenance', async t => {
   const f = await fixture(t);
-  const both = await f.run(proposeVisual, { scenarioIds: ['popup', 'workspace-wide'] });
+  const both = await f.run(proposeVisual, { scenarioIds: ['workspace-narrow', 'workspace-wide'] });
   await assert.rejects(f.accept(both, { scenario: undefined }), /核心场景/);
   await assert.rejects(f.accept(both, { reason: '' }), /reason/);
   await assert.rejects(f.accept(both, { reviewer: '' }), /reviewer/);
   await f.accept(both);
-  assert.deepEqual(await readdir(f.baselineDirectory), ['popup']);
+  assert.deepEqual(await readdir(f.baselineDirectory), ['workspace-narrow']);
   await f.accept(both, { scenario: 'workspace-wide' });
   const otherPath = join(f.baselineDirectory, 'workspace-wide/manifest.json');
   const other = await readFile(otherPath);
-  await f.image('popup', { color: '#abcdef' });
+  await f.image('workspace-narrow', { color: '#abcdef' });
   const update = await f.run(proposeVisual);
   await f.accept(update, { reason: 'Intentional synthetic color change', reviewer: 'named test reviewer' });
   assert.deepEqual(await readFile(otherPath), other);
-  const manifest = JSON.parse(await readFile(join(f.baselineDirectory, 'popup/manifest.json')));
+  const manifest = JSON.parse(await readFile(join(f.baselineDirectory, 'workspace-narrow/manifest.json')));
   assert.equal(manifest.review.reviewer, 'named test reviewer');
   assert.equal(manifest.source.hash, f.report.source.hash);
   assert.equal(manifest.fixtureHash, f.report.fixture.hash);
@@ -123,12 +123,12 @@ test('unsafe scene IDs, image paths, symlinks and modified candidates are reject
   await writeFile(proposal.candidatePath, JSON.stringify(malicious));
   await assert.rejects(f.accept(proposal), /图片路径/);
   await writeFile(proposal.candidatePath, JSON.stringify(original));
-  const candidateImage = join(proposal.directory, 'popup.after.png');
+  const candidateImage = join(proposal.directory, 'workspace-narrow.after.png');
   await rm(candidateImage);
   await symlink(f.report.scenarios[0].evidence.screenshot, candidateImage);
   await assert.rejects(f.accept(proposal), /符号链接/);
   await rm(candidateImage);
-  await f.image('popup', { color: '#000000' });
+  await f.image('workspace-narrow', { color: '#000000' });
   await writeFile(candidateImage, await readFile(f.report.scenarios[0].evidence.screenshot));
   await assert.rejects(f.accept(proposal), /图片已变化/);
   await assert.rejects(readdir(f.baselineDirectory), { code: 'ENOENT' });
@@ -155,7 +155,7 @@ test('a symlinked baseline scene cannot redirect acceptance outside its director
   await mkdir(outside);
   await mkdir(f.baselineDirectory);
   await writeFile(join(outside, 'sentinel.txt'), 'untouched');
-  await symlink(outside, join(f.baselineDirectory, 'popup'));
+  await symlink(outside, join(f.baselineDirectory, 'workspace-narrow'));
   await assert.rejects(f.accept(proposal), /符号链接/);
   assert.deepEqual(await readdir(outside), ['sentinel.txt']);
   assert.equal(await readFile(join(outside, 'sentinel.txt'), 'utf8'), 'untouched');
@@ -165,7 +165,7 @@ test('a symlinked baseline scene cannot redirect acceptance outside its director
 test('missing or invalid baseline environment and provenance fail instead of matching pixels', async t => {
   const f = await fixture(t);
   await f.accept(await f.run(proposeVisual));
-  const path = join(f.baselineDirectory, 'popup/manifest.json');
+  const path = join(f.baselineDirectory, 'workspace-narrow/manifest.json');
   const original = JSON.parse(await readFile(path));
   const mutations = [
     ...['environment', 'environmentKey', 'source', 'fixtureHash', 'rulesAndRunnerHash', 'review', 'history'].map(key => entry => { delete entry[key]; }),
@@ -194,33 +194,33 @@ test('missing or invalid baseline environment and provenance fail instead of mat
 test('a missing PNG in an existing baseline blocks acceptance without resetting history', async t => {
   const f = await fixture(t);
   await f.accept(await f.run(proposeVisual));
-  await f.image('popup', { color: '#abcdef' });
+  await f.image('workspace-narrow', { color: '#abcdef' });
   await f.accept(await f.run(proposeVisual));
-  const path = join(f.baselineDirectory, 'popup/manifest.json');
+  const path = join(f.baselineDirectory, 'workspace-narrow/manifest.json');
   const original = await readFile(path), manifest = JSON.parse(original);
   assert.equal(manifest.history.length, 1);
-  await f.image('popup', { color: '#000000' });
+  await f.image('workspace-narrow', { color: '#000000' });
   const next = await f.run(proposeVisual);
-  await rm(join(f.baselineDirectory, 'popup', manifest.screenshot.file));
-  const before = await readdir(join(f.baselineDirectory, 'popup'));
+  await rm(join(f.baselineDirectory, 'workspace-narrow', manifest.screenshot.file));
+  const before = await readdir(join(f.baselineDirectory, 'workspace-narrow'));
   assert.equal((await f.run(compareVisual)).status, 'failed');
   await assert.rejects(f.accept(next), { code: 'ENOENT' });
   assert.deepEqual(await readFile(path), original);
-  assert.deepEqual(await readdir(join(f.baselineDirectory, 'popup')), before);
+  assert.deepEqual(await readdir(join(f.baselineDirectory, 'workspace-narrow')), before);
 });
 
 test('review HTML and acceptance reference the same captured image, independent of later source edits', async t => {
   const f = await fixture(t);
   const proposal = await f.run(proposeVisual);
   const manifest = JSON.parse(await readFile(proposal.candidatePath));
-  assert.equal(manifest.scenarios[0].screenshot.file, 'popup.after.png');
+  assert.equal(manifest.scenarios[0].screenshot.file, 'workspace-narrow.after.png');
   const html = await readFile(proposal.htmlPath, 'utf8');
-  assert.match(html, /src="popup\.after\.png"/);
+  assert.match(html, /src="workspace-narrow\.after\.png"/);
   assert.equal((await readdir(proposal.directory)).some(name => name.endsWith('.candidate.png')), false);
-  const captured = await readFile(join(proposal.directory, 'popup.after.png'));
-  await f.image('popup', { color: '#ff0000' });
+  const captured = await readFile(join(proposal.directory, 'workspace-narrow.after.png'));
+  await f.image('workspace-narrow', { color: '#ff0000' });
   const accepted = await f.accept(proposal);
-  assert.deepEqual(await readFile(join(f.baselineDirectory, 'popup', accepted.screenshot.file)), captured);
-  await writeFile(proposal.htmlPath, html.replace('popup.after.png', 'another.png'));
+  assert.deepEqual(await readFile(join(f.baselineDirectory, 'workspace-narrow', accepted.screenshot.file)), captured);
+  await writeFile(proposal.htmlPath, html.replace('workspace-narrow.after.png', 'another.png'));
   await assert.rejects(f.accept(proposal), /审阅 HTML 已变化/);
 });

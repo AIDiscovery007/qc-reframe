@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creationContext, emptyCreationState, resolveCreation, restoredQuickDraft } from '../lib/creation-context.ts';
+import { creationContext, emptyCreationState, resolveCreation } from '../lib/creation-context.ts';
 import { hydrateProjectInput, hydrationDependencies, inputConflict, restoreJobReference } from '../lib/project-inputs.ts';
 import { createSurfaceSync } from '../lib/surface-sync.ts';
 import { createSurfaceStore } from '../lib/surface-store.ts';
@@ -20,10 +20,8 @@ test('project, mode and version choices resolve through the public context inter
   assert.equal(resolveCreation(state, { projectId: 'B' }, { id: 'A', jobs }, {}, 'style', 'default').job, undefined);
 });
 
-test('durable empty input, historical snapshots and version drafts have explicit precedence', () => {
-  let state = creationContext(emptyCreationState, { type: 'restore', draft: {
-    versions: { 'A:style': 'v1' }, subjectDrafts: { 'A:style:v2': 'edited latest subject', 'A:style': 'legacy unscoped subject' },
-  } });
+test('durable empty input and historical snapshots have explicit precedence', () => {
+  let state = { ...emptyCreationState, versions: { 'A:style': 'v1' } };
   const selection = { projectId: 'A', image: 'current reference', inputVersions: { style: 'v2' }, inputs: { style: { subjectImage: 'current subject', instruction: 'current instruction' } } };
   const project = { id: 'A', jobs: [{ id: 'v2', mode: 'style' }, { id: 'v1', mode: 'style', instruction: 'old instruction' }] };
   const references = { v1: { image: 'historical reference', reenact: { subjectImage: 'historical subject' } } };
@@ -33,7 +31,7 @@ test('durable empty input, historical snapshots and version drafts have explicit
   assert.equal(view().image, 'historical reference');
   assert.equal(selection.image, 'current reference');
   state = creationContext(state, { type: 'select', key: 'A:style', version: 'v2' });
-  assert.equal(view().subjectImage, 'edited latest subject');
+  assert.equal(view().subjectImage, 'current subject', 'the saved version shows the durable input');
   assert.equal(view().image, undefined, 'missing historical snapshot must not use current reference');
   state = creationContext(state, { type: 'adopt', selection, savedMode: 'style' });
   assert.equal(view().subjectImage, 'current subject');
@@ -53,24 +51,13 @@ test('multi input order, roles, details and instruction changes invalidate only 
   const view = state => resolveCreation(state, selection, project, references, 'multi-reenact', 'default');
   assert.equal(view(emptyCreationState).multiStale, false);
   for (const changed of [[...subjects].reverse(), [{ ...subjects[0], role: '物品' }, subjects[1]], [{ ...subjects[0], detail: '鞋' }, subjects[1]]]) {
-    const state = creationContext(emptyCreationState, { type: 'restore', draft: { multiSubjectDrafts: { 'A:multi-reenact:v1': changed } } });
-    assert.equal(view(state).multiStale, true);
+    const changedInput = { ...selection, inputs: { 'multi-reenact': { subjects: changed, instruction: 'task' } } };
+    assert.equal(resolveCreation(emptyCreationState, changedInput, project, references, 'multi-reenact', 'default').multiStale, true);
   }
   const edited = creationContext(emptyCreationState, { type: 'edit', key: 'A:multi-reenact', version: 'v1', instruction: 'new task' });
   assert.equal(view(edited).instructionStale, true);
   assert.equal(view(edited).multiStale, true);
   assert.equal(view(emptyCreationState).instruction, 'task');
-});
-
-test('stale quick drafts cannot replace durable inputs or saved views; prompt edits survive', () => {
-  const draft = { instructions: { 'A:style:v1': 'stale', 'B:style:new': 'keep' }, subjectDrafts: { 'A:style:new': 'stale' },
-    multiSubjectDrafts: {}, promptDrafts: { v1: { promptZh: 'edited' } }, versions: { 'A:style': 'v1', 'B:style': 'new' } };
-  const restored = restoredQuickDraft(draft, 'A', true, { B: { versions: { style: 'v2' } } });
-  assert.deepEqual(restored.instructions, { 'B:style:new': 'keep' });
-  assert.deepEqual(restored.subjectDrafts, {});
-  assert.deepEqual(restored.versions, {});
-  assert.deepEqual(restored.promptDrafts, draft.promptDrafts);
-  assert.equal(draft.instructions['A:style:v1'], 'stale');
 });
 
 test('deleting a project clears its drafts and revisions without touching another project', () => {
@@ -105,13 +92,12 @@ function hydrationFixture({ request, inputRevisions = {}, ...viewOverrides } = {
   const view = { project: { id: 'A', inputRevision: 8, jobs: [] }, selection: { id: 'input-7', projectId: 'A', inputRevision: 7 }, ...viewOverrides };
   const store = createSurfaceStore({ viewsReady: true, selection: view.selection, project: view.project, projectModes: { A: 'style' },
     creation: { ...emptyCreationState, inputRevisions, versions: { 'A:style': 'v1', 'B:style': 'B-old' },
-      subjectDrafts: { 'A:style:v1': 'old draft', 'B:style:new': 'other draft' }, instructions: { 'A:style:v1': 'old instruction' } } });
+      instructions: { 'A:style:v1': 'old instruction', 'B:style:new': 'other draft' } } });
   store.subscribe(() => { const { selection } = store.getState(); if (selection !== selections.at(-1) && selection !== view.selection) selections.push(selection); });
   const io = { request: request || (async message => { requests.push(message); return next; }) };
   const state = {
     get error() { return store.getState().error; },
     get versions() { return store.getState().creation.versions; },
-    get subjects() { return store.getState().creation.subjectDrafts; },
     get instructions() { return store.getState().creation.instructions; },
     get inputRevisions() { return store.getState().creation.inputRevisions; },
     selections, requests,
@@ -130,8 +116,7 @@ test('first input hydration restores durable images and current lane while keepi
   assert.equal(ui.state.inputRevisions.A, 8);
   assert.equal(ui.state.versions['A:style'], 'new');
   assert.equal(ui.state.versions['B:style'], 'B-old');
-  assert.equal(ui.state.subjects['A:style:v1'], undefined);
-  assert.equal(ui.state.subjects['B:style:new'], 'other draft');
+  assert.equal(ui.state.instructions['B:style:new'], 'other draft');
   assert.equal(ui.state.instructions['A:style:v1'], undefined);
 });
 
@@ -143,7 +128,7 @@ test('remote input changes block editing instead of silently replacing a loaded 
   assert.equal(ui.state.requests.length, 0);
   assert.equal(ui.state.selections.length, 0);
   assert.equal(ui.state.versions['A:style'], 'v1');
-  assert.equal(ui.state.subjects['A:style:v1'], 'old draft');
+  assert.equal(ui.state.instructions['A:style:v1'], 'old instruction');
 });
 
 test('explicit historical navigation keeps its selected version when hydrating the same input revision', async () => {
@@ -151,7 +136,7 @@ test('explicit historical navigation keeps its selected version when hydrating t
   ui.hydrateInput(); await tick();
   assert.equal(ui.state.selections[0].inputs.style.subjectImage, 'durable subject');
   assert.equal(ui.state.versions['A:style'], 'v1');
-  assert.equal(ui.state.subjects['A:style:v1'], 'old draft');
+  assert.equal(ui.state.instructions['A:style:v1'], 'old instruction');
 });
 
 test('input hydration cannot replace a selection after cleanup or a newer user action', async () => {
@@ -163,7 +148,7 @@ test('input hydration cannot replace a selection after cleanup or a newer user a
     finish(ui.next); await tick();
     assert.equal(ui.state.selections.length, 0, change);
     assert.equal(ui.state.versions['A:style'], 'v1', change);
-    assert.equal(ui.state.subjects['A:style:v1'], 'old draft', change);
+    assert.equal(ui.state.instructions['A:style:v1'], 'old instruction', change);
   }
 });
 
@@ -171,7 +156,7 @@ for (const entry of ['project list', 'sidebar', 'sidebar during hydration']) tes
   const durable = { id: 'input-8', projectId: 'A', inputRevision: 8, inputVersions: { style: 'new' }, inputs: { style: { subjectImage: 'saved subject' } } };
   const requests = [];
   let finishPending;
-  const store = createSurfaceStore({ workspace: true, viewsReady: true, selection: durable, project: { id: 'A', inputRevision: 8, jobs: [] },
+  const store = createSurfaceStore({ viewsReady: true, selection: durable, project: { id: 'A', inputRevision: 8, jobs: [] },
     projectModes: { A: 'style' }, view: entry === 'project list' ? 'history' : 'editor',
     creation: { ...emptyCreationState, versions: { 'A:style': 'v1' }, inputRevisions: { A: 8 } } });
   const io = {

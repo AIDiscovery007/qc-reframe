@@ -1,73 +1,71 @@
 type Source = "extension" | "content";
-type Operation = { source: "ui" | Source; transport: "message" | "port" };
-const ui = { source: "ui", transport: "message" } as const;
-const connected = { source: "ui", transport: "port" } as const;
-const session = { source: "extension", transport: "port" } as const;
+type Operation = { source: Source | "any"; transport: "message" | "port" };
+// Reframe's own pages ask for everything except picking images, which only the web-page overlay does.
+const page = { source: "extension", transport: "message" } as const;
+const connected = { source: "extension", transport: "port" } as const;
+const overlay = { source: "content", transport: "message" } as const;
 
 // This catalog describes UI requests, not notifications or reminder messages.
 // The background answers each one with exactly one handler, keyed by OperationType.
 export const uiOperations = {
-  "alchemy:batch-preview": session,
-  "alchemy:batch-start": session,
-  "alchemy:batches": { source: "extension", transport: "message" },
-  "alchemy:batch-cancel": session,
-  "alchemy:get-motion-preference": ui,
-  "alchemy:set-motion-preference": ui,
-  "alchemy:show-hidden-projects": ui,
-  "alchemy:set-project-hidden": ui,
-  "alchemy:gallery": ui,
-  "alchemy:projects": ui,
-  "alchemy:project": ui,
-  "alchemy:project-thumbnail": ui,
-  "alchemy:generation-thumbnail": ui,
-  "alchemy:quick-draft": ui,
-  "alchemy:open-workspace": ui,
-  "alchemy:upload-reference": ui,
+  "alchemy:batch-preview": connected,
+  "alchemy:batch-start": connected,
+  "alchemy:batches": page,
+  "alchemy:batch-cancel": connected,
+  // The overlay follows the same reduced-motion setting as Reframe's pages.
+  "alchemy:get-motion-preference": { source: "any", transport: "message" },
+  "alchemy:set-motion-preference": page,
+  "alchemy:show-hidden-projects": page,
+  "alchemy:set-project-hidden": page,
+  "alchemy:gallery": page,
+  "alchemy:projects": page,
+  "alchemy:project": page,
+  "alchemy:project-thumbnail": page,
+  "alchemy:generation-thumbnail": page,
+  "alchemy:open-workspace": page,
+  "alchemy:upload-reference": page,
   "alchemy:update-project-input": connected,
   // A dev restart builds the extension before it answers, so the page waits on the bridge's deadline, not the one-shot reply's.
   "alchemy:service-restart": connected,
-  // Upgrades act on the installation, so only the extension's own pages may ask; web pages never see release data.
-  "alchemy:upgrade-status": { source: "extension", transport: "message" },
-  "alchemy:upgrade-settings": { source: "extension", transport: "message" },
-  "alchemy:upgrade-start": { source: "extension", transport: "message" },
-  "alchemy:extension-reload": { source: "extension", transport: "message" },
-  "alchemy:cli-check": ui,
-  "alchemy:cli-update": ui,
-  "alchemy:cli-install": ui,
-  "alchemy:image-models": { source: "extension", transport: "message" },
-  "alchemy:image-settings": { source: "extension", transport: "message" },
-  "alchemy:image-settings-save": { source: "extension", transport: "message" },
-  "alchemy:plugin-instructions": { source: "extension", transport: "message" },
-  "alchemy:plugin-instructions-save": { source: "extension", transport: "message" },
-  "alchemy:agent-select": { source: "extension", transport: "message" },
-  "alchemy:models-refresh": ui,
-  "alchemy:model-verify": ui,
-  "alchemy:project-views": ui,
-  "alchemy:save-project-view": ui,
-  "alchemy:state": ui,
-  // Only extension pages may read the installation path behind the offline start command.
-  "alchemy:start-command": { source: "extension", transport: "message" },
-  "alchemy:query": ui,
-  "alchemy:cancel": ui,
-  "alchemy:reference": ui,
-  "alchemy:project-reference": ui,
-  "alchemy:open-project": ui,
-  "alchemy:ensure-project": ui,
-  "alchemy:delete-projects": ui,
+  "alchemy:upgrade-status": page,
+  "alchemy:upgrade-settings": page,
+  "alchemy:upgrade-start": page,
+  "alchemy:extension-reload": page,
+  "alchemy:cli-check": page,
+  "alchemy:cli-update": page,
+  "alchemy:cli-install": page,
+  "alchemy:image-models": page,
+  "alchemy:image-settings": page,
+  "alchemy:image-settings-save": page,
+  "alchemy:plugin-instructions": page,
+  "alchemy:plugin-instructions-save": page,
+  "alchemy:agent-select": page,
+  "alchemy:models-refresh": page,
+  "alchemy:model-verify": page,
+  "alchemy:project-views": page,
+  "alchemy:save-project-view": page,
+  "alchemy:state": page,
+  "alchemy:start-command": page,
+  "alchemy:query": page,
+  "alchemy:cancel": page,
+  "alchemy:reference": page,
+  "alchemy:project-reference": page,
+  "alchemy:open-project": page,
+  "alchemy:ensure-project": page,
+  "alchemy:delete-projects": page,
   "alchemy:start": connected,
-  "alchemy:save-prompt": ui,
-  "alchemy:generate": ui,
-  "alchemy:save-generation": ui,
-  "alchemy:generation-cancel": ui,
-  "alchemy:generation-reference": ui,
-  "alchemy:generation-image": ui,
-  "alchemy:generation-file-action": ui,
-  "alchemy:workspace-handoff": { source: "extension", transport: "message" },
-  "alchemy:sessions-list": session,
-  "alchemy:sessions-index": session,
-  "alchemy:select": { source: "content", transport: "message" },
-  "alchemy:collect": { source: "content", transport: "message" },
-  "alchemy:panel-load": { source: "content", transport: "message" },
+  "alchemy:save-prompt": page,
+  "alchemy:generate": page,
+  "alchemy:save-generation": page,
+  "alchemy:generation-cancel": page,
+  "alchemy:generation-reference": page,
+  "alchemy:generation-image": page,
+  "alchemy:generation-file-action": page,
+  "alchemy:workspace-handoff": page,
+  "alchemy:sessions-list": connected,
+  "alchemy:sessions-index": connected,
+  "alchemy:select": overlay,
+  "alchemy:collect": overlay,
 } as const satisfies Readonly<Record<string, Operation>>;
 export type OperationType = keyof typeof uiOperations;
 
@@ -78,7 +76,7 @@ export function operationFor(type: unknown): Operation | undefined {
 // One-shot requests remain accepted for older extension pages. A port may only
 // invoke the operations whose bridge deadline, rather than a UI race, is final.
 export function allowsOperation(operation: Operation | undefined, source: Source | undefined, transport = "message") {
-  return !!operation && !!source && (operation.source === "ui" || operation.source === source)
+  return !!operation && !!source && (operation.source === "any" || operation.source === source)
     && (transport === "message" || operation.transport === transport);
 }
 

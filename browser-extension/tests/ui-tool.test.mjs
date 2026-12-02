@@ -21,7 +21,7 @@ test('invalid UI commands and parameters exit 2 before starting verification', a
     ['unknown'], ['plan', '--files', 'example.css'], ['context', '--unknown'], ['context', '--json', '--json'],
     ['context', '--files'], ['check', '--base'], ['verify', '--scenario'],
     ['verify', '--scenario', 'missing'], ['verify', '--fault', 'missing'],
-    ['verify', '--scenario', 'popup', '--fault', 'canvas-padding'],
+    ['verify', '--scenario', 'workspace-narrow', '--fault', 'canvas-padding'],
     ['inspect'], ['sync', '--no-build'], ['verify', 'extra'],
     ['gate', '--tier', 'unsafe'], ['visual'], ['baseline'], ['accept'], ['change'],
     ['visual', '--report', '/missing', '--scenario', 'generation-actions'],
@@ -54,17 +54,17 @@ test('user（开发者）prepare默认及JSON模式只输出一份可解析结�
 
 test('context JSON and repository-relative paths are independent of caller directory', async t => {
   const directory = await temporary(t);
-  const source = 'browser-extension/entrypoints/popup/QuickWorkspace.tsx';
+  const source = 'browser-extension/entrypoints/workspace/CanvasWorkspace.tsx';
   const outputs = await Promise.all([root, extension, directory].map(async cwd => JSON.parse((await cli(['context', '--files', source, '--json'], cwd)).stdout)));
   assert.deepEqual(outputs[0], outputs[1]);
   assert.deepEqual(outputs[0], outputs[2]);
   assert.deepEqual(outputs[0].files, [source]);
   assert.equal(outputs[0].fullCoverageFallback, false);
-  assert.ok(outputs[0].rules.some(rule => rule.id === 'UI-LAYOUT-QUICK'));
+  assert.ok(outputs[0].rules.some(rule => rule.id === 'UI-LAYOUT-CANVAS'));
 });
 
 test('unknown dependencies widen context to all registered rules and scenarios', async () => {
-  for (const files of [[], ['browser-extension/lib/future-ui.ts'], ['browser-extension/entrypoints/popup/QuickWorkspace.tsx', 'browser-extension/lib/future-ui.ts']]) {
+  for (const files of [[], ['browser-extension/lib/future-ui.ts'], ['browser-extension/entrypoints/workspace/CanvasWorkspace.tsx', 'browser-extension/lib/future-ui.ts']]) {
     const result = await contextFor(files);
     assert.equal(result.fullCoverageFallback, true);
     assert.deepEqual(result.rules.map(rule => rule.id), rules.map(rule => rule.id));
@@ -76,12 +76,12 @@ test('unknown dependencies widen context to all registered rules and scenarios',
 test('static sources and aggregate entrypoints retain every geometry scenario', async () => {
   for (const file of [
     'browser-extension/entrypoints/popup/style.css',
-    'browser-extension/entrypoints/popup/main.tsx',
+    'browser-extension/entrypoints/popup/tokens.css',
     'browser-extension/entrypoints/workspace/main.tsx',
     'browser-extension/entrypoints/content.ts',
     'browser-extension/entrypoints/workspace/results.css',
   ]) {
-    for (const files of [[file], [file, 'browser-extension/entrypoints/popup/QuickWorkspace.tsx']]) {
+    for (const files of [[file], [file, 'browser-extension/entrypoints/workspace/CanvasWorkspace.tsx']]) {
       const result = JSON.parse((await cli(['context', '--files', ...files, '--json'])).stdout);
       assert.equal(result.fullCoverageFallback, true, file);
       assert.deepEqual(result.rules.map(rule => rule.id), rules.map(rule => rule.id), file);
@@ -92,9 +92,8 @@ test('static sources and aggregate entrypoints retain every geometry scenario', 
 
 test('independent components retain targeted geometry and the behavior regressions', async () => {
   for (const [file, ruleId, expectedGeometry] of [
-    ['browser-extension/entrypoints/popup/QuickWorkspace.tsx', 'UI-LAYOUT-QUICK', ['popup', 'popup-narrow', 'popup-image-failed']],
-    ['browser-extension/entrypoints/workspace/CanvasWorkspace.tsx', 'UI-LAYOUT-CANVAS', ['workspace-wide', 'workspace-prompt', 'workspace-narrow']],
-    ['browser-extension/entrypoints/popup/ImagePreview.tsx', 'UI-IMAGE-PREVIEW', ['workspace-wide', 'workspace-prompt', 'workspace-narrow', 'popup', 'popup-narrow', 'popup-image-failed']],
+    ['browser-extension/entrypoints/workspace/CanvasWorkspace.tsx', 'UI-LAYOUT-CANVAS', ['workspace-wide', 'workspace-prompt', 'workspace-image-failed', 'workspace-narrow']],
+    ['browser-extension/entrypoints/popup/ImagePreview.tsx', 'UI-IMAGE-PREVIEW', ['workspace-wide', 'workspace-prompt', 'workspace-image-failed', 'workspace-narrow']],
   ]) {
     const result = await contextFor([file]);
     assert.equal(result.fullCoverageFallback, false, file);

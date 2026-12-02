@@ -3,10 +3,9 @@ export function probeLayout({ surface, rules, inspect = false } = {}) {
   const checks = [], diagnostics = [];
   const sources = {
     'UI-LAYOUT-CANVAS': ['browser-extension/entrypoints/workspace/results.css', 'browser-extension/entrypoints/workspace/canvas-workspace.css', 'browser-extension/entrypoints/popup/App.tsx'],
-    'UI-LAYOUT-QUICK': ['browser-extension/entrypoints/popup/compact-editor.css', 'browser-extension/entrypoints/popup/QuickWorkspace.tsx'],
     'UI-IMAGE-PREVIEW': ['browser-extension/entrypoints/popup/image-preview.css', 'browser-extension/entrypoints/popup/ImagePreview.tsx'],
   };
-  const app = document.querySelector(surface === 'workspace' ? '.app.workspace-app' : '.app:not(.workspace-app)');
+  const app = document.querySelector('.app.workspace-app');
   const q = selector => app?.querySelector(selector);
   const near = (a, b) => Math.abs(a - b) <= 1;
   const px = value => parseFloat(value) || 0;
@@ -59,9 +58,8 @@ export function probeLayout({ surface, rules, inspect = false } = {}) {
   const skip = (id, target, message) => record(id, 'skipped', target, null, null, message);
   for (const id of rules || Object.keys(sources)) {
     if (!sources[id]) { record(id, 'failed', 'rule', 'known rule ID', id, 'Unknown geometry rule.'); continue; }
-    if (surface !== 'workspace' && surface !== 'popup') { record(id, 'failed', 'surface', 'workspace or popup', surface ?? null, 'Unsupported surface.'); continue; }
-    if ((id === 'UI-LAYOUT-CANVAS' && surface !== 'workspace') || (id === 'UI-LAYOUT-QUICK' && surface !== 'popup')) { skip(id, surface, 'Rule belongs to the other surface.'); continue; }
-    if (!app) { record(id, 'failed', surface === 'workspace' ? '.app.workspace-app' : '.app:not(.workspace-app)', 'app root present', null, 'Expected app root is missing.'); continue; }
+    if (surface !== 'workspace') { record(id, 'failed', 'surface', 'workspace', surface ?? null, 'Unsupported surface.'); continue; }
+    if (!app) { record(id, 'failed', '.app.workspace-app', 'app root present', null, 'Expected app root is missing.'); continue; }
     if (id === 'UI-LAYOUT-CANVAS') {
       if (q('.gallery-main') || q('.workspace-body[data-history="true"]') || q('main > .empty')) { skip(id, '.workspace-body', 'Gallery, project library or explicit new-project empty state has no dual canvas.'); continue; }
       const body = required(id, '.workspace-body'), editor = required(id, '.workspace-editor'), result = required(id, '.workspace-results');
@@ -95,21 +93,12 @@ export function probeLayout({ surface, rules, inspect = false } = {}) {
           `${leftSelector} ↔ ${rightSelector}`, 'equal width and top/bottom baselines within 1 CSS px', { input: a, result: b }, 'Compare shared label, canvas and filmstrip tracks.', [left, right]);
       }
     }
-    if (id === 'UI-LAYOUT-QUICK') {
-      const quick = required(id, '.quick-workspace');
-      if (!quick) continue;
-      for (const [selector, height] of [['.quick-canvas', 180], ['.quick-filmstrip', 36]]) {
-        if (selector === '.quick-filmstrip' && !q(selector) && q('.quick-heading h1')?.textContent === '选择参考图' && q('.quick-canvas > .quick-upload') && !q('.quick-canvas img')) { skip(id, selector, 'Explicit select-reference upload state has no filmstrip.'); continue; }
-        const node = required(id, selector);
-        if (node) { const box = rect(node); assert(id, visible(node) && box.width > 0 && near(box.height, height), selector, { height, tolerance: 1 }, box, 'Check fixed quick-workspace track height.', node); }
-      }
-    }
     if (id === 'UI-IMAGE-PREVIEW') {
       const frames = [...app.querySelectorAll('.image-preview')].filter(visible);
-      const loose = [...app.querySelectorAll('.canvas-large img, .quick-canvas img, .preview-canvas img')].filter(img => visible(img) && !img.closest('.image-preview') && !img.closest('.generation-effect'));
+      const loose = [...app.querySelectorAll('.canvas-large img, .preview-canvas img')].filter(img => visible(img) && !img.closest('.image-preview') && !img.closest('.generation-effect'));
       for (const img of loose) record(id, 'failed', name(img), 'ImagePreview wrapper', 'unwrapped image', 'Previewable canvas image bypasses the shared preview component.', img);
       if (!frames.length && !loose.length) {
-        if (q('.loading-placeholder, .quick-upload, .canvas-upload, .empty-canvas, .empty, .gallery-main, .workspace-body[data-history="true"]')) skip(id, '.image-preview', 'Explicit empty, loading, gallery or library state has no visible preview image.');
+        if (q('.loading-placeholder, .canvas-upload, .empty-canvas, .empty, .gallery-main, .workspace-body[data-history="true"]')) skip(id, '.image-preview', 'Explicit empty, loading, gallery or library state has no visible preview image.');
         else record(id, 'failed', '.image-preview', 'visible preview target or explicit non-image state', null, 'Expected preview targets are missing.', app);
       }
       frames.forEach((frame, index) => {

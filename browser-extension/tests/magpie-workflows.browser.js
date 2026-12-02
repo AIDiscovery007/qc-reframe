@@ -30,9 +30,9 @@ chrome.runtime.sendMessage = async message => {
 };
 const generates = () => messages.filter(message => message.type === 'alchemy:generate');
 const saveRequests = () => messages.filter(message => message.type === 'alchemy:save-generation');
-const generate = () => find('.canvas-generation-actions .generate-button, .quick-result .primary');
+const generate = () => find('.canvas-generation-actions .generate-button');
 const sizes = () => find('.canvas-generation-actions .generation-ratio select');
-const noPreview = () => assert(!document.body.textContent.includes('提交预览') && !document.querySelector('.generation-ratio .ratio-hint, .quick-size-preview'), '尺寸控件不应再展示提交预览文案');
+const noPreview = () => assert(!document.body.textContent.includes('提交预览') && !document.querySelector('.generation-ratio .ratio-hint'), '尺寸控件不应再展示提交预览文案');
 const submittedSize = async (width, height) => {
   const request = generates().at(-1);
   let generation;
@@ -92,12 +92,6 @@ const run = async () => {
     generate().click();
     await wait(() => generate()?.textContent.includes('再生成图片'), '保存完成后恢复正常生成入口');
     assert(saveRequests().length === 2 && saveRequests()[0].generationId === saveRequests()[1].generationId && !generates().length, '两次重试必须保存同一结果且零生图请求');
-    return;
-  }
-  if (scenario === 'quick') {
-    generate().click();
-    await wait(() => generates().length === 1, '快捷入口应提交生图');
-    assert(generates()[0].imageSize?.width === 1536 && generates()[0].imageSize.height === 1024 && !generates()[0].aspectRatio, '快捷入口应继承像素快照');
     return;
   }
   await wait(() => sizes(), '尺寸控件应可用');

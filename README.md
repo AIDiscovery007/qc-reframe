@@ -56,9 +56,9 @@ It downloads the latest release, checks it, installs it to `~/QC-Reframe` and st
 
 The app's labels are in Chinese, so each step shows the Chinese text in brackets.
 
-1. **Open it.** Click the QC-Reframe icon in the browser toolbar, then **Workspace** (工作台). It connects to the service by itself, with no setup.
+1. **Open it.** Click the QC-Reframe icon in the browser toolbar to open the **Workspace** (工作台). It connects to the service by itself, with no setup.
 2. **Pick a model (first time only).** Open **Settings** (设置中心) → **Models** (插件模型). Choose Codex, Pi or Claude Code and a model, then click **Verify and use** (验证并使用). This sends one short test request.
-3. **Grab an image.** On Pinterest or any website, hover over an image and click the round **R** button. Choose **Reverse now** (立即逆向), or **Add to Reframe** (加入 Reframe) to save it for later. You can also right-click the image.
+3. **Grab an image.** On Pinterest or any website, hover over an image and click the round **R** button. Choose **Open in workspace** (在工作台打开), or **Add to Reframe** (加入 Reframe) to save it for later. You can also right-click the image.
 4. **Choose a path.** In the workspace, open the image (saved images are in **Projects** (项目记录) → **To reverse** (待逆向)). Pick what you want:
    - **Extract style** (提取风格): upload your own photo and give it the look of the reference.
    - **Full recreate** (完整复刻): describe the reference image itself. In the workspace you can also pick **Edit original** (原图编辑): Reframe lists what can be changed (face, pose, background, text…), you fill in the changes, and the original is edited instead of redrawn.

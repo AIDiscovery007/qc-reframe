@@ -1,5 +1,5 @@
 // The offline hint: where this installation lives and the one command that starts it with the same data.
-// The paths stay in the background and extension pages; web-page panels never receive them.
+// The paths stay in the background and extension pages; web pages never receive them.
 import { channels, type ChannelName } from "./channel.mjs";
 
 export const startLocationKey = "serviceStartLocation";

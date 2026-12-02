@@ -86,12 +86,16 @@ test("preview uses production operation permissions on one-shot and connected re
     assert.match((await reply).error, /无效请求/);
     port.disconnect();
   }
-  assert.equal((await runtime.sendMessage({ type: "alchemy:state" })).ok, true);
+  // The web-page overlay may only pick or collect images and read the motion setting.
+  assert.match((await runtime.sendMessage({ type: "alchemy:state" })).error, /无效请求/);
+  assert.ok(["system", "reduce", "full"].includes((await runtime.sendMessage({ type: "alchemy:get-motion-preference" })).value));
+  assert.equal((await preview("?state=session", "/workspace.html").sendMessage({ type: "alchemy:state" })).ok, true);
 });
 
 
 test("root preview serves built entries, gallery images and browser regression scripts", async () => {
-  for (const page of ["popup.html", "workspace.html"]) {
+  assert.equal((await fetch(`${baseURL}/popup.html`)).status, 404);
+  for (const page of ["", "workspace.html"]) {
     const response = await fetch(`${baseURL}/${page}`);
     assert.equal(response.status, 200);
     const html = await response.text();

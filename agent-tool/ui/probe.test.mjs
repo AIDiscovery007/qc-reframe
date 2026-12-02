@@ -33,15 +33,15 @@ const canvas = `<style>
   </section></aside>
 </div></div>`;
 const picture = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="gold"/></svg>');
-const popup = `<style>
+const preview = `<style>
   * { box-sizing:border-box } body { margin:0 } [hidden] { display:none!important }
-  .quick-canvas { height:180px } .quick-filmstrip { height:36px }
+  .canvas-large { height:180px }
   .image-preview { display:block;position:relative;width:200px;height:180px }
   .image-preview img { display:block;width:200px;height:180px;object-fit:contain }
   .image-preview-trigger { position:absolute;width:34px;height:34px;right:4px;bottom:44px;padding:0;border:0 }
-</style><div class="app"><section class="quick-workspace"><div class="quick-heading"><h1>Fixture project</h1></div><div class="quick-canvas"><span class="image-preview">
+</style><div class="app workspace-app"><section class="canvas-workspace"><div class="canvas-large"><span class="image-preview">
   <img src="${picture}"><span class="image-preview-anchor"><button class="image-preview-trigger"></button></span>
-</span></div><div class="quick-filmstrip"></div></section></div>`;
+</span></div></section></div>`;
 const evaluate = (page, surface, rules) => page.evaluate(probeLayout, { surface, rules });
 
 test('aligned wide tracks pass; an 8px one-sided padding change fails with bounded diagnostics', async t => {
@@ -124,32 +124,31 @@ test('legitimate closed, library and empty states are explicitly skipped', async
   assert.equal(failed(await evaluate(page, 'workspace')).length, 0);
 });
 
-test('popup fixed geometry and letterboxed image button pass at 400 and 320px', async t => {
-  const page = await pageFor(t, popup, 400);
+test('letterboxed image button passes at 400 and 320px; a button off the drawn image fails', async t => {
+  const page = await pageFor(t, preview, 400);
   for (const width of [400, 320]) {
     await page.setViewportSize({ width, height: 700 });
-    assert.equal(failed(await evaluate(page, 'popup')).length, 0);
+    assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 0);
   }
-  await page.addStyleTag({ content: '.quick-canvas { height:188px } .image-preview-trigger { bottom:4px }' });
-  const result = await evaluate(page, 'popup');
-  assert.ok(failed(result).some(check => check.ruleId === 'UI-LAYOUT-QUICK'));
+  await page.addStyleTag({ content: '.image-preview-trigger { bottom:4px }' });
+  const result = await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW']);
   assert.ok(failed(result).some(check => check.ruleId === 'UI-IMAGE-PREVIEW'));
   assert.ok(!JSON.stringify(result).includes('data:image'));
 });
 
 test('loaded image requires a button; unavailable image requires a hidden button', async t => {
-  const page = await pageFor(t, popup);
+  const page = await pageFor(t, preview);
   await page.locator('.image-preview-trigger').evaluate(node => { node.hidden = true; });
-  assert.equal(failed(await evaluate(page, 'popup', ['UI-IMAGE-PREVIEW'])).length, 1);
+  assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 1);
   await page.locator('.image-preview img').evaluate(img => { img.src = 'data:image/png;base64,broken'; });
   await page.waitForFunction(() => document.querySelector('img').complete);
-  assert.equal(failed(await evaluate(page, 'popup', ['UI-IMAGE-PREVIEW'])).length, 0);
+  assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 0);
   await page.locator('.image-preview-trigger').evaluate(node => { node.hidden = false; });
-  assert.equal(failed(await evaluate(page, 'popup', ['UI-IMAGE-PREVIEW'])).length, 1);
+  assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 1);
 });
 
 test('landscape, portrait and square contain images anchor to actual image edges', async t => {
-  const page = await pageFor(t, popup);
+  const page = await pageFor(t, preview);
   for (const [width, height, right, bottom] of [[120, 60, 4, 44], [60, 120, 59, 4], [100, 100, 14, 4]]) {
     await page.locator('img').evaluate((img, [width, height]) => {
       img.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`);
@@ -158,20 +157,14 @@ test('landscape, portrait and square contain images anchor to actual image edges
     await page.locator('.image-preview-trigger').evaluate((button, [right, bottom]) => {
       button.style.right = right + 'px'; button.style.bottom = bottom + 'px';
     }, [right, bottom]);
-    assert.equal(failed(await evaluate(page, 'popup', ['UI-IMAGE-PREVIEW'])).length, 0);
+    assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 0);
   }
 });
 
-test('missing quick canvas/filmstrip/preview fail; explicit upload empty state is valid', async t => {
-  const page = await pageFor(t, popup);
-  await page.locator('.quick-filmstrip').evaluate(node => node.remove());
-  assert.ok(failed(await evaluate(page, 'popup', ['UI-LAYOUT-QUICK'])).some(check => check.target === '.quick-filmstrip'));
-  await page.locator('.quick-canvas').evaluate(node => { node.innerHTML = '<button class="quick-upload">Upload</button>'; });
-  assert.ok(failed(await evaluate(page, 'popup')).some(check => check.target === '.quick-filmstrip'));
-  await page.locator('h1').evaluate(node => { node.textContent = '选择参考图'; });
-  assert.equal(failed(await evaluate(page, 'popup')).length, 0);
-  await page.locator('.quick-canvas').evaluate(node => node.remove());
-  const result = await evaluate(page, 'popup');
-  assert.ok(failed(result).some(check => check.target === '.quick-canvas'));
-  assert.ok(failed(result).some(check => check.ruleId === 'UI-IMAGE-PREVIEW'));
+test('a missing preview fails; an explicit upload empty state is valid', async t => {
+  const page = await pageFor(t, preview);
+  await page.locator('.canvas-large').evaluate(node => { node.innerHTML = '<button class="canvas-upload">Upload</button>'; });
+  assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 0);
+  await page.locator('.canvas-large').evaluate(node => node.remove());
+  assert.ok(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).some(check => check.ruleId === 'UI-IMAGE-PREVIEW'));
 });

@@ -9,7 +9,6 @@ flowchart TD
   App --> Reverse[Reverse Action]
   App --> Writer[Input Writer]
   Workspace[GenerationPanel] --> Hook[useGeneration]
-  Quick[QuickResult] --> Hook
   Hook --> Generation[Generation Session]
   Writer --> Client[扩展 client]
   Entry --> Client
@@ -33,46 +32,45 @@ flowchart TD
 
 ## 创作上下文
 
-`lib/creation-context.ts` 的 interface 包括 reducer、上下文解析、快捷草稿过滤和输入 writer。它集中保存此前散落在 App 闭包中的优先级与失效规则，减少跨函数追踪状态的成本。
+`lib/creation-context.ts` 的 interface 包括 reducer、上下文解析和输入 writer。它集中保存此前散落在 App 闭包中的优先级与失效规则，减少跨函数追踪状态的成本。
 
-- 草稿以 `projectId:mode:version` 隔离，优先于对应当前输入与历史快照。当前输入仅用于当前版本或尚未逆向的输入；历史版本使用当次参考图，缺图不回退到别的版本。
+- `CreationState` 只含未提交的任务指令、各路径显示的版本与输入 revision。未提交指令只在工作台内存中，以 `projectId:mode:version` 隔离，优先于对应当前输入与历史快照。当前输入仅用于当前版本或尚未逆向的输入；历史版本使用当次参考图，缺图不回退到别的版本。
 - 主体重演的生成方式 `variant` 与任务指令同源：当前版本取当前输入，历史版本取任务快照 `reenact.variant`，缺省为默认方式；与已完成版本不同时 `variantStale` 使提示词失效。writer 只为主体重演发送 `variant: "figure"`，bridge 的项目输入与逆向受理经 `lib/creation-modes.mjs` 的 `admitInput` 校验并冻结，`agent.mjs` 按方式切换任务说明，图片与生图不变。
-- 没有 `referenceIndex` 的旧输入与草稿按主体在前解释，主体数取 `subjectShape`：只数本路径接受的主体，完整复刻、会话创作里残留的主体图不占图号。图条编号与改序用同一 module 的 `orderedImageIds`/`moveImage`，参考图称呼用 `referenceLabel`（主体重演与多图重演称参考模板），上传压缩、主体数量、用途与字数上限取 `LIMITS`。
-- 外部较新 `inputRevision` 使项目工作输入草稿失效；本地保存只清理对应当前草稿，保留历史草稿。提示词正文编辑继续由独立草稿管理。
+- 没有 `referenceIndex` 的旧输入按主体在前解释，主体数取 `subjectShape`：只数本路径接受的主体，完整复刻、会话创作里残留的主体图不占图号。图条编号与改序用同一 module 的 `orderedImageIds`/`moveImage`，参考图称呼用 `referenceLabel`（主体重演与多图重演称参考模板），上传压缩、主体数量、用途与字数上限取 `LIMITS`。
+- 外部较新 `inputRevision` 使该项目的未提交指令失效；本地保存只清理对应当前版本的指令，保留历史版本的指令。提示词正文编辑继续由独立草稿管理。
 - `createInputWriter` 同步防重入，发送输入 revision，并在响应到达时核对上下文对象身份和导航 revision。检查通过与 commit 回调在同一段同步执行中完成，不能在两者间再插入 `await`。
 - writer 丢弃旧响应只影响界面接收。服务端可能已经成功保存；后续重新读取项目按服务端 revision 恢复，不伪造撤销。
 
-不把所有 UI 状态塞入领域 reducer，但每个界面（快捷端或工作台）的状态只有一个所有者。`lib/surface-store.ts` 的 `createSurfaceStore` 持有 `SurfaceState`：创作 reducer 状态、选择与项目、历史引用快照、提示词草稿、服务与渠道状态、视图开关等；`deriveSurface` 只从该状态推导模式、当前上下文、能否开始（`blocked` / `generationBlocked`）、模式选择是否可用（`modeDisabled`）与逆向动作，界面和 module 读同一答案。`lib/creation-surface.ts` 的 `createCreationSurface(io, workspace)` 把 store 与下表 module 装配成一个 interface：用户可做的每个动作（打开、选版本、改指令、逆向与取消、删除项目、保存提示词等）和各效果的主体（返回 cleanup）。`entrypoints/popup/App.tsx` 用 `useSyncExternalStore` 订阅、在 effect 中调用 surface 方法并布局；布局、焦点、媒体查询与 portal 目标留在 React。
+不把所有 UI 状态塞入领域 reducer，但每个工作台界面的状态只有一个所有者。`lib/surface-store.ts` 的 `createSurfaceStore` 持有 `SurfaceState`：创作 reducer 状态、选择与项目、历史引用快照、提示词草稿、服务与渠道状态、视图开关等；`deriveSurface` 只从该状态推导模式、当前上下文、能否开始（`blocked` / `generationBlocked`）、模式选择是否可用（`modeDisabled`）与逆向动作，界面和 module 读同一答案。`lib/creation-surface.ts` 的 `createCreationSurface(io)` 把 store 与下表 module 装配成一个 interface：用户可做的每个动作（打开、选版本、改指令、逆向与取消、删除项目、保存提示词等）和各效果的主体（返回 cleanup）。`entrypoints/popup/App.tsx` 用 `useSyncExternalStore` 订阅、在 effect 中调用 surface 方法并布局；布局、焦点、媒体查询与 portal 目标留在 React。
 
 | module | interface | 职责 |
 | --- | --- | --- |
 | `lib/surface-store.ts` | `createSurfaceStore(initial)` → `getState / subscribe / update / derived / dispatch / drawer / setMode / recordJob / reloadLibrary / scope` 与 revision ref | `update` 立即生效并通知订阅者，所有键都未变时不通知；`derived()` 按状态对象记忆。`scope()` 捕获当前显示版本的上下文身份与 selectionRevision：离开该版本（即使随后返回）或开始新的导航后，旧操作不再提示或提交。项目模式按项目保存，无项目时用偏好中的模式。 |
-| `lib/creation-surface.ts` | `createCreationSurface(io, workspace)` → `store / inputs / start / pollHealth / ensureProject / hydrateInput / restoreReference / saveProjectView / saveQuickDraft / open* / saveMode / selectVersion / changeInstruction / reverse / cancel / applyGeneration / deleteProjects / savePrompt …` | 界面初始化完成前打开提醒明确报错；删除项目期间暂停轮询采用，成功后清除被删项目的模式、草稿与引用并重载列表，失败 reject 给确认框；提示词保存由 store 的 `savingPrompt` 锁防重入，失败保留编辑；快捷端草稿与项目选择只在恢复完成后保存，失败分别提示。 |
-| `lib/surface-sync.ts` | `createSurfaceSync(store, io)` → `start / dispose / openNotice / openTask / openProject / openWork / navigateReminder / navigateHandoff / onHashChange` | 启动顺序为项目视图、初始 query 入口或快捷已保存草稿、提醒导航与轮询建立、最后消费 hash；初始化完成前 toast 明确报错，任务中心则静默等待。改变打开项目的导航都在这里：`openProject`（项目列表/侧栏，丢弃已载入输入并重新水合，是陈旧窗口的显式恢复路径）；`openWork`（画廊，失败 reject 给画廊）与提醒共用同一段版本 commit。导航递增 selectionRevision，commit 后进入 ownContext：工作台不再采用全局选择，快捷端等全局选择变化才重新跟随，所以晚到的旧轮询不能覆盖刚打开的项目。页面视图为 `SurfaceView` 单值（`editor / history / gallery`）。 |
+| `lib/creation-surface.ts` | `createCreationSurface(io)` → `store / inputs / start / pollHealth / ensureProject / hydrateInput / restoreReference / saveProjectView / open* / saveMode / selectVersion / changeInstruction / reverse / cancel / applyGeneration / deleteProjects / savePrompt …` | 界面初始化完成前打开提醒明确报错；删除项目期间暂停轮询采用，成功后清除被删项目的模式、未提交指令与引用并重载列表，失败 reject 给确认框；提示词保存由 store 的 `savingPrompt` 锁防重入，失败保留编辑；项目选择只在恢复完成后保存，失败时提示。 |
+| `lib/surface-sync.ts` | `createSurfaceSync(store, io)` → `start / dispose / openNotice / openTask / openProject / openWork / navigateReminder / navigateHandoff / onHashChange` | 启动顺序为项目视图、初始 query 入口（提醒或交接）、轮询建立、最后消费 hash；初始化完成前 toast 明确报错，任务中心则静默等待。改变打开项目的导航都在这里：`openProject`（项目列表/侧栏，丢弃已载入输入并重新水合，是陈旧窗口的显式恢复路径）；`openWork`（画廊，失败 reject 给画廊）与提醒共用同一段版本 commit。没有入口参数打开的工作台首次轮询采用全局选择（最近从网页打开的图片）；导航递增 selectionRevision，commit 后进入 ownContext，不再采用全局选择，所以晚到的旧轮询不能覆盖刚打开的项目。页面视图为 `SurfaceView` 单值（`editor / history / gallery`）。 |
 | `lib/service-health.ts` | `pollServiceHealth(store, io, projectId)` → cleanup | 健康轮询（忙碌 2s、空闲 10s）、连接/Agent/模型状态与服务版本，早于扩展的服务只读版本、不读其他字段；项目 revision 变化才带已保存 revision 重取项目；`projectRevision` 防止旧轮询覆盖新的本地变更，生图设置 token 过期的读取整体丢弃。 |
 | `lib/generation-settings.ts` | `createGenerationSettings({ request, query, publish })` → `save / apply / token / current` | 渠道设置写入与健康轮询串行：写入替换 token，之前或期间开始的轮询被丢弃。 |
-| `lib/project-inputs.ts` | `hydrateProjectInput`、`restoreJobReference`、`inputConflict`；`projectInputActions(store, io)` → `save / uploadReference / replaceReference / rotateReference / chooseSessions / changeSubjects / swapImages` | 按 inputRevision 水合一次，显式重开（`reload` 递增）时即使 revision 相同也重新水合；其他窗口提交了更新时报冲突而不静默替换。对持久输入的每次改动都经 `save` 交给 `createInputWriter`：未给出的字段沿用该路径当前输入；主体数按 `subjectShape` 取实际发送的图片数（与 bridge 一致），据此收回 referenceIndex 并改写未编辑的默认任务指令。失败只在用户仍看着发起时的输入（`store.scope()`）才提示，被取代的保存、替换与互换不在另一张图上报错；输入忙或被阻止时，替换与互换明确提示「当前无法修改图片，请稍后重试」，不静默忽略。新建项目上传在快捷端带上已填写的任务指令和主体图。 |
+| `lib/project-inputs.ts` | `hydrateProjectInput`、`restoreJobReference`、`inputConflict`；`projectInputActions(store, io)` → `save / uploadReference / rotateReference / chooseSessions / changeSubjects / swapImages` | 按 inputRevision 水合一次，显式重开（`reload` 递增）时即使 revision 相同也重新水合；其他窗口提交了更新时报冲突而不静默替换。对持久输入的每次改动都经 `save` 交给 `createInputWriter`：未给出的字段沿用该路径当前输入；主体数按 `subjectShape` 取实际发送的图片数（与 bridge 一致），据此收回 referenceIndex 并改写未编辑的默认任务指令。失败只在用户仍看着发起时的输入（`store.scope()`）才提示，被取代的保存、替换与互换不在另一张图上报错；输入忙或被阻止时，替换与互换明确提示「当前无法修改图片，请稍后重试」，不静默忽略。 |
 | `lib/project-visibility.ts` | `projectVisibilityActions(store, io)` | 隐藏/恢复与隐藏范围切换；只采用服务端确认的 ID，响应不替换请求期间新打开的项目。 |
-| `lib/workspace-handoff.ts` | `workspaceContext`、`draftSnapshot`、`projectDraft`、`createWorkspaceOpener` | 交接只带来源引用和当前项目草稿，固定当前显示的版本；打开工作台同时只有一次。 |
 | `lib/prompt-export.ts` | `promptMarkdown(job)` | 附图顺序取任务冻结的 referenceIndex，旧记录保持主体在前、参考最后。 |
 
 module 不持有渲染快照：执行时从 store 读取最新状态，经 `update` 写入；导航与响应归属用 store 的 revision ref（`selectionRevision`、`projectRevision`、`visibilityRevision`）与 `scope()`。
 
-`lib/creation-entry.ts` 的 `createEntryReader({ request, query, revision })` 只读取 handoff 或提醒任务。`read(entry, accept)` 捕获界面的 selectionRevision，在每次异步返回、继续读取和同步交付前检查归属；surface sync 每次导航（含 unread 与无效 ID）递增 revision，`dispose()` 时一并释放 reader，使在途及后续读取失效。handoff 先交付 `handoff-source`，再按持久引用的 inputRevision（缺省为 0）交付 fresh/stale/unavailable；stale 剥除输入，引用失败保留来源和 selection.error，未保存与空来源保持不同状态。提醒按任务 ID 读取任务及项目引用，一起交付。reader 不修改调用方对象、不写输入；surface sync 负责草稿恢复、stale 的 revision -1 与提示、settings/tasks 路由、版本及结果抽屉。
+`lib/creation-entry.ts` 的 `createEntryReader({ request, query, revision })` 只读取 handoff 或提醒任务。`read(entry, accept)` 捕获界面的 selectionRevision，在每次异步返回、继续读取和同步交付前检查归属；surface sync 每次导航（含 unread 与无效 ID）递增 revision，`dispose()` 时一并释放 reader，使在途及后续读取失效。handoff 只含项目引用与模式，不带图片数据或草稿：先交付 `handoff-source`，再读取该项目的当前引用交付 `handoff`；引用失败保留来源和 selection.error，未保存与空来源保持不同状态。提醒按任务 ID 读取任务及项目引用，一起交付。reader 不修改调用方对象、不写输入；surface sync 负责 settings/tasks 路由、版本及结果抽屉。
 
 `lib/reverse-action.ts` 的 `deriveReverseAction` 消费 resolveCreation 的结果，统一五模式的提示词失效、错误提示优先级、逆向/连续动作资格和 reenact payload，不重复输入回退规则。`deriveSurface` 用尺寸继承（`chainTargetSize`）提供 sizeValid，保留 Magpie 像素尺寸和普通比例校验；`submitReverse(store, io, generate)` 只在对应动作可用时（`reverseSubmission`）提交当前显示的输入：任务指令、sessionIds、图序、inputRevision，以及连续生图的语言与尺寸（Magpie 用像素尺寸，其他渠道用比例）；点击到响应期间持有提交锁。任务总是记入所属项目，只有用户仍看着发起时的输入才打开新版本或显示失败。`createReverseCancellation` 按任务同步加锁，点击时捕获的任务只取消一次，其他任务仍可取消。持久输入 writer 与 generation-session 的所有权不变。
 
-`lib/use-input-operation.ts` 为 CanvasWorkspace 和 QuickWorkspace 统一输入操作的同步防重入、忙碌与错误、上下文 revision 和 React cleanup。读取完成后先检查操作归属，再调用已有保存入口。`run(save)` 把 `current` 与 `adopted` 交给 `save`：调用方把 `adopted` 作为输入变更的 `onSaved` 传给 `project-inputs`，后者在提交的同一段同步代码里、画面切到保存产生的版本之前调用它，因此用户自己的保存把历史版本切到新输入时仍算这次操作的成功，选择与焦点回调照常执行。离开再返回同一上下文也会使旧操作失效，旧结果不能释放新操作的占用或提交保护。失败释放编辑锁但保留提交阻止，成功重试或明确移除恢复可用性。
+`lib/use-input-operation.ts` 为 CanvasWorkspace 统一输入操作的同步防重入、忙碌与错误、上下文 revision 和 React cleanup。读取完成后先检查操作归属，再调用已有保存入口。`run(save)` 把 `current` 与 `adopted` 交给 `save`：调用方把 `adopted` 作为输入变更的 `onSaved` 传给 `project-inputs`，后者在提交的同一段同步代码里、画面切到保存产生的版本之前调用它，因此用户自己的保存把历史版本切到新输入时仍算这次操作的成功，选择与焦点回调照常执行。离开再返回同一上下文也会使旧操作失效，旧结果不能释放新操作的占用或提交保护。失败释放编辑锁但保留提交阻止，成功重试或明确移除恢复可用性。
 
-组件保留图片校验与尺寸、多图元数据、选择、焦点和旋转错误传播。Quick 排序的 availability 由 surface store 维护（`setSubjectAvailable`，按组件渲染时的上下文键），成功提交回调经操作归属检查后设置组件的 `focusAfterOrder`，供渲染后恢复焦点；不套用上传的 availability 通知。hook 不保存输入、不取消已经发出的写入；`creation-context` writer 仍是唯一持久输入写入入口与 CAS 协调者。
+组件保留图片校验与尺寸、多图元数据、选择、焦点和旋转错误传播。输入操作的 availability 经 `onAvailability` 交给 surface store（`setSubjectAvailable`，按组件渲染时的上下文键）。hook 不保存输入、不取消已经发出的写入；`creation-context` writer 仍是唯一持久输入写入入口与 CAS 协调者。
 
 ## 共享生图行为
 
-`lib/generation-session.ts` 提供 `generationReadiness` 和 `createGenerationSession`；`lib/use-generation.ts` 是 React adapter。工作台和快捷结果共用资格判断、提交参数、取消、同步防重入、失败状态、图片及参考快照读取。
+`lib/generation-session.ts` 提供 `generationReadiness` 和 `createGenerationSession`；`lib/use-generation.ts` 是 React adapter。工作台结果区经它取得资格判断、提交参数、取消、同步防重入、失败状态、图片及参考快照读取。
 
 每个挂载中的提示词版本有自己的生图会话。图片读取用序号丢弃迟到结果；版本离开后不再更新其展示，但已经提交的请求仍通过原版本 onUpdate 更新数据、onRequestState 收尾原抽屉。清理当前历史图片定位属于独立 onViewUpdate，仅允许原挂载生命周期、创作上下文及导航轮次仍有效时执行，离开再返回也不能接收旧请求的视图动作。关闭界面不取消本机任务。实际布局、抽屉、语言、尺寸控件与图片操作留在各自组件中。
 
-这个 seam 有两个实际 UI adapter，改动一处即可覆盖两端；不引入通用表单框架或全局事件总线。
+这个 seam 目前只有工作台一个 UI adapter；不引入通用表单框架或全局事件总线。
 
 完整复刻原图编辑的共同规则在 `lib/recreate-edit.mjs`（`.d.mts` 提供类型），bridge 与界面共用：
 
@@ -173,11 +171,11 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 ## 通信与预览
 
-网页端分两段加载：`entrypoints/content.ts` 只含选图、悬浮菜单、液态表面与收集反馈，注入每个 http(s) 页面；React 面板是独立 unlisted script `entrypoints/page-panel.ts`。用户首次打开面板时，content 发送 `alchemy:panel-load`，后台仅对发起请求的标签页顶层 frame 调用 `scripting.executeScript` 注入 `/page-panel.js`，脚本运行在同一 isolated world，通过 `lib/page-panel.ts` 的 realm 共享 symbol 登记挂载函数。注入失败时面板关闭并提示刷新网页；页面无法自行加载该文件（不列入 web_accessible_resources）。
+网页端只有一个内容脚本：`entrypoints/content.ts` 只含选图、悬浮菜单、液态表面与收集/打开反馈，注入每个 http(s) 页面，在 closed Shadow DOM 中渲染；ShadowRoot 只以 `?inline` 注入 `tokens.css` 与 `shell.css`。网页内没有 React 面板，扩展不申请 `scripting` 权限。「在工作台打开」发送 `alchemy:select`，后台捕获图片、建立或打开项目后打开工作台；失败时浮层显示「打开失败」。工具栏图标没有 popup，点击时后台经 `lib/workspace-navigation.ts` 聚焦已有工作台，没有时新建。
 
-扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/session-drafts.ts` 拥有快捷草稿与工作台交接的串行 session 存储；`lib/message-validation.ts` 是消息参数的纯格式校验（原图编辑、草稿大小等；草稿的主体列表按 `admitSubjects` 判断）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。生图要求（`lib/generation-request.mjs` 的 `admitGenerationRequest`、自动生图的 `admitAutoGeneration`）、主体列表、图片 data URL 与字节上限（`creation-modes.mjs` 的 `admitSubjects`、`admitImageDataUrl`、`admitReference`、`admitSubject`）以及项目、任务、批量请求编号（`lib/ids.mjs`）同样由后台与 bridge 共用，提示逐字相同；渠道尺寸规则与图片文件头仍只在 bridge（`generation-preparation.mjs`、`http.mjs`）检查。不接受主体的路径（`takesSubject` 为否：完整复刻与会话创作）的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留选图、任务编排和一张操作表：`operation-policy.ts` 目录里的每个操作恰好对应一个 handler（按 `OperationType` 类型检查，漏写或多写都无法编译），port 与单次消息、右键菜单和后台自身打开工作台都经同一个 `dispatch`。多数操作是「校验参数，再调用一次 bridge」（`forward`）；改动所选图片或项目的操作（选图、上传或替换参考图、保存项目输入、打开、确保或删除项目、逆向）一次只运行一个，并发时统一提示「正在处理图片，请稍后重试」；本机服务版本早于扩展时，界面只给出一条先升级本机服务的提示（`lib/service-upgrade.ts` 的 `serviceUpdateNotice`），各操作不再分别解释旧服务的 `Not found`。
+扩展后台按职责拆分：`lib/service-connection.ts` 拥有配对、401 单次续期、原生启动器与共享健康打开；`lib/handoff-store.ts` 拥有工作台交接的串行 session 存储（仅 session、一次性读取、24 小时过期；每次新交接顺带清除过期的 `workspace:*` 与旧版遗留的 `quick:*` 记录）；`lib/message-validation.ts` 是消息参数的纯格式校验（原图编辑等）；路径规则不在此重复：后台在逆向和保存项目输入前按将发给 bridge 的请求调用 `admitInput`，提示与 bridge 逐字相同，未受理的请求不访问 bridge。生图要求（`lib/generation-request.mjs` 的 `admitGenerationRequest`、自动生图的 `admitAutoGeneration`）、主体列表、图片 data URL 与字节上限（`creation-modes.mjs` 的 `admitSubjects`、`admitImageDataUrl`、`admitReference`、`admitSubject`）以及项目、任务、批量请求编号（`lib/ids.mjs`）同样由后台与 bridge 共用，提示逐字相同；渠道尺寸规则与图片文件头仍只在 bridge（`generation-preparation.mjs`、`http.mjs`）检查。不接受主体的路径（`takesSubject` 为否：完整复刻与会话创作）的逆向仍先丢弃主体输入再受理。`entrypoints/background.ts` 只保留选图、任务编排和一张操作表：`operation-policy.ts` 目录里的每个操作恰好对应一个 handler（按 `OperationType` 类型检查，漏写或多写都无法编译），port 与单次消息、右键菜单和后台自身打开工作台都经同一个 `dispatch`。多数操作是「校验参数，再调用一次 bridge」（`forward`）；改动所选图片或项目的操作（选图、上传或替换参考图、保存项目输入、打开、确保或删除项目、逆向）一次只运行一个，并发时统一提示「正在处理图片，请稍后重试」；本机服务版本早于扩展时，界面只给出一条先升级本机服务的提示（`lib/service-upgrade.ts` 的 `serviceUpdateNotice`），各操作不再分别解释旧服务的 `Not found`。
 
-`lib/operation-policy.ts` 是 UI 请求来源和 transport 的共同目录，供 client、background、bridge 超时与 preview 使用。慢输入请求和会话请求使用 port，后台仍验证扩展 ID、URL、frame 及具体消息参数；会话读取仅允许扩展页面。为了旧页面兼容，保留允许操作的单次消息处理及 callback 响应。
+`lib/operation-policy.ts` 是 UI 请求来源和 transport 的共同目录，供 client、background、bridge 超时与 preview 使用。网页内容脚本只能发送 `alchemy:select`、`alchemy:collect` 与 `alchemy:get-motion-preference`，其余操作只接受 Reframe 自己的扩展页面。慢输入请求和会话请求使用 port，后台仍验证扩展 ID、URL、frame 及具体消息参数。为了旧页面兼容，保留允许操作的单次消息处理及 callback 响应。
 
 [`agent-tool/preview.mjs`](../../agent-tool/preview.mjs) 是示例 adapter，运行实际构建的 UI，模拟外部环境。它复用请求目录，并把 `lib/creation-modes.mjs` 整份嵌入页面脚本，项目输入保存按同一 `admitInput` 受理并只保存规范化字段（因此该 module 不得导入其他文件）；正文索引损坏时标题搜索回退与生产模块有契约测试。它仍模拟任务、图片和项目写入，不是第二个生产存储实现，也不能证明真实扩展权限、跨域取图或模型调用可用。
 
@@ -187,12 +185,12 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 | 改动 | 主要验证 interface |
 | --- | --- |
-| 输入优先级、历史与草稿 | `project-selection.test.mjs`、`reference-upload.test.mjs` 的实际 creation module；`creation-context.browser.js` 验证 App 接线 |
-| 交接/提醒读取与五模式逆向资格 | `creation-entry.test.mjs` 验证阶段、失败、revision 与 dispose；`workspace-prompt-action.test.mjs`、`reverse-cancel.test.mjs` 验证逆向资格、提交与取消锁；`quick-workspace.test.mjs` 经真实 surface store 上的 `createSurfaceSync` 与交接 module 验证初始化与导航合同，浏览器 `creation-context`、`end-to-end-context` 验证实际装配 |
-| 界面状态、推导与用户动作 | `creation-surface.test.mjs` 直接调用 `createCreationSurface`：删除项目、提示词保存锁、`scope()` 归属、能否开始的各项条件、初始化前的提醒、旧选择补建项目、项目选择与快捷草稿保存、恢复链接与生图主体回写 |
+| 输入优先级、历史与未提交指令 | `project-selection.test.mjs`、`reference-upload.test.mjs` 的实际 creation module；`creation-context.browser.js` 验证 App 接线 |
+| 交接/提醒读取与五模式逆向资格 | `creation-entry.test.mjs` 验证阶段、失败、revision 与 dispose；`workspace-prompt-action.test.mjs`、`reverse-cancel.test.mjs` 验证逆向资格、提交与取消锁；浏览器 `creation-context`、`end-to-end-context` 验证实际装配 |
+| 界面状态、推导与用户动作 | `creation-surface.test.mjs` 直接调用 `createCreationSurface`：删除项目、提示词保存锁、`scope()` 归属、能否开始的各项条件、初始化前的提醒、旧选择补建项目、项目选择保存、恢复链接与生图主体回写 |
 | 输入改动与逆向提交 | `input-actions.test.mjs` 直接调用 `projectInputActions` 与 `submitReverse`，经真实 input writer 验证请求、提交与迟到的失败 |
 | 服务健康、渠道设置、项目输入与可见性 | `service-health.test.mjs`、`image-settings-sync.test.mjs`、`project-selection.test.mjs`、`project-visibility-ui.test.mjs`；提示词导出图序见 `prompt-export.test.mjs` |
-| 两端生图行为 | `generation-session.test.mjs`，工作台 `generation-actions.browser.js`，快捷界面提交/取消 |
+| 生图行为 | `generation-session.test.mjs`，工作台 `generation-actions.browser.js` |
 | 完整复刻原图编辑与参考比例 | `recreate-edit.test.mjs`（共享规则、Agent 解析、消息形状、会话资格）；`bridge.test.mjs`、`image-api-bridge.test.mjs`、`image-api.test.mjs` 验证受理、附图与比例；`recreate-edit.browser.js` 验证弹窗与模式切换 |
 | 执行、取消、保存失败与重启 | `task-runtime.test.mjs`、`task-records.test.mjs`，现有 server/storage 集成测试 |
 | 任务受理（手动与批次条目） | `job-admission.test.mjs` 直接调用 `fromRequest`/`fromBatchItem`，使用真实项目、图片与设置 store；`bridge.test.mjs`、`batches.test.mjs` 验证 HTTP 接线与启动 |
@@ -204,7 +202,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 发送方及慢请求、操作表（改图并发、无效任务编号、缺失路由原样报错） | `operation-policy.test.mjs` 与构建后的 `extension.test.mjs` |
 | 插件指令内置/覆盖/清空、冻结与注入边界 | `plugin-instructions.test.mjs`（store 与 `runAgent`）；`bridge.test.mjs`、`batches.test.mjs` 验证任务与批次冻结；`plugin-instructions.browser.js` 验证设置界面 |
 | 逆向 Agent 登记、选择与旧快照 | `agents.test.mjs` 的注册表 interface；`extension.test.mjs` 验证扩展只校验 ID 格式 |
-| 网页浮层与按需面板 | `content-collection.test.mjs`（按需加载、失败提示）；`extension.test.mjs`（bundle 拆分、仅顶层 frame 注入） |
+| 网页浮层与工作台入口 | `content-collection.test.mjs`（两个菜单入口、打开失败提示、收集反馈）；`extension.test.mjs`（网页只加载浮层及其样式、无 popup、交接只存项目与模式且一次性消费） |
 | 示例与生产一致性 | `preview-contract.test.mjs`：运行实际 preview 脚本并与生产检索契约对照 |
 | 通道身份、数据目录占用与 `dev:*` 拒绝 | `dev-channel.test.mjs`（临时目录与 `ALCHEMY_APP_SUPPORT_DIR`） |
 | 服务占用 gate（哪些操作不能同时进行及原因） | `service-gate.test.mjs`（直接驱动占用状态：读取、开始任务、改 CLI 或模型、切换 Agent、重启、停止、升级）；`job-admission.test.mjs` 验证开始逆向时的报错 |
@@ -225,7 +223,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 扩展后台按业务需要连接，并把凭据仅保存在 trusted local storage。并发请求共用一次握手，偏好写入串行合并，避免连接覆盖模式选择；收到明确 401 时最多恢复一次，网络失败和业务错误不重放请求。界面可见时轮询健康状态，首次未配对也会连接，关闭或切换设置不改变进行中的任务。Codex 与 Pi 共用此连接，安装/登录/模型验证仍由各自渠道管理；连接不依赖 Codex 技能或模型就绪。
 
-`/health` 返回安装目录 `installDir`；服务使用的数据目录不是该安装自己的 `.local`（如经 `ALCHEMY_DATA_DIR` 指定）时，另返回 `dataDir`。后台把两者从健康数据中剥离，单独存入 trusted local storage，仅经 `alchemy:start-command`（扩展页面、message transport）生成 `cd '<目录>' && npm start`；有 `dataDir` 时命令带 `ALCHEMY_DATA_DIR='<数据目录>'`，在新终端粘贴也会打开同一份数据，数据目录无法安全显示时不给命令。content 与网页面板不能读取。服务离线且启动器不可用时，工作台、轻量端和「本机连接」显示这条可复制命令；旧服务未返回目录时退回通用说明。
+`/health` 返回安装目录 `installDir`；服务使用的数据目录不是该安装自己的 `.local`（如经 `ALCHEMY_DATA_DIR` 指定）时，另返回 `dataDir`。后台把两者从健康数据中剥离，单独存入 trusted local storage，仅经 `alchemy:start-command`（扩展页面、message transport）生成 `cd '<目录>' && npm start`；有 `dataDir` 时命令带 `ALCHEMY_DATA_DIR='<数据目录>'`，在新终端粘贴也会打开同一份数据，数据目录无法安全显示时不给命令。网页内容脚本不能读取。服务离线且启动器不可用时，工作台和「本机连接」显示这条可复制命令；旧服务未返回目录时退回通用说明。
 
 `npm run setup` 对已存在配置目录的浏览器（macOS 的 Chrome 与 Codex）注册 `com.qc.reframe` 按需启动器，共用数据目录下的 `runtime/native-launcher`；其他安装已占用的注册只报告跳过，不覆盖；注册指向的启动器文件已不存在时视为失效安装，注册（不含撤销）可替换。`start` 与启动器共用 `manage.mjs` 的启动流程；判断端口上是谁、数据目录是否已被另一个服务使用、复用还是替换以及停止服务，都在 `scripts/service-control.mjs`（`createServiceControl`，测试注入 `fetch`）：`/health` 接受本安装令牌即视为本安装服务，同版本复用，托管的其他版本（包括回滚后仍在运行的较新版本）在预检和启动锁之后经 `/shutdown` 停止再启动；服务忙（任务、批次、模型验证、会话读取或 Agent CLI 操作）时 `/shutdown`、`/restart`、升级与切换 Agent 都由服务占用 gate 拒绝，旧服务保持运行。停止与重启以同一顺序结束：先答复等待中的任务 feed，再停止监听，此后的响应带 `Connection: close`，进程随即退出。插件内重启（`/restart`）由 `bridge/restart.mjs` 启动独立的 `manage.mjs restart-after` 管理进程，它通过预检并取得启动锁后才答复就绪，服务随后关闭、管理进程在同一端口启动新服务；开发版（`channel.rebuildOnRestart`）的管理进程先在原服务仍运行时构建开发版扩展（与 `npm run dev:build` 同一 `buildExtension`，用当前 Node 运行仓库内的图标脚本与 WXT，不依赖 npm），构建失败即答复 `build-failed`，原服务不受影响；重启凭据带 `extensionRebuilt`，扩展端 `lib/service-restart.ts` 的 `restartService` 确认新服务实例就绪后才重新加载扩展。setup 保存、启动器与服务共用的安装设置键（`runtimeKeys`）与浏览器启动器转交给服务的环境变量（`launcherKeys`）也只在 `service-control.mjs` 登记，其中 Agent 相关的键由 `bridge/agent-catalog.mjs` 派生。`scripts/package-runtime.mjs` 把已构建扩展、bridge、服务脚本与 Alchemy skill 打成带 `runtime-package.json` 标记的 Release 运行包；`setup` 识别该标记后只执行 `npm ci --omit=dev --ignore-scripts`，不重新构建。`scripts/install.sh` 下载运行包并按 `SHA256SUMS` 校验，只写入空目录、已有运行包安装或带 `.qc-reframe-install-pending` 标记的未完成替换（标记在复制完成前一直保留，中断后可重跑），升级时先停止本安装服务、只替换运行包所含条目，保留 `.local/` 与其他文件。
 

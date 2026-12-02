@@ -1,12 +1,11 @@
 import { createEntryReader } from "./creation-entry.ts";
-import { creationKey, restoredQuickDraft, versionKey } from "./creation-context.ts";
+import { creationKey, versionKey } from "./creation-context.ts";
 import { isTaskId } from "./ids.mjs";
 import type { UiState } from "./client";
-import { recoveryTargetFrom, type RecoveryTarget } from "./recovery.ts";
+import { recoveryTargetFrom } from "./recovery.ts";
 import type { TaskNotice } from "./task-reminders";
 import type { SurfaceStore } from "./surface-store";
 import type { GalleryWork, Mode, Selection } from "./types";
-import type { WorkspaceDraft, WorkspaceHandoff } from "./workspace-handoff";
 
 type ProjectViews = Record<string, { mode: Mode; versions: Record<string, string>; inputRevision?: number }>;
 type JobTarget = { projectId: string; mode: Mode; jobId: string; generationId?: string };
@@ -24,29 +23,21 @@ export type SurfaceSyncIo = {
 export type SurfaceSync = ReturnType<typeof createSurfaceSync>;
 
 /**
- * Keeps one Reframe surface (quick panel or workspace) in step with the background and owns every
- * navigation that changes its open project: restores drafts and project views, consumes handoff and
- * reminder entries, opens projects and gallery works, and polls the global selection. Every navigation
- * bumps selectionRevision so older responses and polls are discarded; a surface that navigated on its
- * own ignores the global selection (the workspace for good, the quick panel until a new image is collected).
+ * Keeps the workspace in step with the background and owns every navigation that changes its open project:
+ * restores project views, consumes handoff and reminder entries, opens projects and gallery works, and
+ * polls the background state. Every navigation bumps selectionRevision so older responses and polls are
+ * discarded. A workspace opened without an entry shows the global selection, the last image opened from
+ * a web page; once it navigates on its own it no longer follows it.
  */
 export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
-  const { request, query } = io, { selectionRevision } = store, { workspace } = store.getState();
+  const { request, query } = io, { selectionRevision } = store;
   let cancelled = false;
   let ready = false;
   let stopPolling = () => {};
   let previous: Selection | undefined;
   let initialized = false;
   let ownContext = false;
-  let lastGlobalSelection: string | null | undefined;
-  let quickRestored = workspace;
-  let savedQuick: WorkspaceHandoff | undefined;
   const entryReader = createEntryReader({ request, query, revision: () => selectionRevision.current });
-  const restoreDraft = (draft?: WorkspaceDraft, merge = false) => {
-    if (!draft) return;
-    store.dispatch({ type: "restore", draft, merge });
-    store.update(current => ({ promptDrafts: merge ? { ...current.promptDrafts, ...draft.promptDrafts } : draft.promptDrafts || {}, lang: draft.lang || "zh" }));
-  };
   const refresh = async () => {
     try {
       const visibility = store.visibilityRevision.current;
@@ -54,21 +45,12 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       const value = await io.readState(previous?.image ? previous.id : undefined, previous?.jobId);
       if (cancelled || snapshotRevision !== selectionRevision.current) return 1500;
       const firstRefresh = !initialized;
-      const globalSelection = value.selection?.id || null;
-      const selectionChanged = lastGlobalSelection !== undefined && globalSelection !== lastGlobalSelection;
-      lastGlobalSelection = globalSelection;
       store.update(({ preferences: current }) => ({ preferences: { ...value.preferences,
-        mode: firstRefresh && !ownContext
-          ? savedQuick && savedQuick.selection?.projectId === value.selection?.projectId && savedQuick.selection?.id === value.selection?.id ? savedQuick.mode : value.preferences.mode
-          : current.mode,
+        mode: firstRefresh && !ownContext ? value.preferences.mode : current.mode,
         showHiddenProjects: visibility === store.visibilityRevision.current ? value.preferences.showHiddenProjects : current.showHiddenProjects,
-      }, draftReady: quickRestored }));
+      }, draftReady: true }));
       initialized = true;
-      if (workspace && (ownContext || !firstRefresh)) return 1500;
-      if (!workspace && ownContext) {
-        if (!selectionChanged) return 1500;
-        ownContext = false;
-      }
+      if (ownContext || !firstRefresh) return 1500;
       if (store.deletingProjects.current || snapshotRevision !== selectionRevision.current) return 1500;
       if (!value.selection) {
         previous = undefined;
@@ -128,7 +110,7 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       showJob(selection, { projectId: job.projectId!, mode: job.mode, jobId: job.id, generationId: shown }, revision);
     });
   };
-  const navigateHandoff = async (params: URLSearchParams, merge = true) => {
+  const navigateHandoff = async (params: URLSearchParams) => {
     const id = params.get("handoff");
     selectionRevision.current++;
     ownContext = true;
@@ -144,17 +126,10 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
         return;
       }
       if (event.kind !== "handoff") return;
-      const { handoff, selection: reference, freshness } = event;
-      const projectId = handoff.selection?.projectId;
-      if (freshness === "fresh" && projectId && reference) {
-        restoreDraft(handoff.draft, merge);
-        store.dispatch({ type: "revision", projectId, revision: reference.inputRevision || 0 });
-      } else if (freshness === "stale" && projectId) {
-        store.dispatch({ type: "revision", projectId, revision: -1 });
-        store.update({ error: "项目输入已更新，已打开最新输入；旧窗口草稿未覆盖当前项目。" });
-      }
-      if (freshness !== "unavailable") previous = reference;
-      store.update({ selection: reference });
+      const { selection } = event;
+      // An unreadable project keeps the source reference; the error explains it on the canvas.
+      if (!selection?.error) previous = selection;
+      store.update({ selection });
       if (params.get("view") === "settings")
         store.update({ settingsTarget: recoveryTargetFrom(params.get("section"), params.get("agent")) ?? { section: "models" }, settings: true });
       if (params.get("view") === "tasks") store.update({ tasksOpen: true });
@@ -162,7 +137,7 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
   };
   const onHashChange = () => {
     const { location } = io;
-    if (!workspace || !/^#(?:reminder|workspace)=/.test(location.hash)) return;
+    if (!/^#(?:reminder|workspace)=/.test(location.hash)) return;
     const params = new URLSearchParams(location.hash.slice(location.hash.indexOf("=") + 1));
     io.history.replaceState(null, "", location.pathname + location.search);
     void (params.has("handoff") ? navigateHandoff(params) : navigateReminder(params));
@@ -181,34 +156,19 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       store.update({ viewsReady: true });
     } catch (error) { if (!cancelled) store.update({ error: `项目选择恢复失败：${(error as Error).message}` }); }
     const params = new URLSearchParams(io.location.search);
-    if (workspace && (params.has("task") || params.get("tasks") === "unread")) {
+    if (params.has("task") || params.get("tasks") === "unread") {
       await navigateReminder(params);
       consumeSearch(params, ["task", "tasks", "generation"]);
     }
-    if (workspace && params.has("handoff")) {
-      await navigateHandoff(params, false);
+    if (params.has("handoff")) {
+      await navigateHandoff(params);
       consumeSearch(params, ["handoff", "view"]);
-    }
-    if (!workspace) {
-      try {
-        savedQuick = await request<WorkspaceHandoff | undefined>({ type: "alchemy:quick-draft" });
-        if (cancelled) return;
-        const projectId = savedQuick?.selection?.projectId;
-        const current = projectId ? await request<Selection>({ type: "alchemy:project-reference", id: projectId }) : undefined;
-        if (cancelled) return;
-        const stale = !!projectId && (savedQuick?.selection?.inputRevision || 0) !== (current?.inputRevision || 0);
-        if (projectId && !stale) store.dispatch({ type: "revision", projectId, revision: current?.inputRevision || 0 });
-        if (savedQuick?.draft) restoreDraft(restoredQuickDraft(savedQuick.draft, projectId, stale, views));
-        if (savedQuick && !views[savedQuick.selection?.projectId || ""]) store.setMode(savedQuick.selection?.projectId, savedQuick.mode);
-      } catch (error) {
-        if (!cancelled) store.update({ draftError: `草稿恢复失败：${(error as Error).message}` });
-      }
-      quickRestored = true;
     }
     if (cancelled) return;
     ready = true;
     stopPolling = io.pollWhileVisible(refresh);
-    if (workspace) { io.window.addEventListener("hashchange", onHashChange); onHashChange(); }
+    io.window.addEventListener("hashchange", onHashChange);
+    onHashChange();
   };
   const route = (params: URLSearchParams) => {
     if (!ready) { store.update({ error: "正在恢复界面，请稍后重试" }); return Promise.resolve(); }

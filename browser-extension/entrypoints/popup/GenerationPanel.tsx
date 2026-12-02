@@ -10,7 +10,6 @@ import { request } from "../../lib/client";
 import { useGeneration } from "../../lib/use-generation";
 import type { AspectRatio, Generation, Job, MultiSubject } from "../../lib/types";
 import Icon from "./Icon";
-import AsyncAction from "./AsyncAction";
 import { logo } from "../../lib/brand";
 import GenerationSizeFields from "./GenerationSizeFields";
 import { generationSizeDescription, inheritedGenerationSize } from "../../lib/generation-size";
@@ -20,12 +19,12 @@ import RecreateEditDialog, { editDraftFrom, emptyEditDraft, type EditDraft } fro
 
 export const GenerationEffectContext = createContext<ComponentType<{ running: boolean; image: string; failed: boolean }> | null>(null);
 
-export default function GenerationPanel({ modelControl, generationModel, pixelSize = false, onAspectRatioChange, onImageSizeChange, targetGeneration, onTargetSelected, job, lang, disabled, disabledReason = "", subjectImage, subjects, inputPreview, onUpdate, workspace = false, actionsTarget, hideActions = false, versionNumber = 1, drawerOpen = true, onRequestState, requestError = "", requestPending = false }: {
+export default function GenerationPanel({ modelControl, generationModel, pixelSize = false, onAspectRatioChange, onImageSizeChange, targetGeneration, onTargetSelected, job, lang, disabled, disabledReason = "", subjectImage, subjects, onUpdate, actionsTarget, hideActions = false, versionNumber = 1, drawerOpen = true, onRequestState, requestError = "", requestPending = false }: {
   modelControl?: ReactNode; generationModel?: string; pixelSize?: boolean;
   onAspectRatioChange?(ratio?: AspectRatio): void;
   onImageSizeChange?(size?: AspectRatio): void;
   targetGeneration?: string; onTargetSelected?(): void; requestPending?: boolean; requestError?: string; drawerOpen?: boolean; onRequestState?(pending: boolean, error?: string): void;
-  inputPreview?: ReactNode; workspace?: boolean; hideActions?: boolean; actionsTarget?: HTMLElement | null; versionNumber?: number;
+  hideActions?: boolean; actionsTarget?: HTMLElement | null; versionNumber?: number;
   job: Job; lang: "zh" | "en"; disabled: boolean; disabledReason?: string; subjectImage?: string; subjects?: MultiSubject[]; onUpdate(job: Job, subjectImage?: string, subjects?: MultiSubject[]): void;
 }) {
   const GenerationEffect = useContext(GenerationEffectContext);
@@ -36,8 +35,8 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
   useEffect(() => { if (targetGeneration) { const target = job.generations?.find(item => item.id === targetGeneration); setSelected(targetGeneration); setSize(inheritedGenerationSize(pixelSize, target)); setEditMode(editChoice && !!target?.edit); onTargetSelected?.(); } }, [targetGeneration, onTargetSelected]);
   const previous = job.generations?.find(item => item.id === targetGeneration) || job.generations?.at(-1) || job.autoGeneration;
   const [size, setSize] = useState(() => inheritedGenerationSize(pixelSize, previous));
-  // 完整复刻在工作台可选「文生图」或「原图编辑」；查看某条记录时沿用它的方式，与尺寸一致。
-  const editChoice = workspace && job.mode === "recreate";
+  // 完整复刻可选「文生图」或「原图编辑」；查看某条记录时沿用它的方式，与尺寸一致。
+  const editChoice = job.mode === "recreate";
   const [editMode, setEditMode] = useState(() => editChoice && !!previous && "edit" in previous && !!previous.edit);
   const [editDraft, setEditDraft] = useState<EditDraft>();
   const [editOpen, setEditOpen] = useState(false);
@@ -110,15 +109,15 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
     disabled={disabled || busy || !!running || !!recovery} onChange={event => setEditMode(event.target.value === "edit")}>
     <option value="text">文生图</option><option value="edit">原图编辑</option>
   </SelectField> : undefined;
-  const ratioControls = <GenerationSizeFields modeControl={modeControl} modelControl={modelControl} generationModel={generationModel} key={`${pixelSize}:${selected}`} pixelSize={pixelSize} value={size} onChange={setSize} workspace={workspace} disabled={disabled || busy || !!running || !!recovery} />;
+  const ratioControls = <GenerationSizeFields modeControl={modeControl} modelControl={modelControl} generationModel={generationModel} key={`${pixelSize}:${selected}`} pixelSize={pixelSize} value={size} onChange={setSize} label="目标尺寸" disabled={disabled || busy || !!running || !!recovery} />;
   const generateDisabled = busy || (recovery ? !!running : !controls.canGenerate || (editing && !editProfile));
   const generateButton = <button className="primary generate-button" disabled={generateDisabled} aria-busy={busy || !!running}
     title={editing ? "附原图，只按你填写的修改项编辑生成。使用设置中选择的生图渠道。" : `使用${job.mode === "recreate" ? "" : job.mode === "session" ? "参考风格与" : "当前主体图、参考模板与"}${lang === "zh" ? "中文" : "英文"}提示词生成，包含排除项。使用设置中选择的生图渠道。`} onClick={generate}>
-    {!running && !busy && <Icon name="image" />}{recovery ? busy ? "正在保存…" : "重试保存" : running ? workspace ? "图片生成中…" : "生成中，完成后提醒" : busy ? "正在提交…" : editing ? "填写修改并生成" : generations.length ? workspace ? "再生成图片" : "再生成一张" : "生成图片"}{!workspace && <Icon name="arrow" />}
+    {!running && !busy && <Icon name="image" />}{recovery ? busy ? "正在保存…" : "重试保存" : running ? "图片生成中…" : busy ? "正在提交…" : editing ? "填写修改并生成" : generations.length ? "再生成图片" : "生成图片"}
   </button>;
   const warning = recovery ? "图片已生成，保存尚未完成。重试保存不会再次生图；服务重启后未落盘的结果可能无法恢复。" : disabledReason || (editing && !editProfile ? "此版本没有可编辑元素，请重新逆向后再使用原图编辑。" : "") || ((generic || incomplete) ? "请先上传主体图，生成专属提示词。" : !inputsReady ? multi ? "请添加至少 2 张可用的主体图。" : "请先上传可用的主体图。" : "");
-  const generationControls = <>{ratioControls}{generateButton}{workspace && warning && <p className="hint">{warning}</p>}{workspace && error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}</>;
-  const action = hideActions ? null : actionsTarget ? createPortal(generationControls, actionsTarget) : workspace ? generationControls : <>{ratioControls}<AsyncAction status={running?.stage || (busy ? "正在提交…" : undefined)} onCancel={running ? () => act(true) : undefined} cancelling={busy}>{generateButton}</AsyncAction></>;
+  const generationControls = <>{ratioControls}{generateButton}{warning && <p className="hint">{warning}</p>}{error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}</>;
+  const action = hideActions ? null : actionsTarget ? createPortal(generationControls, actionsTarget) : generationControls;
   const dimensions = image && asset?.width && asset?.height ? <p className="generation-dimensions">实际图片：{asset.width} × {asset.height} px · {imageRatio(asset.width, asset.height)}</p> : null;
   const caption = <div className="result-caption"><strong>{generation ? `版本 ${versionNumber} · ${generation.status === "completed" ? "图片" : "记录"} ${generations.indexOf(generation) + 1}` : "图片待生成"}</strong>{dimensions}</div>;
   const comparisonInputs = original?.key === assetKey ? multi ? <div className="multi-comparison-inputs">
@@ -130,15 +129,10 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
     : <p role="status">{comparisonError || "正在读取原图…"}</p>;
   const copyNotice = copyError && <div className="error" role="alert">{copyError}{imagePath && <p className="file-path">{imagePath}</p>}</div>;
 
-  return <section className={`generated-pane${workspace ? "" : " compact-results"}`} aria-label="图片生成" data-pending={submitting || generation?.status === "running"}>
-    <div className="result-toolbar">{workspace ? <><strong>生成结果</strong><span>{generation ? `版本 ${versionNumber} · ${generation.status === "completed" ? "图片" : "记录"} ${generations.indexOf(generation) + 1}` : "图片待生成"}</span></> : <>
-      <h2>{!generation && inputPreview ? "输入预览" : "生成结果"} <small>{!generation && inputPreview ? `${(subjects?.length || 0) + 1} 张` : `${generations.filter(item => item.status === "completed").length} 张`}</small></h2>
-      <button className="quiet-button" disabled={!image} aria-pressed={compare} onClick={() => setCompare(!compare)}><ResultIcon name="compare" />{compare ? "退出对照" : "对照原图"}</button>
-    </>}</div>
+  return <section className="generated-pane" aria-label="图片生成" data-pending={submitting || generation?.status === "running"}>
+    <div className="result-toolbar"><strong>生成结果</strong><span>{generation ? `版本 ${versionNumber} · ${generation.status === "completed" ? "图片" : "记录"} ${generations.indexOf(generation) + 1}` : "图片待生成"}</span></div>
     {action}
-    {!workspace && warning && <p className="result-notice">{warning}</p>}
-    {!workspace && error && <div className="error result-notice" role="alert">{error} <RecoveryAction error={error} /></div>}
-    <div className="preview-canvas">{workspace && error && (image || running) && <p className="error result-request-error" role="alert">{error} <RecoveryAction error={error} /></p>}{!workspace && !generation && inputPreview}{submitting ? workspace && drawerOpen ? <LoadingPlaceholder className="generation-submitting">正在提交生成请求…</LoadingPlaceholder> : null : image ? compare ? <div className="compare-images">
+    <div className="preview-canvas">{error && (image || running) && <p className="error result-request-error" role="alert">{error} <RecoveryAction error={error} /></p>}{submitting ? drawerOpen ? <LoadingPlaceholder className="generation-submitting">正在提交生成请求…</LoadingPlaceholder> : null : image ? compare ? <div className="compare-images">
       {comparisonInputs}
       <figure><ImagePreview data-reminder-task={drawerOpen ? generation?.id : undefined} src={image} alt="生成结果" /><figcaption>生成结果</figcaption></figure>
     </div> : <ImagePreview data-reminder-task={drawerOpen ? generation?.id : undefined} className="generation-result-preview" imageClassName="generation-result-image" src={image} alt={`${job.result!.title} · 生成结果`} /> : (generation?.status === "failed" || generation?.status === "cancelled" || imageError || error) ? <div className="empty-canvas">
@@ -146,20 +140,19 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
       <h3>{generation?.resultSavePending ? "图片等待保存" : generation?.status === "failed" ? "图片生成失败" : generation?.status === "cancelled" ? "图片生成已取消" : "图片暂不可用"}</h3>
       <p data-reminder-task={drawerOpen && generation?.status === "failed" && !imageError && !error ? generation.id : undefined} role={generation?.status === "failed" || imageError ? "alert" : "status"}>{imageError || error || (generation?.status === "failed" ? generation.error || (generation.resultSavePending ? "请重试保存现有图片。" : "请重新生成图片。") : "可以重新生成，或查看其他生成记录。")}</p>
       <RecoveryAction error={imageError || error || generation?.error} />
-      {workspace && <button className="outline-button" disabled={generateDisabled} onClick={generate}>{recovery ? "重试保存" : "重新生成"}</button>}
+      <button className="outline-button" disabled={generateDisabled} onClick={generate}>{recovery ? "重试保存" : "重新生成"}</button>
     </div> : !GenerationEffect && generation?.status === "completed" ? <p role="status">正在读取生成图片…</p> : null}{GenerationEffect && drawerOpen && generation && !compare && !submitting && <GenerationEffect key={assetKey} running={generation.status === "running"} image={image}
       failed={generation.status === "failed" || generation.status === "cancelled" || !!imageError} />}</div>
     <div className="result-footer">
-    {!workspace && caption}
     <div className="result-history" aria-label="生成记录">{generations.map((item, index) => <GenerationThumbnail key={`${job.id}:${item.id}`} jobId={job.id} generation={item} index={index} active={generation?.id === item.id} image={generation?.id === item.id ? image : ""} onSelect={() => { setSelected(item.id); setSize(inheritedGenerationSize(pixelSize, item)); setEditMode(editChoice && !!item.edit); setCompare(false); }} />)}</div>
     <div className="result-controls">
-    {workspace && caption}
+    {caption}
     {copyNotice}
-    {(workspace || generation) && <div className="result-bottom" role="group" aria-label="图片操作">
-      {workspace && <button className="quiet-button result-icon-action" disabled={!image || submitting} aria-label={compare ? "退出对照" : "对照原图"} title={compare ? "退出对照" : "对照原图"} aria-pressed={compare} onClick={() => setCompare(!compare)}><ResultIcon name="compare" /></button>}
-      {workspace && running && <button className="quiet-button result-icon-action" disabled={busy} onClick={() => act(true)} aria-label="取消生图" title="取消生图"><Icon name="close" /></button>}
-      <ImageFileActions key={assetKey} jobId={job.id} generationId={generation?.id} disabled={!image} compact iconOnly={workspace} /><button className="outline-button copy-path-button result-icon-action" data-copied={copied === assetKey} disabled={!image} onClick={copyPath} title={copied === assetKey ? "已复制路径" : "复制图片路径"} aria-label={copied === assetKey ? "已复制路径" : "复制图片路径"}><Icon key={String(copied === assetKey)} name={copied === assetKey ? "check" : "copy"} /></button>
-      <button className="outline-button result-icon-action" disabled={!generation} title="生成信息" aria-label="生成信息" onClick={() => generation && setModal(generation)}><ResultIcon name="info" /></button><span className="result-action-status" role="status">{copied === assetKey ? "已复制路径" : ""}</span></div>}
+    <div className="result-bottom" role="group" aria-label="图片操作">
+      <button className="quiet-button result-icon-action" disabled={!image || submitting} aria-label={compare ? "退出对照" : "对照原图"} title={compare ? "退出对照" : "对照原图"} aria-pressed={compare} onClick={() => setCompare(!compare)}><ResultIcon name="compare" /></button>
+      {running && <button className="quiet-button result-icon-action" disabled={busy} onClick={() => act(true)} aria-label="取消生图" title="取消生图"><Icon name="close" /></button>}
+      <ImageFileActions key={assetKey} jobId={job.id} generationId={generation?.id} disabled={!image} compact iconOnly /><button className="outline-button copy-path-button result-icon-action" data-copied={copied === assetKey} disabled={!image} onClick={copyPath} title={copied === assetKey ? "已复制路径" : "复制图片路径"} aria-label={copied === assetKey ? "已复制路径" : "复制图片路径"}><Icon key={String(copied === assetKey)} name={copied === assetKey ? "check" : "copy"} /></button>
+      <button className="outline-button result-icon-action" disabled={!generation} title="生成信息" aria-label="生成信息" onClick={() => generation && setModal(generation)}><ResultIcon name="info" /></button><span className="result-action-status" role="status">{copied === assetKey ? "已复制路径" : ""}</span></div>
     </div>
     </div>
     {modal && <dialog className="result-dialog modal" ref={infoDialog} aria-label="本次生成信息"

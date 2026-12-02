@@ -10,8 +10,8 @@ const valueParser = require('postcss-value-parser');
 const ts = require('typescript');
 const exec = promisify(execFile);
 const sourceRoots = ['browser-extension/entrypoints', 'browser-extension/lib'];
-const styleEntries = new Set(['browser-extension/entrypoints/popup/main.tsx', 'browser-extension/entrypoints/workspace/main.tsx']);
-const canonicalFile = 'browser-extension/entrypoints/popup/style.css';
+const styleEntries = new Set(['browser-extension/entrypoints/workspace/main.tsx']);
+const canonicalFile = 'browser-extension/entrypoints/popup/tokens.css';
 const isSource = file => /\.(?:css|[cm]?tsx?)$/.test(file);
 
 async function filesUnder(root, directory) {
@@ -149,7 +149,7 @@ export async function checkStyles({ root, changed = false, base = 'HEAD' }) {
   for (const item of imports) {
     if (!/\.css(?:[?#]|$)/i.test(item.path) || styleEntries.has(item.file)) continue;
     if (item.file === 'browser-extension/entrypoints/content.ts' && /\?inline(?:&|$)/.test(item.path)) continue;
-    add('UI-CSS-IMPORT', 'error', item, 'Shared modules must not load CSS; import it through the UI entry or the popup stylesheet.', 'CSS imports only in popup/main.tsx or workspace/main.tsx; content.ts permits ?inline for Shadow DOM', item.path);
+    add('UI-CSS-IMPORT', 'error', item, 'Shared modules must not load CSS; import it through the workspace entry or the shared stylesheet.', 'CSS imports only in workspace/main.tsx; content.ts permits ?inline for Shadow DOM', item.path);
   }
   for (const item of values) {
     valueParser(item.value).walk(node => {

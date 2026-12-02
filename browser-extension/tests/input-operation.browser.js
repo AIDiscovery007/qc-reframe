@@ -14,13 +14,12 @@ const setValue = (element, value) => {
   element.dispatchEvent(new Event("change", { bubbles: true }));
 };
 const flow = new URLSearchParams(location.search).get("inputOperationRegression");
-const quick = location.pathname === "/popup.html";
 const mode = () => find('[aria-label="逆向模式"]');
 const version = () => find('[aria-label="提示词版本"]')?.value;
 const subject = () => find('[aria-label="查看主体图"] img')?.getAttribute("src");
 const selected = () => find('[aria-label="图片图条"] [aria-pressed="true"]')?.getAttribute("aria-label");
-const error = () => find(quick ? ".quick-workspace [role=alert]" : ".canvas-error")?.textContent || "";
-const reverse = () => quick ? [...document.querySelectorAll(".quick-submit button")].find(button => /仅逆向|更新提示词/.test(button.textContent)) : find(".canvas-generate");
+const error = () => find(".canvas-error")?.textContent || "";
+const reverse = () => find(".canvas-generate");
 const send = chrome.runtime.sendMessage.bind(chrome.runtime);
 const bitmap = globalThis.createImageBitmap.bind(globalThis);
 const writes = [], reads = [], starts = [];
@@ -39,36 +38,22 @@ globalThis.createImageBitmap = async (...args) => {
 };
 const input = async () => (await send({ type: "alchemy:project-reference", id: "a".repeat(64) })).value;
 const showInput = async () => {
-  if (!quick) {
-    [...document.querySelectorAll(".workspace-canvas-tabs button")].find(button => button.textContent === "输入画布")?.click();
-    find('[aria-label="收起提示词面板"]')?.click();
-  }
-  await waitFor(() => mode() && !mode().disabled && reverse() && !reverse().disabled && (quick || !find(".workspace-editor")?.inert), "输入应恢复可用");
+  [...document.querySelectorAll(".workspace-canvas-tabs button")].find(button => button.textContent === "输入画布")?.click();
+  find('[aria-label="收起提示词面板"]')?.click();
+  await waitFor(() => mode() && !mode().disabled && reverse() && !reverse().disabled && !find(".workspace-editor")?.inert, "输入应恢复可用");
 };
 const navigate = async destination => {
-  const id = destination === "A" ? "a".repeat(64) : "b".repeat(64);
-  if (quick) {
-    await send({ type: "alchemy:open-project", id });
-    await waitFor(() => find(".quick-heading h1")?.textContent === (destination === "A" ? "暖纸底几何模板" : "另一个空白项目"), "快捷端应接收项目切换");
-  } else {
-    const task = destination === "A" ? "11111111-1111-4111-8111-111111111111" : "44444444-4444-4444-8444-444444444444";
-    location.hash = "workspace=" + new URLSearchParams({ task, request: crypto.randomUUID() });
-    await waitFor(() => version() === task && !location.hash && find("#workspace-prompt-sheet") && !find("#workspace-prompt-sheet").inert, "提醒导航应完成并展开目标版本");
-  }
-  if (!quick) {
-    [...document.querySelectorAll(".workspace-canvas-tabs button")].find(button => button.textContent === "输入画布")?.click();
-    find('[aria-label="收起提示词面板"]')?.click();
-  }
+  const task = destination === "A" ? "11111111-1111-4111-8111-111111111111" : "44444444-4444-4444-8444-444444444444";
+  location.hash = "workspace=" + new URLSearchParams({ task, request: crypto.randomUUID() });
+  await waitFor(() => version() === task && !location.hash && find("#workspace-prompt-sheet") && !find("#workspace-prompt-sheet").inert, "提醒导航应完成并展开目标版本");
+  [...document.querySelectorAll(".workspace-canvas-tabs button")].find(button => button.textContent === "输入画布")?.click();
+  find('[aria-label="收起提示词面板"]')?.click();
   await frame();
 };
 const upload = files => {
   const transfer = new DataTransfer();
   for (const file of files) transfer.items.add(file);
-  if (quick) {
-    const element = find('[aria-label="上传主体图"]');
-    element.files = transfer.files;
-    element.dispatchEvent(new Event("change", { bubbles: true }));
-  } else find(".canvas-filmstrip").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  find(".canvas-filmstrip").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
 };
 const remove = async () => {
   find('[aria-label="查看主体图"]').click();
@@ -82,7 +67,7 @@ try {
     await waitFor(() => mode().value === "multi-reenact" && find('[aria-label="查看主体 1"]'), "多图模式应恢复已有主体");
   }
   await showInput();
-  if (!quick && !flow.startsWith("multi")) {
+  if (!flow.startsWith("multi")) {
     // Establish the same historical context that the public A→B→A reminder returns to.
     await navigate("B"); await navigate("A"); await showInput();
   }
@@ -202,7 +187,7 @@ try {
     assert(selected() === "查看主体 1" && [...document.querySelectorAll("[data-image-id]")].map(element => element.dataset.imageId).join() === order, "排序失败保留选择和图序");
   } else throw new Error("未知输入操作场景");
   document.documentElement.dataset.inputOperationRegression = "passed";
-  find("#preview-notice").textContent = `输入操作回归：PASS · ${quick ? "快捷端" : "工作台"} · ${flow}`;
+  find("#preview-notice").textContent = `输入操作回归：PASS · 工作台 · ${flow}`;
 } catch (reason) {
   document.documentElement.dataset.inputOperationRegression = "failed";
   find("#preview-notice").textContent = `输入操作回归：FAIL · ${flow} · ${reason.message}`;

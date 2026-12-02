@@ -12,17 +12,18 @@ import type { UiState } from "./client";
 import type { VisibilityNotice } from "./project-visibility";
 import type { SettingsTarget } from "./recovery";
 import type { AspectRatio, Job, Mode, Project, Selection } from "./types";
-import type { PromptDraft } from "./workspace-handoff";
+
+/** An unsaved prompt edit, keyed by the job it edits. */
+export type PromptDraft = Pick<NonNullable<Job["result"]>, "promptZh" | "promptEn" | "negativePrompt">;
 
 /** The page a surface shows; history and gallery replace the editor rather than overlaying it. */
 export type SurfaceView = "editor" | "history" | "gallery";
 
 /**
- * Everything one surface (quick panel or workspace) knows that its modules change or that decides what the user may do.
+ * Everything the workspace knows that its modules change or that decides what the user may do.
  * Creation facts stay in the `creation` reducer; layout, focus, media queries and portal targets stay in React.
  */
 export type SurfaceState = {
-  workspace: boolean;
   /** The background's preferences; `mode` is the mode of a surface without a project. */
   preferences: UiState["preferences"];
   projectModes: Record<string, Mode>;
@@ -40,8 +41,8 @@ export type SurfaceState = {
   /** The job whose edited prompt is being saved. */
   savingPrompt: string;
   lang: "zh" | "en";
+  /** The first state read has finished; the mode picker, inputs and project views wait for it. */
   draftReady: boolean;
-  draftError: string;
   error: string;
   busy: boolean;
   view: SurfaceView;
@@ -73,16 +74,16 @@ export type SurfaceState = {
 };
 
 export const initialSurfaceState: SurfaceState = {
-  workspace: false, preferences: { paired: false, mode: "style" }, projectModes: {}, viewsReady: false, creation: emptyCreationState,
+  preferences: { paired: false, mode: "style" }, projectModes: {}, viewsReady: false, creation: emptyCreationState,
   references: {}, referenceErrors: {}, subjectUnavailable: {}, promptDrafts: {}, savingPrompt: "", lang: "zh", draftReady: false,
-  draftError: "", error: "", busy: false, view: "editor", settings: false, newProjectOpen: false, tasksOpen: false, inputReload: 0,
+  error: "", busy: false, view: "editor", settings: false, newProjectOpen: false, tasksOpen: false, inputReload: 0,
   drawers: {}, continuousJobId: "", cancellingJobs: [], hiddenProjectIds: [], visibilityError: "", service: initialServiceStatus,
   channel: initialGenerationChannel, serviceBusy: false, activeCount: 0, dataRevision: "", refreshNonce: 0, libraryReload: 0,
 };
 
 /** What the surface shows and allows, derived from its state alone; both the UI and the modules read the same answers. */
 export function deriveSurface(state: SurfaceState) {
-  const { workspace, service, channel } = state, stored = state.selection;
+  const { service, channel } = state, stored = state.selection;
   const showHidden = !!state.preferences.showHiddenProjects;
   const mode = stored?.projectId ? state.projectModes[stored.projectId] || "style" : state.preferences.mode;
   const selection = !showHidden && stored?.projectId && state.hiddenProjectIds.includes(stored.projectId) ? undefined : stored;
@@ -104,7 +105,7 @@ export function deriveSurface(state: SurfaceState) {
   const blocked = inputBlocked || !service.selectedModel;
   const generationBlocked = inputBlocked || channel.pending || !channel.ready;
   const subjectUnavailable = !!state.subjectUnavailable[context.key];
-  const targetSize = chainTargetSize({ workspace, pixelSize: channel.magpie, chainSize: state.chainSize, drawerKey: context.draftKey, job, targetGeneration: state.targetGeneration });
+  const targetSize = chainTargetSize({ pixelSize: channel.magpie, chainSize: state.chainSize, drawerKey: context.draftKey, job, targetGeneration: state.targetGeneration });
   const reverseAction = deriveReverseAction({ mode, context, hasSelection: !!selection, referenceError, subjectUnavailable,
     blocked, generationBlocked, promptEditing: !!promptDraft,
     sizeValid: channel.magpie ? validImageSizeRequest(targetSize) : validAspectRatio(targetSize) });

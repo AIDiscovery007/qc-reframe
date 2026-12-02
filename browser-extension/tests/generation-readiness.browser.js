@@ -28,7 +28,7 @@ try {
   } else {
     await wait(() => !generate().disabled);
     if (scenario === 'ready') {
-      const reverse = document.querySelector('.canvas-generate, .quick-submit-actions .text-button');
+      const reverse = document.querySelector('.canvas-generate');
       assert(reverse?.disabled, '无文字模型时逆向仍受保护');
     }
     if (scenario === 'magpie') {

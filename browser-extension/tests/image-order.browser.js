@@ -29,7 +29,7 @@ const ids = () => imageButtons().map(imageId);
 const order = expected => JSON.stringify(ids()) === JSON.stringify(expected);
 const version = () => find('[aria-label="提示词版本"]');
 const mode = () => find('[aria-label="逆向模式"]');
-const reverse = () => find('.canvas-generate') || find('.quick-reverse');
+const reverse = () => find('.canvas-generate');
 const reverseReady = () => reverse()?.checkVisibility() && !reverse().disabled && reverse().getAttribute('aria-disabled') !== 'true' && reverse().getAttribute('aria-busy') !== 'true';
 const input = async () => (await send({ type: 'alchemy:project-reference', id: 'a'.repeat(64) })).value;
 const openProject = async title => {
@@ -70,7 +70,7 @@ try {
   const originalJobs = instructionFixture ? (await send({ type: 'alchemy:project', id: 'a'.repeat(64) })).value.jobs : [];
   if (scenario === 'label') {
     // The main image names the reference by its role: a template where a subject enters it, otherwise a reference image.
-    const shown = () => find('.canvas-label strong')?.textContent ?? find('.quick-tools [aria-label^="替换"]')?.getAttribute('aria-label')?.slice(2);
+    const shown = () => find('.canvas-label strong')?.textContent;
     const show = async (path, id) => {
       if (mode().value !== path) setValue(mode(), path);
       await waitFor(() => mode().value === path && !mode().disabled && imageButton(id), `${path} 图条应就绪`);
@@ -143,20 +143,18 @@ try {
     } else {
       assert(order(['reference', 'subject']), '双图新输入参考应为图1');
       await move('reference', '后', ['subject', 'reference']);
-      if (scenario !== 'popup') {
-        setValue(mode(), 'reenact');
-        await waitFor(() => mode().value === 'reenact' && order(['subject', 'reference']), '另一模式应保留自己的旧历史顺序');
-        await move('reference', '前', ['reference', 'subject']);
-        setValue(mode(), 'style');
-        await waitFor(() => mode().value === 'style' && order(['subject', 'reference']), '切回应恢复原模式顺序');
-        await openProject('另一个空白项目');
-        await waitFor(() => ids().length === 1, '空白项目应不继承主体');
-        await openProject('暖纸底几何模板');
-        await waitFor(() => order(['subject', 'reference']), '重开项目应恢复保存顺序');
-      }
+      setValue(mode(), 'reenact');
+      await waitFor(() => mode().value === 'reenact' && order(['subject', 'reference']), '另一模式应保留自己的旧历史顺序');
+      await move('reference', '前', ['reference', 'subject']);
+      setValue(mode(), 'style');
+      await waitFor(() => mode().value === 'style' && order(['subject', 'reference']), '切回应恢复原模式顺序');
+      await openProject('另一个空白项目');
+      await waitFor(() => ids().length === 1, '空白项目应不继承主体');
+      await openProject('暖纸底几何模板');
+      await waitFor(() => order(['subject', 'reference']), '重开项目应恢复保存顺序');
     }
   }
-  if (!['failed', 'popup', 'label'].includes(scenario)) {
+  if (!['failed', 'label'].includes(scenario)) {
     const expected = ids().indexOf('reference'), expectedSubjects = ids().filter(id => id !== 'reference');
     assertNumberedDefault();
     const displayedInstruction = instruction();

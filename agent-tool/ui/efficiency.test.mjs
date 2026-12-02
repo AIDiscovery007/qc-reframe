@@ -38,7 +38,7 @@ catch(error) { console.log(error.message); }`;
 // Structure-only fixtures, never evidence that a browser was executed.
 function coverageFixture() {
   const state = { sourceHash: 's', buildHash: 'b', fixtureHash: 'f', checkerHash: 'c' };
-  const counts = { BUILD: 2, LOAD: 1, NETWORK: 2, NATIVE: 1, POPUP: 2, 'CLOSED-SHADOW': 3, MENU: 2, FOCUS: 2, 'PAGE-ERROR': 1, CLEANUP: 1 };
+  const counts = { BUILD: 2, LOAD: 1, NETWORK: 2, NATIVE: 1, WORKSPACE: 2, 'CLOSED-SHADOW': 3, MENU: 2, FOCUS: 2, 'PAGE-ERROR': 1, CLEANUP: 1 };
   return { schemaVersion: 2, tier: 'browser', status: 'passed', evidenceState: state, steps: [
     { id: 'static-and-maintenance', status: 'passed' },
     { id: 'preview', status: 'passed', scope: 'complete', source: { hash: 's', buildHash: 'b' }, fixture: { hash: 'f' }, rulesAndRunnerHash: 'c', scenarios: scenarios.map(scene => ({ id: scene.id, status: 'passed', evidence: { screenshot: '/synthetic.png' }, checks: (scene.regression ? ['UI-BEHAVIOR'] : scene.rules).map(ruleId => ({ ruleId, status: 'passed' })) })) },
@@ -83,7 +83,7 @@ test('user（维护者）仅接受三项既定能力声明', async () => {
   for(const [id,ruleId,target,actual] of declaredSkips) report.steps[1].scenarios.find(scene=>scene.id===id).checks.push({ruleId,target,actual,status:'skipped',message:'Declared capability boundary'});
   // When validating, then all three retain their identities/reasons and cannot be deferred.
   const skips=validateCoverage(report);
-  assert.equal(skips.length,3);
+  assert.equal(skips.length,2);
   for(const item of skips) {assert.ok(item.ruleId);assert.ok(item.reason);}
   // An extra undocumented skipped check remains a failure, even on a declared scene.
   report.steps[1].scenarios.find(scene=>scene.id===declaredSkips[0][0]).checks.push({ruleId:'UI-IMAGE-VIEWPORT',target:'new check',status:'skipped',message:'unexpected'});
@@ -92,6 +92,5 @@ test('user（维护者）仅接受三项既定能力声明', async () => {
 
 const declaredSkips = [
   ['example-image-viewer-result-short','UI-IMAGE-VIEWPORT','rotation aspect ratio',{present:false}],
-  ['example-image-viewer-result-popup','UI-IMAGE-VIEWPORT','rotation aspect ratio',{present:false}],
   ['example-native-controls','UI-EXAMPLE-KEYBOARD','native select keyboard picker',{capability:{changed:false}}],
 ];

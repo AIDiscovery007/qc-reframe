@@ -12,17 +12,24 @@ const contracts = [
   { selector: '.canvas-prompt-sheet[popover]', property: 'backgroundColor', declaration: 'background', token: '--surface', color: 'rgb(255, 254, 250)' },
   { selector: '.gallery-preview .preview-art', property: 'backgroundColor', declaration: 'background', token: '--surface-muted', color: 'rgb(240, 237, 230)' },
 ];
+// The web-page overlay's closed ShadowRoot takes only these two stylesheets, inlined by the content script.
+const overlayContracts = [
+  { selector: '.notice', property: 'backgroundColor', declaration: 'background', token: '--paper', color: 'rgb(250, 249, 246)' },
+  { selector: '.notice', property: 'color', declaration: 'color', token: '--ink', color: 'rgb(38, 36, 31)' },
+  { selector: '.notice button', property: 'backgroundColor', declaration: 'background', token: '--yellow', color: 'rgb(255, 212, 64)' },
+];
+const overlaySheets = ['tokens.css', 'shell.css'].map(file => new URL(`../../browser-extension/entrypoints/popup/${file}`, import.meta.url));
 let browser, styles;
 
 before(async () => {
   // Read the exact stylesheets, in order, linked by the production build. Never rebuild here.
-  styles = {};
-  for (const surface of ['popup', 'workspace']) {
-    const html = await readFile(new URL(`${surface}.html`, output), 'utf8');
-    const links = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)];
-    assert.ok(links.length, `Missing built ${surface} stylesheet`);
-    styles[surface] = (await Promise.all(links.map(([, href]) => readFile(new URL(href.replace(/^\//, ''), output), 'utf8')))).join('\n');
-  }
+  const html = await readFile(new URL('workspace.html', output), 'utf8');
+  const links = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)];
+  assert.ok(links.length, 'Missing built workspace stylesheet');
+  styles = {
+    workspace: (await Promise.all(links.map(([, href]) => readFile(new URL(href.replace(/^\//, ''), output), 'utf8')))).join('\n'),
+    overlay: (await Promise.all(overlaySheets.map(file => readFile(file, 'utf8')))).join('\n'),
+  };
   browser = await chromium.launch({ headless: true });
 });
 after(async () => { await browser?.close(); });
@@ -37,7 +44,7 @@ async function sample(t, { closed = false, removeScope = false, override = false
     const root = closed ? host.attachShadow({ mode: 'closed' }) : document;
     const scope = closed ? host : document.documentElement;
     if (closed && !removeScope) {
-      // A hostile page's inherited values must not replace the panel's :host defaults.
+      // A hostile page's inherited values must not replace the overlay's :host defaults.
       for (const { token } of contracts) document.documentElement.style.setProperty(token, 'rgb(1, 2, 3)');
     }
     const style = document.createElement('style'); style.textContent = css;
@@ -54,7 +61,7 @@ async function sample(t, { closed = false, removeScope = false, override = false
     if (removeScope) for (const rule of tokenRules) for (const token of new Set(contracts.map(item => item.token))) rule.style.removeProperty(token);
     if (override) for (const { token } of contracts) scope.style.setProperty(token, 'rgb(12, 34, 56)');
     const app = document.createElement('main'); app.className = 'app workspace-app';
-    app.innerHTML = '<aside class="reminder-toast" popover="manual">Reminder</aside>' + (closed ? '' : '<section class="canvas-prompt-sheet" popover="manual">Prompt</section><dialog class="gallery-preview" open><div class="preview-art">Artwork</div></dialog>');
+    app.innerHTML = closed ? '<p class="notice">Notice <button>Retry</button></p>' : '<aside class="reminder-toast" popover="manual">Reminder</aside><section class="canvas-prompt-sheet" popover="manual">Prompt</section><dialog class="gallery-preview" open><div class="preview-art">Artwork</div></dialog>';
     (closed ? root : document.body).append(app);
     for (const popover of app.querySelectorAll('[popover]')) popover.showPopover();
     return {
@@ -73,7 +80,7 @@ async function sample(t, { closed = false, removeScope = false, override = false
         };
       }),
     };
-  }, { css: styles[closed ? 'popup' : 'workspace'], contracts: closed ? contracts.slice(0, 3) : contracts, closed, removeScope, override });
+  }, { css: styles[closed ? 'overlay' : 'workspace'], contracts: closed ? overlayContracts : contracts, closed, removeScope, override });
 }
 
 function failures(result, expected) {
@@ -82,7 +89,7 @@ function failures(result, expected) {
 
 for (const closed of [false, true]) {
   const scope = closed ? 'closed ShadowRoot :host' : 'document :root';
-  const expected = (closed ? contracts.slice(0, 3) : contracts).map(item => item.color);
+  const expected = (closed ? overlayContracts : contracts).map(item => item.color);
   test(`production aggregate CSS preserves migrated colors through ${scope}`, async t => {
     const result = await sample(t, { closed });
     assert.ok(result.tokenRuleCount > 0, `Missing ${scope} token definition`);

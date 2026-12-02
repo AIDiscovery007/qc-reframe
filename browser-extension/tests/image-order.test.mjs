@@ -10,26 +10,21 @@ test('new input defaults to reference first; old snapshots and drafts retain the
   assert.equal(resolve(emptyCreationState, selection, [oldJob]).referenceIndex, 1);
   assert.equal(resolve(emptyCreationState, selection, [{ ...oldJob, referenceIndex: 0 }]).referenceIndex, 0);
   assert.equal(resolve(emptyCreationState, { ...selection, inputs: { reenact: { subjectImage: 'old subject' } } }).referenceIndex, 1);
-  const draft = { ...emptyCreationState, subjectDrafts: { 'A:reenact:new': 'old draft' } };
-  assert.equal(resolve(draft).referenceIndex, 1);
-  assert.equal(resolve(draft, { ...selection, inputs: { reenact: { referenceIndex: 0, subjectImage: 'saved subject' } } }).referenceIndex, 0);
+  assert.equal(resolve(emptyCreationState, { ...selection, inputs: { reenact: { referenceIndex: 0, subjectImage: 'saved subject' } } }).referenceIndex, 0);
 });
 
 test("user's legacy input without an order numbers only the subjects its path takes before the reference", () => {
-  // Given saved inputs and drafts from before explicit ordering, some carrying a subject left over from another path
+  // Given saved inputs from before explicit ordering, some carrying a subject left over from another path
   const selection = { projectId: 'A', image: 'reference' };
   const two = [{ id: 'person' }, { id: 'cup' }];
   const legacy = (mode, input) => resolveCreation(emptyCreationState, { ...selection, inputs: { [mode]: input } }, { id: 'A', jobs: [] }, {}, mode, 'default').referenceIndex;
-  const draft = (mode, subjectImage) => resolveCreation({ ...emptyCreationState, subjectDrafts: { [`A:${mode}:new`]: subjectImage } }, selection, { id: 'A', jobs: [] }, {}, mode, 'default').referenceIndex;
   // When the paths that take subjects read them, Then the subjects come first, as they were sent
   assert.equal(legacy('style', { subjectImage: 'subject' }), 1);
   assert.equal(legacy('reenact', { subjectImage: 'subject' }), 1);
   assert.equal(legacy('multi-reenact', { subjects: two }), 2);
-  assert.equal(draft('reenact', 'subject'), 1);
   // When a path that takes no subject reads a leftover one, Then the reference stays image 1
   assert.equal(legacy('recreate', { subjectImage: 'leftover' }), 0);
   assert.equal(legacy('session', { subjectImage: 'leftover' }), 0);
-  assert.equal(draft('recreate', 'leftover'), 0);
   assert.equal(legacy('style', {}), 0);
 });
 

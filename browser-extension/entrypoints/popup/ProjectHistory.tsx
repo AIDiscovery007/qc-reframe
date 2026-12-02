@@ -6,21 +6,20 @@ import type { Batch, ProjectSummary } from "../../lib/types";
 import BatchRecreate from "./BatchRecreate";
 import ProjectItem from "./ProjectItem";
 import Icon from "./Icon";
-import HiddenProjectsToggle from "./HiddenProjectsToggle";
 
-export default function ProjectHistory({ generationModel, projects, busy, onOpen, onDelete, workspace = false, searchTarget, page, total, pageSize, search, status, loading, loadError, onPage, onSearch, onStatus, onRetry, showHidden, hiddenProjectIds, onSetHidden, onToggleHidden, batchDisabled = false, pixelSize = false, onTasks }: {
+export default function ProjectHistory({ generationModel, projects, busy, onOpen, onDelete, searchTarget, page, total, pageSize, search, status, loading, loadError, onPage, onSearch, onStatus, onRetry, showHidden, hiddenProjectIds, onSetHidden, batchDisabled = false, pixelSize = false, onTasks }: {
   generationModel?: string; batchDisabled?: boolean; pixelSize?: boolean; onTasks?(): void;
   page: number; total: number; pageSize: number; search: string; loading: boolean; loadError: string;
   status?: "unstarted"; onStatus(value: "unstarted" | undefined): void;
   onPage(page: number): void; onSearch(value: string): void; onRetry(): void;
   projects: ProjectSummary[]; busy: boolean; onOpen(project: ProjectSummary): void;
   onDelete(ids: string[]): Promise<void>;
-  showHidden: boolean; hiddenProjectIds: string[]; onSetHidden(ids: string[], hidden: boolean): Promise<string[]>; onToggleHidden(): void;
-  workspace?: boolean; searchTarget?: HTMLElement | null;
+  showHidden: boolean; hiddenProjectIds: string[]; onSetHidden(ids: string[], hidden: boolean): Promise<string[]>;
+  searchTarget?: HTMLElement | null;
 }) {
   const [managing, setManaging] = useState(false);
   const [view, setView] = useState<"grid" | "list">(() => {
-    try { return workspace && localStorage.getItem("reframe:project-view") === "list" ? "list" : "grid"; }
+    try { return localStorage.getItem("reframe:project-view") === "list" ? "list" : "grid"; }
     catch { return "grid"; }
   });
   const [selected, setSelected] = useState<string[]>([]);
@@ -39,7 +38,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   const visible = projects;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const unavailable = busy || loading || !!loadError;
-  const listView = workspace && view === "list";
+  const listView = view === "list";
   const selectable = managing;
   const changeView = (value: "grid" | "list") => {
     setView(value);
@@ -97,7 +96,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     } catch (error) { setError((error as Error).message); }
     finally { setVisibilityAction(undefined); }
   };
-  const items = visible.map((project) => <ProjectItem key={project.id} project={project} workspace={workspace} selectable={selectable} disabled={unavailable} selected={checked.some((item) => item.id === project.id)}
+  const items = visible.map((project) => <ProjectItem key={project.id} project={project} selectable={selectable} disabled={unavailable} selected={checked.some((item) => item.id === project.id)}
     onSelect={() => setSelected((ids) => ids.includes(project.id) ? ids.filter((id) => id !== project.id) : [...ids, project.id])}
     onOpen={() => onOpen(project)} onSetHidden={() => void setHidden(!project.hidden, [project])} onDelete={() => confirm([project])} />);
   const searchInput = <input className="workspace-project-search" aria-label="搜索项目" type="search" value={search} maxLength={200} placeholder={status ? "搜索待逆向项目" : "搜索全部项目"} disabled={busy}
@@ -106,10 +105,10 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
       <button type="button" aria-pressed={!status} disabled={busy} onClick={() => onStatus(undefined)}>全部</button>
       <button type="button" aria-pressed={status === "unstarted"} disabled={busy} onClick={() => onStatus("unstarted")}>待逆向</button>
     </div>;
-  return <section className={`history${workspace ? " workspace-project-library" : ""}`}>
-    {workspace ? <h2 ref={heading} className="workspace-library-heading" tabIndex={-1}>项目记录</h2> : <h1 ref={heading} tabIndex={-1}>项目记录</h1>}
-    <div className={workspace ? "workspace-library-controls" : undefined}>
-    {workspace && <div className="workspace-library-toolbar">
+  return <section className="history workspace-project-library">
+    <h2 ref={heading} className="workspace-library-heading" tabIndex={-1}>项目记录</h2>
+    <div className="workspace-library-controls">
+    <div className="workspace-library-toolbar">
       {statusFilter}
       <div className="workspace-library-actions">{searchTarget ? createPortal(searchInput, searchTarget) : searchInput}
       <div className="workspace-project-view" role="group" aria-label="项目显示方式">
@@ -117,17 +116,12 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
         <button type="button" aria-label="列表视图" aria-pressed={view === "list"} onClick={() => changeView("list")}><Icon name="list" />列表</button>
       </div>
       {!!projects.length && <button className="text-button" disabled={busy} aria-pressed={managing} onClick={() => { setManaging(!managing); setSelected([]); }}>{managing ? "完成管理" : "批量管理"}</button>}</div>
-    </div>}
-    {!workspace && <div className="history-search">{searchInput}<div className="history-view-controls">
-      <HiddenProjectsToggle shown={showHidden} disabled={busy} onToggle={onToggleHidden} />
-      {!!projects.length && <button className="text-button" disabled={busy} aria-pressed={managing} onClick={() => { setManaging(!managing); setSelected([]); }}>{managing ? "完成管理" : "批量管理"}</button>}
-    </div></div>}
-    {!workspace && statusFilter}
+    </div>
     {!!projects.length && selectable && <div className="history-toolbar">
       <label><input ref={selectAll} className="project-checkbox" type="checkbox" checked={!!eligible.length && checked.length === eligible.length}
         disabled={unavailable || !eligible.length} onChange={(event) => setSelected(event.target.checked ? eligible.map((project) => project.id) : [])} />选择本页</label>
       <div className="history-management-actions">
-      {workspace && <button className="primary" disabled={unavailable || batchDisabled || !checked.length} onClick={() => setBatchProjects([...checked])}>批量完整复刻</button>}
+      <button className="primary" disabled={unavailable || batchDisabled || !checked.length} onClick={() => setBatchProjects([...checked])}>批量完整复刻</button>
       <button className="text-button" aria-busy={visibilityAction === true || undefined} disabled={unavailable || !checked.some(project => !project.hidden)} onClick={() => void setHidden(true)}>隐藏所选</button>
       {showHidden && <button className="text-button" aria-busy={visibilityAction === false || undefined} disabled={unavailable || !checked.some(project => project.hidden)} onClick={() => void setHidden(false)}>恢复所选</button>}
       <button className="text-button danger" disabled={unavailable || !checked.length || checked.some(project => project.busy)} onClick={() => confirm(checked)}>
@@ -136,7 +130,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
       </div>
     </div>}
     </div>
-    <div className={workspace ? "workspace-library-content" : undefined} tabIndex={workspace ? 0 : undefined} role={workspace ? "region" : undefined} aria-label={workspace ? "项目内容" : undefined}>
+    <div className="workspace-library-content" tabIndex={0} role="region" aria-label="项目内容">
     <p className="history-notice" role="status">{notice}</p>
     {batchStarted && onTasks && <button ref={taskButton} className="text-button" onClick={onTasks}>查看任务</button>}
     {error && !pending.length && <p className="error" role="alert">{error}</p>}
@@ -149,16 +143,16 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
       <span aria-live="polite">{page} / {pages}</span>
       <button className="secondary" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}>下一页</button>
     </nav>}
-    <div className={workspace ? listView ? "workspace-project-list" : "workspace-project-grid" : "project-page-items"} role={workspace ? "list" : undefined} aria-label={workspace ? "项目" : undefined} aria-busy={loading} data-loading={loading}>{items}</div>
+    <div className={listView ? "workspace-project-list" : "workspace-project-grid"} role="list" aria-label="项目" aria-busy={loading} data-loading={loading}>{items}</div>
     </div>
     {batchProjects && <BatchRecreate generationModel={generationModel} pixelSize={pixelSize} projects={batchProjects} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds} onClose={() => setBatchProjects(undefined)} onStarted={started} />}
-    <dialog ref={dialog} className={workspace ? "result-dialog modal dialog-small" : "delete-dialog"} aria-labelledby="delete-title" aria-describedby="delete-description"
+    <dialog ref={dialog} className="result-dialog modal dialog-small" aria-labelledby="delete-title" aria-describedby="delete-description"
       onCancel={(event) => { event.stopPropagation(); event.preventDefault(); if (!busy) setPending([]); }}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
-      <div className={workspace ? "modal-head" : undefined}>{workspace && <img src={logo} alt="" />}
+      <div className="modal-head"><img src={logo} alt="" />
       <h2 id="delete-title">{pending.length === 1 ? "删除这个项目？" : `删除 ${pending.length} 个项目？`}</h2>
-      {workspace && <button className="close-btn" disabled={busy} aria-label="关闭窗口" onClick={() => setPending([])}>×</button>}</div>
-      <div className={workspace ? "dialog-content" : undefined}>
+      <button className="close-btn" disabled={busy} aria-label="关闭窗口" onClick={() => setPending([])}>×</button></div>
+      <div className="dialog-content">
       {pending.length === 1 && <strong className="delete-project-name">{pending[0]?.title}</strong>}
       <p id="delete-description">将删除项目内的提示词、生成记录及插件保存的图片，无法撤销。</p>
       {error && <p className="error" role="alert">{error}</p>}

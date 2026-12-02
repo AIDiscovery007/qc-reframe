@@ -15,7 +15,7 @@ export default defineConfig({
       // Fixes the extension ID for every unpacked copy, so the local service of the same channel trusts it without setup.
       key: channel.publicKey,
       minimum_chrome_version: "116",
-      permissions: ["storage", "contextMenus", "activeTab", "notifications", "offscreen", "alarms", "nativeMessaging", "scripting"],
+      permissions: ["storage", "contextMenus", "activeTab", "notifications", "offscreen", "alarms", "nativeMessaging"],
       host_permissions: ["<all_urls>"],
       action: { default_title: `打开 ${channel.shortName}` },
     };
