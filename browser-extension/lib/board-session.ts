@@ -90,6 +90,8 @@ export function createBoardSession(io: BoardIO) {
   const listeners = new Set<() => void>();
   // `failures` counts edits that did not save, so an action waiting on the queue can tell its inputs did not land.
   let round = 0, writes = 0, failures = 0, busy = false;
+  // Each path's subject choices, counted as the user makes them, so a later choice outranks an image still decoding.
+  const subjectEdits = { reenact: 0, style: 0 };
   let queue: Promise<unknown> = Promise.resolve();
   const update = (patch: Partial<BoardPageState> | ((current: BoardPageState) => Partial<BoardPageState>)) => {
     state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
@@ -232,10 +234,16 @@ export function createBoardSession(io: BoardIO) {
     setCount: (count: number) => editSettings(settings => ({ ...settings, count })),
     setSize: (size: BoardSettings["size"]) => editSettings(settings => ({ ...settings, size })),
     setLanguage: (language: "zh" | "en") => editSettings(settings => ({ ...settings, language })),
-    /** Set a path's subject; an image still decoding is saved only if its board is still open. */
-    setSubject: (mode: "reenact" | "style", subject: { image: string } | { projectId: string } | { clear: true } | Promise<{ image: string }>) =>
-      subject instanceof Promise ? prepared(subject, (value, target) => edit(() => ({ subject: { mode, ...value } }), target))
-        : edit(() => ({ subject: { mode, ...subject } })),
+    /**
+     * Set a path's subject. An image still decoding is saved only if its board is still open and the user made no
+     * later subject choice for that path meanwhile (removing it, picking a reference or another image).
+     */
+    setSubject: (mode: "reenact" | "style", subject: { image: string } | { projectId: string } | { clear: true } | Promise<{ image: string }>) => {
+      const made = ++subjectEdits[mode];
+      return subject instanceof Promise
+        ? prepared(subject, (value, target) => made === subjectEdits[mode] ? edit(() => ({ subject: { mode, ...value } }), target) : Promise.resolve())
+        : edit(() => ({ subject: { mode, ...subject } }));
+    },
     /** Move one reference by `delta` places; the order is the order a run reverses and shows them. */
     move: (projectId: string, delta: number) => setReferences(ids => {
       const index = ids.indexOf(projectId), target = index + delta;

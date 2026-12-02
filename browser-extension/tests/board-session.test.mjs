@@ -146,6 +146,40 @@ test('user uploads to a board and leaves it before the images are ready: nothing
   assert.equal(f.session.getState().uploading, 0);
 });
 
+test('user starts replacing a subject and changes it again before the image is ready: the later choice stays', async () => {
+  // Given a reenact board with a subject, When a new subject image starts decoding and the user removes the subject
+  // before it is ready, Then only the removal saves and the late image does not bring a subject back;
+  // When two subject images start and the first finishes last, Then only the second one saves.
+  const f = await opened();
+  const upload = deferred();
+  const replacing = f.session.setSubject('reenact', upload.promise);
+  const removing = f.session.setSubject('reenact', { clear: true });
+  await tick();
+  const removal = f.requests.shift();
+  assert.deepEqual(removal.message.subject, { mode: 'reenact', clear: true });
+  removal.resolve(board({ revision: 2, subjects: {} }));
+  await removing;
+  upload.resolve({ image: 'data:image/png;base64,AAAA' });
+  await tick();
+  assert.deepEqual(f.requests.map(item => item.message.type), [], 'the earlier image does not undo the removal');
+  await replacing;
+
+  const first = deferred(), second = deferred();
+  const older = f.session.setSubject('reenact', first.promise);
+  const newer = f.session.setSubject('reenact', second.promise);
+  second.resolve({ image: 'data:image/png;base64,BBBB' });
+  await tick();
+  const save = f.requests.shift();
+  assert.equal(save.message.subject.image, 'data:image/png;base64,BBBB');
+  save.resolve(board({ revision: 3 }));
+  first.resolve({ image: 'data:image/png;base64,CCCC' });
+  await tick();
+  assert.deepEqual(f.requests.map(item => item.message.type), [], 'the older image does not replace the newer one');
+  await Promise.all([older, newer]);
+  assert.equal(f.session.getState().uploading, 0);
+  assert.equal(f.session.getState().saving, 0);
+});
+
 test('user opens an older run from a reminder: the board asks for that run, so it shows even past the newest twenty', async () => {
   // Given a board with many runs, When a reminder opens its first run, Then the read names that run and it stays selected.
   const f = fixture();
