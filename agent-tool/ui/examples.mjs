@@ -147,7 +147,8 @@ export async function checkExample(page, scenario, capture) {
         const byStatus = status => cells.filter(cell => cell.dataset.status === status);
         return {
           cells: cells.length, nativeButtons: cells.every(cell => cell.tagName === 'BUTTON' && cell.type === 'button' && cell.getAttribute('aria-label')),
-          runningPlaceholder: byStatus('running').length === 1 && !!byStatus('running')[0].querySelector('.static-effect'),
+          runningPlaceholder: byStatus('running').length === 2 && byStatus('running').every(cell => cell.querySelector('.static-effect')),
+          queued: byStatus('running').map(cell => cell.querySelector('.generation-cell-queued')?.textContent || '').join(),
           failedReason: byStatus('failed').map(cell => cell.querySelector('.generation-cell-note')?.textContent).join(),
           completedImages: byStatus('completed').every(cell => cell.querySelector('img')?.naturalWidth > 0),
           noWebgl: !grid.querySelector('canvas'),
@@ -156,8 +157,8 @@ export async function checkExample(page, scenario, capture) {
           clearOfActions: !actions || rects.every(rect => !overlaps(rect, box(actions))),
         };
       });
-      const expected = { cells: 8, nativeButtons: true, runningPlaceholder: true, failedReason: '示例：生图服务暂时不可用', completedImages: true, noWebgl: true, cellsSeparate: true, insideCanvas: true, clearOfActions: true };
-      record(JSON.stringify(actual) === JSON.stringify(expected), '.generation-grid', expected, actual, 'A group shows each image as a native button: finished images, one static running placeholder and a readable failure, inside the result canvas.');
+      const expected = { cells: 8, nativeButtons: true, runningPlaceholder: true, queued: ',排队中', failedReason: '示例：生图服务暂时不可用', completedImages: true, noWebgl: true, cellsSeparate: true, insideCanvas: true, clearOfActions: true };
+      record(JSON.stringify(actual) === JSON.stringify(expected), '.generation-grid', expected, actual, 'A group shows each image as a native button: finished images, static placeholders for the running and the queued image (the queued one says so) and a readable failure, inside the result canvas.');
     } else {
       const selector = item.example === 'image' ? '.image-preview-dialog' : '.settings-center';
       const modal = await page.locator(selector).evaluate(node => ({ nativeModal: node.matches(':modal'), focusInside: node.contains(document.activeElement) }));

@@ -94,6 +94,7 @@
 .workspace-app .generation-cell-pending { position:absolute;inset:0; }
 .workspace-app .generation-cell-note { padding:8px 10px;font-size:11px;line-height:1.5;color:var(--muted);text-align:center;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden; }
 .workspace-app .generation-cell[data-status="failed"] .generation-cell-note { color:#a32929; }
+.workspace-app .generation-cell-queued { position:relative;padding:2px 8px;border-radius:9px;background:var(--paper);color:var(--ink); }
 .workspace-app .generation-cell small { position:absolute;left:6px;bottom:6px;min-width:18px;padding:1px 5px;border-radius:9px;background:var(--paper);font-size:10px;line-height:16px;color:var(--ink); }
 .workspace-app .workspace-results .result-thumb .result-thumb-count { font-size:10px;font-weight:600;color:var(--muted); }
 .workspace-app .workspace-results .result-toolbar .result-back { margin-right:auto;padding:0 4px;font-size:11px; }

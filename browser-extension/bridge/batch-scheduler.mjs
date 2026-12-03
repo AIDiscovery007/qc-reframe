@@ -1,11 +1,16 @@
 import { batchActive } from "./batches.mjs";
 import { LEGACY_AGENT } from "./agents.mjs";
 
+/** Batch items that may reverse at once, each in its own Agent CLI process. Manual reverses neither count nor wait. */
+export const MAX_BATCH_REVERSES = 8;
+
 /**
  * Batch view and scheduler.
  * `kick()` coalesces calls into one pass under the mutation lock: it first reconciles running items with their
- * committed jobs, then, only while the service is idle, starts queued items (one task per project, at most two
- * running tasks and two running batch items). Each item is admitted from what its batch froze at acceptance
+ * committed jobs, then, only while the service is idle, starts queued items in the order their batches were accepted:
+ * at most `MAX_BATCH_REVERSES` items reversing, and one task per project for a batch from the project library. An item's
+ * reverse place frees as soon as its reverse settles; its image then waits in the service's generation queue
+ * (bridge/generation-queue.mjs) at batch priority. Each item is admitted from what its batch froze at acceptance
  * (bridge/job-admission.mjs) and launched like a manual start.
  */
 export function createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, acquireMutation, stopped, idle }) {
@@ -19,6 +24,8 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
   const view = (batch, visible = () => true) => ({ id: batch.id, createdAt: batch.createdAt, language: batch.language,
     ...(batch.aspectRatio ? { aspectRatio: batch.aspectRatio } : {}), ...(batch.imageSize ? { imageSize: batch.imageSize } : {}), ...(batch.sizeRule ? { submittedImageSize: batch.submittedImageSize, sizeRule: batch.sizeRule } : {}), provider: batch.generationModelSettings?.imageProvider || "codex", agent: batch.modelSettings.agent ?? LEGACY_AGENT, model: batch.modelSettings.model,
     items: batchItems(batch).filter(item => visible(item.projectId)) });
+  // A running item reverses until its job settles; an item whose job is not created yet is starting its reverse.
+  const reversing = () => batches.active.filter(item => item.status === 'running' && (!jobs.get(item.jobId) || runtime.has(item.jobId))).length;
   let pending = false, again = false, closed = false;
   const kick = () => {
     if (closed) return;
@@ -55,7 +62,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
           for (const candidate of batch.items) {
             if (candidate.status !== 'queued') continue;
             if (projects.get(candidate.projectId)?.jobs.some(job => runtime.has(job.id) || job.generations?.some(generation => runtime.has(generation.id)))) continue;
-            if (runtime.count >= 2 || batches.active.filter(item => item.status === 'running').length >= 2) return;
+            if (reversing() >= MAX_BATCH_REVERSES) return;
             const next = structuredClone(batches.all.find(value => value.id === batch.id));
             const item = next.items.find(value => value.projectId === candidate.projectId);
             item.status = 'running'; item.stage = '正在准备完整复刻…';

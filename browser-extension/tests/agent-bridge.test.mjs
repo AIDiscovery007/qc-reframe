@@ -76,21 +76,22 @@ test('user cancels Pi reverse without starting generation or silently falling ba
 });
 
 test('user queued batch keeps Pi and Codex snapshots after current settings change', async t => {
-  // Given more jobs than flow slots, When settings change externally, Then queued work retains both snapshots.
+  // Given more jobs than reverse places, When settings change externally, Then queued work retains both snapshots.
   const s = await setup(t); await s.request('/agents/select', { agent: 'pi' });
   const projects = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 9; i++) {
     const p = await s.request('/projects', { image: `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` });
     projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision });
   }
   const batch = await s.request('/batches', { requestId: 'pi-batch', projects, language: 'en' });
-  assert.equal(batch.status, 202); await wait(() => s.reverse.length === 2);
+  assert.equal(batch.status, 202); await wait(() => s.reverse.length === 8);
   s.models.selection = () => ({ model: 'changed-codex' }); s.piModels.selection = () => ({ model: 'changed-pi' });
   s.context.model = 'changed-cli-model';
-  s.reverse[0].resolve(result); s.reverse[1].resolve(result);
-  await wait(() => s.reverse.length === 3);
-  assert.equal(s.reverse[2].args.modelSettings.agent, 'pi'); assert.equal(s.reverse[2].args.modelSettings.model, 'pi-model');
-  s.reverse[2].resolve(result); await wait(async () => !(await s.request('/health')).body.active);
+  s.reverse[0].resolve(result);
+  await wait(() => s.reverse.length === 9);
+  assert.equal(s.reverse[8].args.modelSettings.agent, 'pi'); assert.equal(s.reverse[8].args.modelSettings.model, 'pi-model');
+  s.reverse.forEach(call => call.resolve(result)); await wait(async () => !(await s.request('/health')).body.active);
+  assert.equal(s.generation.length, 9);
   assert.ok(s.generation.every(args => args.modelSettings.model === 'codex-model'));
   const saved = JSON.parse(await readFile(join(s.dir, 'records/batches.json')));
   assert.equal(saved[0].modelSettings.agent, 'pi'); assert.equal(saved[0].generationModelSettings.model, 'codex-model');

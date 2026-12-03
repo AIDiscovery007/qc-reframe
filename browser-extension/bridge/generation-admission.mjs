@@ -7,9 +7,6 @@ import { referenceRatio } from "./reference-ratio.mjs";
 import { validateGenerationOptions } from "./generation-preparation.mjs";
 import { bad, decodeImage, decodeSubjects } from "./http.mjs";
 
-/** Image generation calls the service runs at once. Automatic and batch generations count but are never refused by it. */
-export const MAX_GENERATION_CALLS = 8;
-
 const ratioText = (language, { width, height }) => language === "zh"
   ? `\n\n用户指定的输出画面宽高比例：${width}:${height}（宽:高）。此比例要求优先于原提示词及参考图中的画幅要求。请调整构图和背景以适应该比例，保持主体自然比例，不拉伸或压缩主体。`
   : `\n\nUser-requested output aspect ratio: ${width}:${height} (width:height). This ratio takes priority over framing requirements in the original prompt and reference images. Adapt the composition and background to this ratio while preserving natural subject proportions; do not stretch or compress the subject.`;
@@ -23,8 +20,9 @@ const referenceRatioText = (language, edit, { width, height }) => language === "
  * - `admit(job, body, { modelSettings?, sizeSnapshot?, promptResult = job.result, automatic = false, signal })`:
  *   a manual POST /jobs/:id/generations, or the automatic generation a reverse admitted with its frozen settings and prompt.
  *
- * A manual generation asks for `count` images (1–8), each its own call sharing this one record; one that would run more than
- * `MAX_GENERATION_CALLS` across the service is refused whole. An automatic generation is always one image.
+ * A manual generation asks for `count` images (1–8), each its own call sharing this one record. How many run at once is not
+ * admission's concern: every call waits for a slot in the service's generation queue (bridge/generation-queue.mjs).
+ * An automatic generation is always one image.
  *
  * Images the job stored are attached by reference: they are read once to confirm they still exist, never re-encoded or rechecked.
  * The record:
@@ -47,11 +45,6 @@ export function createGenerationAdmission({ images, runtime, generation, gate })
         throw bad("这条提示词仍在生图，请等待完成或取消", 409);
       validateGenerationOptions(body);
       const count = automatic ? 1 : admitGenerationCount(body.count);
-      const running = runtime.generationCalls;
-      if (!automatic && running + count > MAX_GENERATION_CALLS) {
-        const left = Math.max(0, MAX_GENERATION_CALLS - running);
-        throw bad(`本机最多同时生成 ${MAX_GENERATION_CALLS} 张图片，正在生成 ${running} 张，${left ? `本次最多还能生成 ${left} 张` : "请等待部分完成后再试"}`, 409);
-      }
       const { aspectRatio, language } = body;
       let reference;
       const loadReference = async () => reference ??= await images.load(job);

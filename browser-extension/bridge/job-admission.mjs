@@ -130,7 +130,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
         mode: "recreate", projectId: project.id, reference: { asset: snapshot.imageAsset }, referenceIndex: admitted.referenceIndex,
         ...(admitted.instruction !== undefined ? { instruction: admitted.instruction } : {}),
         sourceUrl: sourceUrlFor(snapshot.sourceUrl), capture: snapshot.capture === "screenshot" ? "screenshot" : "original",
-        agent: batch.modelSettings, pluginInstructions: batch.pluginInstructions, autoGeneration, jobId: item.jobId,
+        agent: batch.modelSettings, pluginInstructions: batch.pluginInstructions, autoGeneration, jobId: item.jobId, batchId: batch.id,
         ...placement(project, "recreate", snapshot.imageAsset, { inputRevision: snapshot.inputRevision }),
       };
     },

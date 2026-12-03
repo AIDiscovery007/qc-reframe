@@ -121,7 +121,7 @@ Pi 新安装使用固定官方 npm 包、私有暂存目录和禁用生命周期
 
 `bridge/job-admission.mjs` 拥有任务受理：手动 POST `/jobs`（`fromRequest`）与批次条目（`fromBatchItem`）返回同一种受理记录，冻结路径输入、项目与参考图、Agent 与模型、插件指令、自动生图设置、任务编号，以及新版本是否成为项目当前版本（`becomesCurrent`/`pinCurrent`）。受理不写任何东西；`launchJob` 只读这份记录保存图片与任务、记录当前版本，再运行 Agent 与自动生图。两个入口从受理到启动都持有 mutation lock，受理时读到的项目状态在启动时仍然成立。手动启动的检查、提示与顺序不变；批次条目使用受理时保存的参考图资产、任务指令、Agent、插件指令、生图设置与任务编号，只在输入版本与参考图都未变化时成为当前版本，启动时只复查 CLI 与模型验证状态、项目是否存在、生图渠道与技能文件。
 
-`bridge/generation-admission.mjs` 拥有生图受理，与任务受理同形：手动 POST `/jobs/:id/generations` 与逆向后的自动生图都经 `admit(job, body, options)` 返回一份记录，冻结语言、提示词与排除项、原图编辑、比例、渠道配置与尺寸、图序、参考图路径以及主体。受理只读不写；任务已保存的主体与多图主体按资产引用附加，只读一次确认仍存在，不重新编码或复查；本次发送的主体解码一次，由 `launchGeneration` 保存。`launchGeneration` 只读这份记录保存主体、写入 generation、保留运行占用并执行。手动生图可带 `count`（1–8，`admitGenerationCount`）：主体只保存一次，n 条记录一起写入并保存一次（全部受理或全部不受理），之后各自占用、执行与落盘；张数大于 1 时每条记录带 `group: { id, size, index }`。受理按 `runtime.generationCalls` 检查服务同时最多 8 个生图调用（`MAX_GENERATION_CALLS`），手动组超出时整单拒绝，自动生图计入但不拒绝。组的读取、进度与状态由 `lib/generation-groups.mjs` 统一推导，界面、任务中心、任务 feed 与提醒共用。自动生图沿用逆向受理时冻结的渠道、尺寸与提示词快照。
+`bridge/generation-admission.mjs` 拥有生图受理，与任务受理同形：手动 POST `/jobs/:id/generations` 与逆向后的自动生图都经 `admit(job, body, options)` 返回一份记录，冻结语言、提示词与排除项、原图编辑、比例、渠道配置与尺寸、图序、参考图路径以及主体。受理只读不写；任务已保存的主体与多图主体按资产引用附加，只读一次确认仍存在，不重新编码或复查；本次发送的主体解码一次，由 `launchGeneration` 保存。`launchGeneration` 只读这份记录保存主体、写入 generation、保留运行占用并执行。手动生图可带 `count`（1–8，`admitGenerationCount`）：主体只保存一次，n 条记录一起写入并保存一次（全部受理或全部不受理），之后各自占用、执行与落盘；张数大于 1 时每条记录带 `group: { id, size, index }`。受理不看同时在跑多少张：每张执行时先在 `bridge/generation-queue.mjs` 的全局生图队列等一个槽位（服务同时最多 8 个生图调用，`MAX_GENERATION_CALLS`），调用结束即释放。队列两级优先：`interactive`（手动生图与手动逆向后的自动生图）先于 `batch`（批次条目的自动生图），同级先进先出，不中断进行中的调用；等待中取消即出队。等槽位的记录仍是 `running`，阶段为 `lib/generation-groups.mjs` 的 `QUEUED_STAGE`（「排队中」），保存时按当时空位写入，拿到槽位后改为连接阶段；取消、重启标为失败、任务 feed、提醒与图片回收不区分排队与调用中。组的读取、进度与状态由 `lib/generation-groups.mjs` 统一推导，界面、任务中心、任务 feed 与提醒共用。自动生图沿用逆向受理时冻结的渠道、尺寸与提示词快照。
 
 bridge 只接受本机 Host；带 Origin 的请求必须是已批准的扩展 Origin，不带 Origin 的本机客户端（例如后续 CLI）凭 `.local/config/token`（`0600`）中的 Bearer token 调用同一 HTTP interface，不需要另一套服务。
 
@@ -151,9 +151,9 @@ Codex 内置生图不依赖插件中的文字模型选择或验证。`generation
 
 HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；锁覆盖预检或受理的完整调用。Admission 预分配任务 ID，固定项目输入、语言、尺寸及两阶段设置，通过 `bridge/batches.mjs` 的原子写入提交后才返回。Store 继续拥有持久快照、启动中断恢复、活动引用和删除 journal 的批次清理；磁盘格式保持不变。响应仍由 server 过滤内部快照，任务记录尚未创建时不公开 jobId。
 
-批次受理将含密钥的生图设置放入既有内存 Map，写盘前剔除 API Key，提交失败立即移除该内存项。server 中的调度器沿用两条完整流程槽位、执行与取消规则，并在终态保存后或服务关闭时释放密钥快照。请求收尾释放 mutation lock 后才触发调度；持久提交后的客户端断开不取消批次，也不阻止自动衔接。请求信号只用于受理前准备，不传给已受理任务。
+批次受理将含密钥的生图设置放入既有内存 Map，写盘前剔除 API Key，提交失败立即移除该内存项。`bridge/batch-scheduler.mjs` 按批次受理先后启动条目：同时最多 `MAX_BATCH_REVERSES`（8）个条目在逆向，每个一个 Agent CLI 进程；条目的逆向结束（含自动生图交接）即释放位置，生图以 `batch` 优先级进入全局生图队列，条目仍为运行中直到生图结束。手动逆向不计入也不等待；项目库批次保留同一项目一次一个任务。批次条目的任务记录带 `batchId`。执行与取消规则不变，终态保存后或服务关闭时释放密钥快照。请求收尾释放 mutation lock 后才触发调度；持久提交后的客户端断开不取消批次，也不阻止自动衔接。请求信号只用于受理前准备，不传给已受理任务。
 
-`bridge/task-runtime.mjs` 统一逆向和生图的执行占用及完成路径。`reserve` 为每个任务保留独立 AbortController；`cancel` 标记取消、发出信号并保存，直到 `run` 的最终保存结束才释放占用；`cancelAll` 一次取消同组仍在执行的记录并只保存一次，取消任一组员即取消该组剩余图片。`reserve(..., { generation: true })` 标记生图调用，供受理计算占用。跨项目并行不共享取消信号。读取占用和运行占用都参与维护操作的忙碌判断。
+`bridge/task-runtime.mjs` 统一逆向和生图的执行占用及完成路径。`reserve` 为每个任务保留独立 AbortController；`cancel` 标记取消、发出信号并保存，直到 `run` 的最终保存结束才释放占用；`cancelAll` 一次取消同组仍在执行的记录并只保存一次，取消任一组员即取消该组剩余图片。同时运行多少生图调用由全局生图队列决定，不由运行占用计算。跨项目并行不共享取消信号。读取占用和运行占用都参与维护操作的忙碌判断。
 
 `bridge/task-records.mjs` 拥有任务 JSON 的加载、提交与恢复：
 
@@ -193,7 +193,7 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 | 生图行为 | `generation-session.test.mjs`，工作台 `generation-actions.browser.js` |
 | 完整复刻原图编辑与参考比例 | `recreate-edit.test.mjs`（共享规则、Agent 解析、消息形状、会话资格）；`bridge.test.mjs`、`image-api-bridge.test.mjs`、`image-api.test.mjs` 验证受理、附图与比例；`recreate-edit.browser.js` 验证弹窗与模式切换 |
 | 执行、取消、保存失败与重启 | `task-runtime.test.mjs`、`task-records.test.mjs`，现有 server/storage 集成测试 |
-| 多张并行生图（生图组） | `generation-groups.test.mjs` 经真实 HTTP 与临时磁盘验证整组受理、逐张完成、取消剩余、8 个调用上限与保存失败；`generation-grid.test.mjs` 验证宫格行列、预期比例与组进度；`task-feed.test.mjs`、`task-reminders.test.mjs` 验证一组一行与一次提醒；浏览器 `generation-groups` 场景验证逐张出图、单张视图往返与取消 |
+| 多张并行生图（生图组） | `generation-groups.test.mjs` 经真实 HTTP 与临时磁盘验证整组受理、逐张完成、取消剩余、超出 8 个调用时排队与等待中取消、保存失败；`generation-queue.test.mjs` 验证上限、两级优先、同级顺序与等待中取消；`generation-grid.test.mjs` 验证宫格行列、预期比例与组进度；`task-feed.test.mjs`、`task-reminders.test.mjs` 验证一组一行与一次提醒；浏览器 `generation-groups` 场景验证逐张出图、单张视图往返与取消 |
 | 任务受理（手动与批次条目） | `job-admission.test.mjs` 直接调用 `fromRequest`/`fromBatchItem`，使用真实项目、图片与设置 store；`bridge.test.mjs`、`batches.test.mjs` 验证 HTTP 接线与启动 |
 | 生图受理（手动与自动生图） | `generation-admission.test.mjs` 直接调用 `admit`，使用真实图片与设置 store，断言已保存主体按引用附加、受理不写盘、各项拒绝的提示与顺序；`bridge.test.mjs`、`image-api-bridge.test.mjs` 验证 HTTP 接线与执行 |
 | 批次预检、受理、同键恢复与响应丢失 | `batch-admission.test.mjs`、`batches.test.mjs` 的真实 HTTP 与临时磁盘集成测试 |

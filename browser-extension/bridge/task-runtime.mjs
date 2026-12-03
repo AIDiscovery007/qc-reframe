@@ -17,8 +17,6 @@ export function createTaskRuntime({ save, onProgress, onIdle, onFailure }) {
     get count() { return controllers.size; },
     get busy() { return controllers.size > 0 || readers > 0; },
     get reading() { return readers > 0; },
-    /** Image generation calls running now, across the service; reverse tasks and save retries do not count. */
-    get generationCalls() { return [...controllers.values()].filter(item => item.generation).length; },
     visibleCount(visible) { return [...controllers.values()].filter(item => visible(item.projectId)).length; },
     has(id) { return controllers.has(id); },
     read() {
@@ -26,10 +24,10 @@ export function createTaskRuntime({ save, onProgress, onIdle, onFailure }) {
       let released = false;
       return () => { if (!released) { released = true; readers--; } };
     },
-    reserve(id, projectId, { generation = false } = {}) {
+    reserve(id, projectId) {
       if (controllers.has(id)) throw new Error("任务已经在执行");
       const controller = new AbortController();
-      controllers.set(id, { controller, projectId, generation });
+      controllers.set(id, { controller, projectId });
       return controller;
     },
     release(id) { controllers.delete(id); },

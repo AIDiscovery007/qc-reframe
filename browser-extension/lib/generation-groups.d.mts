@@ -6,3 +6,5 @@ export function generationGroupId(generation: Grouped): string;
 export function groupMembers<T extends Grouped>(generations: T[] | undefined, generation: Grouped): T[];
 export function generationGroups<T extends Grouped>(generations?: T[]): GenerationGroup<T>[];
 export function groupProgress(items: { status: Status }[]): GroupProgress;
+export const QUEUED_STAGE: "排队中";
+export function isQueued(generation: { status: Status; stage?: string }): boolean;
