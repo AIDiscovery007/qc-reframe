@@ -390,16 +390,16 @@ test("user sees the local service's words when a batch or generation request is 
 });
 
 test("user's oversized reference or subject is refused in the local service's words before upload", async () => {
-  // Given a reference over 4 MB and a subject over 2 MB, both under the old text-length guards,
+  // Given a reference and a subject each over 5 MB, both under the old text-length guards,
   // When uploading or generating, Then the size rule speaks and nothing reaches the local service.
   const MB = 1024 * 1024, id = '11111111-1111-4111-8111-111111111111';
   const sized = bytes => 'data:image/png;base64,' + 'A'.repeat(Math.floor(bytes / 3) * 4) + ['', 'AA==', 'AAA='][bytes % 3];
   const bg = background();
-  assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: sized(4 * MB + 1) })).error, '参考图最多 4 MB，请压缩后重试');
-  assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: sized(2 * MB + 1) })).error, '主体图最多 2 MB，请压缩后重试');
+  assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: sized(5 * MB + 1) })).error, '参考图最多 5 MB，请压缩后重试');
+  assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: sized(5 * MB + 1) })).error, '主体图最多 5 MB，请压缩后重试');
   // An oversized string is refused by its size even when its data is malformed, before the data is scanned.
-  assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: 'data:image/png;base64,' + 'A!A='.repeat(Math.ceil(4 * MB / 3) + 1) })).error, '参考图最多 4 MB，请压缩后重试');
-  assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: 'data:image/png;base64,' + 'A!A='.repeat(Math.ceil(2 * MB / 3) + 1) })).error, '主体图最多 2 MB，请压缩后重试');
+  assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: 'data:image/png;base64,' + 'A!A='.repeat(Math.ceil(5 * MB / 3) + 1) })).error, '参考图最多 5 MB，请压缩后重试');
+  assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: 'data:image/png;base64,' + 'A!A='.repeat(Math.ceil(5 * MB / 3) + 1) })).error, '主体图最多 5 MB，请压缩后重试');
   // A malformed image keeps the background's own words.
   assert.equal((await bg.send({ type: 'alchemy:upload-reference', image: 'data:image/gif;base64,AAAA' })).error, '请上传有效的参考图');
   assert.equal((await bg.send({ type: 'alchemy:generate', id, language: 'zh', subjectImage: 'data:image/gif;base64,AAAA' })).error, '请上传有效的主体图');

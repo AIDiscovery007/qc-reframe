@@ -4,6 +4,9 @@
 //   boards=run  also a run in progress on the first board: done, reversing, queued for generation, generating, failed, queued
 //   boardRunDelay=ms  how long each phase of a new run takes (default 1200)
 //   boardConflict=1   the first edit is refused as changed in another window
+// An uploaded subject over the service's subject limit is refused with the service's message.
+import { LIMITS } from "../browser-extension/lib/creation-modes.mjs";
+
 export const boardSetup = `
   const boards=[], boardRuns=[], boardRequests=new Map();
   const boardOption=previewOptions.get('boards');
@@ -99,6 +102,8 @@ export const boardMessages = `
     if(message.type==='alchemy:board-update'){
       await new Promise(resolve=>setTimeout(resolve,150));
       if(boardConflict){boardConflict=false;board.name+=' · 别处已改';board.revision++;return {error:'灵感板已在其他窗口更新，请重新打开'};}
+      const subjectData=message.subject?.image?String(message.subject.image).split(',')[1]||'':'';
+      if(subjectData.length*3/4-(subjectData.match(/=*$/)[0].length)>${LIMITS.imageBytes})return {error:'主体图最多 5 MB，请压缩后重试'};
       if(message.name!==undefined)board.name=String(message.name).trim();
       if(message.projectIds!==undefined)board.projectIds=[...message.projectIds];
       if(message.settings!==undefined)board.settings=structuredClone(message.settings);

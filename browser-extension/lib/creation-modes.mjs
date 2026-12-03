@@ -6,10 +6,10 @@ export const CREATION_MODES = Object.freeze(["style", "recreate", "reenact", "mu
 
 const MB = 1024 * 1024;
 export const LIMITS = Object.freeze({
-  referenceBytes: 4 * MB,
-  subjectBytes: 2 * MB,
+  /** Every reference or subject image, as stored and sent: one limit for both. */
+  imageBytes: 5 * MB,
   totalBytes: 16 * MB,
-  /** A picked image file before the page shrinks it to the reference or subject limit. */
+  /** A picked image file before the page shrinks it to `imageBytes`. */
   uploadBytes: 20 * MB,
   subjects: Object.freeze({ min: 2, max: 6 }),
   sessions: 5,
@@ -87,14 +87,14 @@ export function admitGeneration(mode, hasSubject) {
   if (isGenericStyle(mode, hasSubject)) throw fail("通用风格需要先补充主体图并重新逆向，才能生成图片");
 }
 
-/** A reference entering storage (new project, replaced reference, start without a project) is at most 4 MB; stored ones are never rechecked. */
+/** A reference entering storage (new project, replaced reference, start without a project) is at most 5 MB; stored ones are never rechecked. */
 export function admitReference(bytes) {
-  if (bytes > LIMITS.referenceBytes) throw fail("参考图最多 4 MB，请压缩后重试");
+  if (bytes > LIMITS.imageBytes) throw fail("参考图最多 5 MB，请压缩后重试");
 }
 
-/** Every subject image is at most 2 MB, alone or in a list. */
+/** Every subject image is at most 5 MB, alone or in a list. */
 export function admitSubject(bytes) {
-  if (bytes > LIMITS.subjectBytes) throw fail("主体图最多 2 MB，请压缩后重试");
+  if (bytes > LIMITS.imageBytes) throw fail("主体图最多 5 MB，请压缩后重试");
 }
 
 function admitSubjectImage(value) {
@@ -105,7 +105,7 @@ function admitSubjectImage(value) {
 
 /**
  * A subject list on its own, wherever it is checked: 2–6 subjects (`min` lowers the floor for a saved draft), unique ids, known roles,
- * text details, and images that are PNG, JPEG or WebP data URLs of at most 2 MB. `pending` lets a draft kept in the extension hold
+ * text details, and images that are PNG, JPEG or WebP data URLs of at most 5 MB. `pending` lets a draft kept in the extension hold
  * an entry whose image is still "" (not yet chosen); the local service never stores one.
  * Throws one message per rule; returns the entries with only the fields this module rules on and trimmed details.
  */

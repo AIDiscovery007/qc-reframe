@@ -71,7 +71,7 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
   const readUpload = (file: Blob) => {
     const problem = uploadProblem(file);
     if (problem) throw new Error(problem);
-    return io.normalizeImage(file, LIMITS.referenceBytes);
+    return io.normalizeImage(file, LIMITS.imageBytes);
   };
 
   const refused = () => facts().blocked || io.inputWriter.pending || !facts().selection?.projectId;
@@ -152,7 +152,7 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
       let subject: string;
       try {
         const blob = await io.readImage(reference);
-        subject = blob.size <= LIMITS.subjectBytes ? reference : await io.normalizeImage(blob, LIMITS.subjectBytes);
+        subject = blob.size <= LIMITS.imageBytes ? reference : await io.normalizeImage(blob, LIMITS.imageBytes);
       } catch (error) {
         if (shown()) setError((error as Error).message || "无法互换图片，请重试");
         return;

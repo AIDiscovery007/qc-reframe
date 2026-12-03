@@ -103,6 +103,18 @@ try {
     const input = find('input[aria-label="上传参考图到灵感板"]');
     input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }));
     await waitFor(() => find('.board-references h2 small')?.textContent === '6 / 100', '上传后应加入灵感板');
+    // When a subject between the old 2 MB limit and 5 MB is uploaded, Then it is saved as it is, under the one 5 MB image limit.
+    const noise = new OffscreenCanvas(1100, 1100), pixels = noise.getContext('2d').createImageData(1100, 1100);
+    for (let i = 0; i < pixels.data.length; i++) pixels.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+    noise.getContext('2d').putImageData(pixels, 0, 0);
+    const large = await noise.convertToBlob({ type: 'image/png' });
+    assert(large.size > 2 * 1024 * 1024 && large.size <= 5 * 1024 * 1024, `测试主体图应在 2–5 MB 之间：${large.size}`);
+    const subjectFiles = new DataTransfer(); subjectFiles.items.add(new File([large], 'subject.png', { type: 'image/png' }));
+    const subjectUpload = find('input[aria-label="上传主体图"]');
+    subjectUpload.files = subjectFiles.files; subjectUpload.dispatchEvent(new Event('change', { bubbles: true }));
+    const subjectAlert = () => find('.boards-content [role="alert"], .boards-content .error');
+    await waitFor(() => find('.board-subject-image img')?.src.startsWith('data:image/png') || subjectAlert(), '上传的主体图应保存或提示原因');
+    assert(!subjectAlert(), `5 MB 以内的主体图应原样保存：${subjectAlert()?.textContent}`);
     // When the task center opens, Then each run is one row.
     button('任务中心').click();
     await waitFor(() => all('.board-run-task').length === 3, '任务中心应每次运行一行');

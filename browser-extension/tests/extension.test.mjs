@@ -228,7 +228,7 @@ test("generation messages keep credentials in background and constrain job endpo
   for (const message of [
     { type: "alchemy:generate", id: "../token", language: "en" },
     { type: "alchemy:generate", id, language: "bad" },
-    ...[null, "", 42, "file:///tmp/subject.png", "data:image/svg+xml;base64,PHN2Zz4=", `data:image/png;base64,${"A".repeat(3 * 1024 * 1024)}`]
+    ...[null, "", 42, "file:///tmp/subject.png", "data:image/svg+xml;base64,PHN2Zz4=", `data:image/png;base64,${"A".repeat(7 * 1024 * 1024)}`]
       .map((subjectImage) => ({ type: "alchemy:generate", id, language: "zh", subjectImage })),
     { type: "alchemy:generation-image", id, generationId: "../../token" },
   ]) assert.ok((await send(message)).error);
@@ -719,7 +719,7 @@ test("reference uploads validate image input and register an authenticated proje
   chrome.storage.local.set = async value => Object.assign(storage, value);
   const sender = { id: "test", url: "chrome-extension://test/workspace.html" };
   const send = message => new Promise(resolve => handlers.message(message, sender, resolve));
-  for (const image of [undefined, null, 42, "", "file:///tmp/photo.png", "https://example.com/photo.png", "data:image/svg+xml;base64,PHN2Zz4=", "data:image/png;base64,not valid!", `data:image/png;base64,${"A".repeat(6 * 1024 * 1024)}`])
+  for (const image of [undefined, null, 42, "", "file:///tmp/photo.png", "https://example.com/photo.png", "data:image/svg+xml;base64,PHN2Zz4=", "data:image/png;base64,not valid!", `data:image/png;base64,${"A".repeat(7 * 1024 * 1024)}`])
     assert.ok((await send({ type: "alchemy:upload-reference", image })).error);
   assert.equal(calls.length, 0);
   const image = "data:image/png;base64,iVBORw==";
@@ -1085,7 +1085,7 @@ test("multi-image messages preserve order and roles, enforce image bounds and ke
   const invalidSubjects = [null, [], [subjects[0]], Array.from({ length: 7 }, (_, i) => ({ ...subjects[0], id: String(i) })),
     [subjects[0], subjects[0]], [subjects[0], { ...subjects[1], id: "../asset" }],
     [subjects[0], { ...subjects[1], subjectImage: "file:///private/image.png" }],
-    [subjects[0], { ...subjects[1], subjectImage: `data:image/png;base64,${Buffer.alloc(2 * 1024 * 1024 + 1).toString("base64")}` }],
+    [subjects[0], { ...subjects[1], subjectImage: `data:image/png;base64,${Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64")}` }],
     [subjects[0], { ...subjects[1], subjectImage: "data:image/png;base64,abc" }],
     [subjects[0], { ...subjects[1], role: "invalid" }], [subjects[0], { ...subjects[1], detail: "x".repeat(2001) }],
   ];

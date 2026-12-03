@@ -279,32 +279,32 @@ test("missing draft subjects do not block project opening or independent input r
   assert.equal((await repaired.json()).inputs.reenact.subjectImage, otherImage);
 });
 
-test("all input modes enforce the same four-megabyte reference limit", async t => {
+test("all input modes enforce the same five-megabyte reference limit", async t => {
   const { request } = await setup(t);
   const project = await (await request("/projects", post({ image }))).json();
-  const oversized = `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(4 * 1024 * 1024)]).toString("base64")}`;
+  const oversized = `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(5 * 1024 * 1024)]).toString("base64")}`;
   for (const mode of ["style", "recreate", "reenact", "multi-reenact", "session"])
     assert.equal((await request(`/projects/${project.id}/input`, post({ expectedRevision: 0, image: oversized, mode, instruction: "" }))).status, 400);
   assert.equal((await (await request(`/projects/${project.id}/reference`)).json()).inputRevision, 0);
 });
 
-const oversizedReference = `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(4 * 1024 * 1024)]).toString("base64")}`;
+const oversizedReference = `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(5 * 1024 * 1024)]).toString("base64")}`;
 const failure = async response => ({ status: response.status, error: (await response.json()).error });
 
-test("user cannot bring a reference over 4 MB into a new project or a project-less reverse", async t => {
+test("user cannot bring a reference over 5 MB into a new project or a project-less reverse", async t => {
   const { request } = await setup(t);
-  // Given a reference image just over 4 MB.
+  // Given a reference image just over 5 MB.
   // When the user creates a project from it, Then it is refused with the reference limit.
-  assert.deepEqual(await failure(await request("/projects", post({ image: oversizedReference }))), { status: 400, error: "参考图最多 4 MB，请压缩后重试" });
+  assert.deepEqual(await failure(await request("/projects", post({ image: oversizedReference }))), { status: 400, error: "参考图最多 5 MB，请压缩后重试" });
   // When the user starts any path without a project, Then the reference enters the same way and is refused.
   for (const mode of ["style", "recreate"])
-    assert.deepEqual(await failure(await request("/jobs", post({ image: oversizedReference, mode }))), { status: 400, error: "参考图最多 4 MB，请压缩后重试" }, mode);
+    assert.deepEqual(await failure(await request("/jobs", post({ image: oversizedReference, mode }))), { status: 400, error: "参考图最多 5 MB，请压缩后重试" }, mode);
   // Then nothing was stored.
   assert.deepEqual(await (await request("/projects")).json(), []);
 });
 
-test("user's older project whose stored reference exceeds 4 MB keeps saving inputs and reversing", async t => {
-  // Given a project saved by an older version with a reference over 4 MB.
+test("user's older project whose stored reference exceeds 5 MB keeps saving inputs and reversing", async t => {
+  // Given a project saved by an older version with a reference over 5 MB.
   let projectId;
   const { request } = await setup(t, {}, async dir => {
     await mkdir(join(dir, "records"), { recursive: true });
@@ -326,9 +326,9 @@ test("user's older project whose stored reference exceeds 4 MB keeps saving inpu
   }
   // Failure branch: replacing the reference with another oversized image is still refused.
   const revision = (await (await request(`${path}/reference`)).json()).inputRevision;
-  const replacement = `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(4 * 1024 * 1024, 1)]).toString("base64")}`;
+  const replacement = `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(5 * 1024 * 1024, 1)]).toString("base64")}`;
   assert.deepEqual(await failure(await request(`${path}/input`, post({ expectedRevision: revision, image: replacement, mode: "recreate", instruction: "" }))),
-    { status: 400, error: "参考图最多 4 MB，请压缩后重试" });
+    { status: 400, error: "参考图最多 5 MB，请压缩后重试" });
 });
 
 test("user's 完整复刻 reverse refuses a subject instead of silently dropping it", async t => {

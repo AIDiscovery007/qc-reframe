@@ -115,12 +115,12 @@ test('user choosing conversation sessions keeps the project reference', async ()
 test('user swapping images makes the subject the reference and fits the old reference into the subject limit', async () => {
   // Given style with a subject, When the user swaps, Then the subject becomes the reference and the reference becomes the subject,
   // shrunk only when it exceeds the subject limit.
-  for (const size of [LIMITS.subjectBytes, LIMITS.subjectBytes + 1]) {
+  for (const size of [LIMITS.imageBytes, LIMITS.imageBytes + 1]) {
     const ui = inputFixture({ mode: 'style', contexts: { style: { subjectImage: 'subject-A' } }, readImage: async () => ({ size }) });
     await ui.actions().swapImages();
     const [message] = ui.state.requests;
     assert.equal(message.image, 'subject-A');
-    assert.equal(message.subjectImage, size > LIMITS.subjectBytes ? `normalized-${LIMITS.subjectBytes}` : 'reference-A');
+    assert.equal(message.subjectImage, size > LIMITS.imageBytes ? `normalized-${LIMITS.imageBytes}` : 'reference-A');
   }
   // Given multi-reenact, When one subject is swapped, Then only that subject takes the reference and its role resets.
   const subjects = [{ id: 's1', subjectImage: 'image-s1', role: '服装', detail: '红色' }, { id: 's2', subjectImage: 'image-s2', role: '自动', detail: '' }];
@@ -164,7 +164,7 @@ test('user uploading a reference opens it as a new project', async () => {
   // Given the workspace, When the user uploads a reference, Then a new project opens in the editor with the current path.
   const workspace = inputFixture({ mode: 'style' });
   await workspace.actions().uploadReference(file());
-  assert.deepEqual(workspace.state.requests, [{ type: 'alchemy:upload-reference', image: `normalized-${LIMITS.referenceBytes}` }]);
+  assert.deepEqual(workspace.state.requests, [{ type: 'alchemy:upload-reference', image: `normalized-${LIMITS.imageBytes}` }]);
   assert.equal(workspace.state.selection.projectId, 'N');
   assert.equal(workspace.selectionRevision.current, 4);
   assert.equal(workspace.state.modes.N, 'style');
