@@ -403,8 +403,10 @@ test("user deletes projects and boards: deleted projects leave every board, and 
   assert.equal((await s.request(`/boards/${board.id}/delete`, {})).status, 200);
   assert.ok(s.reverse.every(call => call.args.signal.aborted));
   assert.equal((await s.request(`/boards/${board.id}`)).status, 404);
-  const kept = (await s.request("/batches")).body.filter(batch => batch.boardId === board.id);
-  assert.deepEqual(kept.map(batch => [batch.boardDeleted, batch.items.some(item => ["queued", "running"].includes(item.status))]), [[true, false]]);
+  // The batch list keeps the run only marked as a deleted board's, once its cancelled reverses have settled.
+  const kept = await waitFor(async () => { const list = (await s.request("/batches")).body.filter(batch => batch.boardId === board.id);
+    return list.every(batch => !batch.items.some(item => ["queued", "running"].includes(item.status))) && list; }, "deleted board's run stopped");
+  assert.deepEqual(kept.map(batch => batch.boardDeleted), [true]);
   for (const projectId of s.projects.slice(0, 2)) assert.equal((await s.request(`/projects/${projectId}/reference`)).status, 200);
 });
 
