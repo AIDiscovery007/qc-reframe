@@ -90,3 +90,19 @@ export async function withCodex({ cwd, signal, onNotification = () => {}, timeou
     proc.kill();
   }
 }
+
+/**
+ * As it starts, Codex asks ChatGPT which workspace serves the account; that lookup sometimes gets no answer in time (about
+ * 15 s) and the start fails before any input reaches the model. Runs `attempt` once more for that failure only, and only while
+ * `attempt` has not called `inputSent`: nothing was sent, so the retry spends no quota and cannot duplicate output.
+ */
+export async function retryCodexStartup(attempt, { signal, onRetry = () => {} } = {}) {
+  let sent = false;
+  try {
+    return await attempt(() => { sent = true; });
+  } catch (error) {
+    if (sent || signal?.aborted || !/workspace routing discovery timed out/i.test(error?.message || "")) throw error;
+  }
+  onRetry();
+  return attempt(() => {});
+}

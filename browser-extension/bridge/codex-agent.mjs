@@ -1,4 +1,4 @@
-import { withCodex } from "./codex-rpc.mjs";
+import { withCodex, retryCodexStartup } from "./codex-rpc.mjs";
 import { codexRateLimitError } from "./errors.mjs";
 import { createModelStore } from "./models.mjs";
 import { createCliManager } from "./cli.mjs";
@@ -56,7 +56,13 @@ export async function runCodex(options) {
   });
 }
 
-async function runThread({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [] }) {
+// A start that timed out finding the account's workspace route runs once more; see retryCodexStartup.
+function runThread(options) {
+  return retryCodexStartup(inputSent => runTurn({ ...options, inputSent }), { signal: options.signal,
+    onRetry: () => options.onProgress?.({ stage: "Codex 连接 ChatGPT 超时，正在重试一次…" }) });
+}
+
+async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [], inputSent }) {
   let threadId;
   let finalText = "";
   const images = [];
@@ -138,6 +144,7 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
         throw new Error(generation ? "Codex 未采用本次生图的执行模型或提供方，请检查 CLI 配置后重新提交。" : "Codex 未采用所选模型或提供方，请刷新模型列表后重试。");
       threadId = started.thread.id;
       onProgress({ threadId, model: started.model, stage: generation ? "Codex 正在准备生图…" : "Codex 正在观察图片…" });
+      inputSent();
       await request("turn/start", {
         threadId, input, model: modelSettings.model, effort: modelSettings.reasoningEffort,
         ...(schema ? { outputSchema: schema } : {}),

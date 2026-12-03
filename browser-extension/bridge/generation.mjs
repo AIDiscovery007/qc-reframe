@@ -5,13 +5,14 @@ import { attachmentProblem, orderImages } from "../lib/creation-modes.mjs";
 import { imageBytesFormat } from "./http.mjs";
 import { runCodex } from "./codex-agent.mjs";
 import { withPrivateFolder } from "./agent-process.mjs";
-import { withCodex } from "./codex-rpc.mjs";
+import { withCodex, retryCodexStartup } from "./codex-rpc.mjs";
 import { readGenerationContext, generationContextError } from "./model-context.mjs";
 
 // Read in a private folder, as generation runs, so the accepted model and account match the thread that draws.
 export async function readGenerationSettings({ signal }) {
   try {
-    return await withPrivateFolder("reframe-codex-", cwd => withCodex({ cwd, signal, timeoutMs: 45_000 }, request => readGenerationContext(request, cwd)));
+    return await retryCodexStartup(() => withPrivateFolder("reframe-codex-", cwd =>
+      withCodex({ cwd, signal, timeoutMs: 45_000 }, request => readGenerationContext(request, cwd))), { signal });
   } catch (error) { throw generationContextError(error); }
 }
 

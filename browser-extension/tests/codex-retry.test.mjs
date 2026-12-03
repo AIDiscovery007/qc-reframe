@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import sharp from "sharp";
 import { runAgent } from "../bridge/agent.mjs";
 import { runCodex } from "../bridge/codex-agent.mjs";
-import { runGeneration } from "../bridge/generation.mjs";
+import { runGeneration, readGenerationSettings } from "../bridge/generation.mjs";
 import { readModelCatalog } from "../bridge/models.mjs";
 
 const RESULT = { title: "test", observations: [], promptZh: "猫", promptEn: "cat", negativePrompt: "", uncertainties: [] };
@@ -89,4 +89,101 @@ test("user reverses an image while Codex reconnects after a brief disconnect: th
   const result = await within(runAgent({ ...options, onProgress: update => update.stage && stages.push(update.stage) }), 5000);
   assert.equal(result.promptEn, "cat");
   assert.ok(stages.some(stage => stage === "Codex 连接中断，正在重连（2/5）…"), `stages: ${stages.join(" / ")}`);
+});
+
+const ROUTING_TIMEOUT = "workspace routing discovery timed out";
+
+/**
+ * A Codex CLI whose first `routingFailures` processes fail `account/read` the way Codex does when ChatGPT does not answer
+ * its workspace-route lookup in time. With `failAfterInput` the turn itself fails with that text after the input was sent.
+ * Every start and every request is logged so a test can count Codex processes and model turns.
+ */
+async function routingCodex(t, { routingFailures = 0, failAfterInput = false, startupError = ROUTING_TIMEOUT } = {}) {
+  const options = await fakeCodex(t, null, "complete");
+  const dir = options.cwd, log = join(dir, "calls.log"), plan = join(dir, "plan.json");
+  await writeFile(plan, JSON.stringify({ routingFailures: 0 }));
+  await writeFile(process.env.CODEX_BIN, `#!/usr/bin/env node
+const fs = require('node:fs');
+const send = message => process.stdout.write(JSON.stringify(message) + '\\n');
+const plan = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, 'utf8'));
+const failing = plan.routingFailures > 0;
+if (failing) fs.writeFileSync(${JSON.stringify(plan)}, JSON.stringify({ ...plan, routingFailures: plan.routingFailures - 1 }));
+fs.appendFileSync(${JSON.stringify(log)}, 'start\\n');
+let start;
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+  const message = JSON.parse(line);
+  if (message.id === undefined || !message.method) return;
+  fs.appendFileSync(${JSON.stringify(log)}, message.method + '\\n');
+  if (message.method === 'account/read' && failing) return send({id:message.id,error:{code:-32603,message:plan.startupError}});
+  let result = {};
+  if (message.method === 'account/read') result={account:{type:'chatgpt',email:'retry@example.com',planType:'test'},requiresOpenaiAuth:true};
+  if (message.method === 'config/read') result={config:{model_provider:'openai',model:'vision'}};
+  if (message.method === 'model/list') result={data:[{model:'vision',defaultReasoningEffort:'low',isDefault:true}],nextCursor:null};
+  if (message.method === 'modelProvider/capabilities/read') result={imageGeneration:true};
+  if (message.method === 'thread/start') { start=message.params; result={thread:{id:'test'},model:start.model,modelProvider:start.modelProvider}; }
+  send({id:message.id,result});
+  if (message.method !== 'turn/start') return;
+  if (plan.failAfterInput) return send({method:'turn/completed',params:{threadId:'test',turn:{status:'failed',error:{message:${JSON.stringify(ROUTING_TIMEOUT)}}}}});
+  send({method:'item/completed',params:{threadId:'test',item:{type:'agentMessage',text:${JSON.stringify(JSON.stringify(RESULT))}}}});
+  send({method:'turn/completed',params:{threadId:'test',turn:{status:'completed'}}});
+});
+setInterval(() => {}, 60000);
+`, { mode: 0o700 });
+  // The account key covers the CLI file, so the verified model is read again from this CLI before the plan applies.
+  const catalog = await readModelCatalog(dir);
+  options.modelSettings = { ...catalog.models[0], accountKey: catalog.accountKey, provider: catalog.provider };
+  await writeFile(plan, JSON.stringify({ routingFailures, failAfterInput, startupError }));
+  await rm(log, { force: true });
+  const calls = async () => (await readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean);
+  return { options, calls, count: async name => (await calls()).filter(call => call === name).length };
+}
+
+test("user reverses an image while Codex once times out finding the account's workspace route: it starts Codex again once, says so, and completes", async t => {
+  // Given Codex's first start fails its account check because ChatGPT did not answer the workspace-route lookup in time,
+  // When a reverse runs, Then Reframe starts Codex once more (no input had reached the model), shows the retry, and completes.
+  const { options, count } = await routingCodex(t, { routingFailures: 1 });
+  const stages = [];
+  const result = await within(runAgent({ ...options, onProgress: update => update.stage && stages.push(update.stage) }), 5000);
+  assert.equal(result.promptEn, "cat");
+  assert.equal(await count("start"), 2);
+  assert.equal(await count("turn/start"), 1, "the model received the input once");
+  assert.ok(stages.includes("Codex 连接 ChatGPT 超时，正在重试一次…"), `stages: ${stages.join(" / ")}`);
+});
+
+test("user generates with Codex while the workspace-route lookup times out twice: it fails after one retry and says why", async t => {
+  // Given both Codex starts time out on the route lookup, When an image is generated,
+  // Then Reframe stops after the second start with the Codex error, and no input reached the model.
+  const { options, count } = await routingCodex(t, { routingFailures: 2 });
+  await assert.rejects(within(runGeneration({ ...options, prompt: "确认的提示词", negativePrompt: "" }), 5000),
+    failure => failure.message === `Codex 内置生图：${ROUTING_TIMEOUT}`);
+  assert.equal(await count("start"), 2);
+  assert.equal(await count("turn/start"), 0);
+});
+
+test("user generates with Codex and the route lookup times out after the prompt was sent: Reframe does not start it again", async t => {
+  // Given the input already reached the model, When the turn fails with the route-lookup timeout,
+  // Then the generation fails once: a second start could spend quota again or draw a duplicate image.
+  const { options, count } = await routingCodex(t, { failAfterInput: true });
+  await assert.rejects(within(runGeneration({ ...options, prompt: "确认的提示词", negativePrompt: "" }), 5000),
+    failure => failure.message.includes(ROUTING_TIMEOUT));
+  assert.equal(await count("start"), 1);
+  assert.equal(await count("turn/start"), 1);
+});
+
+test("user reverses an image and Codex's account check fails for another reason: Reframe does not start it again", async t => {
+  // Given the first start fails its account check with an error other than the route-lookup timeout,
+  // When a reverse runs, Then it fails once with that error.
+  const { options, count } = await routingCodex(t, { routingFailures: 1, startupError: "account unavailable" });
+  await assert.rejects(within(runAgent(options), 5000), failure => /account unavailable/.test(failure.message));
+  assert.equal(await count("start"), 1);
+});
+
+test("user queues a Codex generation while the workspace-route lookup times out once: its settings are still read", async t => {
+  // Given the first start of the queue-time settings check times out on the route lookup,
+  // When a generation is accepted, Then Reframe reads the settings with one more start and freezes the same model.
+  const { options, count } = await routingCodex(t, { routingFailures: 1 });
+  const settings = await within(readGenerationSettings({}), 5000);
+  assert.equal(settings.model, "vision");
+  assert.equal(settings.accountKey, options.modelSettings.accountKey);
+  assert.equal(await count("start"), 2);
 });
