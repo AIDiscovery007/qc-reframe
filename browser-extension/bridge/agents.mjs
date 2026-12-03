@@ -1,6 +1,7 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENTS } from "./agent-catalog.mjs";
+import { createAgentGate } from "./agent-gate.mjs";
 
 /** Records and batches created before Agent selection existed were reversed by Codex. */
 export const LEGACY_AGENT = "codex";
@@ -24,12 +25,16 @@ export async function builtinAgents({ cwd, dataDir, configDir, compatibility, re
   }));
 }
 
-/** Selected reverse Agent plus lookup by id; the selection persists in agent-settings.json. */
+/**
+ * Selected reverse Agent plus lookup by id; the selection persists in agent-settings.json. Each Agent has one gate
+ * (bridge/agent-gate.mjs) that every model session on its account waits in: reverses, and Codex built-in generation.
+ */
 export async function createAgentRegistry({ dataDir, adapters }) {
   if (!adapters.length || adapters.some(adapter => !AGENT_ID.test(adapter.id) || typeof adapter.run !== "function" || !adapter.models))
     throw new Error("Agent 适配器无效");
   const byId = new Map(adapters.map(adapter => [adapter.id, adapter]));
   if (byId.size !== adapters.length) throw new Error("Agent 适配器 ID 重复");
+  const gates = new Map(adapters.map(({ id, label }) => [id, createAgentGate({ label })]));
   const path = join(dataDir, "agent-settings.json");
   let selected = adapters[0].id;
   try {
@@ -52,6 +57,8 @@ export async function createAgentRegistry({ dataDir, adapters }) {
   })) });
   return {
     get, view,
+    /** The gate of an Agent's model sessions. */
+    gate: id => gates.get(get(id).id),
     /** Inspects every Agent CLI on this machine without update checks; one failure leaves only that Agent unknown. */
     async detect() {
       await Promise.allSettled(adapters.map(adapter => adapter.cli?.detect?.()));

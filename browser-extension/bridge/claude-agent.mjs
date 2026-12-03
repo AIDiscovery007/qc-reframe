@@ -104,7 +104,7 @@ export async function createAgent({ cwd, configDir }, { models, cli } = {}) {
   return { models, cli, run: runClaude };
 }
 
-export async function runClaude({ input = [], schema, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, env = process.env }) {
+export async function runClaude({ input = [], schema, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, env = process.env, session }) {
   signal?.throwIfAborted();
   if (!modelSettings?.model) throw new Error("请先在连接设置中选择并验证 Claude Code 模型。");
   const context = await claudeContext(env, signal);
@@ -125,9 +125,11 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
     const allowed = new Set([...(probe ? [] : TOOLS), ...(schema ? ["StructuredOutput"] : [])]);
     let init, result, apiError;
     onProgress({ stage: "Claude Code 正在读取图片分析规则…", model: modelSettings.model });
+    session?.heard();
     const { stderr } = await invoke({ executable: context.executable, args, cwd: dir, env, signal, timeoutMs: probe ? 90_000 : 600_000,
       input: JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n",
       onEvent(event) {
+        session?.heard();
         if (event.type === "system" && event.subtype === "init") {
           init = event;
           const tools = Array.isArray(event.tools) ? event.tools : [];

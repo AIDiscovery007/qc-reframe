@@ -4,7 +4,7 @@ import { generationGroupId, groupMembers, groupProgress } from "../lib/generatio
 import { runProgress } from "../lib/boards.mjs";
 
 /** Batch items that may reverse at once, each in its own Agent CLI process. Manual reverses neither count nor wait. */
-export const MAX_BATCH_REVERSES = 8;
+export const MAX_BATCH_REVERSES = 4;
 
 /**
  * Batch view and scheduler.

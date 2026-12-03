@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { createBridge } from '../bridge/server.mjs';
 import { decodeImage } from '../bridge/http.mjs';
+import { MAX_BATCH_REVERSES } from '../bridge/batch-scheduler.mjs';
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=';
 const result = { title: 'test', promptZh: '一只猫', promptEn: 'A cat', negativePrompt: '', observations: [], uncertainties: [] };
 const wait = async fn => { for (let i = 0; i < 200; i++) { const value = await fn(); if (value) return value; await new Promise(r => setTimeout(r, 10)); } assert.fail('timeout'); };
@@ -84,13 +85,13 @@ test('user queued batch keeps Pi and Codex snapshots after current settings chan
     projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision });
   }
   const batch = await s.request('/batches', { requestId: 'pi-batch', projects, language: 'en' });
-  assert.equal(batch.status, 202); await wait(() => s.reverse.length === 8);
+  assert.equal(batch.status, 202); await wait(() => s.reverse.length === MAX_BATCH_REVERSES);
   s.models.selection = () => ({ model: 'changed-codex' }); s.piModels.selection = () => ({ model: 'changed-pi' });
   s.context.model = 'changed-cli-model';
   s.reverse[0].resolve(result);
-  await wait(() => s.reverse.length === 9);
-  assert.equal(s.reverse[8].args.modelSettings.agent, 'pi'); assert.equal(s.reverse[8].args.modelSettings.model, 'pi-model');
-  s.reverse.forEach(call => call.resolve(result)); await wait(async () => !(await s.request('/health')).body.active);
+  await wait(() => s.reverse.length === MAX_BATCH_REVERSES + 1);
+  assert.equal(s.reverse[MAX_BATCH_REVERSES].args.modelSettings.agent, 'pi'); assert.equal(s.reverse[MAX_BATCH_REVERSES].args.modelSettings.model, 'pi-model');
+  await wait(async () => { s.reverse.forEach(call => call.resolve(result)); return s.reverse.length === 9 && !(await s.request('/health')).body.active; });
   assert.equal(s.generation.length, 9);
   assert.ok(s.generation.every(args => args.modelSettings.model === 'codex-model'));
   const saved = JSON.parse(await readFile(join(s.dir, 'records/batches.json')));

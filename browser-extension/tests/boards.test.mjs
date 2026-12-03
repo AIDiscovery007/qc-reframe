@@ -274,21 +274,21 @@ test("user's board run follows each reference's own ratio, and Magpie gets a leg
 });
 
 test("user cancels the rest of a run: waiting references, running reverses and their images all stop", async t => {
-  const s = await setup(t, { count: 10 });
+  const s = await setup(t, { count: 6 });
   const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", image: s.subject } });
   const run = (await s.request(`/boards/${board.id}/runs`, { requestId: "cancel", expectedRevision: board.revision })).body;
-  // Given 8 reverses running and 2 waiting, When one reverse finishes, Then its image starts and the ninth reference reverses.
-  await waitFor(() => s.reverse.length === 8, "8 reverses");
+  // Given 4 reverses running and 2 waiting, When one reverse finishes, Then its image starts and the fifth reference reverses.
+  await waitFor(() => s.reverse.length === 4, "4 reverses");
   s.reverse[0].resolve(result);
-  await waitFor(() => s.generation.length === 1 && s.reverse.length === 9, "image and ninth reverse");
+  await waitFor(() => s.generation.length === 1 && s.reverse.length === 5, "image and fifth reverse");
   // When the user cancels the rest of the run, Then every reverse and image stops and the waiting reference never starts.
   const cancelled = await s.request(`/batches/${run.id}/cancel`, {});
   assert.equal(cancelled.status, 200);
   assert.ok(s.reverse.slice(1).every(call => call.args.signal.aborted));
   assert.equal(s.generation[0].args.signal.aborted, true);
   const done = await s.settled(board.id);
-  assert.deepEqual(done.items.map(item => item.status), Array(10).fill("cancelled"));
-  assert.equal(s.reverse.length, 9);
+  assert.deepEqual(done.items.map(item => item.status), Array(6).fill("cancelled"));
+  assert.equal(s.reverse.length, 5);
 });
 
 test("user retries a run's failed references: a failed reverse starts over and a failed image only generates again", async t => {

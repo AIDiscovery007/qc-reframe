@@ -62,7 +62,10 @@ function runThread(options) {
     onRetry: () => options.onProgress?.({ stage: "Codex 连接 ChatGPT 超时，正在重试一次…" }) });
 }
 
-async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [], inputSent }) {
+// Codex waits out an HTTP 429 for about 10 minutes from the first request, saying nothing; a turn's cap must outlast that wait.
+const TURN_TIMEOUT_MS = 900_000;
+
+async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [], inputSent, session }) {
   let threadId;
   let finalText = "";
   const images = [];
@@ -72,6 +75,7 @@ async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, inst
   const onNotification = (message) => {
     const p = message.params || {};
     if (threadId && p.threadId && p.threadId !== threadId) return;
+    if (threadId) session?.heard();
     if (message.method === "item/started" && p.item?.type === "dynamicToolCall" && p.item.tool === referenceToolSpec.name)
       onProgress({ stage: "正在读取技能参考资料…" });
     if (message.method === "item/agentMessage/delta")
@@ -112,7 +116,8 @@ async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, inst
     if (message.method === "error" && !p.willRetry)
       fail(new Error(p.error?.message || "Codex 请求失败"));
     else if (message.method === "error") {
-      // A 429 retry waits out the rate limit (minutes, silently): stop now. Any other retry is a brief reconnect.
+      // A 429 retry waits out the rate limit (minutes): stop now when Codex says so. Codex 0.173 retries a 429 without this
+      // notice; the Agent gate then finds the turn silent. Any other retry is a brief reconnect.
       const limited = codexRateLimitError(p.error);
       if (limited) fail(limited);
       else {
@@ -122,7 +127,7 @@ async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, inst
     }
   };
   try {
-    return await withCodex({ cwd, signal, onNotification, dynamicTools, timeoutMs: probe ? 90_000 : 600_000 }, async (request) => {
+    return await withCodex({ cwd, signal, onNotification, dynamicTools, timeoutMs: probe ? 90_000 : TURN_TIMEOUT_MS }, async (request) => {
       const config = await assertModelContext(request, cwd, modelSettings);
       if (generation) {
         const capabilities = await request("modelProvider/capabilities/read", {});
@@ -145,6 +150,7 @@ async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, inst
       threadId = started.thread.id;
       onProgress({ threadId, model: started.model, stage: generation ? "Codex 正在准备生图…" : "Codex 正在观察图片…" });
       inputSent();
+      session?.heard();
       await request("turn/start", {
         threadId, input, model: modelSettings.model, effort: modelSettings.reasoningEffort,
         ...(schema ? { outputSchema: schema } : {}),

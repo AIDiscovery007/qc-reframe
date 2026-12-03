@@ -49,7 +49,7 @@ async function contextKey(dataDir) {
   return createHash("sha256").update(JSON.stringify([configDir, fingerprint])).digest("hex");
 }
 
-export async function runPi({ input, schema, cwd, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, dataDir }) {
+export async function runPi({ input, schema, cwd, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, dataDir, session }) {
   signal?.throwIfAborted();
   if (!modelSettings?.model) throw new Error("请先在连接设置中选择并验证 Pi 模型。");
   if (modelSettings.accountKey && modelSettings.accountKey !== await contextKey(dataDir)) throw changed("Pi 登录、模型配置或 CLI 已变化，请刷新模型列表并重新验证。");
@@ -69,9 +69,11 @@ export async function runPi({ input, schema, cwd, signal, onProgress = () => {},
     args.push(...images.map(path => `@${path}`));
     let final, toolsReady = probe;
     onProgress({ stage: "Pi 正在读取图片分析规则…", model: modelSettings?.model });
+    session?.heard();
     await invoke({ dir, args, signal, manifest, dataDir, timeoutMs: probe ? 90_000 : 600_000,
       input: input.filter(item => item.type === "text").map(item => item.text).join("\n\n"),
       onEvent(event) {
+        session?.heard();
         if (event.type === "reframe_tools_ready") toolsReady = true;
         if (event.type === "message_end" && event.message?.role === "assistant") final = event.message;
         if (event.type === "tool_execution_start") onProgress({ stage: event.toolName === "alchemy_inspect_image"
