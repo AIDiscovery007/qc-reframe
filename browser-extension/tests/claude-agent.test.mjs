@@ -76,7 +76,8 @@ test("user receives Claude Code results with ordered images, isolated flags, tas
   // Given a wide reference image, a second image, task text and a skill with a reference.
   // When the user reverses with the verified model through documented `claude -p` flags.
   // Then images keep their order and fit Claude's limits, settings and built-in tools stay off, and task files disappear.
-  const { dir, env, captured } = await fixture(t, { probeMcp: true, events: success() });
+  const events = success();
+  const { dir, env, captured } = await fixture(t, { probeMcp: true, events });
   const wide = join(dir, "wide.png"), small = join(dir, "small.png");
   await writeFile(wide, await sharp({ create: { width: 2400, height: 600, channels: 4, background: "#08f8" } }).png().toBuffer());
   await writeFile(small, await sharp({ create: { width: 8, height: 6, channels: 3, background: "red" } }).png().toBuffer());
@@ -84,7 +85,8 @@ test("user receives Claude Code results with ordered images, isolated flags, tas
   await writeFile(join(dir, "skill/SKILL.md"), "技能正文");
   await writeFile(join(dir, "skill/references/style.md"), "风格参考");
   const stages = [];
-  const result = await runClaude({ env, instructions: "只做图片分析", schema: { type: "object" },
+  let heard = 0;
+  const result = await runClaude({ env, instructions: "只做图片分析", schema: { type: "object" }, session: { heard: () => heard++ },
     modelSettings: { ...selected, accountKey: await accountKey(env) }, onProgress: progress => stages.push(progress.stage),
     input: [{ type: "text", text: "任务提示词" }, { type: "localImage", path: wide }, { type: "localImage", path: small }, { type: "skill", name: "alchemy", path: join(dir, "skill/SKILL.md") }] });
   assert.deepEqual(result, { text: '{"title":"完成"}', images: [] });
@@ -113,6 +115,7 @@ test("user receives Claude Code results with ordered images, isolated flags, tas
   assert.deepEqual(reference.result.content, [{ type: "text", text: "风格参考" }]);
   assert.equal(refused.result.isError, true);
   assert.ok(stages.some(stage => /检查图 2 的局部细节/.test(stage)));
+  assert.equal(heard, 2 + events.length, "the Agent gate hears the start, the init event and every later Claude Code event");
   assert.notEqual(run.cwd, dir);
   await assert.rejects(access(run.cwd), { code: "ENOENT" });
 });

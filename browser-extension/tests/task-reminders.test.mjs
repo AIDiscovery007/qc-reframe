@@ -93,3 +93,20 @@ test("user's group of images reminds once when all end: all made, some failed or
   assert.equal(noticeLabel(image('single', 'completed')), '图片已生成');
   assert.equal(noticeLabel(image('single', 'failed')), '图片生成未完成');
 });
+
+test("user's mood board run reminds once as one task and opens its board at that run", async () => {
+  // Given a run task in the feed, When its references end one by one, Then it reminds only when the run ends,
+  // with the board's name and what failed, and opening it leads to the board and the run.
+  const { noticeParams } = await import('../lib/task-reminders.ts');
+  const run = (status, counts) => task('run-1', status, { jobId: 'run-1', projectId: '', mode: 'reenact', run: { boardId: 'board-1', boardName: '夏日', size: 3, ...counts } });
+  let state = reconcileReminders(newReminderState(1000), [run('running', { completed: 0, failed: 0 })], 2000);
+  state = reconcileReminders(state, [run('running', { completed: 2, failed: 0 })], 3000);
+  assert.equal(state.unread.length, 0);
+  state = reconcileReminders(state, [run('failed', { completed: 2, failed: 1 })], 4000);
+  assert.equal(state.unread.length, 1);
+  assert.equal(noticeLabel(state.unread[0]), '灵感板「夏日」2 项已完成，1 项失败');
+  assert.equal(noticeLabel(run('completed', { completed: 3, failed: 0 })), '灵感板「夏日」3 项已完成');
+  assert.equal(noticeLabel(run('failed', { completed: 0, failed: 3 })), '灵感板「夏日」运行未完成');
+  assert.equal(String(noticeParams(state.unread[0])), 'board=board-1&run=run-1');
+  assert.equal(String(noticeParams({ id: 'g', jobId: 'job', generationId: 'g' })), 'task=job&generation=g');
+});

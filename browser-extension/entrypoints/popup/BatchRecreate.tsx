@@ -74,7 +74,7 @@ export default function BatchRecreate({ generationModel, pixelSize = false, proj
     <div className="modal-head"><h2 id="batch-recreate-title">批量完整复刻</h2><button className="close-btn" aria-label="关闭窗口" disabled={busy} onClick={onClose}>×</button></div>
     <div className="dialog-content">
       <p>每个项目使用已保存的参考图和完整复刻指令，生成新提示词后自动生图。</p>
-      {preview && <p className="hint">模型：{preview.model} · 最多同时执行 2 个批量项目</p>}
+      {preview && <p className="hint">模型：{preview.model} · 最多同时逆向 8 个项目</p>}
       <div className="batch-options">
         <SelectField label="提示词语言" aria-label="提示词语言" value={language} disabled={busy || !!submission} onChange={event => setLanguage(event.target.value as "zh" | "en")}>
           <option value="zh">中文</option><option value="en">英文</option>

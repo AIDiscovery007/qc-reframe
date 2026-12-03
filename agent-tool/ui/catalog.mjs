@@ -25,6 +25,7 @@ export const components = [
   { name: 'TaskInstruction', source: popup + 'TaskInstruction.tsx', use: '共用任务指令；沿用领域层的提交保护。' },
   { name: 'InlineHelp', source: popup + 'InlineHelp.tsx', use: '低频文字帮助；错误、费用和禁用原因保持可见。' },
   { name: 'motion-dialog', source: 'browser-extension/lib/motion-dialog.ts', use: '原生 dialog 的蒙板关闭、忙碌保护与焦点恢复。' },
+  { name: 'BoardsView', source: workspace + 'BoardsView.tsx', use: '灵感板列表与详情：运行设置、参考图排序与上传、运行记录与参考/结果对比；状态只在 lib/board-session.ts。' },
 ];
 
 const wide = { width: 1440, height: 1000 };
@@ -156,6 +157,15 @@ export const exampleScenarios = [
     viewport: state === 'wide' ? wide : { width: state === '956' ? 956 : state === '360' ? 360 : 320, height: state === '956' ? 1034 : 740 }, example: 'agent-settings-layout', settingsUi: state,
     states: [state, 'geometry', ...(['wide', 'narrow'].includes(state) ? ['keyboard', 'focus'] : [])],
     components: ['AgentSettings', 'AgentCliSettings', 'SelectField'], steps: '检查生产模型表单与CLI管理区的实际尺寸、可读反馈与长路径，分别留存截图；宽窄常态使用真实Space/Enter/Tab，验证卡片、模型验证成功和旧恢复入口焦点。仅合成消息。',
+  })),
+  ...['wide', 'narrow', 'conflict'].map(flow => ({
+    id: `boards-${flow}`, title: `灵感板 · ${{ wide: '宽屏', narrow: '窄屏', conflict: '其他窗口已修改' }[flow]}`, surface: 'workspace',
+    path: `/workspace.html?state=works&boards=run&boardsRegression=${flow}&boardRunDelay=300${flow === 'conflict' ? '&boardConflict=1' : ''}`,
+    viewport: flow === 'narrow' ? { width: 360, height: 740 } : wide, example: 'boards', regression: 'boardsRegression',
+    states: flow === 'conflict' ? ['failed', 'saved'] : ['busy', 'failed', 'dialog', ...(flow === 'narrow' ? ['narrow'] : [])],
+    components: ['BoardsView', 'SelectField', 'TaskInstruction', 'motion-dialog'],
+    steps: flow === 'conflict' ? '改名被其他窗口的修改拒绝：显示原因并载入已保存的灵感板，再次修改后保存。仅使用合成消息。'
+      : '打开运行中的灵感板查看各阶段，改数量后预检并连点确认只启动一次，对比参考与结果，取消剩余与重试失败项，排序、移出与上传参考图，任务中心每次运行一行' + (flow === 'wide' ? '，从项目库多选加入灵感板' : '') + '。仅使用合成消息，不调用真实模型。',
   })),
   ...['wide', 'narrow'].map(variant => ({
     id: `agent-settings-${variant}`, title: `逆向 Agent 设置 · ${variant === 'narrow' ? '窄屏' : '宽屏'}`,

@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 const sharp = createRequire(new URL("../browser-extension/package.json", import.meta.url))("sharp");
 import { uiOperations, operationFor, allowsOperation } from "../browser-extension/lib/operation-policy.ts";
 import { galleryAsset, gallerySetup, galleryMessages } from "./gallery-preview.mjs";
+import { boardSetup, boardMessages } from "./board-preview.mjs";
 
 // The preview rules on creation paths with the same module as the extension and the local service, embedded as plain script.
 const creationModesSource = await readFile(new URL("../browser-extension/lib/creation-modes.mjs", import.meta.url), "utf8");
@@ -52,7 +53,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'generation-groups']
+const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -293,6 +294,7 @@ const server = createServer(async (req, res) => {
           if(chained)Object.assign(saved.autoGeneration,{status:'started',generationId:created[0].id});
           return created[0];
         };
+        ${boardSetup}
         // Fixed response fixtures only: real queue scheduling belongs to bridge tests.
         const batches=[], batchRequests=new Map();
         let batchReplyLost=false;
@@ -374,6 +376,7 @@ const server = createServer(async (req, res) => {
         },id:'preview',getManifest:()=>({name:'QC-Reframe preview',version:'0.9.18'}),onMessage:{addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn)},sendMessage:async(message)=>{
           const operation=operationFor(message?.type);
           if(operation&&!allowsOperation(operation,requestSource))return {error:'无效请求'};
+          ${boardMessages}
           if(message.type==='alchemy:batch-preview') {
             const items=batchItems(message);
             await new Promise(resolve=>setTimeout(resolve,Number(previewOptions.get('batchPreviewDelay'))||0));
@@ -774,6 +777,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/image-order-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('inputOperationRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/input-operation-regression.js"></script></body>'));
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('boardsRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/boards-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('creationContextRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/creation-context-regression.js"></script></body>'));
     res.writeHead(200, { "Content-Type": type });

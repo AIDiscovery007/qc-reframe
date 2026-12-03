@@ -25,7 +25,8 @@ async function setup(t) {
     calls.push({ args, ...held });
     return held.promise;
   };
-  const app = await createBridge({ dataDir: dir, skillPath, agent: async () => result, generator, agentOverrides: { codex: { cli: { close() {} } } },
+  // Codex's gate (batches.test.mjs covers it) is opened wide so the service's generation queue alone limits these images.
+  const app = await createBridge({ dataDir: dir, skillPath, agent: async () => result, generator, agentOverrides: { codex: { cli: { close() {} } } }, agentGate: { limit: Infinity, spacingMs: 0 },
     generationContext: async () => ({ model: "test-model", provider: "fixture", reasoningEffort: "low", codexGeneration: true }) });
   app.server.listen(0, "127.0.0.1");
   await once(app.server, "listening");

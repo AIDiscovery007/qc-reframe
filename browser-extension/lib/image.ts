@@ -1,6 +1,6 @@
 import { LIMITS } from "./creation-modes.mjs";
 
-export async function canvasDataUrl(canvas: OffscreenCanvas, maxBytes = LIMITS.referenceBytes): Promise<string> {
+export async function canvasDataUrl(canvas: OffscreenCanvas, maxBytes = LIMITS.imageBytes): Promise<string> {
   let blob = await canvas.convertToBlob({ type: "image/png" });
   if (blob.size > maxBytes)
     blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
@@ -12,7 +12,7 @@ export async function canvasDataUrl(canvas: OffscreenCanvas, maxBytes = LIMITS.r
   return `data:${blob.type};base64,${btoa(binary)}`;
 }
 
-export async function normalizeImage(blob: Blob, maxBytes = LIMITS.referenceBytes) {
+export async function normalizeImage(blob: Blob, maxBytes = LIMITS.imageBytes) {
   const bitmap = await createImageBitmap(blob);
   try {
     const scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
@@ -28,7 +28,7 @@ export async function normalizeImage(blob: Blob, maxBytes = LIMITS.referenceByte
 }
 
 /** Render quarter turns from the original bytes, never from a previous preview. */
-export async function rotateImage(source: string, quarterTurns: number, maxBytes = LIMITS.referenceBytes) {
+export async function rotateImage(source: string, quarterTurns: number, maxBytes = LIMITS.imageBytes) {
   if (!Number.isInteger(quarterTurns)) throw new Error("旋转角度必须是 90° 的整数倍");
   const turns = ((quarterTurns % 4) + 4) % 4;
   if (!turns) return source;

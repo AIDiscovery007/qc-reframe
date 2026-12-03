@@ -79,7 +79,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
       const images = await Promise.all((id === "add" ? files : files.slice(0, 1)).map(file => {
         const problem = uploadProblem(file);
         if (problem) throw new Error(problem);
-        return normalizeImage(file, id === "reference" ? LIMITS.referenceBytes : LIMITS.subjectBytes);
+        return normalizeImage(file, LIMITS.imageBytes);
       }));
       if (!current()) return;
       if (id === "reference") await onReference(images[0]!, adopted);
@@ -128,7 +128,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
       <div className="canvas-stage" inert={sheetOpen}>
         <div className="canvas-label"><strong>{label}</strong>{currentImage && <span>图 {imageIndex + 1}</span>}</div>
         <div className="canvas-large" aria-label="图片展示区" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); target.current = isSubject ? current?.id || "subject" : "reference"; void readFiles([...event.dataTransfer.files]); }}>
-          {currentImage ? <ImagePreview src={currentImage} alt={label} disabled={locked} rotation={{ disabled: locked, maxBytes: isSubject ? LIMITS.subjectBytes : LIMITS.referenceBytes, onApply: rotateInput }} />
+          {currentImage ? <ImagePreview src={currentImage} alt={label} disabled={locked} rotation={{ disabled: locked, maxBytes: LIMITS.imageBytes, onApply: rotateInput }} />
             : !isSubject ? <LoadingPlaceholder active={!error}>{error || "正在读取参考图…"}</LoadingPlaceholder>
             : <button className="canvas-upload" disabled={locked} onClick={() => choose(current?.id || "subject")}><Icon name="plus" />上传{label}</button>}
         </div>

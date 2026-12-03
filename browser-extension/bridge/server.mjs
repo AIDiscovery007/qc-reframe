@@ -4,6 +4,7 @@ import { createImageCollection } from "./image-collection.mjs";
 import { createBatchStore } from "./batches.mjs";
 import { createBatchScheduler } from "./batch-scheduler.mjs";
 import { createBatchAdmission } from "./batch-admission.mjs";
+import { createBoardStore } from "./boards.mjs";
 import { createJobAdmission } from "./job-admission.mjs";
 import { createSessionStore } from "./sessions.mjs";
 import { prepareRestart } from "./restart.mjs";
@@ -12,6 +13,7 @@ import { createTaskRecords } from "./task-records.mjs";
 import { createTaskRuntime } from "./task-runtime.mjs";
 import { createGenerationOutputs } from "./generation-output.mjs";
 import { createGenerationQueue } from "./generation-queue.mjs";
+import { withAgentSession } from "./agent-gate.mjs";
 import { QUEUED_STAGE } from "../lib/generation-groups.mjs";
 import { createServer } from "node:http";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -40,6 +42,7 @@ import { createServiceGate } from "./service-gate.mjs";
 import { serviceRoutes } from "./routes/service.mjs";
 import { projectRoutes } from "./routes/projects.mjs";
 import { jobRoutes } from "./routes/jobs.mjs";
+import { boardRoutes } from "./routes/boards.mjs";
 import { bad, readBody } from "./http.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -65,6 +68,8 @@ export async function createBridge({
   imageAction = openGeneratedImage,
   // `{ [agentId]: { models?, cli? } }` replaces an Agent's model store or CLI manager; see builtinAgents.
   agentOverrides = {},
+  // Test seam for the Agent gates' limit and timing (bridge/agent-gate.mjs); production uses its defaults.
+  agentGate = {},
   compatibility = defaultCompatibility,
   sessions,
   sessionReadTimeoutMs = 120_000,
@@ -83,7 +88,7 @@ export async function createBridge({
   const agents = await createAgentRegistry({ dataDir: paths.config, adapters: await builtinAgents({
     cwd: root, dataDir, configDir: paths.config, compatibility, resetSessions: () => sessions.resetReader?.(),
     overrides: agentOverrides,
-  }) });
+  }), gateOptions: agentGate });
   // Codex also hosts session reading and built-in generation, so its CLI state is reported regardless of the reverse Agent.
   const codexHost = agents.get("codex");
   const imageSettings = await createImageSettingsStore({ dataDir: paths.config });
@@ -108,13 +113,13 @@ export async function createBridge({
     await writeFile(tokenPath, token, { mode: 0o600 });
   }
   const taskFeed = createTaskFeed();
-  let projects, batches;
+  let projects, batches, boards;
   const records = await createTaskRecords({ dataDir: paths.records, onCommit: (job, committed) => {
     projects?.updateJob(job);
     taskFeed.update(committed);
   } });
   const { jobs, save } = records;
-  projects = await createProjectStore({ dataDir: paths.records, legacyDir: dataDir, jobs, images, saveJob: save, batchBusy: id => !!batches?.hasProject(id), onBatchCleanup: () => batches.reload(), readReference: id => images.load(jobs.get(id)) });
+  projects = await createProjectStore({ dataDir: paths.records, legacyDir: dataDir, jobs, images, saveJob: save, batchBusy: id => !!batches?.hasProject(id), onBatchCleanup: async () => { await batches.reload(); await boards.reload(); }, readReference: id => images.load(jobs.get(id)) });
   for (const job of jobs.values()) taskFeed.update(job);
   const gallery = createGalleryStore({ projects, images });
   const runtime = createTaskRuntime({ save, onProgress: job => projects.updateJob(job),
@@ -131,7 +136,8 @@ export async function createBridge({
   };
   // Launch an admitted generation (bridge/generation-admission.mjs): store the images sent with it once, reserve its `count` images,
   // persist all of them on the job in one save (all or none), then run each as its own call that settles and saves on its own.
-  // Each call first waits for a slot in the service's generation queue at `priority`; an image that has to wait shows QUEUED_STAGE.
+  // Each call waits for a slot in the service's generation queue at `priority`, a Codex image first for a Codex session too;
+  // an image that has to wait shows QUEUED_STAGE.
   const launchGeneration = async (job, record, { automatic = false, signal, priority = "interactive" } = {}) => {
     const { modelSettings, sizeSnapshot, imageSize, language, prompt, negativePrompt, aspectRatio, referenceAspectRatio, edit, imagePath, referenceIndex, count = 1 } = record;
     const subjectAsset = record.subject && (record.subject.asset ?? await images.put(record.subject));
@@ -166,14 +172,18 @@ export async function createBridge({
         onSaveFailure: () => { if (next.status !== "cancelled") generationOutputs.markPending(next); },
         onSettled: () => generationOutputs.settled(next),
         execute: async ({ signal, progress }) => {
-          if (!generationQueue.free(priority)) progress({ stage: QUEUED_STAGE });
-          const release = await generationQueue.acquire(priority, signal);
-          let output;
-          try {
-            if (next.stage === QUEUED_STAGE) progress({ stage: connecting });
-            output = await (modelSettings.imageProvider ? apiGenerator : generator)({ ...(modelSettings.imageProvider ? { settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize } : {}), mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
-              signal, modelSettings, onProgress: progress });
-          } finally { release(); }
+          // A Codex image first waits for a Codex session, then for a generation slot: an image waiting for a session holds no
+          // slot, so a manual image goes ahead of waiting batch images in both.
+          const output = await withAgentSession({ gate: modelSettings.imageProvider ? undefined : agents.gate("codex"), priority, signal,
+            onProgress: progress, waiting: () => QUEUED_STAGE, connecting }, async ({ session, onProgress }) => {
+            if (!generationQueue.free(priority)) onProgress({ stage: QUEUED_STAGE });
+            const release = await generationQueue.acquire(priority, signal);
+            try {
+              if (next.stage === QUEUED_STAGE) onProgress({ stage: connecting });
+              return await (modelSettings.imageProvider ? apiGenerator : generator)({ ...(modelSettings.imageProvider ? { settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize } : { session }), mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
+                signal, modelSettings, onProgress });
+            } finally { release(); }
+          });
           signal.throwIfAborted();
           if (!["png", "jpeg", "webp"].includes(output.extension)) throw new Error("生图返回了不支持的文件格式");
           generationOutputs.remember(next, output);
@@ -194,7 +204,7 @@ export async function createBridge({
     if (selectedSessions) assertSessionRequestActive();
     const projectId = record.projectId ?? (await projects.register(reference, { sourceUrl: record.sourceUrl, capture: record.capture })).id;
     const imageAsset = reference.asset ?? await images.put(reference);
-    const subjectAsset = record.subject ? await images.put(record.subject) : undefined;
+    const subjectAsset = record.subject && (record.subject.asset ?? await images.put(record.subject));
     const reenact = record.reenact && { ...record.reenact, ...(record.subjects ? { subjects: await images.putSubjects(record.subjects) } : {}) };
     if (selectedSessions) assertSessionRequestActive();
     signal?.throwIfAborted();
@@ -227,7 +237,7 @@ export async function createBridge({
     try {
       await save(job);
       if (record.becomesCurrent) await projects.selectInputVersion(projectId, job);
-      else if (record.pinCurrent) await projects.selectInputVersion(projectId, jobs.get(record.pinCurrent), true);
+      else if (record.pinCurrent) await projects.pinInputVersion(projectId, job.mode, record.pinCurrent);
     } catch (error) {
       Object.assign(job, { status: "failed", stage: "任务保存失败", error: "任务未启动，请重试" });
       if (job.autoGeneration) Object.assign(job.autoGeneration, { status: "failed", error: job.error });
@@ -246,7 +256,7 @@ export async function createBridge({
         } else {
           try {
             await startGeneration(job, autoGeneration.options, { modelSettings: autoGeneration.modelSettings, promptResult: promptSnapshot, automatic: true, sizeSnapshot: autoGeneration.sizeSnapshot, signal,
-              priority: job.batchId ? "batch" : "interactive" });
+              count: autoGeneration.count, followReference: autoGeneration.followReference, priority: job.batchId ? "batch" : "interactive" });
             return;
           } catch (error) { Object.assign(job.autoGeneration, { status: "failed", error: error.message }); }
         }
@@ -264,7 +274,8 @@ export async function createBridge({
           await save(job);
         }
         signal.throwIfAborted();
-        const result = await agent({ run: agents.frozen(modelSettings).run, sessionContext, imagePath, subjectImagePath,
+        const adapter = agents.frozen(modelSettings);
+        const result = await agent({ run: adapter.run, gate: agents.gate(adapter.id), priority: job.batchId ? "batch" : "interactive", sessionContext, imagePath, subjectImagePath,
           subjectImagePaths: reenact?.subjects?.map((item) => images.path(item.subjectAsset)),
           subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, variant: reenact?.variant, instruction: job.instruction,
           mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress });
@@ -283,21 +294,33 @@ export async function createBridge({
   const upgrade = await createUpgradeService({ root, current: version, channel, paths, allowShutdown, blocked: () => gate.blocked("upgrade"),
     port: () => app.server.address().port, ...upgradeOptions });
   batches = await createBatchStore(join(paths.records, 'batches.json'), ids => { taskFeed.touch(); projects.touch(ids); });
+  boards = await createBoardStore(join(paths.records, 'boards.json'));
   const generation = createGenerationPreparation({ imageSettings, generationContext, gate, magpieInspector, requireFeature });
   const generationAdmission = createGenerationAdmission({ images, runtime, generation, gate });
   const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, gate, skillPath, batchGenerationSettings });
-  const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, generationOutputs, jobs, acquireMutation });
+  const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, boards, generationOutputs, jobs, acquireMutation });
   const batchAdmission = createBatchAdmission({
-    batches, projects, runtime, agents, gate, images, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
+    batches, projects, jobs, runtime, agents, gate, images, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,
   });
-  const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, acquireMutation,
-    stopped: () => state.shuttingDown || state.deletionFailed, idle: () => !(cliBusy() || agents.busy || runtime.reading || sessions.busy) });
+  // A retried mood board item whose reverse succeeded generates again on its prompt version, at batch priority:
+  // as many images as it is missing (`item.count`), else the run's count, on the prompt the retry froze when accepted.
+  const generateItem = async (batch, item) => {
+    const job = jobs.get(item.jobId);
+    if (!job) throw new Error("提示词版本已不存在，请重新运行");
+    const { options, modelSettings, sizeSnapshot, count = 1, followReference } = await jobAdmission.batchGeneration(batch, await images.load(job));
+    const before = job.generations?.length || 0;
+    await launchGeneration(job, await generationAdmission.admit(job, { ...options, count: item.count ?? count }, { modelSettings, sizeSnapshot, followReference,
+      ...(item.snapshot?.promptResult ? { promptResult: item.snapshot.promptResult } : {}) }), { priority: "batch" });
+    return job.generations[before].id;
+  };
+  const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, generateItem, acquireMutation,
+    stopped: () => state.shuttingDown || state.deletionFailed, idle: () => !(cliBusy() || agents.busy || runtime.reading || sessions.busy), boardName: id => boards.get(id)?.name });
   const publicBatch = scheduler.view;
   await generationOutputs.recover(jobs, save);
   await imageCollection.collect();
 
   // Everything the route modules may use; `server` is attached once created.
-  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batches, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, root, runtime, startDataDir, save, sessions, skillPath, startGeneration, state, taskFeed, thumbnails, upgrade, version };
+  const app = { agents, allowShutdown, channel: channel.name, batchAdmission, batchGenerationSettings, batches, boards, scheduler, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, root, runtime, startDataDir, save, sessions, skillPath, startGeneration, state, taskFeed, thumbnails, upgrade, version };
   const server = createServer(async (req, res) => {
     const submission = new AbortController();
     const abortSubmission = () => submission.abort(bad("请求已取消", 499));
@@ -429,7 +452,7 @@ export async function createBridge({
         return result;
       };
       const request = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive };
-      if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await jobRoutes(request, app)) return;
+      if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await boardRoutes(request, app) || await jobRoutes(request, app)) return;
       if (req.method !== "POST" || path !== "/jobs")
         throw bad("Not found", 404);
       const record = await jobAdmission.fromRequest(submittedJob, { readSessions, signal: submission.signal });

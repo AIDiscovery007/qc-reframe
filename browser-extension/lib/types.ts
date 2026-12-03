@@ -1,3 +1,4 @@
+import type { BoardMode, BoardSettings } from "./boards.mjs";
 import type { AgentId } from "./agents";
 import type { EditProfile, EditSnapshot } from "./recreate-edit.mjs";
 export type SessionSummary = { id: string; title: string; updatedAt: number };
@@ -108,12 +109,34 @@ export type AspectRatio = { width: number; height: number };
 export type ImageSize = { width: number; height: number };
 export type BatchProject = { projectId: string; inputRevision: number };
 export type BatchPreview = { model: string; items: (BatchProject & { title: string; eligible: boolean; error?: string })[] };
+export type BatchItem = {
+  projectId: string; title: string; status: "queued" | "running" | "completed" | "failed" | "cancelled" | "rejected"; stage: string; error?: string; jobId?: string; generationId?: string;
+  /**
+   * A mood board run's item: whether its reverse finished, whether it only generates again (and then how many images
+   * when fewer than the run's count), and every image it asked for.
+   */
+  reversed?: boolean; generateOnly?: boolean; count?: number; images?: { id: string; status: Generation["status"]; stage?: string }[];
+};
 export type Batch = {
   submittedImageSize?: ImageSize | null;
   sizeRule?: string;
   id: string; createdAt: string; language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: ImageSize; provider?: ImageProvider; model: string;
-  items: { projectId: string; title: string; status: "queued" | "running" | "completed" | "failed" | "cancelled" | "rejected"; stage: string; error?: string; jobId?: string; generationId?: string }[];
+  /** Set on a mood board run (code calls it a batch; the UI says 运行). */
+  boardId?: string; boardName?: string; mode?: BoardMode; count?: number; generates?: boolean; hasSubject?: boolean; variant?: ReenactVariant; sizeMode?: "reference"; retryOf?: string;
+  /** Set on a run of a deleted board: the task center lists no such run but still counts its tasks as the run's. */
+  boardDeleted?: true;
+  /** A board run's number among the board's runs, oldest first (第 N 次). */
+  ordinal?: number;
+  items: BatchItem[];
 };
+/** A mood board: references (projects) in order, and the settings its next run uses. `subjects` names each path's stored subject. */
+export type Board = { id: string; name: string; createdAt: string; updatedAt: string; revision: number; projectIds: string[];
+  settings: BoardSettings; subjects: Partial<Record<"reenact" | "style", string>>; running: boolean;
+  /** The first four references with their current image (`imageAsset` changes when a reference is replaced). */
+  cover?: { projectId: string; imageAsset?: string }[] };
+export type BoardDetail = Board & { members: { projectId: string; title: string; imageAsset?: string; missing?: boolean }[]; runs: Batch[] };
+export type BoardRunPreview = { revision: number; mode: BoardMode; model: string; reverses: number; images: number;
+  items: { projectId: string; title: string; eligible: boolean; error?: string }[] };
 export type MagpieModels = { version: string; models: { id: string; name: string; inputImages: boolean }[] };
 export type Generation = {
   /** One of `size` images accepted together (lib/generation-groups.mjs); a single image has none. */

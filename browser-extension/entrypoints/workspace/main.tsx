@@ -13,6 +13,7 @@ import "./session-picker.css";
 import "./task-orchestration.css";
 import "../popup/settings-center.css";
 import "./gallery.css";
+import "./boards.css";
 
 document.documentElement.classList.add("workspace-page");
 ReactDOM.createRoot(document.getElementById("root")!).render(<GenerationEffectContext value={GenerationEffect}><LoadingEffectContext value={LoadingEffect}><App /></LoadingEffectContext></GenerationEffectContext>);

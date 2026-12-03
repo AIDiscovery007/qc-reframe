@@ -86,11 +86,12 @@ export function createCreationSurface(io: CreationSurfaceIo) {
     },
 
     /** Opens a toast/unread entry; before sync is running it explains instead of dropping the click. */
-    openNotice(notice?: Pick<TaskNotice, "jobId" | "generationId">) {
+    openNotice(notice?: Pick<TaskNotice, "id" | "jobId" | "generationId" | "run">) {
       if (sync) void sync.openNotice(notice);
       else setError("正在恢复界面，请稍后重试");
     },
     openTask: async (jobId: string, generationId?: string) => { await sync?.openTask(jobId, generationId); },
+    openRun: async (boardId: string, runId: string) => { await sync?.openRun(boardId, runId); },
     openProject: (id: string) => { void sync?.openProject(id); },
     /** Rejects for the gallery to report. */
     openWork: async (work: Pick<GalleryWork, "projectId" | "mode" | "jobId" | "generationId">) => { await sync?.openWork(work); },

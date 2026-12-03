@@ -97,7 +97,7 @@ async function setup(t, agent = async () => result, generator) {
   const skillPath = join(dir, "SKILL.md");
   await writeFile(join(dir, "model-settings.json"), JSON.stringify({ model: "test-model", accountKey: "test" }));
   await writeFile(skillPath, "---\nname: alchemy\n---\nTest skill");
-  const app = await createBridge({ dataDir: dir, skillPath, agent, generator, agentOverrides: { codex: { cli: { close() {} } } }, generationContext: async () => ({ model: 'test-model', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }) });
+  const app = await createBridge({ dataDir: dir, skillPath, agent, generator, agentOverrides: { codex: { cli: { close() {} } } }, agentGate: { spacingMs: 0 }, generationContext: async () => ({ model: 'test-model', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }) });
   app.server.listen(0, "127.0.0.1");
   await once(app.server, "listening");
   const url = `http://127.0.0.1:${app.server.address().port}`;
@@ -937,8 +937,8 @@ test("user's 多图重演 reverse names the broken rule before any agent runs", 
   await refuse({ reenact: { subjects: [subjects[0], subjects[0]], basePrompt: "融合" } }, "主体编号无效或重复");
   await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], role: "unknown" }], basePrompt: "融合" } }, "主体职责无效");
   await refuse({ reenact: { subjects, basePrompt: " " } }, "多图重演需要任务指令");
-  await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: padded(2 * 1024 * 1024) }], basePrompt: "融合" } }, "主体图最多 2 MB，请压缩后重试");
-  await refuse({ image: padded(4 * 1024 * 1024), reenact: { subjects, basePrompt: "融合" } }, "参考图最多 4 MB，请压缩后重试");
+  await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: padded(5 * 1024 * 1024) }], basePrompt: "融合" } }, "主体图最多 5 MB，请压缩后重试");
+  await refuse({ image: padded(5 * 1024 * 1024), reenact: { subjects, basePrompt: "融合" } }, "参考图最多 5 MB，请压缩后重试");
   await refuse({ reenact: { subjects: [subjects[0], { ...subjects[1], subjectImage: "not-an-image" }], basePrompt: "融合" } }, "仅支持 PNG、JPEG、WebP 图片");
   // A PNG whose base64 lost its padding is refused for its encoding, not its format.
   const raw = decodeImage(image).bytes;

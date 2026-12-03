@@ -1,4 +1,5 @@
 import { removeBatchProjects } from "./batches.mjs";
+import { removeBoardProjects } from "./boards.mjs";
 import { CREATION_MODES, isCreationMode, readSnapshot } from "../lib/creation-modes.mjs";
 import { isProjectId } from "../lib/ids.mjs";
 import { createHash, randomUUID } from "node:crypto";
@@ -25,7 +26,9 @@ export async function recoverProjectDeletion(dataDir, legacyDir = dataDir, onBat
   if (!Array.isArray(files) || files.some((file) => typeof file !== "string" ||
     !/^(?:project-[a-f0-9]{64}|[a-f0-9-]{36}(?:-subject|-session-context)?|[\w-]+-generated)[.](?:json|png|jpeg|webp)$/.test(file)))
     throw new Error("项目删除记录无效，已停止清理");
-  await removeBatchProjects(join(dataDir, "batches.json"), files.filter(file => /^project-[a-f0-9]{64}\.json$/.test(file)).map(file => file.slice(8, -5)));
+  const deleted = files.filter(file => /^project-[a-f0-9]{64}\.json$/.test(file)).map(file => file.slice(8, -5));
+  await removeBatchProjects(join(dataDir, "batches.json"), deleted);
+  await removeBoardProjects(join(dataDir, "boards.json"), deleted);
   await onBatchCleanup?.();
   for (const file of files) await rm(join(file.endsWith(".json") ? dataDir : legacyDir, file), { force: true });
   await rm(path);
@@ -204,10 +207,18 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
       invalidate(id);
       return project;
     }); },
-    selectInputVersion(id, job, preserveInput = false) { return edit(async () => {
+    selectInputVersion(id, job) { return edit(async () => {
       const previous = records.get(id);
       const input = inputFor(job);
-      const project = { ...previous, ...(!preserveInput ? { inputs: { ...previous.inputs, [job.mode]: input }, inputRevision: (previous.inputRevision || 0) + 1 } : {}), inputVersions: { ...previous.inputVersions, [job.mode]: job.id } };
+      const project = { ...previous, inputs: { ...previous.inputs, [job.mode]: input }, inputRevision: (previous.inputRevision || 0) + 1, inputVersions: { ...previous.inputVersions, [job.mode]: job.id } };
+      await save(project);
+      records.set(id, project);
+      invalidate(id);
+    }); },
+    /** Record `version` (a job ID, or "new" for none) as the mode's current version, leaving the project's input as it is. */
+    pinInputVersion(id, mode, version) { return edit(async () => {
+      const previous = records.get(id);
+      const project = { ...previous, inputVersions: { ...previous.inputVersions, [mode]: version } };
       await save(project);
       records.set(id, project);
       invalidate(id);

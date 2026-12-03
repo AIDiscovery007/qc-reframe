@@ -176,7 +176,7 @@ for (const mode of ["style", "reenact"]) test(`${mode} generates with the latest
   const created = await (await request("/jobs", post({ image, mode, reenact: { subjectImage: originalSubject, basePrompt: "保留主体" } }))).json();
   const job = await settled(request, created.id);
   const path = `/jobs/${job.id}/generations`;
-  for (const subjectImage of [null, "", "bad-image", "data:image/png;base64,aGVsbG8=", `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(2 * 1024 * 1024)]).toString("base64")}`]) {
+  for (const subjectImage of [null, "", "bad-image", "data:image/png;base64,aGVsbG8=", `data:image/png;base64,${Buffer.concat([decodeImage(image).bytes, Buffer.alloc(5 * 1024 * 1024)]).toString("base64")}`]) {
     assert.equal((await request(path, post({ language: "zh", subjectImage }))).status, 400);
   }
   assert.equal(calls.length, 0);
@@ -217,7 +217,7 @@ async function setup(t, options = {}, prepare) {
   if (prepare) await prepare(dir);
   let app;
   async function start() {
-    app = await createBridge({ dataDir: dir, skillPath, agentOverrides: { codex: { cli: { close() {} } } }, generationContext: async () => ({ model: 'test-model', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }), agent: async () => result, generator: async () => ({ ...decodeImage(image) }), ...options });
+    app = await createBridge({ dataDir: dir, skillPath, agentOverrides: { codex: { cli: { close() {} } } }, generationContext: async () => ({ model: 'test-model', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }), agent: async () => result, generator: async () => ({ ...decodeImage(image) }), agentGate: { spacingMs: 0 }, ...options });
     app.server.listen(0, "127.0.0.1");
     await once(app.server, "listening");
   }

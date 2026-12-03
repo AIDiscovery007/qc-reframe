@@ -116,32 +116,32 @@ test("user's subject list reports each invalid entry on its own", () => {
 });
 
 test("user's images stay within one set of size limits, each reported on its own", () => {
-  const atSubject = dataUrl(LIMITS.subjectBytes), overSubject = dataUrl(LIMITS.subjectBytes + 1);
-  assert.equal(LIMITS.subjectBytes, 2 * MB);
-  assert.equal(LIMITS.referenceBytes, 4 * MB);
+  const atSubject = dataUrl(LIMITS.imageBytes), overSubject = dataUrl(LIMITS.imageBytes + 1);
+  // One limit for every reference and subject image.
+  assert.equal(LIMITS.imageBytes, 5 * MB);
   assert.equal(LIMITS.totalBytes, 16 * MB);
-  // Subjects: exactly 2 MB passes, one byte more is refused, on every subject path and stage.
+  // Subjects: exactly 5 MB passes, one byte more is refused, on every subject path and stage.
   assert.equal(admitInput("reenact", { instruction: "i", reenact: { subjectImage: atSubject } }, reverse).subjectCount, 1);
-  rejects("reenact", { instruction: "i", reenact: { subjectImage: overSubject } }, reverse, "主体图最多 2 MB，请压缩后重试");
-  rejects("style", { instruction: "", subjectImage: overSubject }, input, "主体图最多 2 MB，请压缩后重试");
-  rejects("multi-reenact", { subjects: [subject("a"), subject("b", { subjectImage: overSubject })] }, generate, "主体图最多 2 MB，请压缩后重试");
-  // Reference: checked only when it enters; exactly 4 MB passes.
+  rejects("reenact", { instruction: "i", reenact: { subjectImage: overSubject } }, reverse, "主体图最多 5 MB，请压缩后重试");
+  rejects("style", { instruction: "", subjectImage: overSubject }, input, "主体图最多 5 MB，请压缩后重试");
+  rejects("multi-reenact", { subjects: [subject("a"), subject("b", { subjectImage: overSubject })] }, generate, "主体图最多 5 MB，请压缩后重试");
+  // Reference: checked only when it enters; exactly 5 MB passes.
   const entering = bytes => ({ stage: "reverse", reference: { bytes, entering: true } });
-  assert.equal(admitInput("recreate", {}, entering(LIMITS.referenceBytes)).shape, "none");
-  rejects("recreate", {}, entering(LIMITS.referenceBytes + 1), "参考图最多 4 MB，请压缩后重试");
-  rejects("style", { instruction: "" }, { stage: "input", reference: { bytes: LIMITS.referenceBytes + 1, entering: true } }, "参考图最多 4 MB，请压缩后重试");
+  assert.equal(admitInput("recreate", {}, entering(LIMITS.imageBytes)).shape, "none");
+  rejects("recreate", {}, entering(LIMITS.imageBytes + 1), "参考图最多 5 MB，请压缩后重试");
+  rejects("style", { instruction: "" }, { stage: "input", reference: { bytes: LIMITS.imageBytes + 1, entering: true } }, "参考图最多 5 MB，请压缩后重试");
   // A new project has no path yet; the same rule applies on its own.
-  assert.doesNotThrow(() => admitReference(LIMITS.referenceBytes));
-  assert.throws(() => admitReference(LIMITS.referenceBytes + 1), { message: "参考图最多 4 MB，请压缩后重试", status: 400 });
+  assert.doesNotThrow(() => admitReference(LIMITS.imageBytes));
+  assert.throws(() => admitReference(LIMITS.imageBytes + 1), { message: "参考图最多 5 MB，请压缩后重试", status: 400 });
   // A lone subject, as the extension checks it before a generation, follows the same rule.
-  assert.doesNotThrow(() => admitSubject(LIMITS.subjectBytes));
-  assert.throws(() => admitSubject(LIMITS.subjectBytes + 1), { message: "主体图最多 2 MB，请压缩后重试", status: 400 });
-  // Failure branch reversed: a stored reference over 4 MB is never rechecked.
-  assert.equal(admitInput("reenact", { instruction: "i", reenact: { subjectImage: image } }, { stage: "reverse", reference: { bytes: 5 * MB, entering: false } }).subjectCount, 1);
-  // Total: a 4 MB reference with six 2 MB subjects is exactly 16 MB; a larger stored reference tips it over.
-  const six = Array.from({ length: 6 }, (_, i) => subject(String(i), { subjectImage: atSubject }));
-  assert.equal(admitInput("multi-reenact", { subjects: six }, { stage: "generate", reference: { bytes: LIMITS.referenceBytes, entering: false } }).subjectCount, 6);
-  rejects("multi-reenact", { subjects: six }, { stage: "generate", reference: { bytes: LIMITS.referenceBytes + 1, entering: false } }, "全部图片合计最多 16 MB，请压缩后重试");
+  assert.doesNotThrow(() => admitSubject(LIMITS.imageBytes));
+  assert.throws(() => admitSubject(LIMITS.imageBytes + 1), { message: "主体图最多 5 MB，请压缩后重试", status: 400 });
+  // Failure branch reversed: a stored reference over 5 MB is never rechecked.
+  assert.equal(admitInput("reenact", { instruction: "i", reenact: { subjectImage: image } }, { stage: "reverse", reference: { bytes: 6 * MB, entering: false } }).subjectCount, 1);
+  // Total: a 1 MB reference with three 5 MB subjects is exactly 16 MB; a larger stored reference tips it over.
+  const three = Array.from({ length: 3 }, (_, i) => subject(String(i), { subjectImage: atSubject }));
+  assert.equal(admitInput("multi-reenact", { subjects: three }, { stage: "generate", reference: { bytes: MB, entering: false } }).subjectCount, 3);
+  rejects("multi-reenact", { subjects: three }, { stage: "generate", reference: { bytes: MB + 1, entering: false } }, "全部图片合计最多 16 MB，请压缩后重试");
 });
 
 test("user's image order is reference first for new inputs and refused when out of range", () => {
@@ -227,12 +227,12 @@ test("user moving images across the reference keeps each subject and supports ev
 test("user's images are read as PNG, JPEG or WebP data URLs sized by their decoded bytes", () => {
   // Given an image data URL, When the extension or the local service reads it, Then format and decoded size come from one place.
   assert.deepEqual(parseImageDataUrl("data:image/webp;base64,AAAA"), { format: "webp", data: "AAAA" });
-  for (const bytes of [1, 2, 3, LIMITS.referenceBytes + 1]) assert.equal(imageBytes(dataUrl(bytes)), bytes);
+  for (const bytes of [1, 2, 3, LIMITS.imageBytes + 1]) assert.equal(imageBytes(dataUrl(bytes)), bytes);
   assert.equal(imageFormat("data:image/jpeg;base64,AA AA"), "jpeg");
   // The size comes from the length alone, so an oversized string is measured without scanning its data;
   // whether the data is well-formed is parseImageDataUrl's answer.
-  const oversized = "data:image/png;base64," + "A!A=".repeat(Math.ceil(LIMITS.referenceBytes / 3) + 1);
-  assert.ok(imageBytes(oversized) > LIMITS.referenceBytes);
+  const oversized = "data:image/png;base64," + "A!A=".repeat(Math.ceil(LIMITS.imageBytes / 3) + 1);
+  assert.ok(imageBytes(oversized) > LIMITS.imageBytes);
   assert.equal(parseImageDataUrl(oversized), undefined);
   // Failure branch: other formats, encodings, unpadded base64 and types are not images and size to zero.
   for (const value of ["data:image/gif;base64,AAAA", "data:image/png;base64,AA AA", "data:image/png;base64,abc", "data:image/png;base64,AAAAA", "data:image/png,AAAA", "https://example.com/a.png", undefined, 1]) {
@@ -254,7 +254,7 @@ test("user's subject list is judged by one rule wherever it is checked, drafts i
     [[subject("a"), subject("b", { role: "invalid" })], "主体职责无效"],
     [[subject("a"), subject("b", { subjectImage: "file:///private/image.png" })], "仅支持 PNG、JPEG、WebP 图片"],
     [[subject("a"), subject("b", { subjectImage: "data:image/png;base64,abc" })], "图片编码无效，请重新上传"],
-    [[subject("a"), subject("b", { subjectImage: dataUrl(LIMITS.subjectBytes + 1) })], "主体图最多 2 MB，请压缩后重试"],
+    [[subject("a"), subject("b", { subjectImage: dataUrl(LIMITS.imageBytes + 1) })], "主体图最多 5 MB，请压缩后重试"],
   ];
   for (const [subjects, message] of cases) {
     assert.throws(() => admitSubjects(subjects), { message, status: 400 });

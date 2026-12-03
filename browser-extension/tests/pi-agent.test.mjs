@@ -40,10 +40,12 @@ process.stdin.on('end', () => {
   t.after(() => { delete process.env.TEST_PI_CAPTURE; });
   const a = join(dir, "a.png"), b = join(dir, "b.png");
   await writeFile(a, "a"); await writeFile(b, "b");
-  const result = await runPi({ cwd: dir, instructions: "只做图片分析", schema: { type: "object" },
+  let heard = 0;
+  const result = await runPi({ cwd: dir, instructions: "只做图片分析", schema: { type: "object" }, session: { heard: () => heard++ },
     modelSettings: { model: "test/vision", reasoningEffort: "high" },
     input: [{ type: "text", text: "任务提示词" }, { type: "localImage", path: b }, { type: "localImage", path: a }] });
   assert.deepEqual(result, { text: '{"title":"完成"}', images: [] });
+  assert.equal(heard, 3, "the Agent gate hears the start and both Pi events");
   const captured = JSON.parse(await readFile(capture, "utf8"));
   assert.deepEqual(captured.args.filter(arg => arg.startsWith("@")), [`@${b}`, `@${a}`]);
   assert.ok(captured.input.includes("任务提示词"));

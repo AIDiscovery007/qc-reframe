@@ -8,7 +8,7 @@ import { isProjectId } from "../../lib/ids.mjs";
 /** Project, gallery, batch and task-feed routes. Returns true when the request was handled. */
 export async function projectRoutes(request, app) {
   const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { state, gate, sessions, projects, batches, batchAdmission, publicBatch, jobs, runtime, images, thumbnails, gallery, generationOutputs, imageCollection, taskFeed } = app;
+  const { state, gate, sessions, projects, batches, batchAdmission, publicBatch, scheduler, jobs, runtime, images, thumbnails, gallery, generationOutputs, imageCollection, taskFeed } = app;
   if (req.method === "GET" && path === "/gallery") {
     validateQuery(["offset", "limit", "search", "projectId", "ratio", "sort", "includeHidden"]);
     const integer = (key, fallback, minimum, maximum) => {
@@ -46,9 +46,11 @@ export async function projectRoutes(request, app) {
     validateQuery(['includeHidden']);
     const showHidden = includeHidden();
     const visible = id => !!projects.summary(id) && (showHidden || !projects.isHidden(id));
-    let recent = 0;
+    // A deleted board's runs come marked: the task center lists none of them but still counts their tasks as theirs.
+    // They have their own 30 most recent, so they never push a listed batch out.
+    const recent = { listed: 0, deleted: 0 };
     json(200, [...batches.all].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(batch => publicBatch(batch, visible))
-      .filter(batch => batch.items.length && (batch.items.some(batchActive) || recent++ < 30)));
+      .filter(batch => batch.items.length && (batch.items.some(batchActive) || recent[batch.boardDeleted ? "deleted" : "listed"]++ < 30)));
     return true;
   }
   if (req.method === 'POST' && (path === '/batches/preview' || path === '/batches')) {
@@ -64,13 +66,10 @@ export async function projectRoutes(request, app) {
     const body = await readBody(req);
     if (Object.keys(body).some(key => key !== 'projectId') || (body.projectId !== undefined && !batch.items.some(item => item.projectId === body.projectId))) throw bad('请选择该批次中的项目');
     const next = structuredClone(batch);
+    // Without a project, a 完整复刻 batch stops only what has not started; a mood board run cancels everything left.
     for (const item of next.items) {
-      if (body.projectId ? item.projectId !== body.projectId : item.status !== 'queued') continue;
-      if (item.status === 'running') {
-        const job = jobs.get(item.jobId);
-        if (job) await runtime.cancelJob(job);
-        else Object.assign(item, { status: 'cancelled', stage: '已取消' });
-      } else if (item.status === 'queued') Object.assign(item, { status: 'cancelled', stage: '已取消' });
+      if (body.projectId ? item.projectId !== body.projectId : !(item.status === 'queued' || batch.boardId && item.status === 'running')) continue;
+      if (batchActive(item)) await scheduler.cancelItem(item);
     }
     await batches.put(next); json(200, publicBatch(next)); return true;
   }
@@ -172,7 +171,7 @@ export async function projectRoutes(request, app) {
     if (cursor.length > 100) throw bad("无效版本参数");
     await taskFeed.wait(cursor, res);
     if (!res.destroyed) {
-      const snapshot = taskFeed.snapshot(jobs, projects);
+      const snapshot = taskFeed.snapshot(jobs, projects, scheduler.runFeed());
       json(200, cursor === snapshot.revision ? { revision: cursor, unchanged: true } : snapshot);
     }
     return true;

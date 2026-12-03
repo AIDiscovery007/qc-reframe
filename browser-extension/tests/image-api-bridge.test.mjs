@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { createBridge } from '../bridge/server.mjs';
 import { decodeImage } from '../bridge/http.mjs';
+import { MAX_BATCH_REVERSES } from '../bridge/batch-scheduler.mjs';
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=';
 const result = { title: 'test', promptZh: '一只猫', promptEn: 'A cat', negativePrompt: 'blur', observations: [], uncertainties: [] };
 const settings = { provider: 'openai', baseUrl: 'https://images.example/v1', model: 'image-model', apiKey: 'private-fixture-key' };
@@ -87,7 +88,7 @@ test('user queued API batch freezes credentials in memory without persisting the
     projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision });
   }
   const batch = await s.request('/batches', { requestId: 'image-batch', projects, language: 'en' });
-  assert.equal(batch.status, 202); await wait(() => s.reverse.length === 8);
+  assert.equal(batch.status, 202); await wait(() => s.reverse.length === MAX_BATCH_REVERSES);
   assert.ok(!(await readFile(join(s.dir, 'records/batches.json'), 'utf8')).includes(settings.apiKey));
   await s.request('/image-settings', { provider: 'gemini', baseUrl: 'https://gemini.example/v1beta', apiKey: 'new-key', model: 'new-model' });
   const retry = await s.request('/batches', { requestId: 'image-batch', projects, language: 'en' });
@@ -127,20 +128,20 @@ test('user cancels queued API batch items and a later batch uses the newly saved
     projects.push({ projectId: p.body.id, inputRevision: p.body.inputRevision });
   }
   const batch = await s.request('/batches', { requestId: 'cancel-api-batch', projects, language: 'en' });
-  await wait(() => s.reverse.length === 8);
+  await wait(() => s.reverse.length === MAX_BATCH_REVERSES);
   const cancelled = await s.request(`/batches/${batch.body.id}/cancel`, {});
   assert.equal(cancelled.body.items[8].status, 'cancelled');
   await s.request('/image-settings', { provider: 'gemini', model: 'new-model', apiKey: 'new-fixture-key' });
   s.reverse.forEach(item => item.resolve(result));
-  await wait(() => s.generation.length === 8); s.generation.forEach(item => item.resolve(decodeImage(image)));
+  await wait(() => s.generation.length === MAX_BATCH_REVERSES); s.generation.forEach(item => item.resolve(decodeImage(image)));
   await wait(async () => !(await s.request('/health')).body.active);
-  assert.equal(s.reverse.length, 8); assert.equal(s.generation.length, 8);
+  assert.equal(s.reverse.length, MAX_BATCH_REVERSES); assert.equal(s.generation.length, MAX_BATCH_REVERSES);
   const next = await s.request('/batches', { requestId: 'new-api-batch', projects: [projects[8]], language: 'en' });
-  assert.equal(next.status, 202); await wait(() => s.reverse.length === 9); s.reverse[8].resolve(result);
-  await wait(() => s.generation.length === 9);
-  assert.equal(s.generation[8].args.settings.imageProvider, 'gemini');
-  assert.equal(s.generation[8].args.settings.apiKey, 'new-fixture-key');
-  s.generation[8].resolve(decodeImage(image));
+  assert.equal(next.status, 202); await wait(() => s.reverse.length === MAX_BATCH_REVERSES + 1); s.reverse[MAX_BATCH_REVERSES].resolve(result);
+  await wait(() => s.generation.length === MAX_BATCH_REVERSES + 1);
+  assert.equal(s.generation[MAX_BATCH_REVERSES].args.settings.imageProvider, 'gemini');
+  assert.equal(s.generation[MAX_BATCH_REVERSES].args.settings.apiKey, 'new-fixture-key');
+  s.generation[MAX_BATCH_REVERSES].resolve(decodeImage(image));
 });
 
 const magpie = { provider: 'magpie', baseUrl: 'http://127.0.0.1:3425', model: 'fixture/image' };
@@ -305,19 +306,19 @@ test('user keeps Magpie batch dimensions, per-item inputs and provider frozen wh
   const imageSize = { width: 1025, height: 1024 }, payload = { requestId: 'magpie-batch', projects, language: 'en', imageSize };
   const batch = await s.request('/batches', payload); assert.equal(batch.status, 202); assert.deepEqual(batch.body.imageSize, imageSize); assert.equal(batch.body.provider, 'magpie');
   assert.deepEqual(batch.body.submittedImageSize, { width: 1024, height: 1024 }); assert.ok(batch.body.sizeRule);
-  await wait(() => s.reverse.length === 8); await s.request('/image-settings', settings);
+  await wait(() => s.reverse.length === MAX_BATCH_REVERSES); await s.request('/image-settings', settings);
   const retry = await s.request('/batches', payload); assert.equal(retry.body.id, batch.body.id); assert.deepEqual(retry.body.submittedImageSize, batch.body.submittedImageSize); assert.equal(retry.body.sizeRule, batch.body.sizeRule);
-  await s.request(`/projects/${projects[8].projectId}/input`, { expectedRevision: projects[8].inputRevision, mode: 'recreate', instruction: 'later edit' });
-  s.reverse[0].resolve(result); await wait(() => s.generation.length === 1 && s.reverse.length === 9);
-  assert.notEqual(s.reverse[8].args.instruction, 'later edit');
+  await s.request(`/projects/${projects[MAX_BATCH_REVERSES].projectId}/input`, { expectedRevision: projects[MAX_BATCH_REVERSES].inputRevision, mode: 'recreate', instruction: 'later edit' });
+  s.reverse[0].resolve(result); await wait(() => s.generation.length === 1 && s.reverse.length === MAX_BATCH_REVERSES + 1);
+  assert.notEqual(s.reverse[MAX_BATCH_REVERSES].args.instruction, 'later edit');
   const stopped = await s.request(`/batches/${batch.body.id}/cancel`, {}); assert.equal(stopped.body.items[9].status, 'cancelled');
   await wait(async () => {
     s.reverse.forEach(call => call.resolve(result));
     s.generation.forEach(call => call.resolve({ ...decodeImage(image), outputSize: { width: 1, height: 1 } }));
-    return s.generation.length === 9 && !(await s.request('/health')).body.active;
+    return s.generation.length === MAX_BATCH_REVERSES + 1 && !(await s.request('/health')).body.active;
   });
   for (const call of s.generation) { assert.equal(call.args.settings.provider, 'magpie'); assert.equal(call.args.settings.model, model.model); assert.deepEqual(call.args.imageSize, { width: 1024, height: 1024 }); assert.equal(call.args.imagePath, undefined); }
-  assert.equal(s.reverse.length, 9); assert.equal(s.generation.length, 9);
+  assert.equal(s.reverse.length, MAX_BATCH_REVERSES + 1); assert.equal(s.generation.length, MAX_BATCH_REVERSES + 1);
   const settled = await wait(async () => { const value = (await s.request('/batches')).body.find(value => value.id === batch.body.id); return value.items.every(item => ['completed', 'cancelled'].includes(item.status)) && value; });
   for (const item of settled.items.filter(item => item.status === 'completed')) {
     const generated = (await s.request(`/jobs/${item.jobId}`)).body.generations[0];

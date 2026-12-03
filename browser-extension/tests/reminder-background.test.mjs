@@ -15,7 +15,7 @@ async function harness({ upgradeBadge, denied = false, stored, audioFails = fals
   const timers = new Map(), notices = [], sounds = [], tabs = [], badges = [], titles = [], updates = [], windows = [];
   const stateExports = {};
   class Clock extends Date { static now() { return now; } }
-  runInNewContext(stateCode, { exports: stateExports, Date: Clock });
+  runInNewContext(stateCode, { exports: stateExports, Date: Clock, URLSearchParams });
   const local = { taskReminders: stored || stateExports.newReminderState(1000), ...(paired ? { preferences: { token: "test-only" } } : {}), ...(upgradeBadge ? { upgradeBadge } : {}) }, session = {};
   const area = data => ({ get: async () => structuredClone(data), set: async values => Object.assign(data, structuredClone(values)), remove: async key => { delete data[key]; } });
   const browser = {

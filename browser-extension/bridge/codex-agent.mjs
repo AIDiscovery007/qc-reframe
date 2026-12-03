@@ -1,4 +1,5 @@
-import { withCodex } from "./codex-rpc.mjs";
+import { withCodex, retryCodexStartup } from "./codex-rpc.mjs";
+import { codexRateLimitError } from "./errors.mjs";
 import { createModelStore } from "./models.mjs";
 import { createCliManager } from "./cli.mjs";
 import { withPrivateFolder } from "./agent-process.mjs";
@@ -55,7 +56,16 @@ export async function runCodex(options) {
   });
 }
 
-async function runThread({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [] }) {
+// A start that timed out finding the account's workspace route runs once more; see retryCodexStartup.
+function runThread(options) {
+  return retryCodexStartup(inputSent => runTurn({ ...options, inputSent }), { signal: options.signal,
+    onRetry: () => options.onProgress?.({ stage: "Codex 连接 ChatGPT 超时，正在重试一次…" }) });
+}
+
+// Codex waits out an HTTP 429 for about 10 minutes from the first request, saying nothing; a turn's cap must outlast that wait.
+const TURN_TIMEOUT_MS = 900_000;
+
+async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, instructions, generation = false, modelSettings, probe = false, dynamicTools = [], inputSent, session }) {
   let threadId;
   let finalText = "";
   const images = [];
@@ -65,6 +75,7 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
   const onNotification = (message) => {
     const p = message.params || {};
     if (threadId && p.threadId && p.threadId !== threadId) return;
+    if (threadId) session?.heard();
     if (message.method === "item/started" && p.item?.type === "dynamicToolCall" && p.item.tool === referenceToolSpec.name)
       onProgress({ stage: "正在读取技能参考资料…" });
     if (message.method === "item/agentMessage/delta")
@@ -104,9 +115,19 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
     }
     if (message.method === "error" && !p.willRetry)
       fail(new Error(p.error?.message || "Codex 请求失败"));
+    else if (message.method === "error") {
+      // A 429 retry waits out the rate limit (minutes): stop now when Codex says so. Codex 0.173 retries a 429 without this
+      // notice; the Agent gate then finds the turn silent. Any other retry is a brief reconnect.
+      const limited = codexRateLimitError(p.error);
+      if (limited) fail(limited);
+      else {
+        const attempt = /(\d+)\s*\/\s*(\d+)/.exec(p.error?.message || "");
+        onProgress({ stage: `Codex 连接中断，正在重连${attempt ? `（${attempt[1]}/${attempt[2]}）` : ""}…` });
+      }
+    }
   };
   try {
-    return await withCodex({ cwd, signal, onNotification, dynamicTools, timeoutMs: probe ? 90_000 : 600_000 }, async (request) => {
+    return await withCodex({ cwd, signal, onNotification, dynamicTools, timeoutMs: probe ? 90_000 : TURN_TIMEOUT_MS }, async (request) => {
       const config = await assertModelContext(request, cwd, modelSettings);
       if (generation) {
         const capabilities = await request("modelProvider/capabilities/read", {});
@@ -128,6 +149,8 @@ async function runThread({ input, schema, cwd, signal, onProgress = () => {}, in
         throw new Error(generation ? "Codex 未采用本次生图的执行模型或提供方，请检查 CLI 配置后重新提交。" : "Codex 未采用所选模型或提供方，请刷新模型列表后重试。");
       threadId = started.thread.id;
       onProgress({ threadId, model: started.model, stage: generation ? "Codex 正在准备生图…" : "Codex 正在观察图片…" });
+      inputSent();
+      session?.heard();
       await request("turn/start", {
         threadId, input, model: modelSettings.model, effort: modelSettings.reasoningEffort,
         ...(schema ? { outputSchema: schema } : {}),

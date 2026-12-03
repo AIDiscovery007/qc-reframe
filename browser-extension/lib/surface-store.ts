@@ -16,8 +16,8 @@ import type { AspectRatio, Job, Mode, Project, Selection } from "./types";
 /** An unsaved prompt edit, keyed by the job it edits. */
 export type PromptDraft = Pick<NonNullable<Job["result"]>, "promptZh" | "promptEn" | "negativePrompt">;
 
-/** The page a surface shows; history and gallery replace the editor rather than overlaying it. */
-export type SurfaceView = "editor" | "history" | "gallery";
+/** The page a surface shows; history, gallery and mood boards replace the editor rather than overlaying it. */
+export type SurfaceView = "editor" | "history" | "gallery" | "boards";
 
 /**
  * Everything the workspace knows that its modules change or that decides what the user may do.
@@ -50,6 +50,8 @@ export type SurfaceState = {
   settingsTarget?: SettingsTarget;
   newProjectOpen: boolean;
   tasksOpen: boolean;
+  /** A mood board (and run) to open, from a reminder or the task center; the boards page takes it and clears it. */
+  boardTarget?: { boardId: string; runId?: string };
   targetGeneration?: { jobId: string; id: string };
   targetPrompt?: { jobId: string; request: number };
   /** Bumped by every explicit open, so reopening the same revision still rehydrates. */

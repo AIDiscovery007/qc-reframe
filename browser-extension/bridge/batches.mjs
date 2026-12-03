@@ -41,7 +41,11 @@ export async function createBatchStore(path, onChange) {
   return {
     get all() { return batches; },
     get active() { return batches.flatMap(batch => batch.items).filter(batchActive); },
-    get assets() { return this.active.map(item => item.snapshot?.imageAsset).filter(Boolean); },
+    // Accepted work keeps its reference and, for a mood board run, the subject it froze.
+    get assets() {
+      return batches.filter(batch => batch.items.some(batchActive))
+        .flatMap(batch => [batch.subject?.asset, ...batch.items.filter(batchActive).map(item => item.snapshot?.imageAsset)]).filter(Boolean);
+    },
     hasProject(id) { return this.active.some(item => item.projectId === id); },
     async put(batch) { await write([...batches.filter(item => item.id !== batch.id), structuredClone(batch)], batch.items.map(item => item.projectId)); },
     async reload() {

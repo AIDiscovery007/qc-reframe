@@ -143,6 +143,23 @@ test('user opening a task reminder before the surface has restored is asked to r
   f.surface.openNotice(); assert.equal(f.state.error, '正在恢复界面，请稍后重试');
 });
 
+test('user opening a mood board run reminder lands on the board at that run, with the task center closed', async () => {
+  // Given a restored surface with the task center open.
+  const f = fixture({ answers: { 'alchemy:project-views': async () => ({}) } });
+  const stop = f.surface.start(); await tick();
+  f.store.update({ tasksOpen: true });
+  const board = '11111111-1111-4111-8111-111111111111', run = '22222222-2222-4222-8222-222222222222';
+  // When a run's reminder is opened, Then the boards page is shown and asked to open that board at that run.
+  f.surface.openNotice({ id: run, jobId: run, run: { boardId: board, boardName: '夏日', size: 2, completed: 2, failed: 0 } }); await tick();
+  assert.equal(f.state.view, 'boards'); assert.equal(f.state.tasksOpen, false);
+  assert.deepEqual(f.state.boardTarget, { boardId: board, runId: run });
+  // When the task center opens a run, Then it leads to the same place.
+  f.store.update({ view: 'editor', boardTarget: undefined });
+  await f.surface.openRun(board, run);
+  assert.deepEqual([f.state.view, f.state.boardTarget], ['boards', { boardId: board, runId: run }]);
+  stop();
+});
+
 test('user opening an older image without a project has it joined to its template project; a late answer or a failure is handled', async () => {
   // Given a paired surface showing an image collected before projects existed.
   let answer = deferred();

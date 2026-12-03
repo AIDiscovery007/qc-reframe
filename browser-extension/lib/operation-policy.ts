@@ -12,6 +12,19 @@ export const uiOperations = {
   "alchemy:batch-start": connected,
   "alchemy:batches": page,
   "alchemy:batch-cancel": connected,
+  "alchemy:batch-retry": connected,
+  // Mood boards: a subject image, an upload and a run's checks can outlast a one-shot reply.
+  "alchemy:boards": page,
+  "alchemy:board": page,
+  "alchemy:board-create": page,
+  "alchemy:board-update": connected,
+  "alchemy:board-add": page,
+  "alchemy:board-upload": connected,
+  "alchemy:board-subject": page,
+  "alchemy:run-reference": page,
+  "alchemy:board-delete": page,
+  "alchemy:board-run-preview": connected,
+  "alchemy:board-run": connected,
   // The overlay follows the same reduced-motion setting as Reframe's pages.
   "alchemy:get-motion-preference": { source: "any", transport: "message" },
   "alchemy:set-motion-preference": page,
@@ -89,6 +102,6 @@ export function messageSource(sender: { id?: string; url?: string; frameId?: num
 export const UI_RESPONSE_TIMEOUT = 35_000;
 export const PORT_KEEP_ALIVE = 20_000;
 export function bridgeTimeout(path: string) {
-  return path.startsWith("/sessions") || path.startsWith("/batches") || path.endsWith("/input") || path === "/jobs" || path === "/restart" ? 120_000
+  return path.startsWith("/sessions") || path.startsWith("/batches") || path.startsWith("/boards") || path.endsWith("/input") || path === "/jobs" || path === "/restart" ? 120_000
     : path.startsWith("/models") || path.startsWith("/cli") || path === "/agents?detect=1" ? 30_000 : 15_000;
 }

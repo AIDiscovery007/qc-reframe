@@ -19,8 +19,7 @@ export type Snapshot = { subjectCount: number; referenceIndex: number; instructi
 
 export const CREATION_MODES: readonly Mode[];
 export const LIMITS: {
-  readonly referenceBytes: number;
-  readonly subjectBytes: number;
+  readonly imageBytes: number;
   readonly totalBytes: number;
   readonly uploadBytes: number;
   readonly subjects: { readonly min: number; readonly max: number };
