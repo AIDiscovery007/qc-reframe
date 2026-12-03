@@ -7,6 +7,7 @@ import type { Batch, Generation, Job } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
 import { generationGroups, groupProgress } from "../../lib/generation-groups.mjs";
 import { runProgress } from "../../lib/boards.mjs";
+import { taskCoverage } from "../../lib/task-coverage";
 import Icon from "./Icon";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { logo } from "../../lib/brand";
@@ -123,11 +124,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
     );
   };
 
-  // A mood board run is one row; the hidden-projects switch does not apply to it, and its reverses and images are not listed again.
-  const runs = batches.filter(batch => batch.boardId && batch.items.some(item => item.status !== "rejected"));
-  const visibleBatches = batches.filter(batch => !batch.boardId).map(batch => ({ ...batch, items: batch.items.filter(item => showHidden || !hiddenProjectIds.includes(item.projectId)) })).filter(batch => batch.items.length);
-  const batchJobs = new Set([...visibleBatches, ...runs].flatMap(batch => batch.items.filter(item => !item.generateOnly).map(item => item.jobId)));
-  const batchGenerations = new Set([...visibleBatches, ...runs].flatMap(batch => batch.items.flatMap(item => [item.generationId, ...(item.images ?? []).map(image => image.id)])));
+  const { runs, batches: visibleBatches, covers } = taskCoverage(batches, showHidden, hiddenProjectIds);
   const tasks = jobs.filter(job => showHidden || !hiddenProjectIds.includes(job.projectId || "")).flatMap((job) => [
     { job, task: job.autoGeneration?.status === "pending" ? { ...job, status: "running" as const, stage: job.result ? "正在准备生图…" : job.stage } : job, generation: undefined as Generation | undefined, group: undefined as GroupRow | undefined },
     // One row per group of images; it cancels and opens the whole group.
@@ -141,7 +138,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
         error: failed.length ? `${failed.length} 张失败：${failed[0]!.error || "生图失败"}` : undefined };
       return { job, task, generation, group: { id, size, running: progress.running } };
     }),
-  ]).filter(({ job, generation }) => generation ? !batchGenerations.has(generation.id) && !(batchJobs.has(job.id) && job.autoGeneration?.generationId === generation.id) : !batchJobs.has(job.id)).map((item) => {
+  ]).filter(({ job, generation }) => !covers(job, generation)).map((item) => {
     const timestamp = Date.parse(item.task.createdAt || item.job.createdAt);
     return { ...item, timestamp: Number.isFinite(timestamp) ? timestamp : null };
   }).sort((a, b) => Number(b.task.status === "running") - Number(a.task.status === "running") || (b.timestamp ?? 0) - (a.timestamp ?? 0));

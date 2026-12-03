@@ -123,6 +123,8 @@ export type Batch = {
   id: string; createdAt: string; language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: ImageSize; provider?: ImageProvider; model: string;
   /** Set on a mood board run (code calls it a batch; the UI says 运行). */
   boardId?: string; boardName?: string; mode?: BoardMode; count?: number; generates?: boolean; hasSubject?: boolean; variant?: ReenactVariant; sizeMode?: "reference"; retryOf?: string;
+  /** Set on a run of a deleted board: the task center lists no such run but still counts its tasks as the run's. */
+  boardDeleted?: true;
   /** A board run's number among the board's runs, oldest first (第 N 次). */
   ordinal?: number;
   items: BatchItem[];

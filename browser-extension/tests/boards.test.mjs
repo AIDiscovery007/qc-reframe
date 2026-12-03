@@ -403,7 +403,8 @@ test("user deletes projects and boards: deleted projects leave every board, and 
   assert.equal((await s.request(`/boards/${board.id}/delete`, {})).status, 200);
   assert.ok(s.reverse.every(call => call.args.signal.aborted));
   assert.equal((await s.request(`/boards/${board.id}`)).status, 404);
-  assert.equal((await s.request("/batches")).body.some(batch => batch.boardId === board.id), false);
+  const kept = (await s.request("/batches")).body.filter(batch => batch.boardId === board.id);
+  assert.deepEqual(kept.map(batch => [batch.boardDeleted, batch.items.some(item => ["queued", "running"].includes(item.status))]), [[true, false]]);
   for (const projectId of s.projects.slice(0, 2)) assert.equal((await s.request(`/projects/${projectId}/reference`)).status, 200);
 });
 
@@ -418,12 +419,18 @@ test("user deletes a board after its run ended: the run's reverses and images ne
   await s.settled(board.id);
   const feed = async () => (await s.request("/task-feed")).body.tasks.map(task => task.id);
   assert.deepEqual(await feed(), [run.id]);
+  const listed = (await s.request("/batches")).body.find(batch => batch.id === run.id);
   // When the board is deleted, Then the feed shows neither the run nor its reverse or image, also after a restart,
-  // the task center lists no run of it, and the run cannot be retried.
+  // the batch list still carries the run, marked as a deleted board's, with the reverse and image it stands for,
+  // so the task center lists no run of it and no task of it either, and the run cannot be retried.
   assert.equal((await s.request(`/boards/${board.id}/delete`, {})).status, 200);
   assert.deepEqual(await feed(), []);
   await s.restart();
   assert.deepEqual(await feed(), []);
-  assert.equal((await s.request("/batches")).body.some(batch => batch.boardId === board.id), false);
+  const kept = (await s.request("/batches")).body.find(batch => batch.id === run.id);
+  assert.equal(kept.boardDeleted, true);
+  assert.equal(kept.boardName, "已删除的灵感板");
+  assert.deepEqual(kept.items.map(item => [item.jobId, item.images.map(image => image.id)]), listed.items.map(item => [item.jobId, item.images.map(image => image.id)]));
+  assert.equal(listed.boardDeleted, undefined);
   assert.equal((await s.request(`/batches/${run.id}/retry`, { requestId: "gone" })).status, 404);
 });

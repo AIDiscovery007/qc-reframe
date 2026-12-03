@@ -160,6 +160,19 @@ try {
       // Then a style board without a subject only reverses.
       assert(find('.board-run-bar .hint')?.textContent.includes('不生图'), '没有主体图的风格灵感板应只逆向');
     }
+    if (flow === 'narrow') {
+      // When the board is deleted, Then the task center lists none of its runs.
+      button('删除灵感板').click();
+      await waitFor(() => find('dialog[aria-labelledby="board-delete-title"][open]'), '应确认删除灵感板');
+      const name = /「(.+)」/.exec(find('#board-delete-title').textContent)[1];
+      button('删除', find('dialog[aria-labelledby="board-delete-title"]')).click();
+      await waitFor(() => !find('dialog[aria-labelledby="board-delete-title"]') && !find('.board-title h1'), '删除后应离开灵感板');
+      button('任务中心').click();
+      await waitFor(() => find('dialog.task-center') && !find('dialog.task-center .task-scope[role="status"]'), '任务中心应读完任务');
+      assert(!all('.board-run-task').some(row => row.textContent.includes(`灵感板「${name}」`) || row.textContent.includes('已删除的灵感板')), '已删除灵感板的运行不应列在任务中心');
+      button('关闭窗口', find('dialog.task-center')).click();
+      await waitFor(() => !find('dialog.task-center'), '任务中心应关闭');
+    }
   }
   document.documentElement.dataset.boardsRegression = 'passed';
   console.info('boards regression passed');

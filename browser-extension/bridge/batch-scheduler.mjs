@@ -36,9 +36,11 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
     const running = images.find(value => value.status === 'running');
     return { ...view, stage: running?.stage || (images.length ? item.stage : job.status === 'completed' && job.autoGeneration?.status === 'pending' ? '正在准备自动生图…' : job.stage) };
   });
+  /** A run's board name; a deleted board's run says so and is marked, so the task center keeps it only to cover its tasks. */
+  const boardLabel = id => { const name = boardName(id); return name === undefined ? { boardName: "已删除的灵感板", boardDeleted: true } : { boardName: name }; };
   const view = (batch, visible = () => true) => ({ id: batch.id, createdAt: batch.createdAt, language: batch.language,
     ...(batch.aspectRatio ? { aspectRatio: batch.aspectRatio } : {}), ...(batch.imageSize ? { imageSize: batch.imageSize } : {}), ...(batch.sizeRule ? { submittedImageSize: batch.submittedImageSize, sizeRule: batch.sizeRule } : {}), provider: batch.generationModelSettings?.imageProvider || "codex", agent: batch.modelSettings.agent ?? LEGACY_AGENT, model: batch.modelSettings.model,
-    ...(batch.boardId ? { boardId: batch.boardId, boardName: boardName(batch.boardId) ?? "已删除的灵感板", mode: batch.mode, count: batch.count, generates: batch.generates !== false, hasSubject: !!batch.subject,
+    ...(batch.boardId ? { boardId: batch.boardId, ...boardLabel(batch.boardId), mode: batch.mode, count: batch.count, generates: batch.generates !== false, hasSubject: !!batch.subject,
       ...(batch.variant ? { variant: batch.variant } : {}), ...(batch.sizeMode ? { sizeMode: batch.sizeMode } : {}), ...(batch.retryOf ? { retryOf: batch.retryOf } : {}) } : {}),
     // The hidden-projects switch does not apply to a mood board run.
     items: batchItems(batch).filter(item => batch.boardId || visible(item.projectId)) });

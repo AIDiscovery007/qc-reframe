@@ -95,7 +95,8 @@ export const boardMessages = `
       return save();
     }
     if(message.type==='alchemy:board-delete'){
-      for(const run of boardRuns.filter(run=>run.boardId===board.id))boardRuns.splice(boardRuns.indexOf(run),1);
+      // Like the bridge: its running runs are cancelled and every run stays, marked, to cover its tasks.
+      for(const run of boardRuns.filter(run=>run.boardId===board.id))for(const item of run.items)if(['queued','running'].includes(item.status))Object.assign(item,{status:'cancelled',stage:'已取消',images:(item.images||[]).map(image=>image.status==='running'?{...image,status:'cancelled',stage:'已取消'}:image)});
       boards.splice(boards.indexOf(board),1);return {ok:true,value:{deletedId:board.id}};
     }
     if(message.expectedRevision!==undefined&&message.expectedRevision!==board.revision)return {error:message.type==='alchemy:board-update'?'灵感板已在其他窗口更新，请重新打开':'灵感板已更新，请重新预检'};
@@ -136,7 +137,7 @@ export const boardMessages = `
     for(const item of run.items)if(['queued','running'].includes(item.status))Object.assign(item,{status:'cancelled',stage:'已取消',images:(item.images||[]).map(image=>image.status==='running'?{...image,status:'cancelled',stage:'已取消'}:image)});
     return {ok:true,value:structuredClone(run)};
   }
-  if(message.type==='alchemy:batches'&&boardRuns.length)return {ok:true,value:[...structuredClone(boardRuns.map(run=>({...run,boardName:boards.find(b=>b.id===run.boardId)?.name}))),...structuredClone(batches.map(batch=>({...batch,items:batch.items.filter(item=>showHiddenProjects||!projects.find(p=>p.id===item.projectId)?.hidden)})).filter(batch=>batch.items.length))].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
+  if(message.type==='alchemy:batches'&&boardRuns.length)return {ok:true,value:[...structuredClone(boardRuns.map(run=>{const b=boards.find(b=>b.id===run.boardId);return {...run,boardName:b?.name??'已删除的灵感板',...(b?{}:{boardDeleted:true})};})),...structuredClone(batches.map(batch=>({...batch,items:batch.items.filter(item=>showHiddenProjects||!projects.find(p=>p.id===item.projectId)?.hidden)})).filter(batch=>batch.items.length))].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
   if(message.type==='alchemy:run-reference'){const run=boardRuns.find(item=>item.id===message.id),project=projects.find(p=>p.id===message.projectId);
     if(!run?.items.some(item=>item.projectId===message.projectId))return {ok:false,error:'这次运行没有这张参考图'};
     return {ok:true,value:{image:project?.image||'/gallery-fixture/thumb/'+boardSample(message.projectId),source:{kind:'reference'}}};}
