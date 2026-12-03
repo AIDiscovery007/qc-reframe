@@ -166,11 +166,14 @@ export function createBatchAdmission({
       return { revision: board.revision, mode: run.mode, model: modelSettings.model, ...boardRunCounts(items.filter(item => item.eligible).length, { mode: run.mode, hasSubject: !!run.subject, count: run.count }),
         items: items.map(({ snapshot, ...item }) => item) };
     },
-    /** Accept a run of `board` at the revision the user confirmed. */
+    /**
+     * Accept a run of `board` at the revision the user confirmed. The request names that revision, so a run already
+     * accepted for it is returned even after a later edit; only a new run needs the board still at that revision.
+     */
     async admitRun(board, body, signal) {
-      if (body.expectedRevision !== board.revision) throw bad("灵感板已更新，请重新预检", 409);
-      const requestHash = createHash("sha256").update(JSON.stringify({ boardId: board.id, revision: board.revision })).digest("hex");
+      const requestHash = createHash("sha256").update(JSON.stringify({ boardId: board.id, revision: body.expectedRevision })).digest("hex");
       return acceptRun(body, requestHash, async () => {
+        if (body.expectedRevision !== board.revision) throw bad("灵感板已更新，请重新预检", 409);
         const run = await runSettings(board);
         const prepared = await prepareRun(run, signal);
         const items = await inspectAll(board.projectIds.map(projectId => ({ projectId })), ({ projectId }) => inspectRunItem(projectId, run));

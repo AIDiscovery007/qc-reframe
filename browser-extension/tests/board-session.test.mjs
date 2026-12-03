@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardInstruction, boardRunBlocked, createBoardSession, runCellPhase, runSummary } from '../lib/board-session.ts';
+import { boardDefaultInstruction, boardInstruction, boardRunBlocked, createBoardSession, runCellPhase, runSummary } from '../lib/board-session.ts';
 import { defaultBoardSettings } from '../lib/boards.mjs';
 
 const BOARD = '11111111-1111-4111-8111-111111111111';
@@ -90,6 +90,34 @@ test('user runs a board whose instruction was never edited: the default is saved
   await run;
   assert.equal(f.session.getState().preview, undefined);
   assert.equal(f.session.getState().runId, 'run-1');
+});
+
+test("user removes a board's subject after running it: a saved built-in default drops the subject's image number, a written instruction stays", async () => {
+  // Given a style board whose earlier run saved the default numbered with the subject as image 2,
+  const numbered = boardDefaultInstruction('style', true);
+  assert.match(numbered, /图 2（主体图）/);
+  const settings = { ...defaultBoardSettings(), mode: 'style', paths: { ...defaultBoardSettings().paths, style: { instruction: numbered } } };
+  // When the subject is removed, Then the path shows and checks the subject-free default, and adding one numbers it again.
+  const bare = board({ settings, subjects: {} });
+  assert.equal(boardInstruction(bare), boardDefaultInstruction('style', false));
+  assert.doesNotMatch(boardInstruction(bare), /图 2/);
+  const withoutNumber = { ...settings, paths: { ...settings.paths, style: { instruction: boardDefaultInstruction('style', false) } } };
+  assert.equal(boardInstruction(board({ settings: withoutNumber, subjects: { style: 'c'.repeat(64) } })), numbered);
+  // When the run is checked, Then the text shown is saved first, so the run freezes no image the run does not send.
+  const f = await opened(bare);
+  const preview = f.session.preview();
+  await tick();
+  const save = f.requests.shift();
+  assert.equal(save.message.type, 'alchemy:board-update');
+  assert.equal(save.message.settings.paths.style.instruction, boardDefaultInstruction('style', false));
+  save.resolve(board({ revision: 2, subjects: {}, settings: withoutNumber }));
+  await tick();
+  assert.deepEqual(f.requests[0].message, { type: 'alchemy:board-run-preview', id: BOARD, expectedRevision: 2 });
+  f.requests.shift().resolve({ revision: 2, mode: 'style', model: 'gpt', reverses: 2, images: 0, items: [] });
+  await preview;
+  // When the user wrote their own instruction naming image 2, Then it stays as written.
+  const written = `${numbered}保留笔触。`;
+  assert.equal(boardInstruction(board({ subjects: {}, settings: { ...settings, paths: { ...settings.paths, style: { instruction: written } } } })), written);
 });
 
 test('user leaves a board before its edit or reload answers and the late answer does not reappear', async () => {

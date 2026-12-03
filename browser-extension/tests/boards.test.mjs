@@ -251,7 +251,16 @@ test("user's board paths: 主体重演 needs a subject, 完整复刻 takes none,
   // Given 提取风格 without a subject, Then it previews no images, reverses each reference and completes without generating.
   board = await s.configure(board, { settings: { mode: "style", count: 3 } });
   assert.deepEqual([(await s.request(`/boards/${board.id}/runs/preview`, { expectedRevision: board.revision })).body.images], [0]);
-  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "style", expectedRevision: board.revision })).status, 202);
+  const styled = await s.request(`/boards/${board.id}/runs`, { requestId: "style", expectedRevision: board.revision });
+  assert.equal(styled.status, 202);
+  // When the answer to that run is lost and another window edits the board, Then the same request still returns the
+  // accepted run, while a new request on the old revision is refused.
+  const renamed = await s.request(`/boards/${board.id}`, { expectedRevision: board.revision, name: "改名后" });
+  assert.equal(renamed.status, 200);
+  const replayed = await s.request(`/boards/${board.id}/runs`, { requestId: "style", expectedRevision: board.revision });
+  assert.deepEqual([replayed.status, replayed.body.id], [202, styled.body.id]);
+  assert.deepEqual(Object.values(await s.request(`/boards/${board.id}/runs`, { requestId: "style-again", expectedRevision: board.revision })), [409, { error: "灵感板已更新，请重新预检" }]);
+  board = renamed.body;
   await waitFor(() => s.reverse.length === 4, "2 style reverses");
   for (const call of s.reverse.slice(2)) call.resolve(result);
   const run = await s.settled(board.id);

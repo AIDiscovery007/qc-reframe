@@ -3,7 +3,7 @@
 import type { Batch, BatchItem, Board, BoardDetail, BoardRunPreview } from "./types";
 import { boardRunProblem, runProgress, type BoardMode, type BoardSettings } from "./boards.mjs";
 import { isQueued } from "./generation-groups.mjs";
-import { numberedDefaultInstruction } from "./task-instruction.ts";
+import { adaptDefaultInstruction, numberedDefaultInstruction } from "./task-instruction.ts";
 
 export type BoardIO = {
   request<T>(message: Record<string, unknown>): Promise<T>;
@@ -45,10 +45,14 @@ const boardHasSubject = (board: Pick<Board, "settings" | "subjects">, mode = boa
 export const boardDefaultInstruction = (mode: BoardMode, hasSubject: boolean, variant?: "figure") =>
   numberedDefaultInstruction(mode, hasSubject ? 1 : 0, 0, variant);
 
-/** The instruction shown for the board's path: what the user saved, else the path's default. */
+/**
+ * The instruction shown for the board's path: what the user saved, else the path's default. A saved built-in default is
+ * numbered for the subject the board has now, as the workspace's is; text the user wrote stays as written.
+ */
 export function boardInstruction(board: Pick<Board, "settings" | "subjects">, mode = board.settings.mode) {
-  const path = board.settings.paths[mode];
-  return path.instruction ?? boardDefaultInstruction(mode, boardHasSubject(board, mode), path.variant);
+  const path = board.settings.paths[mode], hasSubject = boardHasSubject(board, mode);
+  return path.instruction === undefined ? boardDefaultInstruction(mode, hasSubject, path.variant)
+    : adaptDefaultInstruction(path.instruction, mode, hasSubject ? 1 : 0, 0, path.variant);
 }
 
 /** Why the board cannot run now, or an empty string. */
@@ -272,8 +276,8 @@ export function createBoardSession(io: BoardIO) {
       await loadList();
     }),
     /**
-     * Check a run before it starts, after every edit already made. A path whose instruction was never edited saves
-     * its default first, so the run freezes the text the user saw.
+     * Check a run before it starts, after every edit already made. A path whose instruction was never edited, or keeps a
+     * built-in default numbered for another subject, saves the text shown first, so the run freezes the text the user saw.
      */
     preview: () => act("preview", async ticket => {
       const id = state.openId, failed = failures;
@@ -283,7 +287,7 @@ export function createBoardSession(io: BoardIO) {
       let detail = state.detail;
       if (!current(ticket, id) || !detail) return;
       const { mode, paths } = detail.settings;
-      if (boardSubjectMode(mode) && paths[mode].instruction === undefined) {
+      if (boardSubjectMode(mode) && paths[mode].instruction !== boardInstruction(detail)) {
         writes++;
         try {
           detail = await io.request<BoardDetail>({ type: "alchemy:board-update", id: detail.id, expectedRevision: detail.revision,
