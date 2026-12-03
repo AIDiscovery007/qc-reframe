@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { once } from "node:events";
 import sharp from "sharp";
 import { createBridge } from "../bridge/server.mjs";
+import { MAX_AGENT_SESSIONS } from "../bridge/agent-gate.mjs";
 import { decodeImage } from "../bridge/http.mjs";
 
 const result = { title: "board", promptZh: "一只猫", promptEn: "A cat", negativePrompt: "", observations: [], uncertainties: [] };
@@ -22,7 +23,7 @@ async function setup(t, { count = 3, sizes, magpie, sessions } = {}) {
   const reverse = [], generation = [];
   const hold = calls => args => new Promise((resolve, reject) => { calls.push({ args, resolve, reject }); args.signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }); });
   const models = { busy: false, selectedModel: "test", selection: () => ({ model: "test", reasoningEffort: "low" }), invalidate: async () => {}, close() {} };
-  const options = { dataDir: dir, skillPath, agentOverrides: { codex: { models, cli: { close() {} } } },
+  const options = { dataDir: dir, skillPath, agentOverrides: { codex: { models, cli: { close() {} } } }, agentGate: { spacingMs: 0 },
     generationContext: async () => ({ model: "test", provider: "fixture", reasoningEffort: "low", codexGeneration: true }),
     agent: hold(reverse), generator: hold(generation), apiGenerator: hold(generation),
     magpieInspector: async () => ({ version: "test", models: [{ id: "fixture/gpt-image-2" }] }),
@@ -124,7 +125,10 @@ test("user runs a board in 主体重演: each reference reverses alone with the 
   assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "run-1", expectedRevision: board.revision })).body.id, started.body.id);
   // When the reverses finish, Then each asks for 2 images, at batch priority.
   for (const call of boardCalls) call.resolve(result);
-  await waitFor(() => s.generation.length === 6, "6 images");
+  // Codex draws at most 4 at once; the others start as images finish.
+  await waitFor(() => s.generation.length === MAX_AGENT_SESSIONS, "4 images");
+  await new Promise(resolve => setTimeout(resolve, 50)); assert.equal(s.generation.length, MAX_AGENT_SESSIONS);
+  await waitFor(() => { for (const call of s.generation) call.resolve(decodeImage(s.subject)); return s.generation.length === 6; }, "6 images");
   // Each image follows its reference's ratio, which Codex receives in the prompt.
   assert.ok(s.generation.every(call => call.args.prompt.includes("输出画面宽高比例与参考图一致：1:1")), s.generation[0].args.prompt);
   for (const call of s.generation) call.resolve(decodeImage(s.subject));

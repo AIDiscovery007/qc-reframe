@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { createBridge } from '../bridge/server.mjs';
+import { MAX_AGENT_SESSIONS } from '../bridge/agent-gate.mjs';
 import { decodeImage } from '../bridge/http.mjs';
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=';
 const result = { title: 'batch', promptZh: '一只猫', promptEn: 'A cat', negativePrompt: '', observations: [], uncertainties: [] };
@@ -21,7 +22,7 @@ async function setup(t, immediate = false, { count = 4, instantReverse = immedia
   const reverse = [], generation = [];
   const hold = calls => args => new Promise((resolve, reject) => { calls.push({ args, resolve, reject }); args.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }); });
   const models = { busy: false, selectedModel: 'test', selection: () => ({ model: 'test', reasoningEffort: 'low' }), invalidate: async () => {}, close() {} };
-  const options = { dataDir: dir, skillPath, agentOverrides: { codex: { models, cli: { close() {} } } }, generationContext: async () => ({ model: 'test', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }), agent: instantReverse ? async args => { reverse.push({ args, resolve() {}, reject() {} }); return result; } : hold(reverse), generator: immediate ? async () => { generation.push({}); return decodeImage(image); } : hold(generation), compatibility: { getCompatibility: async () => ({}), snapshot: () => ({}) } };
+  const options = { dataDir: dir, skillPath, agentOverrides: { codex: { models, cli: { close() {} } } }, agentGate: { spacingMs: 0 }, generationContext: async () => ({ model: 'test', provider: 'fixture', reasoningEffort: 'low', codexGeneration: true }), agent: instantReverse ? async args => { reverse.push({ args, resolve() {}, reject() {} }); return result; } : hold(reverse), generator: immediate ? async () => { generation.push({}); return decodeImage(image); } : hold(generation), compatibility: { getCompatibility: async () => ({}), snapshot: () => ({}) } };
   let app = await createBridge(options);
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const request = async (path, body) => { const res = await fetch(`http://127.0.0.1:${app.server.address().port}${path}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${app.token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: res.status, body: await res.json() }; };
@@ -110,26 +111,27 @@ test('separate batches share the 4 reverse places in acceptance order, manual re
   assert.deepEqual([reverse[5].args.imagePath, reverse[6].args.imagePath].map(Boolean), [true, true]);
   await drain(request, reverse, generation);
 });
-test('batch images wait at batch priority: at most 8 image calls run and a manual image goes ahead of waiting batch images', async t => {
+test('batch images wait at batch priority: Codex draws 4 images at once and a manual image goes ahead of waiting batch images', async t => {
   const { request, generation, projects } = await setup(t, false, { count: 10, instantReverse: true });
   // Given a completed manual prompt version outside the batch.
   const manual = (await request('/jobs', { image, mode: 'recreate', projectId: projects[0].projectId })).body;
   await waitFor(async () => (await request(`/jobs/${manual.id}`)).body.status === 'completed' && !(await request('/health')).body.active);
-  // When 9 batch reverses finish at once, Then 8 images run and the ninth waits, shown as queued.
+  // When 9 batch reverses finish at once, Then Codex draws 4 images and the other 5 wait for a Codex session, shown as queued.
   const submitted = await request('/batches', { requestId: 'queue', projects: projects.slice(1), language: 'zh' }); assert.equal(submitted.status, 202);
-  await waitFor(() => generation.length === 8);
+  await waitFor(() => generation.length === MAX_AGENT_SESSIONS);
   const waiting = await waitFor(async () => (await request('/batches')).body[0].items.find(item => item.stage === '排队中'));
-  await new Promise(r => setTimeout(r, 50)); assert.equal(generation.length, 8);
-  // When the user generates from the manual version, Then that image waits too, but ahead of the waiting batch image.
+  await new Promise(r => setTimeout(r, 50)); assert.equal(generation.length, MAX_AGENT_SESSIONS);
+  assert.ok(generation.every(call => call.args.session?.heard));
+  // When the user generates from the manual version, Then that image waits too, but ahead of the waiting batch images:
+  // they wait for a session without holding a generation slot, so the next free session is the manual image's.
   const generated = await request(`/jobs/${manual.id}/generations`, { language: 'zh' }); assert.equal(generated.status, 202);
   assert.equal(generated.body.generations[0].stage, '排队中');
-  generation[0].resolve(decodeImage(image)); await waitFor(() => generation.length === 9);
-  // Codex images also wait in Codex's gate, at the priority they queued with.
-  assert.deepEqual([generation[0], generation[8]].map(call => [call.args.gate.label, call.args.priority]), [['Codex', 'batch'], ['Codex', 'interactive']]);
+  generation[0].resolve(decodeImage(image)); await waitFor(() => generation.length === MAX_AGENT_SESSIONS + 1);
+  await new Promise(r => setTimeout(r, 50)); assert.equal(generation.length, MAX_AGENT_SESSIONS + 1);
   assert.notEqual((await request(`/jobs/${manual.id}`)).body.generations[0].stage, '排队中');
   assert.equal((await request('/batches')).body[0].items.find(item => item.projectId === waiting.projectId).stage, '排队中');
-  // When the next image finishes, Then the batch image runs.
-  generation[1].resolve(decodeImage(image)); await waitFor(() => generation.length === 10);
+  // When the next image finishes, Then a batch image runs.
+  generation[1].resolve(decodeImage(image)); await waitFor(() => generation.length === MAX_AGENT_SESSIONS + 2);
   await drain(request, [], generation);
   const manualDone = await waitFor(async () => { const job = (await request(`/jobs/${manual.id}`)).body; return job.generations[0].status === 'completed' && job; });
   assert.equal(manualDone.generations[0].stage, '图片已生成');

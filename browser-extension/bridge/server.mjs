@@ -13,6 +13,7 @@ import { createTaskRecords } from "./task-records.mjs";
 import { createTaskRuntime } from "./task-runtime.mjs";
 import { createGenerationOutputs } from "./generation-output.mjs";
 import { createGenerationQueue } from "./generation-queue.mjs";
+import { withAgentSession } from "./agent-gate.mjs";
 import { QUEUED_STAGE } from "../lib/generation-groups.mjs";
 import { createServer } from "node:http";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -67,6 +68,8 @@ export async function createBridge({
   imageAction = openGeneratedImage,
   // `{ [agentId]: { models?, cli? } }` replaces an Agent's model store or CLI manager; see builtinAgents.
   agentOverrides = {},
+  // Test seam for the Agent gates' limit and timing (bridge/agent-gate.mjs); production uses its defaults.
+  agentGate = {},
   compatibility = defaultCompatibility,
   sessions,
   sessionReadTimeoutMs = 120_000,
@@ -85,7 +88,7 @@ export async function createBridge({
   const agents = await createAgentRegistry({ dataDir: paths.config, adapters: await builtinAgents({
     cwd: root, dataDir, configDir: paths.config, compatibility, resetSessions: () => sessions.resetReader?.(),
     overrides: agentOverrides,
-  }) });
+  }), gateOptions: agentGate });
   // Codex also hosts session reading and built-in generation, so its CLI state is reported regardless of the reverse Agent.
   const codexHost = agents.get("codex");
   const imageSettings = await createImageSettingsStore({ dataDir: paths.config });
@@ -133,7 +136,8 @@ export async function createBridge({
   };
   // Launch an admitted generation (bridge/generation-admission.mjs): store the images sent with it once, reserve its `count` images,
   // persist all of them on the job in one save (all or none), then run each as its own call that settles and saves on its own.
-  // Each call first waits for a slot in the service's generation queue at `priority`; an image that has to wait shows QUEUED_STAGE.
+  // Each call waits for a slot in the service's generation queue at `priority`, a Codex image first for a Codex session too;
+  // an image that has to wait shows QUEUED_STAGE.
   const launchGeneration = async (job, record, { automatic = false, signal, priority = "interactive" } = {}) => {
     const { modelSettings, sizeSnapshot, imageSize, language, prompt, negativePrompt, aspectRatio, referenceAspectRatio, edit, imagePath, referenceIndex, count = 1 } = record;
     const subjectAsset = record.subject && (record.subject.asset ?? await images.put(record.subject));
@@ -168,14 +172,18 @@ export async function createBridge({
         onSaveFailure: () => { if (next.status !== "cancelled") generationOutputs.markPending(next); },
         onSettled: () => generationOutputs.settled(next),
         execute: async ({ signal, progress }) => {
-          if (!generationQueue.free(priority)) progress({ stage: QUEUED_STAGE });
-          const release = await generationQueue.acquire(priority, signal);
-          let output;
-          try {
-            if (next.stage === QUEUED_STAGE) progress({ stage: connecting });
-            output = await (modelSettings.imageProvider ? apiGenerator : generator)({ ...(modelSettings.imageProvider ? { settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize } : { gate: agents.gate("codex"), priority }), mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
-              signal, modelSettings, onProgress: progress });
-          } finally { release(); }
+          // A Codex image first waits for a Codex session, then for a generation slot: an image waiting for a session holds no
+          // slot, so a manual image goes ahead of waiting batch images in both.
+          const output = await withAgentSession({ gate: modelSettings.imageProvider ? undefined : agents.gate("codex"), priority, signal,
+            onProgress: progress, waiting: () => QUEUED_STAGE, connecting }, async ({ session, onProgress }) => {
+            if (!generationQueue.free(priority)) onProgress({ stage: QUEUED_STAGE });
+            const release = await generationQueue.acquire(priority, signal);
+            try {
+              if (next.stage === QUEUED_STAGE) onProgress({ stage: connecting });
+              return await (modelSettings.imageProvider ? apiGenerator : generator)({ ...(modelSettings.imageProvider ? { settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize } : { session }), mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
+                signal, modelSettings, onProgress });
+            } finally { release(); }
+          });
           signal.throwIfAborted();
           if (!["png", "jpeg", "webp"].includes(output.extension)) throw new Error("生图返回了不支持的文件格式");
           generationOutputs.remember(next, output);

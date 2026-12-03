@@ -104,7 +104,7 @@
 | `bridge/server.mjs`、`bridge/routes/`、`bridge/http.mjs` | 本机 HTTP 服务装配、鉴权与 mutation lock；路由按服务/项目/任务拆分，请求体与图片解码集中在 http.mjs。 |
 | `bridge/batch-scheduler.mjs` | 批次公开视图与空闲时启动下一项的调度泵：同时最多 4 个条目逆向，逆向结束即释放位置。 |
 | `bridge/generation-queue.mjs` | 全局生图队列：服务同时最多 8 个生图调用，手动先于批次，同级先进先出。 |
-| `bridge/agent-gate.mjs` | 每个 Agent 的模型会话闸门：同时最多 4 个、启动间隔 2 秒、手动先于批次；会话静默 2 分钟视为停滞，暂停该 Agent 的新会话。注册表为每个 Agent 建一个，逆向经 `runAgent`、Codex 内置生图经 `runGeneration` 等待。 |
+| `bridge/agent-gate.mjs` | 每个 Agent 的模型会话闸门：同时最多 4 个、启动间隔 2 秒、手动先于批次；会话静默 2 分钟视为停滞，暂停该 Agent 的新会话。注册表为每个 Agent 建一个，逆向经 `runAgent` 等待；Codex 内置生图在 server 的 `launchGeneration` 先等会话位置再申请生图槽位。 |
 | `lib/boards.mjs`、`bridge/boards.mjs`、`bridge/routes/boards.mjs` | 灵感板共用规则（名称、引用、运行设置、能否运行、预检计数、运行进度）；`records/boards.json` 的 revision 校验与原子写入、删除项目时移出；灵感板与运行的 HTTP 路由（运行经 `batch-admission.mjs` 受理为带 `boardId` 的批次）。 |
 | `lib/board-session.ts`、`entrypoints/workspace/BoardsView.tsx`、`entrypoints/workspace/AddToBoard.tsx` | 灵感板页面的唯一状态所有者：串行写入队列（每次按最新 revision）、他处修改时重新读取、迟到响应丢弃、运行与取消重试的防重入；页面只做布局与效果；「加入灵感板」对话框供项目库与工作台使用；灵感板内的「从项目添加」对话框分页读取项目摘要，经会话的同一写入队列加入，保存失败时保留对话框并显示原因。 |
 | `bridge/projects.mjs`、`bridge/images.mjs`、`bridge/storage.mjs` | 任务与项目持久化、共享图片存储、迁移与回收。 |

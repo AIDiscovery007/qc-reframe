@@ -29,12 +29,12 @@ export async function builtinAgents({ cwd, dataDir, configDir, compatibility, re
  * Selected reverse Agent plus lookup by id; the selection persists in agent-settings.json. Each Agent has one gate
  * (bridge/agent-gate.mjs) that every model session on its account waits in: reverses, and Codex built-in generation.
  */
-export async function createAgentRegistry({ dataDir, adapters }) {
+export async function createAgentRegistry({ dataDir, adapters, gateOptions = {} }) {
   if (!adapters.length || adapters.some(adapter => !AGENT_ID.test(adapter.id) || typeof adapter.run !== "function" || !adapter.models))
     throw new Error("Agent 适配器无效");
   const byId = new Map(adapters.map(adapter => [adapter.id, adapter]));
   if (byId.size !== adapters.length) throw new Error("Agent 适配器 ID 重复");
-  const gates = new Map(adapters.map(({ id, label }) => [id, createAgentGate({ label })]));
+  const gates = new Map(adapters.map(({ id, label }) => [id, createAgentGate({ label, ...gateOptions })]));
   const path = join(dataDir, "agent-settings.json");
   let selected = adapters[0].id;
   try {
