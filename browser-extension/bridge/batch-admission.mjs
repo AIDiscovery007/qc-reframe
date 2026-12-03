@@ -23,6 +23,8 @@ function validateProjects(body, allowed) {
 // releases batchGenerationSettings on terminal persistence or service shutdown.
 // A mood board run freezes `boardId`, `mode`, `subject?` ({ asset }), `instruction?`, `variant?`, `count`, `generates`
 // and `sizeMode?` ("reference": each reference's own ratio) on the batch; records without them are 完整复刻 batches.
+// A retry item that only generates again freezes its prompt as `snapshot.promptResult`, so a later edit of that prompt
+// cannot change an accepted retry; an item accepted before that field existed generates on the prompt as it is then.
 const item = (batch, projectId) => batch.items.find(value => value.projectId === projectId);
 
 export function createBatchAdmission({
@@ -93,10 +95,12 @@ export function createBatchAdmission({
     return { imageAsset: snapshot.imageAsset, referenceIndex: snapshot.referenceIndex ?? 0, sourceUrl: snapshot.sourceUrl, capture: snapshot.capture };
   };
   // An item whose reverse succeeded only generates again from its prompt.
+  /** Answers the prompt a generation-only retry item generates on, frozen as it is now. */
   const inspectGenerateOnly = (projectId, jobId) => {
     if (!projects.summary(projectId)) throw bad("项目不存在", 404);
     const job = jobs.get(jobId);
     if (job?.status !== "completed" || !job.result) throw bad("提示词版本已不存在，请重新运行", 409);
+    return structuredClone(job.result);
   };
   const prepareRun = async (run, signal) => {
     gate.assert("task");
@@ -196,7 +200,7 @@ export function createBatchAdmission({
           // A retry whose image never started has no group to count from: it is still missing what it asked for.
           const missing = failedImages(item, job) || item.count;
           return { projectId: item.projectId, generateOnly: true, jobId: job.id, ...(missing ? { count: missing } : {}) };
-        }), entry => entry.generateOnly ? (inspectGenerateOnly(entry.projectId, entry.jobId), { ...item(source, entry.projectId).snapshot })
+        }), entry => entry.generateOnly ? { ...item(source, entry.projectId).snapshot, promptResult: inspectGenerateOnly(entry.projectId, entry.jobId) }
           : inspectRetryItem(entry.projectId, item(source, entry.projectId).snapshot, run));
         if (!items.some(item => item.eligible)) throw bad("失败项都已无法重试", 409);
         return { batch: runRecord(body, requestHash, run, prepared, { boardId: source.boardId, retryOf: source.id, items: runItems(items) }), generationModelSettings: prepared.generationModelSettings };

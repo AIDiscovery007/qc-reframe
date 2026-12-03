@@ -16,7 +16,7 @@ const waitFor = async (fn, what = "condition") => {
 };
 
 // A real bridge on a temporary folder whose reverses and images each wait until the test settles them.
-async function setup(t, { count = 3, sizes, magpie } = {}) {
+async function setup(t, { count = 3, sizes, magpie, sessions } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-boards-")), skillPath = join(dir, "SKILL.md");
   await writeFile(skillPath, "test");
   const reverse = [], generation = [];
@@ -26,7 +26,7 @@ async function setup(t, { count = 3, sizes, magpie } = {}) {
     generationContext: async () => ({ model: "test", provider: "fixture", reasoningEffort: "low", codexGeneration: true }),
     agent: hold(reverse), generator: hold(generation), apiGenerator: hold(generation),
     magpieInspector: async () => ({ version: "test", models: [{ id: "fixture/gpt-image-2" }] }),
-    compatibility: { getCompatibility: async () => ({}), snapshot: () => ({}) } };
+    compatibility: { getCompatibility: async () => ({}), snapshot: () => ({}) }, ...(sessions ? { sessions } : {}) };
   let app = await createBridge(options);
   app.server.listen(0, "127.0.0.1"); await once(app.server, "listening");
   const request = async (path, body) => {
@@ -352,6 +352,37 @@ test("user retries a reference where only some of its images failed: the run cou
   s.generation[3].resolve(decodeImage(s.subject));
   const done = await waitFor(async () => { const [run] = await s.runs(board.id); return run.id === retried.body.id && run.items.every(value => value.status === "completed") && run; }, "retry completed");
   assert.equal(done.items[0].images.length, 1);
+});
+
+test("user edits a prompt after retrying its failed image: the accepted retry still generates on the prompt it was accepted with", async t => {
+  const sessions = { busy: false, close() {}, resetReader() {} };
+  const s = await setup(t, { count: 1, sessions });
+  const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", image: s.subject } });
+  const first = (await s.request(`/boards/${board.id}/runs`, { requestId: "frozen", expectedRevision: board.revision })).body;
+  await waitFor(() => s.reverse.length === 1, "1 reverse");
+  s.reverse[0].resolve(result);
+  await waitFor(() => s.generation.length === 1, "1 image");
+  s.generation[0].reject(new Error("生图失败"));
+  const [item] = (await s.settled(board.id)).items;
+  // Given a session read is in progress, so an accepted retry waits before it starts
+  sessions.busy = true;
+  const retried = await s.request(`/batches/${first.id}/retry`, { requestId: "frozen-retry" });
+  assert.equal(retried.status, 202, JSON.stringify(retried.body));
+  // When the user edits that prompt before the retry starts
+  const edited = await s.request(`/jobs/${item.jobId}/prompt`, { promptZh: "一只狗", promptEn: "A dog", negativePrompt: "blur" });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(s.generation.length, 1);
+  // Then the retry, once it starts, generates on the prompt it was accepted with
+  sessions.busy = false;
+  await s.request("/batches");
+  await waitFor(() => s.generation.length === 2, "retried image");
+  assert.ok(s.generation[1].args.prompt.includes("一只猫") && !s.generation[1].args.prompt.includes("一只狗"), s.generation[1].args.prompt);
+  // And an image the user asks for afterwards uses the edited prompt
+  s.generation[1].resolve(decodeImage(s.subject));
+  await waitFor(async () => { const [run] = await s.runs(board.id); return run.id === retried.body.id && run.items.every(value => value.status === "completed"); }, "retry completed");
+  assert.equal((await s.request(`/jobs/${item.jobId}/generations`, { language: "zh" })).status, 202);
+  await waitFor(() => s.generation.length === 3, "manual image");
+  assert.ok(s.generation[2].args.prompt.includes("一只狗"), s.generation[2].args.prompt);
 });
 
 test("user sees one task per run that reminds once when it ends, not one per reverse or image", async t => {
