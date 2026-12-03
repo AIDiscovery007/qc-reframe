@@ -7,7 +7,7 @@ import { boardInstruction, boardRunBlocked, boardSubjectMode, createBoardSession
 import { BOARD_MODES, MAX_BOARD_NAME, MAX_BOARD_REFERENCES, boardRunGenerates, type BoardMode } from "../../lib/boards.mjs";
 import { MODE_LABELS, VARIANT_LABELS } from "../../lib/creation-modes.mjs";
 import { MAX_GENERATION_COUNT } from "../../lib/generation-request.mjs";
-import type { Batch, BatchItem, Board, BoardDetail, ImageSize, Mode } from "../../lib/types";
+import type { Batch, BatchItem, Board, BoardDetail, ImageSize, Mode, ProjectPage, ProjectSummary } from "../../lib/types";
 import GenerationSizeFields from "../popup/GenerationSizeFields";
 import TaskInstruction from "../popup/TaskInstruction";
 import SelectField from "../popup/SelectField";
@@ -238,6 +238,7 @@ function References({ session, detail, cache, connected, currentProject }: { ses
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false), [uploadError, setUploadError] = useState("");
+  const [picking, setPicking] = useState(false);
   const subjectMode = boardSubjectMode(detail.settings.mode);
   const room = MAX_BOARD_REFERENCES - detail.projectIds.length;
   const upload = async (files: File[]) => {
@@ -263,9 +264,10 @@ function References({ session, detail, cache, connected, currentProject }: { ses
       <div className="head-actions">{state.uploading > 0 && <span className="hint" role="status">正在上传 {state.uploading} 张…</span>}
         {canAddCurrent && <button className="text-button" disabled={!connected} onClick={() => void session.add([currentProject.id])}>加入当前项目</button>}
         <input ref={input} hidden multiple type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传参考图到灵感板" onChange={event => { void upload([...event.target.files ?? []]); event.target.value = ""; }} />
+        <button className="outline-button" disabled={!connected || room <= 0} onClick={() => setPicking(true)}><Icon name="grid" />从项目添加</button>
         <button className="outline-button" disabled={!connected || room <= 0} onClick={() => input.current?.click()}><Icon name="plus" />上传参考图</button></div></div>
     {uploadError && <p className="error" role="alert">{uploadError}</p>}
-    {!detail.members.length ? <p className="board-drop-hint">把图片拖到这里，或从「全部项目」多选后加入灵感板。</p>
+    {!detail.members.length ? <p className="board-drop-hint">把图片拖到这里，或点「从项目添加」选择已有项目。</p>
       : <ol className="board-members">{detail.members.map((member, index) => <li key={member.projectId} className="board-member" data-missing={member.missing || undefined}>
         <LazyImage id={`${member.projectId}:${member.imageAsset ?? ""}`} alt={`参考图 ${index + 1}：${member.title}`} load={() => referenceImage(cache, member.projectId, member.imageAsset)} />
         <span className="board-member-title"><b>{index + 1}</b>{member.title}</span>
@@ -276,7 +278,80 @@ function References({ session, detail, cache, connected, currentProject }: { ses
           <button className="quiet-button" aria-label={`移出灵感板：${member.title}`} disabled={!connected} onClick={() => void session.removeReference(member.projectId)}><Icon name="close" /></button>
         </span>
       </li>)}</ol>}
+    {picking && <ProjectPicker session={session} detail={detail} cache={cache} onClose={() => setPicking(false)} />}
   </section>;
+}
+
+const PICKER_PAGE = 24;
+
+/**
+ * Picks existing projects to add to the open board, a page at a time and searchable. A project already on the board
+ * shows as added and cannot be picked, and picks stop at the board's room. The dialog closes once the board saved
+ * them; a refused add keeps it open with the reason.
+ */
+function ProjectPicker({ session, detail, cache, onClose }: { session: Session; detail: BoardDetail; cache: Cache; onClose(): void }) {
+  const state = useSyncExternalStore(session.subscribe, session.getState);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pending = useRef(false), reads = useRef(0);
+  const [query, setQuery] = useState("");
+  const [list, setList] = useState<{ query: string; items: ProjectSummary[]; total: number; page: number }>();
+  const [loading, setLoading] = useState(true), [error, setError] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false), [refused, setRefused] = useState(false);
+  useEffect(() => showMotionDialog(dialog.current!), []);
+  // A page of `q`; a later page appends to the same search. Only the newest read applies.
+  const read = (q: string, page: number) => {
+    const ticket = ++reads.current;
+    setLoading(true); setError("");
+    void request<ProjectPage>({ type: "alchemy:projects", page, limit: PICKER_PAGE, q }).then(value => {
+      if (ticket !== reads.current) return;
+      setList(current => ({ query: q, total: value.total, page: value.page,
+        items: page > 1 && current?.query === q ? [...current.items, ...value.items.filter(item => !current.items.some(seen => seen.id === item.id))] : value.items }));
+    }, reason => { if (ticket === reads.current) setError((reason as Error).message); }).finally(() => { if (ticket === reads.current) setLoading(false); });
+  };
+  const search = query.trim();
+  useEffect(() => {
+    const timer = setTimeout(() => read(search, 1), search ? 180 : 0);
+    return () => { clearTimeout(timer); reads.current++; };
+  }, [search]);
+  const shown = list?.query === search ? list : undefined;
+  const room = MAX_BOARD_REFERENCES - detail.projectIds.length;
+  const fresh = picked.filter(id => !detail.projectIds.includes(id));
+  const toggle = (id: string) => setPicked(current => current.includes(id) ? current.filter(item => item !== id) : fresh.length < room ? [...current, id] : current);
+  const close = () => { if (!pending.current) onClose(); };
+  const submit = async () => {
+    if (pending.current || !fresh.length) return;
+    pending.current = true; setBusy(true); setRefused(false);
+    const saved = await session.add(fresh);
+    pending.current = false; setBusy(false);
+    if (saved) onClose(); else setRefused(true);
+  };
+  return <dialog ref={dialog} className="result-dialog modal board-project-picker" aria-labelledby="board-picker-heading"
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
+    onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
+    <div className="modal-head"><h2 id="board-picker-heading">从项目添加</h2><button className="close-btn" aria-label="关闭窗口" disabled={busy} onClick={close}>×</button></div>
+    <div className="dialog-content">
+      <div className="board-picker-bar"><p>选择已有项目，把它们的参考图加入灵感板。只引用项目，不复制图片。</p>
+        <input className="workspace-project-search" type="search" aria-label="搜索项目" placeholder="搜索项目" value={query} onChange={event => setQuery(event.target.value)} /></div>
+      <div className="board-picker-list">
+        {shown?.items.length ? <ul className="board-picker-grid">{shown.items.map(project => {
+          const added = detail.projectIds.includes(project.id), chosen = !added && picked.includes(project.id);
+          return <li key={project.id}><button type="button" className="board-picker-card" aria-pressed={added ? undefined : chosen}
+            disabled={added || busy || (!chosen && fresh.length >= room)} onClick={() => toggle(project.id)}>
+            <LazyImage id={`${project.id}:${project.imageAsset ?? ""}`} alt="" load={() => referenceImage(cache, project.id, project.imageAsset)} />
+            <span className="board-picker-title">{project.title}</span>
+            <span className="board-picker-state">{added ? "已加入" : chosen ? <><Icon name="check" />已选</> : null}</span>
+          </button></li>;
+        })}</ul> : !error && <p role="status" className="hint">{loading || !shown ? "正在读取项目…" : search ? "没有匹配的项目" : "还没有项目"}</p>}
+        {error && <p className="error" role="alert">{error}<button type="button" className="text-button" onClick={() => read(search, shown ? shown.page + 1 : 1)}>重试</button></p>}
+        {shown && shown.items.length < shown.total && !error && <button type="button" className="outline-button board-picker-more" disabled={loading} onClick={() => read(search, shown.page + 1)}>{loading ? "正在读取…" : "加载更多"}</button>}
+      </div>
+      <p className="hint" role="status">{room <= 0 ? `灵感板已有 ${MAX_BOARD_REFERENCES} 张参考图` : fresh.length ? `已选 ${fresh.length} 个项目，还可加入 ${room - fresh.length} 张` : `还可加入 ${room} 张参考图`}</p>
+      {refused && state.actionError && <p className="error" role="alert">{state.actionError}</p>}
+      <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={close}>取消</button>
+        <button type="button" className="primary" disabled={busy || !fresh.length} aria-busy={busy} onClick={() => void submit()}>{busy ? "正在加入…" : fresh.length ? `加入 ${fresh.length} 个项目` : "加入"}</button></div>
+    </div>
+  </dialog>;
 }
 
 function Runs({ session, detail, run, cache, connected, onOpenWork }: { session: Session; detail: BoardDetail; run?: Batch; cache: Cache; connected: boolean; onOpenWork(work: Work): Promise<void> }) {

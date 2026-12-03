@@ -104,7 +104,7 @@
 | `bridge/batch-scheduler.mjs` | 批次公开视图与空闲时启动下一项的调度泵：同时最多 8 个条目逆向，逆向结束即释放位置。 |
 | `bridge/generation-queue.mjs` | 全局生图队列：服务同时最多 8 个生图调用，手动先于批次，同级先进先出。 |
 | `lib/boards.mjs`、`bridge/boards.mjs`、`bridge/routes/boards.mjs` | 灵感板共用规则（名称、引用、运行设置、能否运行、预检计数、运行进度）；`records/boards.json` 的 revision 校验与原子写入、删除项目时移出；灵感板与运行的 HTTP 路由（运行经 `batch-admission.mjs` 受理为带 `boardId` 的批次）。 |
-| `lib/board-session.ts`、`entrypoints/workspace/BoardsView.tsx`、`entrypoints/workspace/AddToBoard.tsx` | 灵感板页面的唯一状态所有者：串行写入队列（每次按最新 revision）、他处修改时重新读取、迟到响应丢弃、运行与取消重试的防重入；页面只做布局与效果；「加入灵感板」对话框供项目库与工作台使用。 |
+| `lib/board-session.ts`、`entrypoints/workspace/BoardsView.tsx`、`entrypoints/workspace/AddToBoard.tsx` | 灵感板页面的唯一状态所有者：串行写入队列（每次按最新 revision）、他处修改时重新读取、迟到响应丢弃、运行与取消重试的防重入；页面只做布局与效果；「加入灵感板」对话框供项目库与工作台使用；灵感板内的「从项目添加」对话框分页读取项目摘要，经会话的同一写入队列加入，保存失败时保留对话框并显示原因。 |
 | `bridge/projects.mjs`、`bridge/images.mjs`、`bridge/storage.mjs` | 任务与项目持久化、共享图片存储、迁移与回收。 |
 | `bridge/task-runtime.mjs`、`bridge/task-records.mjs` | 独立任务占用/取消/收尾，任务快照有序原子保存、提交发布及重启恢复。 |
 | `bridge/agents.mjs` | 逆向 Agent 注册表：登记 adapter、持久化选择、按任务快照解析执行者；新增本机 Agent 在 `builtinAgents()` 登记。 |

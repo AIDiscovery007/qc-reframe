@@ -111,3 +111,23 @@
   .board-compare-pair{grid-template-columns:1fr;padding:44px 14px 0;overflow:auto}
   .board-cards{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 }
+
+/* 从项目添加：a searchable grid of existing projects inside a dialog; the grid scrolls, the actions stay. */
+.workspace-app .result-dialog.board-project-picker{width:min(880px,calc(100% - 32px));height:min(760px,calc(100dvh - 48px));display:flex;flex-direction:column}
+.board-project-picker .dialog-content{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0}
+.board-picker-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.workspace-app .result-dialog .board-picker-bar>p{margin:0;flex:1;min-width:200px}
+.board-picker-list{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.board-picker-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+.board-picker-card{width:100%;display:flex;flex-direction:column;gap:6px;padding:6px;border:2px solid transparent;border-radius:14px;background:none;text-align:left;font:inherit;cursor:pointer}
+.board-picker-card>.board-image{aspect-ratio:1;border-radius:10px}
+.board-picker-card>.board-image>img{object-fit:contain}
+.board-picker-card[aria-pressed="true"]{border-color:var(--ink)}
+.board-picker-card:disabled{cursor:default;background:none;border-color:transparent;opacity:1;color:inherit}
+.board-picker-card:disabled:not([aria-pressed="true"])>.board-image{opacity:.5}
+.board-picker-title{font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.board-picker-state{display:flex;align-items:center;gap:4px;min-height:16px;font-size:11px;color:var(--muted)}
+.board-picker-state .ui-icon{width:14px;height:14px}
+.board-picker-more{align-self:center}
+.board-project-picker .dialog-actions{justify-content:flex-end}
+@media (max-width:650px){.board-picker-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

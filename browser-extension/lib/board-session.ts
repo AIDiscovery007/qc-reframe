@@ -129,27 +129,30 @@ export function createBoardSession(io: BoardIO) {
   const capture = () => ({ ticket: round, id: state.openId });
   /**
    * Queue an edit of the board open when the user started it (`target`). `message` is built when its turn comes;
-   * returning nothing skips it, and so does leaving that board first.
+   * returning nothing skips it, and so does leaving that board first. Answers whether the board saved this edit.
    */
   const write = (message: (detail: BoardDetail) => Record<string, unknown> | undefined, counter: "saving" | "uploading" = "saving", target = capture()) => {
     const { ticket, id } = target;
     update(current => ({ [counter]: current[counter] + 1, actionError: "" }));
     const step = queue.then(async () => {
       const detail = state.detail;
-      if (!current(ticket, id) || !detail) return;
+      if (!current(ticket, id) || !detail) return false;
       const body = message(detail);
-      if (!body) return;
+      if (!body) return false;
       writes++;
       try {
         const saved = await io.request<BoardDetail>(body);
-        if (current(ticket, id)) applyDetail(saved);
+        if (!current(ticket, id)) return false;
+        applyDetail(saved);
+        return true;
       } catch (error) {
         failures++;
-        if (!current(ticket, id)) return;
+        if (!current(ticket, id)) return false;
         const text = (error as Error).message;
         update({ actionError: text });
         writes++;
         if (refused(text)) await loadDetail();
+        return false;
       } finally { writes++; }
     }).finally(() => update(current => ({ [counter]: current[counter] - 1 })));
     queue = step;

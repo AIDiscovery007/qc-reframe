@@ -115,6 +115,27 @@ try {
     const subjectAlert = () => find('.boards-content [role="alert"], .boards-content .error');
     await waitFor(() => find('.board-subject-image img')?.src.startsWith('data:image/png') || subjectAlert(), '上传的主体图应保存或提示原因');
     assert(!subjectAlert(), `5 MB 以内的主体图应原样保存：${subjectAlert()?.textContent}`);
+    // When projects are picked in the board's own project picker, Then they join the board; a project already on it cannot be picked again.
+    const picker = () => find('dialog.board-project-picker[open]');
+    const cards = () => all('dialog.board-project-picker .board-picker-card');
+    button('从项目添加').focus(); button('从项目添加').click();
+    await waitFor(() => picker() && cards().length, '应打开项目选择窗口并列出项目');
+    assert(cards().some(card => card.disabled && card.textContent.includes('已加入')), '已在灵感板的项目应标为已加入且不能再选');
+    // When the picker is closed without adding, Then nothing changes and focus returns to its button.
+    button('关闭窗口', picker()).click();
+    await waitFor(() => !picker() && document.activeElement === button('从项目添加'), '关闭后焦点应回到「从项目添加」');
+    button('从项目添加').click();
+    await waitFor(() => picker() && cards().length, '应能再次打开项目选择窗口');
+    // When the search names one project, Then only matching projects are listed.
+    const wanted = cards().find(card => !card.disabled).querySelector('.board-picker-title').textContent;
+    setValue(find('dialog.board-project-picker input[aria-label="搜索项目"]'), wanted);
+    await waitFor(() => cards().length && cards().every(card => card.textContent.includes(wanted)), '搜索后只列出匹配的项目');
+    setValue(find('dialog.board-project-picker input[aria-label="搜索项目"]'), '');
+    await waitFor(() => cards().filter(card => !card.disabled).length >= 2, '清空搜索后应列出全部项目');
+    cards().filter(card => !card.disabled).slice(0, 2).forEach(card => card.click());
+    await waitFor(() => button('加入 2 个项目', picker()) && !button('加入 2 个项目', picker()).disabled, '选中两个项目后应能加入');
+    button('加入 2 个项目', picker()).click();
+    await waitFor(() => !picker() && find('.board-references h2 small')?.textContent === '8 / 100', '加入后窗口关闭，灵感板多两张参考图');
     // When the task center opens, Then each run is one row.
     button('任务中心').click();
     await waitFor(() => all('.board-run-task').length === 3, '任务中心应每次运行一行');

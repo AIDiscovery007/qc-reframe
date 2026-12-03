@@ -259,3 +259,21 @@ test('user reads a run reference by reference: reversing, waiting for a generati
   ] };
   assert.deepEqual([runSummary(retry).images, runSummary(retry).imageTotal], [1, 9]);
 });
+
+test("user adds projects from the board's project picker: the picker learns whether the board saved them", async () => {
+  // Given an open board, When two projects are added and the service saves them, Then add answers true and the board lists them.
+  // When the service refuses the next add, Then add answers false and the error shows, so the picker can stay open with it.
+  const f = await opened();
+  const ids = ['d'.repeat(64), 'e'.repeat(64)];
+  const added = f.session.add(ids);
+  await tick();
+  assert.deepEqual(f.requests[0].message, { type: 'alchemy:board-add', id: BOARD, projectIds: ids });
+  f.requests.shift().resolve(board({ revision: 2, projectIds: [...board().projectIds, ...ids] }));
+  assert.equal(await added, true);
+  assert.equal(f.session.getState().detail.projectIds.length, 4);
+  const refused = f.session.add(['f'.repeat(64)]);
+  await tick();
+  f.requests.shift().reject(new Error('一个灵感板最多 100 张参考图'));
+  assert.equal(await refused, false);
+  assert.equal(f.session.getState().actionError, '一个灵感板最多 100 张参考图');
+});
