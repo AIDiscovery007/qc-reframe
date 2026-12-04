@@ -1,8 +1,11 @@
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "wxt";
 import { buildChannel } from "./lib/channel.ts";
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
+  // Tailwind only compiles entrypoints/popup/coss.css, for the vendored coss UI components.
+  vite: () => ({ plugins: [tailwindcss()] }),
   // `--mode development` (npm run dev, npm run dev:build) builds the dev extension into .output/chrome-mv3-dev;
   // every other build is the release. Only the identity differs: permissions are the same product either way.
   manifest: ({ mode }) => {

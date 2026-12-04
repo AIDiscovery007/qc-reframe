@@ -36,7 +36,9 @@ import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { query, readState, request } from "../../lib/client";
 import type { ProjectSummary, ReenactVariant } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
-import { runtimeSummary } from "../../lib/runtime-summary";
+import { runtimeSummary } from "../../lib/runtime-switch";
+import RuntimeSwitch from "./RuntimeSwitch";
+import ChannelSwitch from "./ChannelSwitch";
 import ProjectHistory from "./ProjectHistory";
 import GenerationPanel from "./GenerationPanel";
 import Icon from "./Icon";
@@ -178,7 +180,11 @@ export default function App() {
   const generationModelBusy = serviceBusy || busy || Object.values(drawers).some(item => item.pending)
     || !!project?.jobs.some(jobActive);
   const generationModelControl = magpie ? <GenerationModelField model={generationModel} settingsRevision={imageSettingsRevision} disabled={!connected || generationSettingsPending || generationModelBusy} onSave={surface.saveImageSettings} /> : undefined;
-  const generationPanel = job?.result ? <GenerationPanel modelControl={generationModelControl} generationModel={generationModel} pixelSize={magpie} key={`${job.id}:${magpie}`} onTargetSelected={() => update({ targetGeneration: undefined })} targetGeneration={targetGeneration?.jobId === job.id ? targetGeneration.id : undefined} job={job} lang={lang} onAspectRatioChange={size => update({ chainSize: { key: contextKey, pixelSize: false, size } })} onImageSizeChange={size => update({ chainSize: { key: contextKey, pixelSize: true, size } })}
+  const runtimeControl = runtime && <RuntimeSwitch label={runtime.reverse} agent={reverseAgent} disabled={!connected || serviceBusy || modelBusy || cliBusy || busy}
+    onSwitch={surface.switchRuntime} onSettings={() => surface.openRecovery({ section: "models" })} />;
+  const channelControl = runtime && <ChannelSwitch label={runtime.generation} provider={channel.provider} disabled={!connected || generationSettingsPending || generationModelBusy}
+    onSave={surface.saveImageSettings} onSettings={() => surface.openRecovery({ section: "generation" })} />;
+  const generationPanel = job?.result ? <GenerationPanel modelControl={generationModelControl} channelControl={channelControl} generationModel={generationModel} pixelSize={magpie} key={`${job.id}:${magpie}`} onTargetSelected={() => update({ targetGeneration: undefined })} targetGeneration={targetGeneration?.jobId === job.id ? targetGeneration.id : undefined} job={job} lang={lang} onAspectRatioChange={size => update({ chainSize: { key: contextKey, pixelSize: false, size } })} onImageSizeChange={size => update({ chainSize: { key: contextKey, pixelSize: true, size } })}
                   drawerOpen={drawerOpen} requestError={drawer.error} requestPending={drawer.pending}
                   onRequestState={(pending, error) => store.drawer({ type: pending ? "request" : "settled", key: contextKey, error })} versionNumber={modeJobs.length - modeJobs.findIndex(item => item.id === job.id)} actionsTarget={generationActions} disabledReason={promptDraft ? "编辑未保存，请保存或取消提示词修改。" : needsPrompt ? reverseHint || genericHint || "输入已修改，请更新提示词。" : ""} disabled={generationBlocked || subjectUnavailable || !!promptDraft || needsPrompt || (job.mode === "multi-reenact" && multiStale)}
                   subjectImage={takesSubject(job.mode) ? facts.contextFor(job.mode).subjectImage : undefined}
@@ -196,6 +202,7 @@ export default function App() {
     onAvailability: (available: boolean) => surface.setSubjectAvailable(shownKey, available),
     onReferenceRotate: inputs.rotateReference, onSwap: (id?: string) => void inputs.swapImages(id),
     onReverse: () => surface.reverse(), onGenerate: () => surface.reverse(true), onCancel: surface.cancel,
+    runtimeControl,
   };
 
   return (
@@ -218,10 +225,6 @@ export default function App() {
         <button className="nav-action" aria-label="任务中心" disabled={!connected} onClick={() => update({ tasksOpen: true })}><Icon name="clock" /><span>任务中心</span>{reminders.unread.length > 0 && <span className="reminder-dot" data-failed={reminders.unread.some(item => item.status === "failed")} role="img" aria-label={`${reminders.unread.length} 项结果未查看`} />}{activeCount > 0 && <span className="count">{activeCount}</span>}</button>
         <div className="sidebar-label">最近项目</div>
         <div className="project-nav">{recentProjects.map(item => <RecentProject key={item.id} project={item} currentMode={mode} active={!historyOpen && !pageOpen && activeProject?.id === item.id} disabled={busy} onOpen={() => openProject(item)} />)}</div>
-        {runtime && <div className="runtime-summary" role="group" aria-label="当前配置">
-          <button type="button" onClick={() => surface.openRecovery({ section: "models" })}><span>逆向</span><span>{runtime.reverse}</span></button>
-          <button type="button" onClick={() => surface.openRecovery({ section: "generation" })}><span>生图</span><span>{runtime.generation}</span></button>
-        </div>}
         <div className="sidebar-bottom"><button className="nav-action" aria-label="设置中心" onClick={() => update({ settings: true })}><Icon name="settings" /><span>设置中心</span></button><div className="connection-state"><i className={`online-dot ${connected ? "" : "offline"}`} />{connected ? "本机服务已连接" : "本机未连接"}{connected && upgrade.hint ? <button className="text-button" onClick={() => surface.openRecovery({ section: "connection" })}>{upgrade.hint === "reload" ? "需重新加载" : "新版本"}</button>
           : connected && cliStatus?.updateAvailable && <button className="text-button" onClick={() => surface.openRecovery({ section: "cli", agent: LEGACY_AGENT })}>{cliStatus.comparisonReference ? "版本参考" : "可更新"}</button>}</div></div>
       </aside>
@@ -296,7 +299,7 @@ export default function App() {
       {!historyOpen && !pageOpen && selection && <div className="canvas-primary-actions" role="group" aria-label="生成操作">
         <div className="canvas-reverse-actions" ref={setReverseActions} />
         <div className="canvas-generation-actions" ref={setGenerationActions} role="group" aria-label="图片生成操作">
-          {!result && <><GenerationSizeFields modelControl={generationModelControl} generationModel={generationModel} key={`${contextKey}:${magpie}`} pixelSize={magpie} label="目标尺寸" value={targetSize} onChange={size => update({ chainSize: { key: contextKey, pixelSize: magpie, size } })} disabled={blocked || !!running} /><button className="primary generate-button" disabled><Icon name="image" />生成图片</button></>}
+          {!result && <><GenerationSizeFields modelControl={generationModelControl} generationModel={generationModel} key={`${contextKey}:${magpie}`} pixelSize={magpie} label="目标尺寸" value={targetSize} onChange={size => update({ chainSize: { key: contextKey, pixelSize: magpie, size } })} disabled={blocked || !!running} />{channelControl}<button className="primary generate-button" disabled><Icon name="image" />生成图片</button></>}
         </div>
       </div>}
       </div>

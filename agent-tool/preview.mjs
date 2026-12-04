@@ -55,7 +55,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-summary']
+const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -323,6 +323,8 @@ const server = createServer(async (req, res) => {
         const imageSettingsSync=previewOptions.get('imageSettingsSyncRegression');
         if(workspaceImageModel){imageSaveFailed=true;magpieSaveFailed=true;imageSettings.provider='magpie';imageSettings.configs.magpie.model='fixture/gpt-image-2';}
         if(workspaceImageModel==='empty')for(const project of projects)for(const saved of project.jobs){delete saved.result;saved.generations=[];}
+        const runtimeSwitch=previewOptions.get('runtimeSwitchRegression');
+        if(runtimeSwitch){imageSaveFailed=runtimeSwitch!=='channel-failure';magpieSaveFailed=true;imageSettings.configs.magpie.model='fixture/gpt-image-2';}
         if(imageSettingsSync){imageSaveFailed=true;magpieSaveFailed=true;imageSettings.provider=imageSettingsSync.startsWith('magpie-to-')?'magpie':'codex';imageSettings.configs.magpie.model='fixture/gpt-image-2';}
         const magpieWorkflow=previewOptions.get('magpieWorkflowsRegression');
         if(magpieWorkflow) {
@@ -336,9 +338,7 @@ const server = createServer(async (req, res) => {
         let magpieSaveAttempts=0;
         const generationReadiness=previewOptions.get('generationReadinessRegression');
         if(generationReadiness==='ready'){models.selected=null;models.verifiedAt=undefined;}
-        const runtimeSummary=previewOptions.get('runtimeSummaryRegression');
-        if(runtimeSummary==='unselected'){models.selected=null;models.verifiedAt=undefined;}
-        const generationHealth=generationReadiness==='magpie'||magpieWorkflow||runtimeSummary==='magpie'?{generationReady:true,generationModel:magpieWorkflow?imageSettings.configs.magpie.model:'fixture/gpt-image-2',generationProvider:'magpie'}:generationReadiness==='blocked'?{generationReady:false,generationModel:'preview-image',generationProvider:'codex'}:{generationReady:true,generationModel:null,generationProvider:'codex'};
+        const generationHealth=generationReadiness==='magpie'||magpieWorkflow?{generationReady:true,generationModel:magpieWorkflow?imageSettings.configs.magpie.model:'fixture/gpt-image-2',generationProvider:'magpie'}:generationReadiness==='blocked'?{generationReady:false,generationModel:'preview-image',generationProvider:'codex'}:{generationReady:true,generationModel:null,generationProvider:'codex'};
         const agents={selected:'codex',agents:[{id:'codex',label:'Codex',model:'preview-vision'},{id:'pi',label:'Pi',model:'preview/pi-model'}]};
         let piVerificationCount=0, piContextChanged=false;
         const piModels={verifiedAt:'2026-10-01T00:00:00.000Z',selected:'preview/pi-model',accountLabel:'Pi · 预览',models:[{model:'preview/pi-model',label:'Pi Model',isDefault:true,status:'verified',supportedReasoningEfforts:[]},{model:'preview/pi-draft',label:'Pi Draft Model',status:'unverified',supportedReasoningEfforts:[]}]};
@@ -555,8 +555,8 @@ const server = createServer(async (req, res) => {
           if(message.type==='alchemy:image-settings-save') {
             if(!imageSaveFailed){imageSaveFailed=true;return {error:'生图设置保存失败（预览）'};}
             const value=message.settings;if(value.provider==='magpie'&&!magpieSaveFailed){magpieSaveFailed=true;return {error:'Magpie 保存失败（预览）'};}imageSettings.provider=value.provider;
-            if(value.provider==='magpie')imageSettings.configs.magpie={baseUrl:value.baseUrl,model:value.model};
-            else if(value.provider!=='codex')imageSettings.configs[value.provider]={baseUrl:value.baseUrl,model:value.model,hasApiKey:value.clearApiKey?false:!!value.apiKey||imageSettings.configs[value.provider].hasApiKey};
+            if(value.provider==='magpie')imageSettings.configs.magpie={...imageSettings.configs.magpie,...Object.fromEntries(['baseUrl','model'].filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]))};
+            else if(value.provider!=='codex')imageSettings.configs[value.provider]={baseUrl:value.baseUrl??imageSettings.configs[value.provider].baseUrl,model:value.model??imageSettings.configs[value.provider].model,hasApiKey:value.clearApiKey?false:!!value.apiKey||imageSettings.configs[value.provider].hasApiKey};
             return {ok:true,value:structuredClone(imageSettings)};
           }
           if(message.type==='alchemy:query'&&message.path==='/agents')return {ok:true,value:structuredClone(agents)};
@@ -616,7 +616,7 @@ const server = createServer(async (req, res) => {
           }
           ${galleryMessages}
           if(message.type==='alchemy:generation-thumbnail')return {ok:true,value:{image:state==='alignment'?alignment[1].image:state==='gallery'?gallery.result:template,source:{kind:'generation',jobId:message.id,generationId:message.generationId}}};
-          if(message.type==='alchemy:query')return {ok:true,value:structuredClone(message.path==='/health'?{...service,...generationHealth,...((imageSettingsSync||workspaceImageModel)?{generationProvider:imageSettings.provider,generationReady:true,generationModel:imageSettings.provider==='magpie'?imageSettings.configs.magpie.model:'preview-image'}:{}),agent:agents.selected,ready:true,serviceReady:true,skillReady:true,cli,hiddenProjectIds:projects.filter(p=>p.hidden).map(p=>p.id),visibleActive:visibleProjects().flatMap(p=>p.jobs).reduce((n,j)=>n+Number(j.status==='running')+(j.generations||[]).filter(g=>g.status==='running').length,0),projectsRevision:'preview-'+projectsRevision,skill:'alchemy · 预览',agentLabel:agents.agents.find(agent=>agent.id===agents.selected)?.label,model:models.selected,reasoningEffort:models.selected&&models.reasoningEffort||null,modelBusy:models.verification?.status==='running',active:models.verification?.status==='running'?1:projects.some(p=>p.jobs.some(j=>j.status==='running'||j.generations?.some(g=>g.status==='running')))?1:0}:message.path==='/jobs'?visibleProjects().flatMap(p=>p.jobs):message.path==='/projects'?visibleProjects().map(summary):message.path.startsWith('/projects/')?structuredClone({...summary(projects.find(p=>p.id===message.path.split('/')[2])),jobs:projects.find(p=>p.id===message.path.split('/')[2]).jobs}):findJob(message.path.split('/')[2]))};
+          if(message.type==='alchemy:query')return {ok:true,value:structuredClone(message.path==='/health'?{...service,...generationHealth,...((imageSettingsSync||workspaceImageModel||runtimeSwitch)?{generationProvider:imageSettings.provider,generationReady:true,generationModel:imageSettings.provider==='magpie'?imageSettings.configs.magpie.model:'preview-image'}:{}),agent:agents.selected,ready:true,serviceReady:true,skillReady:true,cli,hiddenProjectIds:projects.filter(p=>p.hidden).map(p=>p.id),visibleActive:visibleProjects().flatMap(p=>p.jobs).reduce((n,j)=>n+Number(j.status==='running')+(j.generations||[]).filter(g=>g.status==='running').length,0),projectsRevision:'preview-'+projectsRevision,skill:'alchemy · 预览',agentLabel:agents.agents.find(agent=>agent.id===agents.selected)?.label,model:(agents.selected==='pi'?piModels:models).selected,reasoningEffort:(agents.selected==='pi'?piModels:models).selected&&(agents.selected==='pi'?piModels:models).reasoningEffort||null,modelBusy:models.verification?.status==='running',active:models.verification?.status==='running'?1:projects.some(p=>p.jobs.some(j=>j.status==='running'||j.generations?.some(g=>g.status==='running')))?1:0}:message.path==='/jobs'?visibleProjects().flatMap(p=>p.jobs):message.path==='/projects'?visibleProjects().map(summary):message.path.startsWith('/projects/')?structuredClone({...summary(projects.find(p=>p.id===message.path.split('/')[2])),jobs:projects.find(p=>p.id===message.path.split('/')[2]).jobs}):findJob(message.path.split('/')[2]))};
           if(message.type==='alchemy:delete-projects') {
             if(state==='delete-failed')return {error:'本机服务暂时不可用，请重试'};
             if(projects.some(p=>message.ids.includes(p.id)&&summary(p).busy))return {error:'所选项目仍在逆向或生图'};
@@ -783,8 +783,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/input-operation-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('boardsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/boards-regression.js"></script></body>'));
-    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('runtimeSummaryRegression'))
-      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/runtime-summary-regression.js"></script></body>'));
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('runtimeSwitchRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/runtime-switch-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('creationContextRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/creation-context-regression.js"></script></body>'));
     res.writeHead(200, { "Content-Type": type });

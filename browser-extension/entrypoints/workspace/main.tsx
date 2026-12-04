@@ -5,6 +5,7 @@ import GenerationEffect from "./GenerationEffect";
 import LoadingEffect from "./LoadingEffect";
 import { LoadingEffectContext } from "../popup/LoadingPlaceholder";
 import "../popup/style.css";
+import "../popup/coss.css";
 import "./workspace.css";
 import "./project-library.css";
 import "./results.css";

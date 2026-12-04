@@ -19,6 +19,7 @@ export const components = [
   { name: 'ImageGenerationSettings', source: popup + 'ImageGenerationSettings.tsx', use: '设置中的生图渠道、私有凭据及保存反馈。' },
   { name: 'AgentCliSettings', source: popup + 'AgentCliSettings.tsx', use: '按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。' },
   { name: 'AgentSettings', source: popup + 'AgentSettings.tsx', use: '设置中的原生 Agent 单选卡片，独立模型与失败保留。' },
+  { name: 'RuntimeSwitch / ChannelSwitch', source: popup + 'RuntimeSwitch.tsx', use: '逆向并生图、生成图片旁的配置芯片；向上展开 coss Menu（ui/menu.tsx，原样引入），嵌套切换 Agent → 模型 → 强度，或切换生图渠道。' },
   { name: 'SelectField', source: popup + 'SelectField.tsx', use: '所有下拉框；保留原生键盘、禁用及 Escape 行为。' },
   { name: 'ImagePreview / ImageViewer', source: popup + 'ImagePreview.tsx', use: '可放大图片；列表缩略图不开放预览，编辑输入才传旋转能力。' },
   { name: 'CanvasWorkspace', source: workspace + 'CanvasWorkspace.tsx', use: '工作台输入画布与共享轨道。新增控件先确认所在轨道。' },
@@ -103,10 +104,6 @@ export const scenarios = [
     id: `automatic-connection-${surface}`, surface: 'workspace',
     path: '/workspace.html?state=empty&connectionRegression=1', viewport, regression: 'connectionRegression', rules: [],
   })),
-  ...['selected', 'unselected', 'magpie'].map(state => ({
-    id: `runtime-summary-${state}`, surface: 'workspace', path: `/workspace.html?state=library&runtimeSummaryRegression=${state}`,
-    viewport: wide, regression: 'runtimeSummaryRegression', rules: [],
-  })),
   { id: 'settings-recovery-narrow', surface: 'workspace', path: '/workspace.html?state=library&settingsRegression=1', viewport: { width: 320, height: 740 }, regression: 'settingsRegression', rules: [] },
   { id: 'settings-recovery', surface: 'workspace', path: '/workspace.html?state=library&settingsRegression=1', viewport: wide, regression: 'settingsRegression', rules: [] },
   ...['failure', 'narrow'].map(variant => ({ id: `plugin-instructions-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&pluginInstructionsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'pluginInstructionsRegression', rules: [] })),
@@ -117,6 +114,13 @@ export const scenarios = [
 ];
 
 export const exampleScenarios = [
+  ...['reverse', 'reverse-failure', 'channel', 'channel-failure', 'narrow'].map(flow => ({
+    id: `runtime-switch-${flow}`, surface: 'workspace', path: `/workspace.html?state=result&runtimeSwitchRegression=${flow}`,
+    viewport: flow === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'runtimeSwitchRegression', rules: [],
+    example: 'runtime-switch', title: `按钮旁配置切换：${flow}`, components: ['RuntimeSwitch / ChannelSwitch'],
+    states: flow.endsWith('failure') ? ['failed'] : flow === 'narrow' ? ['narrow'] : ['busy'],
+    steps: '从逆向并生图、生成图片旁的芯片向上展开 coss 菜单，切换 Agent → 模型 → 强度或生图渠道；合成目录，不调用真实模型。',
+  })),
   ...['switch', 'empty', 'narrow', 'directory-failure', 'save-failure', 'stale-directory', 'stale-health', 'snapshot', 'reverse-busy', 'background-busy'].map(flow => ({
     example: 'workspace-image-model', title: `工作台生图模型：${flow}`, states: [flow], components: ['GenerationModelField'],
     steps: '合成消息自动运行模型切换、设置同步、尺寸草稿保留、失败重试与迟到响应反例；不调用真实模型。',

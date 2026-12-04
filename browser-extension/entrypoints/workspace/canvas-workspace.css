@@ -69,7 +69,7 @@
 .canvas-prompt-sheet[data-expanded="true"] .canvas-prompt-content .prompt-draft { min-height:calc(100dvh - 390px); }
 .workspace-app .canvas-prompt-content .negative { padding:6px 12px; }
 .workspace-app .canvas-prompt-content .prompt-save { position:sticky;bottom:0;background:var(--surface); }
-.canvas-primary-actions { display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:8px;padding:0 28px 16px;flex:none; }
+.canvas-primary-actions { display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:end;gap:8px;padding:0 28px 16px;flex:none; }
 .canvas-reverse-actions { grid-column:1;grid-row:1;display:flex;gap:8px;flex-wrap:wrap; }
 .canvas-generation-actions { display:contents; }
 .canvas-generation-actions .generation-ratio { grid-column:2;grid-row:1;justify-self:end;margin:0;min-width:0; }
@@ -84,7 +84,16 @@
 .canvas-generation-actions .custom-ratio label { font-size:10px;gap:3px; }
 .canvas-generation-actions .custom-ratio input { height:34px;padding:0 5px; }
 .canvas-generation-actions .custom-ratio > span { line-height:34px; }
-.workspace-app .canvas-generation-actions .generate-button { grid-column:3;grid-row:1;width:auto;min-height:34px;height:34px;padding:0 12px;flex:none;font-size:11px; }
+.workspace-app .canvas-generation-actions .generate-button { grid-column:4;grid-row:1;width:auto;min-height:34px;height:34px;padding:0 12px;flex:none;font-size:11px; }
+/* Reverse configuration and image channel switchers (coss menus) beside their buttons. */
+.workspace-app .runtime-switch { display:inline-flex;align-items:center;gap:5px;width:auto;min-width:0;max-width:240px;height:34px;min-height:0;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:none;color:var(--ink);font-size:11px;font-weight:400;flex:0 1 auto; }
+.workspace-app .runtime-switch > span { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.workspace-app .runtime-switch > .ui-icon { width:12px;height:12px;flex:none;color:var(--muted); }
+.workspace-app .runtime-switch:hover:not(:disabled),.workspace-app .runtime-switch[data-popup-open] { background:var(--surface-muted); }
+.workspace-app .runtime-switch:disabled { opacity:.5;cursor:default; }
+.canvas-generation-actions .runtime-switch { grid-column:3;grid-row:1; }
+.runtime-switch-error { flex-basis:100%;margin:0;color:#892d24;font-size:10px;line-height:1.5; }
+.canvas-generation-actions > .runtime-switch-error { grid-column:1/-1; }
 .workspace-app .canvas-generation-actions > .hint,.canvas-generation-actions > .error { grid-column:1/-1;margin:0;width:100%;font-size:10px;line-height:1.5; }
 .canvas-workspace button:focus-visible { background-color:var(--surface-muted); }
 .canvas-workspace .canvas-prompt-handle:focus-visible { background:transparent; }
@@ -138,6 +147,11 @@
  .canvas-primary-actions:has(.custom-ratio,.generation-model-field,.generation-count-field) .generation-ratio { grid-column:1/-1;justify-self:stretch;max-width:none; }
  .canvas-primary-actions:has(.custom-ratio) .select-field { flex-basis:104px; }
  .canvas-primary-actions:has(.custom-ratio,.generation-model-field,.generation-count-field) .canvas-reverse-actions,.workspace-app .canvas-primary-actions:has(.custom-ratio,.generation-model-field,.generation-count-field) .generate-button { grid-row:2; }
+ /* With both switchers there is no room for one row: reverse actions take their own, the channel sits by 生成图片 below. */
+ .canvas-primary-actions:has(.runtime-switch) .canvas-reverse-actions { grid-column:1/-1;grid-row:2; }
+ .canvas-primary-actions:has(.runtime-switch) .canvas-reverse-actions .runtime-switch { flex:1 1 auto;max-width:none; }
+ .workspace-app .canvas-primary-actions:has(.runtime-switch) .canvas-generation-actions .runtime-switch { grid-column:1/4;grid-row:3;justify-self:end; }
+ .workspace-app .canvas-primary-actions:has(.runtime-switch) .generate-button { grid-row:3; }
  .canvas-generation-actions .generation-model-field { max-width:none;flex-basis:120px; }
  .canvas-generation-actions .generation-ratio-fields:has(.generation-model-field) .custom-ratio { flex-basis:100%;max-width:none; }
 }

@@ -38,16 +38,21 @@
     "ui:full": "node ../agent-tool/ui.mjs gate --tier full"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
+    "clsx": "2.1.1",
     "img-fx": "0.5.1",
     "liquid-gooey": "0.2.2",
+    "lucide-react": "1.87.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "sharp": "0.35.5",
+    "tailwind-merge": "3.7.3",
     "three": "0.186.1"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
     "@resvg/resvg-js": "^2.6.2",
+    "@tailwindcss/vite": "4.3.5",
     "@types/node": "22.20.7",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
@@ -55,6 +60,7 @@
     "playwright": "1.63.0",
     "postcss": "8.5.29",
     "postcss-value-parser": "4.2.0",
+    "tailwindcss": "4.3.5",
     "typescript": "^5.9.3",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
