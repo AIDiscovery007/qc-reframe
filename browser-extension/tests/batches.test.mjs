@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { createBridge } from '../bridge/server.mjs';
 import { MAX_AGENT_SESSIONS } from '../bridge/agent-gate.mjs';
 import { decodeImage } from '../bridge/http.mjs';
+import { BATCH_WAITING_STAGE, HELD_STAGE } from '../bridge/batch-scheduler.mjs';
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=';
 const result = { title: 'batch', promptZh: '一只猫', promptEn: 'A cat', negativePrompt: '', observations: [], uncertainties: [] };
 // Finish every held reverse and image call until no batch item is queued or running.
@@ -37,7 +38,7 @@ async function setup(t, immediate = false, { count = 4, instantReverse = immedia
     app = await createBridge(options); app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   } };
 }
-test('batch reverses at most 4 items at once, frees a place as soon as a reverse settles, freezes queued inputs and supports idempotent partial admission', async t => {
+test('batch reverses at most 4 items at once, frees a place as soon as a reverse settles, generates only after every reverse, freezes queued inputs and supports idempotent partial admission', async t => {
   const { request, reverse, generation, projects } = await setup(t, false, { count: 6 });
   const preview = await request('/batches/preview', { projects }); assert.equal(preview.status, 200); assert.equal(preview.body.items.filter(x => x.eligible).length, 6);
   const payload = { requestId: 'test-request', projects: [...projects.slice(0, 5), { ...projects[5], inputRevision: 99 }], language: 'en' };
@@ -49,8 +50,13 @@ test('batch reverses at most 4 items at once, frees a place as soon as a reverse
   assert.equal((await request('/projects/delete', { ids: [projects[4].projectId] })).status, 409);
   assert.equal((await request('/models/verify', { model: 'other' })).status, 409);
   const edit = await request(`/projects/${projects[4].projectId}/input`, { expectedRevision: projects[4].inputRevision, mode: 'recreate', instruction: 'later edit' }); assert.equal(edit.status, 200);
-  // When one reverse finishes, Then its image starts and the waiting item reverses without waiting for that image.
-  reverse[0].resolve(result); await waitFor(() => generation.length === 1 && reverse.length === 5);
+  // When one reverse finishes, Then the waiting item takes its place, and its image waits while the batch still reverses.
+  reverse[0].resolve(result); await waitFor(() => reverse.length === 5);
+  const held = await waitFor(async () => (await request('/batches')).body[0].items.find(item => item.stage === HELD_STAGE));
+  assert.equal(held.status, 'running');
+  await new Promise(r => setTimeout(r, 50)); assert.equal(generation.length, 0);
+  // The service stays busy for the held item: 4 reverses plus the one holding its image.
+  assert.equal((await request('/health')).body.active, 5);
   assert.notEqual(reverse[4].args.instruction, 'later edit');
   assert.equal(reverse[4].args.modelSettings.model, 'test');
   const current = (await request(`/projects/${projects[4].projectId}/reference`)).body;
@@ -59,6 +65,11 @@ test('batch reverses at most 4 items at once, frees a place as soon as a reverse
   assert.equal(current.inputs.recreate.instruction, 'later edit');
   const stopped = await request(`/batches/${submitted.body.id}/cancel`, { projectId: projects[4].projectId }); assert.equal(stopped.status, 200);
   assert.equal(reverse[4].args.signal.aborted, true);
+  // When all but one of the other reverses finish, Then still no image starts; when the last one finishes, Then all 4 images start.
+  reverse[1].resolve(result); reverse[2].resolve(result);
+  await waitFor(async () => (await request('/batches')).body[0].items.filter(item => item.stage === HELD_STAGE).length === 3);
+  await new Promise(r => setTimeout(r, 50)); assert.equal(generation.length, 0);
+  reverse[3].resolve(result); await waitFor(() => generation.length === 4);
   await drain(request, reverse, generation);
   assert.deepEqual((await request('/batches')).body[0].items.map(x => x.status), [...Array(4).fill('completed'), 'cancelled', 'rejected']);
 });
@@ -87,7 +98,7 @@ test('stop remaining cancels queued items without cancelling running flow and sk
   assert.equal((await request('/batches', payload)).body.items.filter(x => x.status === 'cancelled').length, 2);
   await drain(request, reverse, generation);
 });
-test('separate batches share the 4 reverse places in acceptance order, manual reverses neither count nor wait, and queued projects remain visibly busy', async t => {
+test('separate batches run one after another in acceptance order, manual reverses neither count nor wait, and queued projects remain visibly busy', async t => {
   const { request, reverse, generation, projects } = await setup(t, false, { count: 7 });
   const manual = await request('/jobs', { image, mode: 'recreate', projectId: projects[0].projectId }); assert.equal(manual.status, 202);
   const first = await request('/batches', { requestId: 'first', projects: projects.slice(1, 5), language: 'zh' }); assert.equal(first.status, 202);
@@ -103,11 +114,18 @@ test('separate batches share the 4 reverse places in acceptance order, manual re
   // When the manual reverse finishes, Then no batch item starts in its place.
   reverse[0].resolve(result); await waitFor(async () => (await request(`/jobs/${manual.body.id}`)).body.status === 'completed');
   await new Promise(r => setTimeout(r, 50)); assert.equal(reverse.length, 5);
-  // When a batch reverse finishes, Then the second batch starts in its own order.
-  reverse[1].resolve(result); await waitFor(() => reverse.length === 6);
-  reverse[2].resolve(result); await waitFor(() => reverse.length === 7);
+  const waiting = (await request('/batches?includeHidden=true')).body.find(batch => batch.id === second.body.id);
+  assert.ok(waiting.items.every(item => item.status === 'queued' && item.stage === BATCH_WAITING_STAGE));
+  // When the first batch's reverses finish and its images start, Then the second batch still waits.
+  for (const call of reverse.slice(1)) call.resolve(result);
+  await waitFor(() => generation.length === 4); await new Promise(r => setTimeout(r, 50)); assert.equal(reverse.length, 5);
+  // When the first batch's last image finishes, Then the second batch starts in its own order.
+  generation.slice(0, 3).forEach(call => call.resolve(decodeImage(image)));
+  await new Promise(r => setTimeout(r, 50)); assert.equal(reverse.length, 5);
+  generation[3].resolve(decodeImage(image)); await waitFor(() => reverse.length === 7);
   const started = (await request('/batches?includeHidden=true')).body.find(batch => batch.id === second.body.id);
   assert.deepEqual(started.items.map(item => item.projectId), projects.slice(5).map(item => item.projectId));
+  assert.ok(started.items.every(item => item.stage !== BATCH_WAITING_STAGE));
   assert.deepEqual([reverse[5].args.imagePath, reverse[6].args.imagePath].map(Boolean), [true, true]);
   await drain(request, reverse, generation);
 });
@@ -256,7 +274,9 @@ test('reverse and generation failures end only their own item, continue the queu
   await waitFor(() => reverse.length === 4);
   reverse[0].reject(new Error('reverse failure'));
   await waitFor(() => reverse.length === 5);
-  reverse[1].resolve(result); await waitFor(() => generation.length === 1 && reverse.length === 6);
+  // When every other reverse finishes, Then the images start in the batch's order, the failed reverse making none.
+  await waitFor(() => { reverse.slice(1).forEach(call => call.resolve(result)); return generation.length > 0; });
+  assert.equal(reverse.length, 10);
   generation[0].reject(new Error('generation failure'));
   await drain(request, reverse, generation);
   const batch = (await request('/batches')).body[0];
@@ -328,4 +348,27 @@ test('user sees recovered generation reconcile a stale failed batch after restar
   assert.equal((await request('/batches')).body[0].items[0].error, undefined);
   assert.equal(reverse.length, 1);
   assert.equal(generation.length, 1);
+});
+test('a batch whose last queued reverse fails to start still releases its held images and starts the next batch without another request', async () => {
+  const { createBatchScheduler } = await import('../bridge/batch-scheduler.mjs');
+  // Given one item holding its images and one queued item whose admission fails, and a later batch waiting.
+  let all = [
+    { id: 'first', createdAt: '2026-12-04T00:00:00.000Z', items: [{ projectId: 'p1', status: 'running', jobId: 'j1' }, { projectId: 'p2', status: 'queued', jobId: 'j2' }] },
+    { id: 'second', createdAt: '2026-12-04T00:00:01.000Z', items: [{ projectId: 'p3', status: 'queued', jobId: 'j3' }] },
+  ];
+  const jobs = new Map([['j1', { id: 'j1', status: 'completed', autoGeneration: { status: 'pending' }, generations: [] }]]);
+  const released = [], launched = [];
+  const scheduler = createBatchScheduler({
+    batches: { get all() { return all; }, get active() { return all.flatMap(batch => batch.items).filter(item => ['queued', 'running'].includes(item.status)); }, async put(batch) { all = all.map(value => value.id === batch.id ? structuredClone(batch) : value); } },
+    jobs, projects: { get: () => undefined }, runtime: { has: () => false }, batchGenerationSettings: new Map(),
+    jobAdmission: { fromBatchItem: async (batch, item) => { if (item.projectId === 'p2') throw new Error('参考图读取失败'); return { batch: batch.id, item: item.projectId }; } },
+    launchJob: async record => { launched.push(record.item); },
+    releaseHeldGeneration: async job => { released.push(job.id); Object.assign(job.autoGeneration, { status: 'failed', error: '生图未能启动' }); },
+    generateItem: async () => {}, acquireMutation: async () => () => {}, stopped: () => false, idle: () => true,
+  });
+  // When the scheduler runs once, Then the failed admission leaves no reverse, so the held images start and the next batch follows.
+  scheduler.kick();
+  await waitFor(() => released.includes('j1') && launched.includes('p3'));
+  assert.deepEqual(all[0].items.map(item => item.status), ['failed', 'failed']);
+  scheduler.close();
 });

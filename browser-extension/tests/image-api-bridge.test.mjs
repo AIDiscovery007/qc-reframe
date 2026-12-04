@@ -93,10 +93,9 @@ test('user queued API batch freezes credentials in memory without persisting the
   await s.request('/image-settings', { provider: 'gemini', baseUrl: 'https://gemini.example/v1beta', apiKey: 'new-key', model: 'new-model' });
   const retry = await s.request('/batches', { requestId: 'image-batch', projects, language: 'en' });
   assert.equal(retry.body.id, batch.body.id);
-  for (let i = 0; i < 9; i++) {
-    await wait(() => s.reverse.length > i); s.reverse[i].resolve(result);
-    await wait(() => s.generation.length > i); s.generation[i].resolve(decodeImage(image));
-  }
+  // The batch's images start only after all 9 reverses.
+  for (let i = 0; i < 9; i++) { await wait(() => s.reverse.length > i); s.reverse[i].resolve(result); }
+  for (let i = 0; i < 9; i++) { await wait(() => s.generation.length > i); s.generation[i].resolve(decodeImage(image)); }
   await wait(async () => !(await s.request('/health')).body.active);
   assert.equal(s.generation.length, 9);
   assert.ok(s.generation.every(({ args }) => args.settings.apiKey === settings.apiKey && args.settings.baseUrl === settings.baseUrl));
@@ -309,7 +308,7 @@ test('user keeps Magpie batch dimensions, per-item inputs and provider frozen wh
   await wait(() => s.reverse.length === MAX_BATCH_REVERSES); await s.request('/image-settings', settings);
   const retry = await s.request('/batches', payload); assert.equal(retry.body.id, batch.body.id); assert.deepEqual(retry.body.submittedImageSize, batch.body.submittedImageSize); assert.equal(retry.body.sizeRule, batch.body.sizeRule);
   await s.request(`/projects/${projects[MAX_BATCH_REVERSES].projectId}/input`, { expectedRevision: projects[MAX_BATCH_REVERSES].inputRevision, mode: 'recreate', instruction: 'later edit' });
-  s.reverse[0].resolve(result); await wait(() => s.generation.length === 1 && s.reverse.length === MAX_BATCH_REVERSES + 1);
+  s.reverse[0].resolve(result); await wait(() => s.reverse.length === MAX_BATCH_REVERSES + 1); assert.equal(s.generation.length, 0);
   assert.notEqual(s.reverse[MAX_BATCH_REVERSES].args.instruction, 'later edit');
   const stopped = await s.request(`/batches/${batch.body.id}/cancel`, {}); assert.equal(stopped.body.items[9].status, 'cancelled');
   await wait(async () => {

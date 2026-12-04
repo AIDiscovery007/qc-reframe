@@ -6,7 +6,7 @@ import { LEGACY_AGENT } from "../agents.mjs";
 /** Service status, sessions, Agent/model/CLI management, image settings and service lifecycle routes. Returns true when the request was handled. */
 export async function serviceRoutes(request, app) {
   const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { root, version, channel, dataDir, startDataDir, skillPath, instanceId, restartId, allowShutdown, restart, server, state, agents, codexHost, compatibility, requireFeature, cliBusy, gate, imageSettings, pluginInstructions, magpieInspector, sessions, projects, batches, runtime, taskFeed, upgrade } = app;
+  const { root, version, channel, dataDir, startDataDir, skillPath, instanceId, restartId, allowShutdown, restart, server, state, agents, codexHost, compatibility, requireFeature, cliBusy, gate, imageSettings, pluginInstructions, magpieInspector, sessions, projects, batches, scheduler, runtime, taskFeed, upgrade } = app;
   // Stopping and restarting end the same way: answer task-feed reads now instead of after their wait, then stop listening.
   const close = () => { taskFeed.close(); server.close(); server.closeIdleConnections(); };
   if (req.method === "GET" && path === "/health") {
@@ -43,8 +43,8 @@ export async function serviceRoutes(request, app) {
       ready: Boolean(skill),
       serviceReady: true, skillReady: Boolean(skill), cli: cliSummary,
       compatibility: compatibility.snapshot(),
-      active: runtime.count + batches.active.filter(item => item.status === "queued").length + Number(agents.busy) + Number(cliBusy()),
-      visibleActive: runtime.visibleCount(id => showHidden || !projects.isHidden(id)) + batches.active.filter(item => item.status === "queued" && (showHidden || !projects.isHidden(item.projectId))).length + Number(agents.busy) + Number(cliBusy()),
+      active: runtime.count + scheduler.waiting() + Number(agents.busy) + Number(cliBusy()),
+      visibleActive: runtime.visibleCount(id => showHidden || !projects.isHidden(id)) + scheduler.waiting(id => showHidden || !projects.isHidden(id)) + Number(agents.busy) + Number(cliBusy()),
       hiddenProjectIds: projects.hiddenProjectIds,
       cliBusy: cliBusy(),
       modelBusy: agents.busy,

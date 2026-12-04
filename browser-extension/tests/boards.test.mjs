@@ -290,18 +290,18 @@ test("user cancels the rest of a run: waiting references, running reverses and t
   const s = await setup(t, { count: 6 });
   const board = await s.configure(await s.board(), { settings: { ...reenact, count: 1 }, subject: { mode: "reenact", image: s.subject } });
   const run = (await s.request(`/boards/${board.id}/runs`, { requestId: "cancel", expectedRevision: board.revision })).body;
-  // Given 4 reverses running and 2 waiting, When one reverse finishes, Then its image starts and the fifth reference reverses.
+  // Given 4 reverses running and 2 waiting, When one reverse finishes, Then the fifth reference reverses and the finished one's image waits.
   await waitFor(() => s.reverse.length === 4, "4 reverses");
   s.reverse[0].resolve(result);
-  await waitFor(() => s.generation.length === 1 && s.reverse.length === 5, "image and fifth reverse");
-  // When the user cancels the rest of the run, Then every reverse and image stops and the waiting reference never starts.
+  await waitFor(() => s.reverse.length === 5, "fifth reverse");
+  await waitFor(async () => (await s.runs(board.id))[0].items.some(item => item.status === "running" && item.reversed), "held image");
+  // When the user cancels the rest of the run, Then every reverse stops, and neither the held image nor the waiting reference ever starts.
   const cancelled = await s.request(`/batches/${run.id}/cancel`, {});
   assert.equal(cancelled.status, 200);
   assert.ok(s.reverse.slice(1).every(call => call.args.signal.aborted));
-  assert.equal(s.generation[0].args.signal.aborted, true);
   const done = await s.settled(board.id);
   assert.deepEqual(done.items.map(item => item.status), Array(6).fill("cancelled"));
-  assert.equal(s.reverse.length, 5);
+  assert.deepEqual([s.reverse.length, s.generation.length], [5, 0]);
 });
 
 test("user retries a run's failed references: a failed reverse starts over and a failed image only generates again", async t => {
@@ -321,14 +321,16 @@ test("user retries a run's failed references: a failed reverse starts over and a
   const retried = await s.request(`/batches/${first.id}/retry`, { requestId: "retry" });
   assert.equal(retried.status, 202, JSON.stringify(retried.body));
   assert.deepEqual([retried.body.retryOf, retried.body.items.length], [first.id, 2]);
-  // Then the failed reverse runs again, and the failed image generates again on its existing prompt without a reverse.
-  await waitFor(() => s.reverse.length === 4 && s.generation.length === 3, "one new reverse, one new image");
+  // Then the failed reverse runs again, and the failed image waits until the run's reverse ends.
+  await waitFor(() => s.reverse.length === 4, "one new reverse");
   assert.equal(s.reverse[3].args.imagePath, s.reverse[0].args.imagePath);
-  assert.equal(s.generation[2].args.imagePath, s.reverse[byImage].args.imagePath);
+  await new Promise(resolve => setTimeout(resolve, 50)); assert.equal(s.generation.length, 2);
   const retriedItem = retried.body.items.find(item => item.generateOnly);
   assert.equal(retriedItem.jobId, failed.items.find(item => item.projectId === retriedItem.projectId).jobId);
+  // When the new reverse finishes, Then both images start: the failed one again on its existing prompt without a reverse.
   s.reverse[3].resolve(result);
-  await waitFor(() => s.generation.length === 4, "image after the new reverse");
+  await waitFor(() => s.generation.length === 4, "both images after the new reverse");
+  assert.ok(s.generation.slice(2).some(call => call.args.imagePath === s.reverse[byImage].args.imagePath));
   for (const call of s.generation.slice(2)) call.resolve(decodeImage(s.subject));
   const done = await waitFor(async () => { const [run] = await s.runs(board.id); return run.id === retried.body.id && run.items.every(item => item.status === "completed") && run; }, "retry completed");
   assert.equal(done.items.length, 2);
