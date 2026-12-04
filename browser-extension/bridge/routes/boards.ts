@@ -1,8 +1,9 @@
 import { bad, readBody, decodeImage } from "../http.ts";
 import { batchActive } from "../batches.ts";
-import { admitBoardName, admitBoardProjects, admitBoardSettings, MAX_BOARDS } from "../../lib/boards.ts";
+import { withoutProjects } from "../boards.ts";
+import { admitBoardName, admitBoardProjects, admitBoardSettings, admitBoardSubjectList, MAX_BOARDS, MAX_BOARD_SUBJECTS } from "../../lib/boards.ts";
 import { admitSubject } from "../../lib/creation-modes.ts";
-import { isProjectId, isTaskId } from "../../lib/ids.ts";
+import { isImageAsset, isProjectId, isTaskId } from "../../lib/ids.ts";
 import { errorCode } from "../errors.ts";
 import type { Fields } from "../../lib/creation-modes.ts";
 import type { Board, ImageBytes } from "../types.ts";
@@ -12,13 +13,14 @@ const SUBJECT_MODES = ["reenact", "style"] as const;
 type SubjectMode = typeof SUBJECT_MODES[number];
 const isSubjectMode = (value: unknown): value is SubjectMode => SUBJECT_MODES.some(mode => mode === value);
 const RUNS_SHOWN = 20;
+const MULTI_SUBJECT_LABEL = "多图重演的主体";
 
 /** Mood board routes, and retrying a run's failed items. Returns true when the request was handled. */
 export async function boardRoutes(request: RouteRequest, app: App): Promise<boolean> {
   const { req, path, query, json, validateQuery, submission } = request;
   const { boards, batches, batchAdmission, publicBatch, projects, images, thumbnails, scheduler, batchGenerationSettings, taskFeed } = app;
   const view = (board: Board) => ({ id: board.id, name: board.name, createdAt: board.createdAt, updatedAt: board.updatedAt, revision: board.revision,
-    projectIds: board.projectIds, settings: board.settings, subjects: board.subjects || {},
+    projectIds: board.projectIds, settings: board.settings, subjects: board.subjects || {}, subjectList: board.subjectList ?? [],
     running: batches.all.some(batch => batch.boardId === board.id && batch.items.some(batchActive)),
     // The first four references and their current image, so a page showing an older image reloads it.
     cover: board.projectIds.slice(0, 4).map(projectId => ({ projectId, imageAsset: projects.summary(projectId)?.imageAsset })) });
@@ -45,6 +47,26 @@ export async function boardRoutes(request: RouteRequest, app: App): Promise<bool
     return projectIds;
   };
   const allowed = (body: Fields, keys: string[]) => { if (Object.keys(body).some(key => !keys.includes(key))) throw bad("无效灵感板请求"); };
+  // A thumbnail of a stored image the request is entitled to; a collected image says it is gone.
+  const thumbnail = async (asset: string, gone: string) => {
+    try { json(200, { ...await thumbnails.read(asset), source: { kind: "reference" } }); }
+    catch (error) { if (errorCode(error) === "ENOENT") throw bad(gone, 404); throw error; }
+  };
+  /**
+   * The images a project can lend as a subject, each once: its reference, then the subject saved on 主体重演, 提取风格
+   * and each of 多图重演's subjects. Picking from a project adds the image itself, so the project may change it later.
+   */
+  const projectSubjects = (projectId: string) => {
+    const project = projects.summary(projectId);
+    if (!project) throw bad("项目不存在", 404);
+    const found: { asset: string; label: string }[] = [];
+    const take = (asset: string | undefined, label: string) => { if (asset && !found.some(item => item.asset === asset)) found.push({ asset, label }); };
+    take(project.imageAsset, "参考图");
+    take(projects.input(projectId, "reenact")?.subjectAsset, "主体重演的主体");
+    take(projects.input(projectId, "style")?.subjectAsset, "提取风格的主体");
+    for (const [index, subject] of (projects.input(projectId, "multi-reenact")?.subjects ?? []).entries()) take(subject.subjectAsset, `${MULTI_SUBJECT_LABEL} ${index + 1}`);
+    return found;
+  };
 
   if (req.method === "GET" && path === "/boards") {
     validateQuery([]);
@@ -58,7 +80,27 @@ export async function boardRoutes(request: RouteRequest, app: App): Promise<bool
     json(201, detail(await boards.create({ name: admitBoardName(body.name), projectIds: existing(body.projectIds ?? []) })));
     return true;
   }
-  const match = /^\/boards\/([\da-f-]{36})(\/add|\/subject|\/delete|\/runs\/preview|\/runs)?$/.exec(path);
+  const projectSubjectsMatch = /^\/projects\/([a-f0-9]{64})\/subjects$/.exec(path);
+  if (req.method === "GET" && projectSubjectsMatch) {
+    validateQuery([]);
+    const found = projectSubjects(projectSubjectsMatch[1] ?? "");
+    const listed = [];
+    for (const item of found) {
+      try { listed.push({ ...item, ...await thumbnails.read(item.asset) }); }
+      catch (error) { if (errorCode(error) !== "ENOENT") throw error; }
+    }
+    json(200, listed);
+    return true;
+  }
+  const subjectMatch = /^\/boards\/([\da-f-]{36})\/subjects\/([a-f0-9]{64}\.(?:png|jpeg|webp))\/thumbnail$/.exec(path);
+  if (req.method === "GET" && subjectMatch) {
+    validateQuery([]);
+    const asset = subjectMatch[2] ?? "";
+    if (!(find(subjectMatch[1] ?? "").subjectList ?? []).includes(asset)) throw bad("灵感板没有这个主体", 404);
+    await thumbnail(asset, "这个主体的图片已不存在");
+    return true;
+  }
+  const match = /^\/boards\/([\da-f-]{36})(\/add|\/subject|\/subjects\/add|\/delete|\/runs\/preview|\/runs)?$/.exec(path);
   if (match) {
     const [, id = "", action = ""] = match;
     if (req.method === "GET" && !action) {
@@ -84,6 +126,32 @@ export async function boardRoutes(request: RouteRequest, app: App): Promise<bool
       const added = existing(body.projectIds).filter(projectId => !board.projectIds.includes(projectId));
       const projectIds = existing([...board.projectIds, ...added]);
       json(200, detail(added.length ? await boards.put({ ...board, projectIds }) : board));
+      return true;
+    }
+    // Adding subjects appends without a revision too. Each is an upload or an image a project lends (its reference or a
+    // saved subject), stored once by its content; an image already on the list is refused, so the list never runs a subject twice.
+    if (action === "/subjects/add") {
+      allowed(body, ["subjects"]);
+      const sources = body.subjects;
+      if (!Array.isArray(sources) || !sources.length || sources.length > MAX_BOARD_SUBJECTS) throw bad("请提供要加入的主体");
+      const list = [...board.subjectList ?? []], added: { asset: string; image?: ImageBytes }[] = [];
+      for (const source of sources as unknown[]) {
+        const { image, projectId, asset } = (source && typeof source === "object" ? source : {}) as Fields;
+        let entry: { asset: string; image?: ImageBytes };
+        if (image !== undefined && projectId === undefined && asset === undefined) {
+          const decoded = decodeImage(image);
+          admitSubject(decoded.bytes.length);
+          entry = { asset: images.assetFor(decoded), image: decoded };
+        } else if (image === undefined && isProjectId(projectId) && isImageAsset(asset)) {
+          if (!projectSubjects(projectId).some(item => item.asset === asset)) throw bad("这张图不属于所选项目，请刷新后重试", 409);
+          entry = { asset };
+        } else throw bad("请提供一张主体图");
+        if (list.includes(entry.asset) || added.some(item => item.asset === entry.asset)) throw bad("这张主体已在列表中", 409);
+        added.push(entry);
+      }
+      if (list.length + added.length > MAX_BOARD_SUBJECTS) throw bad(`最多 ${MAX_BOARD_SUBJECTS} 个主体`, 409);
+      for (const entry of added) list.push(entry.image ? await images.put(entry.image) : entry.asset);
+      json(200, detail(await boards.put({ ...board, subjectList: list })));
       return true;
     }
     if (action === "/delete") {
@@ -115,12 +183,20 @@ export async function boardRoutes(request: RouteRequest, app: App): Promise<bool
       return true;
     }
     // Edits name the revision they were made on, so an edit from another window is refused instead of overwritten.
-    allowed(body, ["expectedRevision", "name", "projectIds", "settings", "subject"]);
+    allowed(body, ["expectedRevision", "name", "projectIds", "settings", "subject", "subjectList"]);
     if (body.expectedRevision !== board.revision) throw bad("灵感板已在其他窗口更新，请重新打开", 409);
-    const next = structuredClone(board);
+    let next = structuredClone(board);
     if (body.name !== undefined) next.name = admitBoardName(body.name);
-    if (body.projectIds !== undefined) next.projectIds = existing(body.projectIds);
     if (body.settings !== undefined) next.settings = admitBoardSettings(body.settings);
+    // A reference that leaves the board is no longer the one a run of one reference uses.
+    if (body.projectIds !== undefined) { const projectIds = existing(body.projectIds); next = withoutProjects(next, id => !projectIds.includes(id)); next.projectIds = projectIds; }
+    if (next.settings.reference !== undefined && !next.projectIds.includes(next.settings.reference)) throw bad("参考图须是这个灵感板里的图片，请刷新后重试", 409);
+    // The list is reordered or shortened here; adding goes through /subjects/add.
+    if (body.subjectList !== undefined) {
+      const list = admitBoardSubjectList(body.subjectList, isImageAsset);
+      if (list.some(asset => !(board.subjectList ?? []).includes(asset))) throw bad("主体列表已更新，请刷新后重试", 409);
+      next.subjectList = list;
+    }
     if (body.subject !== undefined) {
       // Read field by field below; a missing or non-object subject has none of them.
       const { mode, image, projectId, clear } = (body.subject && typeof body.subject === "object" ? body.subject : {}) as Fields;
@@ -137,14 +213,22 @@ export async function boardRoutes(request: RouteRequest, app: App): Promise<bool
     json(200, detail(await boards.put(next)));
     return true;
   }
+  // A run item's subject as the run froze it: removing it from the board's list later changes nothing here.
+  const runSubjectMatch = /^\/batches\/([\da-f-]{36})\/subjects\/([a-f0-9]{64}\.(?:png|jpeg|webp))\/thumbnail$/.exec(path);
+  if (req.method === "GET" && runSubjectMatch) {
+    validateQuery([]);
+    const asset = runSubjectMatch[2] ?? "";
+    if (!batches.all.find(batch => batch.id === runSubjectMatch[1])?.items.some(item => item.subject?.asset === asset)) throw bad("这次运行没有这个主体", 404);
+    await thumbnail(asset, "这次运行的主体图已不存在");
+    return true;
+  }
   // A run's reference as that run froze it, not the project's current one: replacing or rotating it later changes nothing here.
   const referenceMatch = /^\/batches\/([\da-f-]{36})\/references\/([a-f0-9]{64})\/thumbnail$/.exec(path);
   if (req.method === "GET" && referenceMatch) {
     validateQuery([]);
     const item = batches.all.find(batch => batch.id === referenceMatch[1])?.items.find(value => value.projectId === referenceMatch[2]);
     if (!item?.snapshot?.imageAsset) throw bad("这次运行没有这张参考图", 404);
-    try { json(200, { ...await thumbnails.read(item.snapshot.imageAsset), source: { kind: "reference" } }); }
-    catch (error) { if (errorCode(error) === "ENOENT") throw bad("这次运行的参考图已不存在", 404); throw error; }
+    await thumbnail(item.snapshot.imageAsset, "这次运行的参考图已不存在");
     return true;
   }
   const retryMatch = /^\/batches\/([\da-f-]{36})\/retry$/.exec(path);

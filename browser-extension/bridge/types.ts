@@ -156,6 +156,8 @@ export type BatchItem = {
   generateOnly?: boolean;
   count?: number;
   images?: { id: string; status: TaskStatus; stage?: string }[];
+  /** A 「一张参考 · 多个主体」 run's item: the subject it reverses with, frozen at acceptance; protected while the item is active. */
+  subject?: { asset: string };
   /** What the item froze when it was accepted; its image is protected from collection while the item is active. */
   snapshot?: BatchItemSnapshot;
 };
@@ -177,6 +179,8 @@ export type Batch = {
   boardId?: string;
   boardName?: string;
   mode?: BoardMode;
+  /** A mood board run that pairs one reference with each subject of the board's list; each item freezes its own subject. */
+  direction?: "subjects";
   count?: number;
   generates?: boolean;
   hasSubject?: boolean;
@@ -203,6 +207,8 @@ export type Board = {
   projectIds: string[];
   settings: BoardSettings;
   subjects?: Partial<Record<"reenact" | "style", string>>;
+  /** The subject list of 「一张参考 · 多个主体」: stored subject images in order, absent in boards from before it. */
+  subjectList?: string[];
 };
 
 /** One item of a reverse task's ordered Agent input (agent.ts buildInput); every Agent adapter receives the same list. */

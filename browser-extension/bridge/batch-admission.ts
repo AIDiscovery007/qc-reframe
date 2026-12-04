@@ -22,12 +22,18 @@ import type {
 } from "./types.ts";
 
 type Selected = { projectId: string; inputRevision: number };
-/** A reference a batch would run: what the request named, then whether it can take part and what it froze. */
-type Entry = { projectId: string; inputRevision?: number; generateOnly?: boolean; jobId?: string; count?: number };
+/**
+ * A reference a batch would run: what the request named, then whether it can take part and what it froze. In a run of
+ * one reference over many subjects every entry names the same project and its own `subject`; a retry entry names the
+ * item it retries (`from`), which is never stored on the new item.
+ */
+type Entry = { projectId: string; inputRevision?: number; generateOnly?: boolean; jobId?: string; count?: number; title?: string; subject?: { asset: string }; from?: BatchItem };
 type Inspected = Entry & { title: string; eligible: boolean; snapshot?: BatchItemSnapshot; error?: string };
 /** What a mood board run freezes from its board (or a retry from the run it retries). */
 type Run = {
   mode?: BoardMode; count?: number; language: PromptLanguage; generates: boolean; subjectImage?: string; subject?: { asset: string; extension?: ImageFormat };
+  /** 「一张参考 · 多个主体」: one item per subject of `subjectList`, all on the board's chosen reference. */
+  direction?: "subjects"; reference?: string; subjectList?: string[];
   instruction?: string; variant?: ReenactVariant; sizeMode?: "reference"; aspectRatio?: AspectRatio; imageSize?: ImageSize;
 };
 type BoardRun = Run & { mode: BoardMode; count: number };
@@ -54,9 +60,9 @@ function validateProjects(body: Fields, allowed: string[]): Selected[] {
 // releases batchGenerationSettings on terminal persistence or service shutdown.
 // A mood board run freezes `boardId`, `mode`, `subject?` ({ asset }), `instruction?`, `variant?`, `count`, `generates`
 // and `sizeMode?` ("reference": each reference's own ratio) on the batch; records without them are 完整复刻 batches.
+// A run of one reference over many subjects also freezes `direction: "subjects"`, and each item its own `subject` ({ asset }).
 // A retry item that only generates again freezes its prompt as `snapshot.promptResult`, so a later edit of that prompt
 // cannot change an accepted retry; an item accepted before that field existed generates on the prompt as it is then.
-const item = (batch: Batch, projectId: string) => batch.items.find(value => value.projectId === projectId);
 
 export function createBatchAdmission({
   batches, projects, jobs, runtime, agents, gate, images, skillPath, requireFeature,
@@ -96,25 +102,51 @@ export function createBatchAdmission({
     return { modelSettings, generationModelSettings, sizeSnapshot, items };
   };
 
-  // A mood board run: its path, subject, instruction, count and size come from the board as saved at one revision.
+  // A mood board run: its path, subject (or subject list and reference), instruction, count and size come from the board as saved at one revision.
   const runSettings = async (board: Board): Promise<BoardRun> => {
-    const { mode, paths, count, size, language } = board.settings;
+    const { mode, paths, count, size, language, direction, reference } = board.settings;
     const { instruction, variant } = paths[mode] || {};
-    const subjectAsset = mode === "recreate" ? undefined : board.subjects?.[mode];
-    const problem = boardRunProblem(mode, { hasSubject: !!subjectAsset, instruction });
+    const many = direction === "subjects", subjectList = board.subjectList ?? [];
+    const subjectAsset = many || mode === "recreate" ? undefined : board.subjects?.[mode];
+    const hasReference = reference !== undefined && board.projectIds.includes(reference);
+    const problem = boardRunProblem(mode, { hasSubject: many ? subjectList.length > 0 : !!subjectAsset, instruction, direction, hasReference });
     if (problem) throw bad(problem);
     const subjectImage = subjectAsset ? await images.stored({ subjectAsset }, true) : undefined;
     return {
-      mode, count, language, generates: boardRunGenerates(mode, !!subjectAsset), subjectImage,
+      mode, count, language, generates: many || boardRunGenerates(mode, !!subjectAsset), subjectImage,
+      ...(many && reference !== undefined ? { direction: "subjects" as const, reference, subjectList } : {}),
       ...(subjectAsset ? { subject: { asset: subjectAsset } } : {}),
       ...(instruction?.trim() ? { instruction: instruction.trim() } : {}), ...(mode === "reenact" && variant ? { variant } : {}),
       ...(size.mode === "reference" ? { sizeMode: "reference" as const } : size.mode === "ratio" ? { aspectRatio: size.aspectRatio } : { imageSize: size.imageSize }),
     };
   };
-  // Every reference reverses alone under the run's path; the run never makes a version current, so a project may run alongside its own tasks.
-  const admitRunReference = (run: Run, reference: { bytes: Buffer }) =>
-    admitInput(run.mode, { instruction: run.instruction, ...(run.subjectImage ? { reenact: { subjectImage: run.subjectImage, ...(run.variant ? { variant: run.variant } : {}) } } : {}) },
+  // Every reference reverses alone under the run's path (with its own subject in a run of many subjects); the run never
+  // makes a version current, so a project may run alongside its own tasks.
+  const admitRunReference = (run: Run, reference: { bytes: Buffer }, subjectImage = run.subjectImage) =>
+    admitInput(run.mode, { instruction: run.instruction, ...(subjectImage ? { reenact: { subjectImage, ...(run.variant ? { variant: run.variant } : {}) } } : {}) },
       { stage: "reverse", reference: { bytes: reference.bytes.length, entering: false } });
+  /** A subject a run of many subjects froze, as a data URL; a collected image cannot run again. */
+  const subjectImageOf = async (subject: { asset: string }) => {
+    try { return await images.stored({ subjectAsset: subject.asset }, true); }
+    catch (error) { if (errorStatus(error) === 404) throw bad("这个主体的图片已不存在，请重新加入主体", 409); throw error; }
+  };
+  /**
+   * The items a run of `board` would make: one per reference, or, for one reference over many subjects, one per subject
+   * on that reference, whose image is read once and checked with each subject.
+   */
+  const boardEntries = async (board: Board, run: Run): Promise<{ entries: Entry[]; inspect: (entry: Entry) => Promise<BatchItemSnapshot> }> => {
+    if (run.direction !== "subjects" || run.reference === undefined) return { entries: board.projectIds.map(projectId => ({ projectId })), inspect: ({ projectId }) => inspectRunItem(projectId, run) };
+    const projectId = run.reference, project = projects.summary(projectId);
+    if (!project) throw bad("参考图项目不存在，请重新选择参考图", 404);
+    const reference = await images.load(project);
+    return {
+      entries: (run.subjectList ?? []).map((asset, index) => ({ projectId, title: `主体 ${index + 1}`, subject: { asset } })),
+      inspect: async entry => {
+        admitRunReference(run, reference, entry.subject && await subjectImageOf(entry.subject));
+        return { imageAsset: project.imageAsset, referenceIndex: 0, sourceUrl: project.sourceUrl, capture: project.capture };
+      },
+    };
+  };
   const inspectRunItem = async (projectId: string, run: Run): Promise<BatchItemSnapshot> => {
     const project = projects.summary(projectId);
     if (!project) throw bad("项目不存在", 404);
@@ -122,12 +154,12 @@ export function createBatchAdmission({
     return { imageAsset: project.imageAsset, referenceIndex: 0, sourceUrl: project.sourceUrl, capture: project.capture };
   };
   // A failed reverse retries on the reference its run froze; the project may have replaced its reference since.
-  const inspectRetryItem = async (projectId: string, snapshot: BatchItemSnapshot = {}, run: Run): Promise<BatchItemSnapshot> => {
+  const inspectRetryItem = async (projectId: string, snapshot: BatchItemSnapshot = {}, run: Run, subject?: { asset: string }): Promise<BatchItemSnapshot> => {
     if (!projects.summary(projectId)) throw bad("项目不存在", 404);
     let reference;
     try { reference = await images.load({ imageAsset: snapshot.imageAsset }); }
     catch (error) { if (errorStatus(error) === 404) throw bad("这次运行的参考图已不存在，请重新运行灵感板", 409); throw error; }
-    admitRunReference(run, reference);
+    admitRunReference(run, reference, subject ? await subjectImageOf(subject) : run.subjectImage);
     return { imageAsset: snapshot.imageAsset, referenceIndex: snapshot.referenceIndex ?? 0, sourceUrl: snapshot.sourceUrl, capture: snapshot.capture };
   };
   // An item whose reverse succeeded only generates again from its prompt.
@@ -156,7 +188,7 @@ export function createBatchAdmission({
   const inspectAll = async (entries: Entry[], inspect: (entry: Entry) => BatchItemSnapshot | Promise<BatchItemSnapshot>) => {
     const items: Inspected[] = [];
     for (const entry of entries) {
-      const title = projects.summary(entry.projectId)?.title || "项目不存在";
+      const title = entry.title ?? (projects.summary(entry.projectId)?.title || "项目不存在");
       try { items.push({ ...entry, title, eligible: true, snapshot: await inspect(entry) }); }
       catch (error) { items.push({ ...entry, title, eligible: false, error: errorMessage(error) }); }
     }
@@ -179,7 +211,7 @@ export function createBatchAdmission({
   const runRecord = (body: Fields, requestHash: string, run: Run, { modelSettings, generationModelSettings, sizeSnapshot }: PreparedRun, extra: Partial<Batch> & { items: BatchItem[] }): Batch => ({
     id: randomUUID(), requestId: String(body.requestId), requestHash, createdAt: new Date().toISOString(), modelSettings, pluginInstructions: pluginInstructions.snapshot(),
     ...(generationModelSettings ? { generationModelSettings: withoutKey(generationModelSettings) } : {}),
-    mode: run.mode, count: run.count, language: run.language, generates: run.generates,
+    mode: run.mode, ...(run.direction ? { direction: run.direction } : {}), count: run.count, language: run.language, generates: run.generates,
     ...(run.subject ? { subject: run.subject } : {}), ...(run.instruction ? { instruction: run.instruction } : {}), ...(run.variant ? { variant: run.variant } : {}),
     ...(run.sizeMode ? { sizeMode: run.sizeMode } : {}), ...(run.aspectRatio ? { aspectRatio: run.aspectRatio } : {}), ...(sizeSnapshot || {}),
     ...extra,
@@ -189,7 +221,7 @@ export function createBatchAdmission({
     const first = item.generationId && job.generations?.find(value => value.id === item.generationId);
     return first ? groupMembers(job.generations, first).filter(value => value.status === "failed").length : 0;
   };
-  const runItems = (items: Inspected[]): BatchItem[] => items.map(({ eligible, generateOnly, jobId, ...item }): BatchItem => eligible
+  const runItems = (items: Inspected[]): BatchItem[] => items.map(({ eligible, generateOnly, jobId, from: _from, ...item }): BatchItem => eligible
     ? { ...item, title: item.title, status: "queued", stage: generateOnly ? "等待生图" : "等待逆向", jobId: generateOnly ? jobId : randomUUID(), ...(generateOnly ? { generateOnly: true } : {}) }
     : { ...item, status: "rejected", stage: "未受理" });
 
@@ -198,9 +230,11 @@ export function createBatchAdmission({
     async previewRun(board: Board, signal: AbortSignal) {
       const run = await runSettings(board);
       const { modelSettings } = await prepareRun(run, signal);
-      const items = await inspectAll(board.projectIds.map(projectId => ({ projectId })), ({ projectId }) => inspectRunItem(projectId, run));
-      return { revision: board.revision, mode: run.mode, model: modelSettings.model, ...boardRunCounts(items.filter(item => item.eligible).length, { mode: run.mode, hasSubject: !!run.subject, count: run.count }),
-        items: items.map(({ snapshot, ...item }) => item) };
+      const { entries, inspect } = await boardEntries(board, run);
+      const items = await inspectAll(entries, inspect);
+      return { revision: board.revision, mode: run.mode, ...(run.direction ? { direction: run.direction } : {}), model: modelSettings.model,
+        ...boardRunCounts(items.filter(item => item.eligible).length, { mode: run.mode, hasSubject: !!run.subject || run.direction === "subjects", count: run.count }),
+        items: items.map(({ snapshot, from: _from, ...item }) => item) };
     },
     /**
      * Accept a run of `board` at the revision the user confirmed. The request names that revision, so a run already
@@ -212,8 +246,9 @@ export function createBatchAdmission({
         if (body.expectedRevision !== board.revision) throw bad("灵感板已更新，请重新预检", 409);
         const run = await runSettings(board);
         const prepared = await prepareRun(run, signal);
-        const items = await inspectAll(board.projectIds.map(projectId => ({ projectId })), ({ projectId }) => inspectRunItem(projectId, run));
-        if (!items.some(item => item.eligible)) throw bad("没有可以运行的参考图", 409);
+        const { entries, inspect } = await boardEntries(board, run);
+        const items = await inspectAll(entries, inspect);
+        if (!items.some(item => item.eligible)) throw bad(run.direction === "subjects" ? "没有可以运行的主体" : "没有可以运行的参考图", 409);
         return { batch: runRecord(body, requestHash, run, prepared, { boardId: board.id, items: runItems(items) }), generationModelSettings: prepared.generationModelSettings };
       });
     },
@@ -226,21 +261,23 @@ export function createBatchAdmission({
       if (!source.boardId) throw bad("只有灵感板运行可以重试失败项");
       const failed = source.items.filter(item => item.status === "failed");
       if (!failed.length) throw bad("这次运行没有失败项", 409);
-      const requestHash = createHash("sha256").update(JSON.stringify({ retryOf: source.id, projects: failed.map(item => item.projectId) })).digest("hex");
+      // A run of many subjects has one project for every item, so its items are told apart by their subject too.
+      const requestHash = createHash("sha256").update(JSON.stringify({ retryOf: source.id, projects: failed.map(item => item.subject ? `${item.projectId}:${item.subject.asset}` : item.projectId) })).digest("hex");
       return acceptRun(body, requestHash, async () => {
-        const run: Run = { mode: source.mode, count: source.count, language: source.language, generates: source.generates !== false,
+        const run: Run = { mode: source.mode, ...(source.direction ? { direction: source.direction } : {}), count: source.count, language: source.language, generates: source.generates !== false,
           ...(source.subject ? { subject: source.subject, subjectImage: await images.stored({ subjectAsset: source.subject.asset }, true) } : {}),
           ...(source.instruction ? { instruction: source.instruction } : {}), ...(source.variant ? { variant: source.variant } : {}),
           ...(source.sizeMode ? { sizeMode: source.sizeMode } : {}), ...(source.aspectRatio ? { aspectRatio: source.aspectRatio } : {}), ...(source.imageSize ? { imageSize: source.imageSize } : {}) };
         const prepared = await prepareRun(run, signal);
         const items = await inspectAll(failed.map((item): Entry => {
           const job = item.jobId ? jobs.get(item.jobId) : undefined;
-          if (!(run.generates && job?.status === "completed" && job.result)) return { projectId: item.projectId };
+          const same = { projectId: item.projectId, from: item, ...(item.subject ? { title: item.title, subject: item.subject } : {}) };
+          if (!(run.generates && job?.status === "completed" && job.result)) return same;
           // A retry whose image never started has no group to count from: it is still missing what it asked for.
           const missing = failedImages(item, job) || item.count;
-          return { projectId: item.projectId, generateOnly: true, jobId: job.id, ...(missing ? { count: missing } : {}) };
-        }), entry => entry.generateOnly ? { ...item(source, entry.projectId)?.snapshot, promptResult: inspectGenerateOnly(entry.projectId, entry.jobId) }
-          : inspectRetryItem(entry.projectId, item(source, entry.projectId)?.snapshot, run));
+          return { ...same, generateOnly: true, jobId: job.id, ...(missing ? { count: missing } : {}) };
+        }), entry => entry.generateOnly ? { ...entry.from?.snapshot, promptResult: inspectGenerateOnly(entry.projectId, entry.jobId) }
+          : inspectRetryItem(entry.projectId, entry.from?.snapshot, run, entry.subject));
         if (!items.some(item => item.eligible)) throw bad("失败项都已无法重试", 409);
         return { batch: runRecord(body, requestHash, run, prepared, { boardId: source.boardId, retryOf: source.id, items: runItems(items) }), generationModelSettings: prepared.generationModelSettings };
       });
