@@ -1,7 +1,7 @@
 import { batchActive } from "./batches.ts";
 import { LEGACY_AGENT } from "./agents.ts";
 import { generationGroupId, groupMembers, groupProgress } from "../lib/generation-groups.ts";
-import { runProgress } from "../lib/boards.ts";
+import { MAX_BATCH_REVERSES, runProgress } from "../lib/boards.ts";
 import { errorMessage } from "./errors.ts";
 import type { BatchStore } from "./batches.ts";
 import type { JobAdmission, JobRecord } from "./job-admission.ts";
@@ -13,8 +13,7 @@ import type { Batch, BatchItem, Generation, GenerationSettings, Job } from "./ty
 type ItemView = Omit<BatchItem, "snapshot">;
 export type BatchScheduler = ReturnType<typeof createBatchScheduler>;
 
-/** Batch items that may reverse at once, each in its own Agent CLI process. Manual reverses neither count nor wait. */
-export const MAX_BATCH_REVERSES = 4;
+export { MAX_BATCH_REVERSES };
 
 /** What a batch item shows once its reverse completed while other items of its batch still reverse. */
 export const HELD_STAGE = "逆向完成，等待本批其余逆向完成后生图…";

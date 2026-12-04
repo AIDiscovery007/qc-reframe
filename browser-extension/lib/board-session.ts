@@ -1,7 +1,7 @@
 // 灵感板页面 Board Session：灵感板列表、打开的灵感板、它的运行设置与运行记录。
 // 页面只订阅这里的状态并调用动作。每个请求在开始时记下打开的灵感板与轮次，响应只在两者都未变时应用。
 import type { Batch, BatchItem, Board, BoardDetail, BoardRunPreview } from "./types";
-import { boardRunProblem, runProgress, type BoardMode, type BoardSettings } from "./boards.ts";
+import { boardRunProblem, runProgress, type BoardDirection, type BoardMode, type BoardSettings } from "./boards.ts";
 import { isQueued } from "./generation-groups.ts";
 import { adaptDefaultInstruction, numberedDefaultInstruction } from "./task-instruction.ts";
 
@@ -36,9 +36,17 @@ const initial = (): BoardPageState => ({ boards: [], listLoaded: false, listErro
 
 /** The subject a path keeps in a board; a full recreation takes none. */
 export const boardSubjectMode = (mode: BoardMode) => mode === "recreate" ? undefined : mode;
+/** Whether a run of the board pairs one reference with each subject of its list (「一张参考 · 多个主体」). */
+export const boardManySubjects = (board: Pick<Board, "settings">) => board.settings.direction === "subjects";
+// A run of many subjects always reverses with a subject, so its instruction is numbered for one.
 const boardHasSubject = (board: Pick<Board, "settings" | "subjects">, mode = board.settings.mode) => {
   const subject = boardSubjectMode(mode);
-  return !!(subject && board.subjects[subject]);
+  return !!subject && (boardManySubjects(board) || !!board.subjects[subject]);
+};
+/** The reference a run of many subjects uses: the chosen one while it is still on the board. */
+export const boardReference = (board: Pick<Board, "settings" | "projectIds">) => {
+  const { reference } = board.settings;
+  return reference !== undefined && board.projectIds.includes(reference) ? reference : undefined;
 };
 
 /** The task instruction a path starts from: the built-in default, numbered with the reference as image 1. */
@@ -56,8 +64,10 @@ export function boardInstruction(board: Pick<Board, "settings" | "subjects">, mo
 }
 
 /** Why the board cannot run now, or an empty string. */
-export function boardRunBlocked(board: Pick<Board, "settings" | "subjects" | "projectIds">) {
+export function boardRunBlocked(board: Pick<Board, "settings" | "subjects" | "projectIds" | "subjectList">) {
   if (!board.projectIds.length) return "先加入参考图";
+  if (boardManySubjects(board)) return boardRunProblem(board.settings.mode, { hasSubject: board.subjectList.length > 0, instruction: boardInstruction(board),
+    direction: "subjects", hasReference: boardReference(board) !== undefined });
   return boardRunProblem(board.settings.mode, { hasSubject: boardHasSubject(board), instruction: boardInstruction(board) });
 }
 
@@ -180,6 +190,15 @@ export function createBoardSession(io: BoardIO) {
     edit(detail => ({ settings: change(detail.settings, detail) }));
   const setReferences = (change: (ids: string[]) => string[] | undefined) =>
     edit(detail => { const projectIds = change([...detail.projectIds]); return projectIds && { projectIds }; });
+  const setSubjectList = (change: (assets: string[]) => string[] | undefined) =>
+    edit(detail => { const subjectList = change([...detail.subjectList]); return subjectList && { subjectList }; });
+  /** Move `item` in `list` by `delta` places, or answer nothing when it cannot move. */
+  const moved = (list: string[], item: string, delta: number) => {
+    const index = list.indexOf(item), target = index + delta;
+    if (index < 0 || target < 0 || target >= list.length) return;
+    list.splice(target, 0, ...list.splice(index, 1));
+    return list;
+  };
 
   // One action at a time: the synchronous flag stops a repeated click before the next render disables the button.
   // `pending` always belongs to the one running action, so it ends with that action even after a round change
@@ -226,6 +245,10 @@ export function createBoardSession(io: BoardIO) {
     }),
     rename: (name: string) => edit(detail => name === detail.name ? undefined : { name }),
     setMode: (mode: BoardMode) => editSettings(settings => ({ ...settings, mode })),
+    /** Switch the run direction; a run of many subjects cannot be a 完整复刻, so it moves to 主体重演. */
+    setDirection: (direction: BoardDirection) => editSettings(settings => ({ ...settings, direction, ...(direction === "subjects" && settings.mode === "recreate" ? { mode: "reenact" as const } : {}) })),
+    /** Choose the reference a run of many subjects uses, or none. */
+    setReference: (projectId?: string) => editSettings(settings => { const { reference: _reference, ...rest } = settings; return projectId ? { ...rest, reference: projectId } : rest; }),
     /**
      * Save a path's instruction: `mode` is the path shown when the user wrote it, taken now, so a path switch queued
      * before this save cannot move it to another path. Saving the text the path would show anyway changes nothing.
@@ -253,15 +276,18 @@ export function createBoardSession(io: BoardIO) {
         : edit(() => ({ subject: { mode, ...subject } }));
     },
     /** Move one reference by `delta` places; the order is the order a run reverses and shows them. */
-    move: (projectId: string, delta: number) => setReferences(ids => {
-      const index = ids.indexOf(projectId), target = index + delta;
-      if (index < 0 || target < 0 || target >= ids.length) return;
-      ids.splice(target, 0, ...ids.splice(index, 1));
-      return ids;
-    }),
+    move: (projectId: string, delta: number) => setReferences(ids => moved(ids, projectId, delta)),
     removeReference: (projectId: string) => setReferences(ids => ids.includes(projectId) ? ids.filter(id => id !== projectId) : undefined),
     /** Add projects at the end; adding needs no revision, so it never conflicts with an edit. */
     add: (projectIds: string[]) => write(detail => ({ type: "alchemy:board-add", id: detail.id, projectIds })),
+    /** Move one subject of the list by `delta` places; a run of many subjects reverses and shows them in this order. */
+    moveSubject: (asset: string, delta: number) => setSubjectList(list => moved(list, asset, delta)),
+    removeSubject: (asset: string) => setSubjectList(list => list.includes(asset) ? list.filter(item => item !== asset) : undefined),
+    /** Add images projects lend (their references or saved subjects) to the subject list, in the order picked; needs no revision. */
+    pickSubjects: (picks: { projectId: string; asset: string }[]) => write(detail => ({ type: "alchemy:board-subjects-add", id: detail.id, subjects: picks })),
+    /** Upload images as subjects, one at a time, to the board the upload started on. */
+    uploadSubjects: (images: string[] | Promise<string[]>) => prepared(images, (list, target) =>
+      Promise.all(list.map(image => write(detail => ({ type: "alchemy:board-subjects-add", id: detail.id, subjects: [{ image }] }), "uploading", target)))),
     /** Upload images as references, one at a time; each becomes (or reuses) its project and joins the board it started on. */
     upload: (images: string[] | Promise<string[]>) => prepared(images, (list, target) =>
       Promise.all(list.map(image => write(detail => ({ type: "alchemy:board-upload", id: detail.id, image }), "uploading", target)))),

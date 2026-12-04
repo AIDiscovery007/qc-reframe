@@ -508,6 +508,8 @@ test("user runs one reference over three subjects in 主体重演: each pair rev
   assert.equal(started.status, 202, JSON.stringify(started.body));
   assert.deepEqual([started.body.direction, started.body.hasSubject], ["subjects", true]);
   assert.deepEqual(started.body.items.map(item => [item.projectId, item.subject.asset]), board.subjectList.map(asset => [s.projects[0], asset]));
+  // When the same confirmation arrives again, Then it answers the run already accepted.
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "many", expectedRevision: board.revision })).body.id, started.body.id);
   await waitFor(() => s.reverse.length === 3, "3 reverses");
   assert.ok(s.reverse.every(call => call.args.mode === "reenact" && call.args.basePrompt === reenact.paths.reenact.instruction && call.args.imagePath === s.reverse[0].args.imagePath));
   assert.equal(new Set(s.reverse.map(call => call.args.subjectImagePath)).size, 3);

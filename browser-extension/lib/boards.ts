@@ -29,6 +29,8 @@ export const BOARD_MODES: readonly BoardMode[] = Object.freeze(["reenact", "styl
 export const MAX_BOARD_REFERENCES = 100;
 /** 一个灵感板主体列表最多的主体数。 */
 export const MAX_BOARD_SUBJECTS = 100;
+/** Batch items that may reverse at once, each in its own Agent CLI process. Manual reverses neither count nor wait. */
+export const MAX_BATCH_REVERSES = 4;
 export const BOARD_DIRECTIONS: readonly BoardDirection[] = Object.freeze(["references", "subjects"]);
 export const BOARD_DIRECTION_LABELS: Readonly<Record<BoardDirection, string>> = Object.freeze({ references: "一个主体 · 多张参考", subjects: "一张参考 · 多个主体" });
 /** 「一张参考 · 多个主体」可用的路径：主体必填，完整复刻不接收主体。 */

@@ -3,11 +3,11 @@ import { request } from "../../lib/client";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { normalizeImage } from "../../lib/image";
 import { showMotionDialog } from "../../lib/motion-dialog";
-import { boardInstruction, boardRunBlocked, boardSubjectMode, createBoardSession, runActive, runCellPhase, runSummary } from "../../lib/board-session";
-import { BOARD_MODES, MAX_BOARD_NAME, MAX_BOARD_REFERENCES, boardRunGenerates, type BoardMode } from "../../lib/boards.ts";
+import { boardInstruction, boardManySubjects, boardReference, boardRunBlocked, boardSubjectMode, createBoardSession, runActive, runCellPhase, runSummary } from "../../lib/board-session";
+import { BOARD_DIRECTIONS, BOARD_DIRECTION_LABELS, BOARD_MODES, MAX_BATCH_REVERSES, MAX_BOARD_NAME, MAX_BOARD_REFERENCES, MAX_BOARD_SUBJECTS, SUBJECT_LIST_MODES, boardRunGenerates, type BoardDirection, type BoardMode } from "../../lib/boards.ts";
 import { MODE_LABELS, VARIANT_LABELS } from "../../lib/creation-modes.ts";
 import { MAX_GENERATION_COUNT } from "../../lib/generation-request.ts";
-import type { Batch, BatchItem, Board, BoardDetail, ImageSize, Mode, ProjectPage, ProjectSummary } from "../../lib/types";
+import type { Batch, BatchItem, Board, BoardDetail, ImageSize, Mode, ProjectPage, ProjectSubject, ProjectSummary } from "../../lib/types";
 import GenerationSizeFields from "../popup/GenerationSizeFields";
 import TaskInstruction from "../popup/TaskInstruction";
 import SelectField from "../popup/SelectField";
@@ -38,6 +38,11 @@ const referenceImage = (cache: Cache, projectId: string, imageAsset = "") =>
 /** The reference a run reversed, as the run froze it; the project's own reference may have changed since. */
 const runReference = (cache: Cache, runId: string, projectId: string) => cache(`r:${runId}:${projectId}`, () => request({ type: "alchemy:run-reference", id: runId, projectId }));
 const resultImage = (cache: Cache, jobId: string, generationId: string) => cache(`g:${generationId}`, () => request({ type: "alchemy:generation-thumbnail", id: jobId, generationId }));
+/** A subject image by its content: the same image reads once, whether the board's list or a run's item asked for it. */
+const boardSubjectImage = (cache: Cache, boardId: string, asset: string) => cache(`s:${asset}`, () => request({ type: "alchemy:board-subject-image", id: boardId, asset }));
+const runSubject = (cache: Cache, runId: string, asset: string) => cache(`s:${asset}`, () => request({ type: "alchemy:run-subject", id: runId, asset }));
+/** A run's item: in a run of many subjects every item has the reference's project, so its subject and job tell it apart. */
+const itemKey = (item: BatchItem) => `${item.projectId}:${item.subject?.asset ?? ""}:${item.jobId ?? ""}`;
 
 /** An image read when it scrolls into view; `id` names what it shows, so a new render with the same image keeps it. */
 function LazyImage({ id, load, alt, className = "" }: { id: string; load: () => Promise<string>; alt: string; className?: string }) {
@@ -102,7 +107,7 @@ function BoardList({ session, cache, connected, currentProject }: { session: Ses
       <button className="outline-button" disabled={!connected || naming} onClick={() => { setNaming(true); setWithCurrent(!!currentProject); }}><Icon name="plus" />新建灵感板</button>
     </div></header>
     <div className="boards-content">
-      <p className="hint">把多张参考图放进一个灵感板，选一张主体图，按同一路径逐张逆向并生图。结果保存在各参考图自己的项目历史里。</p>
+      <p className="hint">把多张参考图放进一个灵感板，选一张主体图，按同一路径逐张逆向并生图；也可以选其中一张参考图，配上多个主体，每个主体各自逆向并生图。结果保存在参考图自己的项目历史里。</p>
       {naming && <form className="board-create" onSubmit={event => { event.preventDefault(); void create(); }}>
         <label className="board-name-field"><span>灵感板名称</span><input autoFocus maxLength={MAX_BOARD_NAME} value={name} placeholder="例如：夏日海边" onChange={event => setName(event.target.value)} /></label>
         {currentProject && <label className="board-check"><input type="checkbox" checked={withCurrent} onChange={event => setWithCurrent(event.target.checked)} />加入当前项目「{currentProject.title}」</label>}
@@ -122,7 +127,7 @@ function BoardCard({ board, cache, onOpen }: { board: Board; cache: Cache; onOpe
   const cover: NonNullable<Board["cover"]> = board.cover ?? board.projectIds.slice(0, 4).map(projectId => ({ projectId }));
   return <button className="board-card" onClick={onOpen} aria-label={`打开灵感板：${board.name}，${board.projectIds.length} 张参考图${board.running ? "，运行中" : ""}`}>
     <span className="board-cover" data-count={cover.length}>{cover.length ? cover.map(({ projectId, imageAsset }) => <LazyImage key={projectId} id={`${projectId}:${imageAsset ?? ""}`} alt="" load={() => referenceImage(cache, projectId, imageAsset)} />) : <span className="board-image-status"><Icon name="image" /></span>}</span>
-    <span className="board-card-caption"><strong>{board.name}</strong><small>{board.projectIds.length} 张参考图 · {MODE_LABELS[board.settings.mode]}{board.running ? " · 运行中" : ""}</small></span>
+    <span className="board-card-caption"><strong>{board.name}</strong><small>{board.projectIds.length} 张参考图{boardManySubjects(board) ? ` · ${board.subjectList.length} 个主体` : ""} · {MODE_LABELS[board.settings.mode]}{board.running ? " · 运行中" : ""}</small></span>
   </button>;
 }
 
@@ -153,6 +158,7 @@ function BoardDetailView({ session, cache, connected, magpie, generationModel, c
     <div className="boards-content board-detail">
       {state.actionError && <p className="error" role="alert">{state.actionError}<button className="text-button" onClick={session.dismissError}>知道了</button></p>}
       <RunSettings session={session} detail={detail} cache={cache} connected={connected} magpie={magpie} generationModel={generationModel} />
+      {boardManySubjects(detail) && <Subjects session={session} detail={detail} cache={cache} connected={connected} />}
       <References session={session} detail={detail} cache={cache} connected={connected} currentProject={currentProject} />
       <Runs session={session} detail={detail} run={run} cache={cache} connected={connected} onOpenWork={onOpenWork} />
     </div>
@@ -168,10 +174,10 @@ function BoardDetailView({ session, cache, connected, magpie, generationModel, c
 
 function RunSettings({ session, detail, cache, connected, magpie, generationModel }: { session: Session; detail: BoardDetail; cache: Cache; connected: boolean; magpie: boolean; generationModel?: string }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
-  const { settings } = detail, mode = settings.mode, subjectMode = boardSubjectMode(mode);
+  const { settings } = detail, mode = settings.mode, subjectMode = boardSubjectMode(mode), many = boardManySubjects(detail);
   const saved = boardInstruction(detail);
   const [draft, setDraft] = useState<{ key: string; value: string }>();
-  const draftKey = `${detail.id}:${mode}:${settings.paths.reenact.variant ?? ""}`;
+  const draftKey = `${detail.id}:${settings.direction}:${mode}:${settings.paths.reenact.variant ?? ""}`;
   const instruction = draft?.key === draftKey ? draft.value : saved;
   const subjectInput = useRef<HTMLInputElement>(null);
   const [subjectError, setSubjectError] = useState("");
@@ -189,26 +195,29 @@ function RunSettings({ session, detail, cache, connected, magpie, generationMode
   const locked = !connected || state.pending === "preview" || state.pending === "run";
   return <section className="board-settings" aria-label="运行设置">
     <div className="board-settings-row">
+      <SelectField label="运行方式" aria-label="运行方式" value={settings.direction} disabled={locked} onChange={event => { commitInstruction(); void session.setDirection(event.target.value as BoardDirection); }}>
+        {BOARD_DIRECTIONS.map(value => <option key={value} value={value}>{BOARD_DIRECTION_LABELS[value]}</option>)}
+      </SelectField>
       <SelectField label="创作路径" aria-label="创作路径" value={mode} disabled={locked} onChange={event => { commitInstruction(); void session.setMode(event.target.value as BoardMode); }}>
-        {BOARD_MODES.map(value => <option key={value} value={value}>{MODE_LABELS[value]}</option>)}
+        {(many ? SUBJECT_LIST_MODES : BOARD_MODES).map(value => <option key={value} value={value}>{MODE_LABELS[value]}</option>)}
       </SelectField>
       {mode === "reenact" && <SelectField label="生成方式" aria-label="生成方式" value={settings.paths.reenact.variant ?? "template"} disabled={locked}
         onChange={event => { commitInstruction(); void session.setVariant(event.target.value === "figure" ? "figure" : undefined); }}>
         <option value="template">{VARIANT_LABELS.template}</option><option value="figure">{VARIANT_LABELS.figure}</option>
       </SelectField>}
-      <SelectField label="每张参考图生成" aria-label="每张参考图生成数量" value={settings.count} disabled={locked} onChange={event => void session.setCount(Number(event.target.value))}>
+      <SelectField label={many ? "每个主体生成" : "每张参考图生成"} aria-label={many ? "每个主体生成数量" : "每张参考图生成数量"} value={settings.count} disabled={locked} onChange={event => void session.setCount(Number(event.target.value))}>
         {Array.from({ length: MAX_GENERATION_COUNT }, (_, index) => <option key={index} value={index + 1}>{index + 1} 张</option>)}
       </SelectField>
       <SelectField label="尺寸" aria-label="尺寸来源" value={uniform ? "uniform" : "reference"} disabled={locked}
         onChange={event => setSize(event.target.value === "uniform" ? magpie ? { width: 1024, height: 1024 } : { width: 1, height: 1 } : undefined)}>
-        <option value="reference">跟随每张参考图比例</option><option value="uniform">统一尺寸</option>
+        <option value="reference">{many ? "跟随参考图比例" : "跟随每张参考图比例"}</option><option value="uniform">统一尺寸</option>
       </SelectField>
       {uniform && <GenerationSizeFields key={`${magpie}:${settings.size.mode}`} generationModel={generationModel} pixelSize={magpie} label={magpie ? "目标尺寸" : "图片比例"} value={size} onChange={setSize} disabled={locked} />}
       <SelectField label="提示词语言" aria-label="提示词语言" value={settings.language} disabled={locked} onChange={event => void session.setLanguage(event.target.value as "zh" | "en")}>
         <option value="zh">中文</option><option value="en">英文</option>
       </SelectField>
     </div>
-    {subjectMode && <div className="board-subject">
+    {subjectMode && !many && <div className="board-subject">
       <span className="board-subject-label">主体图{mode === "style" ? "（可选）" : ""}</span>
       {detail.subjects[subjectMode] ? <SubjectImage key={detail.subjects[subjectMode]} boardId={detail.id} mode={subjectMode} /> : <span className="board-image board-subject-empty"><Icon name="image" /></span>}
       <input ref={subjectInput} hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传主体图" onChange={event => { void uploadSubject(event.target.files?.[0]); event.target.value = ""; }} />
@@ -217,13 +226,14 @@ function RunSettings({ session, detail, cache, connected, magpie, generationMode
         <small>也可以在下方参考图上选「设为主体」。{mode === "style" && !detail.subjects.style ? "没有主体图时只逆向通用风格提示词，不生图。" : ""}</small></div>
       {subjectError && <p className="error" role="alert">{subjectError}</p>}
     </div>}
-    <div className="board-instruction"><span className="board-subject-label">任务指令 · 每张参考图都是图 1</span>
+    <div className="board-instruction"><span className="board-subject-label">{many ? "任务指令 · 参考图是图 1，主体是图 2" : "任务指令 · 每张参考图都是图 1"}</span>
       <TaskInstruction value={instruction} disabled={locked} onChange={value => setDraft({ key: draftKey, value })} />
       <div className="board-instruction-actions">{instruction !== saved && <button className="text-button" onMouseDown={event => event.preventDefault()} onClick={() => setDraft(undefined)}>撤销修改</button>}
         {instruction !== saved && <button className="text-button" onMouseDown={event => event.preventDefault()} onClick={commitInstruction}>保存指令</button>}</div>
     </div>
     <div className="board-run-bar">
-      <p className="hint" role="status">{blocked || `${detail.projectIds.length} 张参考图，逐张逆向${boardRunGenerates(mode, !!(subjectMode && detail.subjects[subjectMode])) ? `后各生成 ${settings.count} 张` : "，不生图"}`}</p>
+      <p className="hint" role="status">{blocked || (many ? `1 张参考图 × ${detail.subjectList.length} 个主体，逐个逆向后各生成 ${settings.count} 张`
+        : `${detail.projectIds.length} 张参考图，逐张逆向${boardRunGenerates(mode, !!(subjectMode && detail.subjects[subjectMode])) ? `后各生成 ${settings.count} 张` : "，不生图"}`)}</p>
       <button className="primary board-run" disabled={locked || !!blocked || !!state.pending || state.uploading > 0} aria-busy={state.pending === "preview"}
         onClick={() => { commitInstruction(); void session.preview(); }}><Icon name="image" />{state.pending === "preview" ? "正在检查…" : "运行灵感板"}</button>
     </div>
@@ -239,7 +249,8 @@ function References({ session, detail, cache, connected, currentProject }: { ses
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false), [uploadError, setUploadError] = useState("");
   const [picking, setPicking] = useState(false);
-  const subjectMode = boardSubjectMode(detail.settings.mode);
+  const many = boardManySubjects(detail), chosen = many ? boardReference(detail) : undefined;
+  const subjectMode = many ? undefined : boardSubjectMode(detail.settings.mode);
   const room = MAX_BOARD_REFERENCES - detail.projectIds.length;
   const upload = async (files: File[]) => {
     const images = files.filter(file => /^image\/(png|jpeg|webp)$/.test(file.type));
@@ -267,14 +278,17 @@ function References({ session, detail, cache, connected, currentProject }: { ses
         <button className="outline-button" disabled={!connected || room <= 0} onClick={() => setPicking(true)}><Icon name="grid" />从项目添加</button>
         <button className="outline-button" disabled={!connected || room <= 0} onClick={() => input.current?.click()}><Icon name="plus" />上传参考图</button></div></div>
     {uploadError && <p className="error" role="alert">{uploadError}</p>}
+    {many && detail.members.length > 0 && <p className="hint board-section-hint">{chosen ? "这次运行用选中的参考图，每个主体都和它各自逆向。" : "在下面选一张「设为参考图」，每个主体都和它各自逆向。"}</p>}
     {!detail.members.length ? <p className="board-drop-hint">把图片拖到这里，或点「从项目添加」选择已有项目。</p>
-      : <ol className="board-members">{detail.members.map((member, index) => <li key={member.projectId} className="board-member" data-missing={member.missing || undefined}>
+      : <ol className="board-members">{detail.members.map((member, index) => <li key={member.projectId} className="board-member" data-missing={member.missing || undefined} data-chosen={chosen === member.projectId || undefined}>
         <LazyImage id={`${member.projectId}:${member.imageAsset ?? ""}`} alt={`参考图 ${index + 1}：${member.title}`} load={() => referenceImage(cache, member.projectId, member.imageAsset)} />
         <span className="board-member-title"><b>{index + 1}</b>{member.title}</span>
         <span className="board-member-actions" role="group" aria-label={`调整参考图 ${index + 1}`}>
           <button className="quiet-button" aria-label={`前移：${member.title}`} disabled={!connected || index === 0} onClick={() => void session.move(member.projectId, -1)}><Icon name="back" /></button>
           <button className="quiet-button" aria-label={`后移：${member.title}`} disabled={!connected || index === detail.members.length - 1} onClick={() => void session.move(member.projectId, 1)}><Icon name="arrow" /></button>
           {subjectMode && !member.missing && <button className="text-button" disabled={!connected} onClick={() => void session.setSubject(subjectMode, { projectId: member.projectId })}>设为主体</button>}
+          {many && !member.missing && <button className="text-button" aria-pressed={chosen === member.projectId} disabled={!connected}
+            onClick={() => void session.setReference(chosen === member.projectId ? undefined : member.projectId)}>{chosen === member.projectId ? "已选参考" : "设为参考图"}</button>}
           <button className="quiet-button" aria-label={`移出灵感板：${member.title}`} disabled={!connected} onClick={() => void session.removeReference(member.projectId)}><Icon name="close" /></button>
         </span>
       </li>)}</ol>}
@@ -282,24 +296,133 @@ function References({ session, detail, cache, connected, currentProject }: { ses
   </section>;
 }
 
-const PICKER_PAGE = 24;
+/**
+ * The subject list of 「一张参考 · 多个主体」: uploads, drops and images picked from projects, each once, in the order a
+ * run reverses them. Each is stored as an image of its own, so changing the project it came from changes nothing here.
+ */
+function Subjects({ session, detail, cache, connected }: { session: Session; detail: BoardDetail; cache: Cache; connected: boolean }) {
+  const state = useSyncExternalStore(session.subscribe, session.getState);
+  const input = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false), [uploadError, setUploadError] = useState("");
+  const [picking, setPicking] = useState(false);
+  const list = detail.subjectList, room = MAX_BOARD_SUBJECTS - list.length;
+  const upload = async (files: File[]) => {
+    const images = files.filter(file => /^image\/(png|jpeg|webp)$/.test(file.type));
+    setUploadError(images.length < files.length ? "只支持 PNG、JPEG 或 WebP 图片" : images.length > room ? `最多 ${MAX_BOARD_SUBJECTS} 个主体` : "");
+    const accepted = images.slice(0, Math.max(0, room));
+    if (!accepted.length) return;
+    await session.uploadSubjects((async () => {
+      const normalized: string[] = [];
+      for (const file of accepted) {
+        try { normalized.push(await normalizeImage(file)); }
+        catch (reason) { setUploadError((reason as Error).message); }
+      }
+      return normalized;
+    })());
+  };
+  const drop = (event: DragEvent) => { event.preventDefault(); event.stopPropagation(); setDragging(false); if (connected) void upload([...event.dataTransfer.files]); };
+  return <section className="board-references board-subject-list" aria-label="主体" data-dragging={dragging || undefined}
+    onDragOver={event => { if ([...event.dataTransfer.types].includes("Files")) { event.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={drop}>
+    <div className="board-section-head"><h2>主体 <small>{list.length} / {MAX_BOARD_SUBJECTS}</small></h2>
+      <div className="head-actions">{state.uploading > 0 && <span className="hint" role="status">正在上传 {state.uploading} 张…</span>}
+        <input ref={input} hidden multiple type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传主体到灵感板" onChange={event => { void upload([...event.target.files ?? []]); event.target.value = ""; }} />
+        <button className="outline-button" disabled={!connected || room <= 0} onClick={() => setPicking(true)}><Icon name="grid" />从项目选</button>
+        <button className="outline-button" disabled={!connected || room <= 0} onClick={() => input.current?.click()}><Icon name="plus" />上传主体</button></div></div>
+    {uploadError && <p className="error" role="alert">{uploadError}</p>}
+    {!list.length ? <p className="board-drop-hint">把主体图片拖到这里，或点「从项目选」使用项目里的参考图或主体。每个主体都会和参考图各自逆向、生图。</p>
+      : <ol className="board-members">{list.map((asset, index) => <li key={asset} className="board-member">
+        <LazyImage id={asset} alt={`主体 ${index + 1}`} load={() => boardSubjectImage(cache, detail.id, asset)} />
+        <span className="board-member-title"><b>{index + 1}</b>主体 {index + 1}</span>
+        <span className="board-member-actions" role="group" aria-label={`调整主体 ${index + 1}`}>
+          <button className="quiet-button" aria-label={`前移：主体 ${index + 1}`} disabled={!connected || index === 0} onClick={() => void session.moveSubject(asset, -1)}><Icon name="back" /></button>
+          <button className="quiet-button" aria-label={`后移：主体 ${index + 1}`} disabled={!connected || index === list.length - 1} onClick={() => void session.moveSubject(asset, 1)}><Icon name="arrow" /></button>
+          <button className="quiet-button" aria-label={`移除：主体 ${index + 1}`} disabled={!connected} onClick={() => void session.removeSubject(asset)}><Icon name="close" /></button>
+        </span>
+      </li>)}</ol>}
+    {picking && <SubjectPicker session={session} detail={detail} cache={cache} onClose={() => setPicking(false)} />}
+  </section>;
+}
+
+type SubjectPick = { projectId: string; asset: string };
 
 /**
- * Picks existing projects to add to the open board, a page at a time and searchable. A project already on the board
- * shows as added and cannot be picked, and picks stop at the board's room. The dialog closes once the board saved
- * them; a refused add keeps it open with the reason.
+ * Picks subjects from projects: open a project to see the images it can lend (its reference and the subjects saved on
+ * its paths), pick any of them across projects, and add them in the order picked. An image already on the list shows as
+ * added; picks stop at the list's room. The dialog closes once the board saved them; a refused add keeps it open with the reason.
  */
-function ProjectPicker({ session, detail, cache, onClose }: { session: Session; detail: BoardDetail; cache: Cache; onClose(): void }) {
+function SubjectPicker({ session, detail, cache, onClose }: { session: Session; detail: BoardDetail; cache: Cache; onClose(): void }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const dialog = useRef<HTMLDialogElement>(null);
-  const pending = useRef(false), reads = useRef(0);
+  const pending = useRef(false), opens = useRef(0);
+  const { query, setQuery, search, shown, loading, error, read } = useProjectSearch();
+  const [opened, setOpened] = useState<{ project: ProjectSummary; items?: ProjectSubject[]; error?: string }>();
+  const [picked, setPicked] = useState<SubjectPick[]>([]);
+  const [busy, setBusy] = useState(false), [refused, setRefused] = useState(false);
+  useEffect(() => showMotionDialog(dialog.current!), []);
+  // A project's lendable images; only the project opened last applies.
+  const open = (project: ProjectSummary) => {
+    const ticket = ++opens.current;
+    setOpened({ project });
+    request<ProjectSubject[]>({ type: "alchemy:project-subjects", id: project.id }).then(items => { if (ticket === opens.current) setOpened({ project, items }); },
+      reason => { if (ticket === opens.current) setOpened({ project, error: (reason as Error).message }); });
+  };
+  const back = () => { opens.current++; setOpened(undefined); };
+  const room = MAX_BOARD_SUBJECTS - detail.subjectList.length;
+  const isPicked = (asset: string) => picked.some(item => item.asset === asset);
+  const toggle = (pick: SubjectPick) => setPicked(current => current.some(item => item.asset === pick.asset) ? current.filter(item => item.asset !== pick.asset) : current.length < room ? [...current, pick] : current);
+  const close = () => { if (!pending.current) onClose(); };
+  const submit = async () => {
+    if (pending.current || !picked.length) return;
+    pending.current = true; setBusy(true); setRefused(false);
+    const saved = await session.pickSubjects(picked);
+    pending.current = false; setBusy(false);
+    if (saved) onClose(); else setRefused(true);
+  };
+  return <dialog ref={dialog} className="result-dialog modal board-project-picker" aria-labelledby="board-subject-picker-heading"
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
+    onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
+    <div className="modal-head"><h2 id="board-subject-picker-heading">从项目选主体</h2><button className="close-btn" aria-label="关闭窗口" disabled={busy} onClick={close}>×</button></div>
+    <div className="dialog-content">
+      {opened ? <div className="board-picker-bar"><button type="button" className="text-button board-picker-back" disabled={busy} onClick={back}><Icon name="back" />返回项目列表</button>
+        <p>「{opened.project.title}」可以用作主体的图片。加入的是图片本身，项目之后换图也不影响灵感板。</p></div>
+        : <div className="board-picker-bar"><p>打开一个项目，选它的参考图或保存过的主体，可以跨项目多选。</p>
+          <input className="workspace-project-search" type="search" aria-label="搜索项目" placeholder="搜索项目" value={query} onChange={event => setQuery(event.target.value)} /></div>}
+      <div className="board-picker-list">
+        {opened ? opened.items?.length ? <ul className="board-picker-grid">{opened.items.map(item => {
+          const added = detail.subjectList.includes(item.asset), chosen = !added && isPicked(item.asset);
+          return <li key={item.asset}><button type="button" className="board-picker-card" aria-pressed={added ? undefined : chosen}
+            disabled={added || busy || (!chosen && picked.length >= room)} onClick={() => toggle({ projectId: opened.project.id, asset: item.asset })}>
+            <span className="board-image"><img src={item.image} alt="" decoding="async" /></span>
+            <span className="board-picker-title">{item.label}</span>
+            <span className="board-picker-state">{added ? "已加入" : chosen ? <><Icon name="check" />已选</> : null}</span>
+          </button></li>;
+        })}</ul> : opened.error ? <p className="error" role="alert">{opened.error}<button type="button" className="text-button" onClick={() => open(opened.project)}>重试</button></p>
+          : <p role="status" className="hint">{opened.items ? "这个项目没有可用的图片" : "正在读取图片…"}</p>
+          : <>{shown?.items.length ? <ul className="board-picker-grid">{shown.items.map(project => <li key={project.id}>
+            <button type="button" className="board-picker-card" disabled={busy} onClick={() => open(project)} aria-label={`打开项目：${project.title}`}>
+              <LazyImage id={`${project.id}:${project.imageAsset ?? ""}`} alt="" load={() => referenceImage(cache, project.id, project.imageAsset)} />
+              <span className="board-picker-title">{project.title}</span>
+              <span className="board-picker-state">{picked.filter(item => item.projectId === project.id).length ? <><Icon name="check" />已选 {picked.filter(item => item.projectId === project.id).length} 张</> : null}</span>
+            </button></li>)}</ul> : !error && <p role="status" className="hint">{loading || !shown ? "正在读取项目…" : search ? "没有匹配的项目" : "还没有项目"}</p>}
+            {error && <p className="error" role="alert">{error}<button type="button" className="text-button" onClick={() => read(search, shown ? shown.page + 1 : 1)}>重试</button></p>}
+            {shown && shown.items.length < shown.total && !error && <button type="button" className="outline-button board-picker-more" disabled={loading} onClick={() => read(search, shown.page + 1)}>{loading ? "正在读取…" : "加载更多"}</button>}</>}
+      </div>
+      <p className="hint" role="status">{room <= 0 ? `灵感板已有 ${MAX_BOARD_SUBJECTS} 个主体` : picked.length ? `已选 ${picked.length} 张，还可加入 ${room - picked.length} 个主体` : `还可加入 ${room} 个主体`}</p>
+      {refused && state.actionError && <p className="error" role="alert">{state.actionError}</p>}
+      <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={close}>取消</button>
+        <button type="button" className="primary" disabled={busy || !picked.length} aria-busy={busy} onClick={() => void submit()}>{busy ? "正在加入…" : picked.length ? `加入 ${picked.length} 个主体` : "加入"}</button></div>
+    </div>
+  </dialog>;
+}
+
+const PICKER_PAGE = 24;
+
+/** Pages of projects matching what the user types, for a picker dialog: a later page appends, only the newest read applies. */
+function useProjectSearch() {
+  const reads = useRef(0);
   const [query, setQuery] = useState("");
   const [list, setList] = useState<{ query: string; items: ProjectSummary[]; total: number; page: number }>();
   const [loading, setLoading] = useState(true), [error, setError] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false), [refused, setRefused] = useState(false);
-  useEffect(() => showMotionDialog(dialog.current!), []);
-  // A page of `q`; a later page appends to the same search. Only the newest read applies.
   const read = (q: string, page: number) => {
     const ticket = ++reads.current;
     setLoading(true); setError("");
@@ -314,7 +437,22 @@ function ProjectPicker({ session, detail, cache, onClose }: { session: Session; 
     const timer = setTimeout(() => read(search, 1), search ? 180 : 0);
     return () => { clearTimeout(timer); reads.current++; };
   }, [search]);
-  const shown = list?.query === search ? list : undefined;
+  return { query, setQuery, search, shown: list?.query === search ? list : undefined, loading, error, read };
+}
+
+/**
+ * Picks existing projects to add to the open board, a page at a time and searchable. A project already on the board
+ * shows as added and cannot be picked, and picks stop at the board's room. The dialog closes once the board saved
+ * them; a refused add keeps it open with the reason.
+ */
+function ProjectPicker({ session, detail, cache, onClose }: { session: Session; detail: BoardDetail; cache: Cache; onClose(): void }) {
+  const state = useSyncExternalStore(session.subscribe, session.getState);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pending = useRef(false);
+  const { query, setQuery, search, shown, loading, error, read } = useProjectSearch();
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false), [refused, setRefused] = useState(false);
+  useEffect(() => showMotionDialog(dialog.current!), []);
   const room = MAX_BOARD_REFERENCES - detail.projectIds.length;
   const fresh = picked.filter(id => !detail.projectIds.includes(id));
   const toggle = (id: string) => setPicked(current => current.includes(id) ? current.filter(item => item !== id) : fresh.length < room ? [...current, id] : current);
@@ -359,10 +497,12 @@ function Runs({ session, detail, run, cache, connected, onOpenWork }: { session:
   const [compare, setCompare] = useState<{ item: BatchItem; generationId: string }>();
   if (!detail.runs.length) return <section className="board-runs" aria-label="运行记录"><div className="board-section-head"><h2>运行记录</h2></div><p className="hint">还没有运行。设置好路径和主体图后点「运行灵感板」。</p></section>;
   const summary = run && runSummary(run);
+  // A run of many subjects shows its one reference once, and each item's subject on its results.
+  const many = run?.direction === "subjects", reference = many ? run.items[0] : undefined;
   return <section className="board-runs" aria-label="运行记录">
     <div className="board-section-head"><h2>运行记录</h2>
       <SelectField label="" aria-label="选择运行" value={run?.id ?? ""} onChange={event => session.showRun(event.target.value)}>
-        {detail.runs.map((item, index) => <option key={item.id} value={item.id}>{`第 ${item.ordinal ?? detail.runs.length - index} 次 · ${when(item.createdAt)} · ${MODE_LABELS[item.mode ?? "recreate"]}${runActive(item) ? " · 进行中" : ""}`}</option>)}
+        {detail.runs.map((item, index) => <option key={item.id} value={item.id}>{`第 ${item.ordinal ?? detail.runs.length - index} 次 · ${when(item.createdAt)} · ${MODE_LABELS[item.mode ?? "recreate"]}${item.direction === "subjects" ? " · 多个主体" : ""}${runActive(item) ? " · 进行中" : ""}`}</option>)}
       </SelectField></div>
     {run && summary && <>
       <div className="board-run-summary" role="status"><strong>{summary.status === "completed" && summary.failed ? "部分失败" : runStatus[summary.status]}</strong>
@@ -370,12 +510,15 @@ function Runs({ session, detail, run, cache, connected, onOpenWork }: { session:
         <span className="board-run-actions">{runActive(run) && <button className="outline-button" disabled={!connected || !!state.pending} aria-busy={state.pending === "cancel"} onClick={() => void session.cancelRun(run.id)}>{state.pending === "cancel" ? "正在取消…" : "取消剩余"}</button>}
           {!runActive(run) && summary.failed > 0 && <button className="outline-button" disabled={!connected || !!state.pending} aria-busy={state.pending === "retry"} title="按当前 Agent 与生图渠道重新运行失败项；已逆向成功的只重新生图" onClick={() => void session.retry(run.id)}>{state.pending === "retry" ? "正在提交…" : "重试失败项"}</button>}</span>
       </div>
-      <ul className="board-results">{run.items.map(item => <li key={item.projectId} className="board-result" data-status={item.status}>
+      {reference && <div className="board-run-reference"><LazyImage id={`${run.id}:${reference.projectId}`} alt="这次运行的参考图" load={() => runReference(cache, run.id, reference.projectId)} />
+        <span>这次运行的参考图 · {run.items.filter(item => item.status !== "rejected").length} 个主体各自配它逆向</span></div>}
+      <ul className="board-results">{run.items.map(item => <li key={itemKey(item)} className="board-result" data-status={item.status}>
         <div className="board-result-images">{item.images?.length ? item.images.map(image => image.status === "completed" && item.jobId
-          ? <button key={image.id} className="board-result-image" aria-label={`对比参考图与结果：${item.title}`} onClick={() => setCompare({ item, generationId: image.id })}><LazyImage id={image.id} alt={`${item.title} · 生成结果`} load={() => resultImage(cache, item.jobId!, image.id)} /></button>
+          ? <button key={image.id} className="board-result-image" aria-label={`${many ? "对比主体、参考图与结果" : "对比参考图与结果"}：${item.title}`} onClick={() => setCompare({ item, generationId: image.id })}><LazyImage id={image.id} alt={`${item.title} · 生成结果`} load={() => resultImage(cache, item.jobId!, image.id)} /></button>
           : <span key={image.id} className="board-result-image board-result-pending" data-status={image.status}>{image.status === "running" ? image.stage || "生图中" : image.status === "failed" ? "生图失败" : "已取消"}</span>)
           : <span className="board-result-image board-result-pending">{runCellPhase(item)}</span>}
-          <LazyImage id={`${run.id}:${item.projectId}`} className="board-result-reference" alt={`参考图：${item.title}`} load={() => runReference(cache, run.id, item.projectId)} /></div>
+          {item.subject ? <LazyImage id={`s:${item.subject.asset}`} className="board-result-reference" alt={`主体：${item.title}`} load={() => runSubject(cache, run.id, item.subject!.asset)} />
+            : <LazyImage id={`${run.id}:${item.projectId}`} className="board-result-reference" alt={`参考图：${item.title}`} load={() => runReference(cache, run.id, item.projectId)} />}</div>
         <div className="board-result-meta"><strong>{item.title}</strong><small>{runCellPhase(item)}</small>{item.error && <small className="task-error">{item.error}</small>}</div>
       </li>)}</ul>
     </>}
@@ -393,9 +536,11 @@ function Compare({ run, item, generationId, cache, connected, onOpenWork, onClos
     try { await onOpenWork({ projectId: item.projectId, mode: run.mode ?? "recreate", jobId: item.jobId, generationId }); }
     catch (reason) { setError((reason as Error).message); setOpening(false); }
   };
-  return <dialog ref={dialog} className="gallery-preview board-compare" aria-label={`参考与结果：${item.title}`} onCancel={event => { event.preventDefault(); onClose(); }}>
+  const subject = item.subject;
+  return <dialog ref={dialog} className="gallery-preview board-compare" aria-label={`${subject ? "主体、参考与结果" : "参考与结果"}：${item.title}`} onCancel={event => { event.preventDefault(); onClose(); }}>
     <button className="preview-close" aria-label="关闭对比" onClick={onClose}><Icon name="close" /></button>
-    <div className="board-compare-pair">
+    <div className="board-compare-pair" data-count={subject ? 3 : 2}>
+      {subject && <figure><LazyImage id={`s:${subject.asset}`} alt={`主体：${item.title}`} load={() => runSubject(cache, run.id, subject.asset)} /><figcaption>主体</figcaption></figure>}
       <figure><LazyImage id={`${run.id}:${item.projectId}`} alt={`参考图：${item.title}`} load={() => runReference(cache, run.id, item.projectId)} /><figcaption>参考</figcaption></figure>
       <figure><LazyImage id={generationId} alt={`${item.title} · 生成结果`} load={() => resultImage(cache, item.jobId!, generationId)} /><figcaption>结果</figcaption></figure>
     </div>
@@ -410,16 +555,16 @@ function RunPreview({ session }: { session: Session }) {
   useEffect(() => showMotionDialog(dialog.current!), []);
   const preview = state.preview!;
   const rejected = preview.items.filter(item => !item.eligible);
-  const busy = state.pending === "run";
+  const busy = state.pending === "run", many = preview.direction === "subjects";
   return <dialog ref={dialog} className="result-dialog modal dialog-small board-preview" aria-labelledby="board-preview-title" onCancel={event => { event.preventDefault(); if (!busy) session.dismissPreview(); }}>
     <div className="modal-head"><h2 id="board-preview-title">运行灵感板 · {MODE_LABELS[preview.mode]}</h2><button className="close-btn" aria-label="关闭窗口" disabled={busy} onClick={session.dismissPreview}>×</button></div>
     <div className="dialog-content">
-      <p role="status">将逆向 {preview.reverses} 张参考图{preview.images ? `，生成 ${preview.images} 张图片` : "，不生图"}。</p>
-      <p className="hint">逆向模型：{preview.model} · 最多同时逆向 8 张，生图与其他任务共用 8 个位置。结果只进入各项目的历史版本。</p>
-      {rejected.length > 0 && <ul className="batch-checks">{rejected.map(item => <li key={item.projectId}><strong>{item.title}</strong><span>{item.error || "暂不能运行"}</span></li>)}</ul>}
+      <p role="status">{many ? `将用 1 张参考图逆向 ${preview.reverses} 个主体` : `将逆向 ${preview.reverses} 张参考图`}{preview.images ? `，生成 ${preview.images} 张图片` : "，不生图"}。</p>
+      <p className="hint">逆向模型：{preview.model} · 最多同时逆向 {MAX_BATCH_REVERSES} 个，这次运行的逆向全部结束后才开始生图。结果只进入{many ? "参考图项目" : "各项目"}的历史版本。</p>
+      {rejected.length > 0 && <ul className="batch-checks">{rejected.map(item => <li key={`${item.projectId}:${item.subject?.asset ?? ""}`}><strong>{item.title}</strong><span>{item.error || "暂不能运行"}</span></li>)}</ul>}
       {state.actionError && <p className="error" role="alert">{state.actionError}</p>}
       <div className="dialog-actions"><button className="secondary" disabled={busy} onClick={session.dismissPreview}>取消</button>
-        <button className="primary" disabled={busy || !preview.reverses} aria-busy={busy} onClick={() => void session.run()}>{busy ? "正在提交…" : `开始运行 ${preview.reverses} 张`}</button></div>
+        <button className="primary" disabled={busy || !preview.reverses} aria-busy={busy} onClick={() => void session.run()}>{busy ? "正在提交…" : `开始运行 ${preview.reverses} ${many ? "个主体" : "张"}`}</button></div>
     </div>
   </dialog>;
 }

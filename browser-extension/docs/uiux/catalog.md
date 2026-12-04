@@ -190,6 +190,8 @@
 | boards-wide | workspace 1440×1000 | /workspace.html?state=works&boards=run&boardsRegression=wide&boardRunDelay=300 | boardsRegression |
 | boards-narrow | workspace 360×740 | /workspace.html?state=works&boards=run&boardsRegression=narrow&boardRunDelay=300 | boardsRegression |
 | boards-conflict | workspace 1440×1000 | /workspace.html?state=works&boards=run&boardsRegression=conflict&boardRunDelay=300&boardConflict=1 | boardsRegression |
+| boards-subjects-wide | workspace 1440×1000 | /workspace.html?state=works&boards=many&boardsRegression=subjects-wide&boardRunDelay=300 | boardsRegression |
+| boards-subjects-narrow | workspace 360×740 | /workspace.html?state=works&boards=many&boardsRegression=subjects-narrow&boardRunDelay=300 | boardsRegression |
 | agent-settings-wide | workspace 1440×1000 | /workspace.html?state=library&agentSettingsRegression=wide | agentSettingsRegression |
 | agent-settings-narrow | workspace 320×740 | /workspace.html?state=library&agentSettingsRegression=narrow | agentSettingsRegression |
 
