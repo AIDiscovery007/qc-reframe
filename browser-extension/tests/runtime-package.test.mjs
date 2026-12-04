@@ -12,6 +12,7 @@ import { promisify } from "node:util";
 import { EXTENSION_ID, EXTENSION_PUBLIC_KEY } from "../lib/extension-identity.ts";
 import { packageRuntime, runtimeArchive } from "../scripts/package-runtime.ts";
 import { installerSigningKey, signChecksums } from "../scripts/sign-release.ts";
+import { servicePort } from "./support/service-port.mjs";
 
 const exec = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,13 +26,6 @@ async function releaseArchive() {
   return packaged;
 }
 
-async function unusedPort() {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  await new Promise(done => server.close(done));
-  return port;
-}
 
 // The released package changed into another version, optionally with a manage command that fails, as a broken release would.
 async function variant(version, failingCommand) {
@@ -104,7 +98,7 @@ process.exit(run.status ?? 1);
   // A UTF-8 locale, as in users' terminals: the bash that macOS ships then reads non-ASCII bytes as part of a variable name.
   const env = { ...process.env, LC_ALL: "en_US.UTF-8", PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), TMPDIR: dir,
     QC_REFRAME_BASE_URL: `http://127.0.0.1:${mirror.address().port}`, QC_REFRAME_DIR: join(dir, "Q C Reframe"),
-    ALCHEMY_PORT: String(await unusedPort()), ALCHEMY_APP_SUPPORT_DIR: join(dir, "app support"),
+    ALCHEMY_PORT: String(await servicePort()), ALCHEMY_APP_SUPPORT_DIR: join(dir, "app support"),
     CODEX_BIN: codex, CODEX_HOME: join(dir, "codex-home") };
   for (const key of ["ALCHEMY_DATA_DIR", "ALCHEMY_SKILL_PATH", "ALCHEMY_EXTENSION_ID", "QC_REFRAME_VERSION"]) delete env[key];
   await mkdir(join(env.ALCHEMY_APP_SUPPORT_DIR, "Google/Chrome"), { recursive: true });
