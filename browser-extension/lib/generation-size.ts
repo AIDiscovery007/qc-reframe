@@ -1,4 +1,4 @@
-import { requestedImageSize } from "./image-size.mjs";
+import { requestedImageSize } from "./image-size.ts";
 import type { AspectRatio, Generation, ImageSize, ImageProvider } from "./types";
 
 type SizeSource = { provider?: ImageProvider; aspectRatio?: AspectRatio; imageSize?: ImageSize };

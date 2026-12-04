@@ -4,10 +4,10 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { createModelStore, readModelCatalog, verifyModel } from '../bridge/models.mjs';
-import { runCodex } from '../bridge/codex-agent.mjs';
-import { createBridge } from '../bridge/server.mjs';
-import { modelError } from '../bridge/model-context.mjs';
+import { createModelStore, readModelCatalog, verifyModel } from '../bridge/models.ts';
+import { runCodex } from '../bridge/codex-agent.ts';
+import { createBridge } from '../bridge/server.ts';
+import { modelError } from '../bridge/model-context.ts';
 
 const catalog = { accountKey: 'account-a', provider: 'openai', accountLabel: 'ChatGPT · test', models: [
   { model: 'model-a', label: 'A', isDefault: true, reasoningEffort: 'low', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] },

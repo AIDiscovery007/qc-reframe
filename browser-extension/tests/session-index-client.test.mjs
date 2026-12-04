@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { createSessionIndexClient } from "../bridge/session-index-client.mjs";
+import { createSessionIndexClient } from "../bridge/session-index-client.ts";
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), "reframe-index-worker-"));
@@ -84,7 +84,7 @@ for (const kind of ["exit", "error"]) test(`worker ${kind} settles queued reques
 
 test("real worker rejects non-whitelisted methods", async t => {
   const { directory } = await fixture(t);
-  const worker = new Worker(new URL("../bridge/session-index-worker.mjs", import.meta.url), { workerData: { directory }, stdout: true, stderr: true });
+  const worker = new Worker(new URL("../bridge/session-index-worker.ts", import.meta.url), { workerData: { directory }, stdout: true, stderr: true });
   worker.stdout.resume(); worker.stderr.resume(); t.after(() => worker.terminate());
   const reply = new Promise(resolve => worker.once("message", resolve));
   worker.postMessage({ id: 1, method: "constructor", args: ["arbitrary-code"] });

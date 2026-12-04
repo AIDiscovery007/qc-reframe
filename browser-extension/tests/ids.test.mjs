@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isProjectId, isTaskId, isRequestId } from "../lib/ids.mjs";
+import { isProjectId, isTaskId, isRequestId } from "../lib/ids.ts";
 
 test("user's projects, tasks and batch requests are recognized by the shapes the local service accepts", () => {
   // Given the ids each side issues, When the extension and the local service check them, Then the same shapes pass.

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { adaptDefaultInstruction, defaultInstructions, numberedDefaultInstruction } from "../lib/task-instruction.ts";
 import { createInputWriter, emptyCreationState, resolveCreation } from "../lib/creation-context.ts";
 import { deriveReverseAction } from "../lib/reverse-action.ts";
-import { VARIANT_LABELS } from "../lib/creation-modes.mjs";
-import { agentInput } from "../bridge/agent.mjs";
+import { VARIANT_LABELS } from "../lib/creation-modes.ts";
+import { agentInput } from "../bridge/agent.ts";
 
 const subject = "data:image/png;base64,c3ViamVjdA==";
 const resolve = (input, { job, reference, mode = "reenact" } = {}) => resolveCreation(emptyCreationState,

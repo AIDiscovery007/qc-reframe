@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { createSessionSearchIndex } from "../browser-extension/bridge/session-search-index.mjs";
+import { createSessionSearchIndex } from "../browser-extension/bridge/session-search-index.ts";
 
 // Synthetic fixtures only. Usage: node agent-tool/benchmark-session-index.mjs [sessions=500]
 const count = Number(process.argv[2] ?? 500);

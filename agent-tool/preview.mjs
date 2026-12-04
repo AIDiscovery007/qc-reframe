@@ -3,15 +3,17 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
 const sharp = createRequire(new URL("../browser-extension/package.json", import.meta.url))("sharp");
 import { uiOperations, operationFor, allowsOperation } from "../browser-extension/lib/operation-policy.ts";
 import { galleryAsset, gallerySetup, galleryMessages } from "./gallery-preview.mjs";
 import { boardSetup, boardMessages } from "./board-preview.mjs";
 
 // The preview rules on creation paths with the same module as the extension and the local service, embedded as plain script.
-const creationModesSource = await readFile(new URL("../browser-extension/lib/creation-modes.mjs", import.meta.url), "utf8");
-if (/^\s*import\b/m.test(creationModesSource)) throw new Error("lib/creation-modes.mjs must not import other files: the preview embeds it as a script");
+// Product TypeScript reaches the page as JavaScript: Node erases its types the way it does when running the service.
+const productScript = async file => stripTypeScriptTypes(await readFile(new URL(`../browser-extension/lib/${file}`, import.meta.url), "utf8"));
+const creationModesSource = await productScript("creation-modes.ts");
+if (/^\s*import\b/m.test(creationModesSource)) throw new Error("lib/creation-modes.ts must not import other files: the preview embeds it as a script");
 const creationModesScript = `(()=>{${creationModesSource.replace(/^export /gm, "")}\nreturn {CREATION_MODES,admitInput,readSnapshot};})()`;
 const port = Number(process.env.PREVIEW_PORT ?? 43188);
 if (process.argv.length > 2 || !Number.isInteger(port) || port < 0 || port > 65535 || process.env.PREVIEW_PORT === "")
@@ -71,11 +73,11 @@ const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     if (galleryAsset(path, res)) return;
     if (path === '/preview-image-size.mjs') {
-      await sendScript(req, res, await readFile(new URL('../browser-extension/lib/image-size.mjs', import.meta.url)));
+      await sendScript(req, res, await productScript('image-size.ts'));
       return;
     }
     if (path === '/preview-recreate-edit.mjs') {
-      await sendScript(req, res, await readFile(new URL('../browser-extension/lib/recreate-edit.mjs', import.meta.url)));
+      await sendScript(req, res, await productScript('recreate-edit.ts'));
       return;
     }
     if (regressions[path]) {

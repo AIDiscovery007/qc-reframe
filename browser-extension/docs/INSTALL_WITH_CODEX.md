@@ -27,7 +27,7 @@ https://github.com/AIDiscovery007/qc-reframe
 
 ## 一键安装（macOS / Linux）
 
-需要 Node.js 22.15+（含 npm）。在终端运行：
+需要 Node.js 22.18+（含 npm）。在终端运行：
 
 ```bash
 curl -fsSL https://github.com/AIDiscovery007/qc-reframe/releases/latest/download/install.sh | bash
@@ -55,7 +55,7 @@ cd qc-reframe/browser-extension
 
 ## 2. 检查前置条件
 
-需要 Node.js 22.15+ 和 Codex CLI。先检查 `node --version`、`npm --version`，确认插件实际使用的 CLI 绝对路径，再对该路径检查版本和登录状态。已有安装优先核对 `.local/config/runtime.json` 的 `CODEX_BIN` 及当前环境变量，不能只检查 PATH 上另一份 `codex`。缺少时从官方来源安装：
+需要 Node.js 22.18+ 和 Codex CLI。先检查 `node --version`、`npm --version`，确认插件实际使用的 CLI 绝对路径，再对该路径检查版本和登录状态。已有安装优先核对 `.local/config/runtime.json` 的 `CODEX_BIN` 及当前环境变量，不能只检查 PATH 上另一份 `codex`。缺少时从官方来源安装：
 
 - Node.js：[官方下载](https://nodejs.org/en/download)。
 - Codex CLI：[官方安装与登录说明](https://developers.openai.com/codex/cli)。常用安装方式为 `npm install -g @openai/codex`。已有 CLI 时按原安装方式升级到最新版本，避免重复安装多份。

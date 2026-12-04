@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUILTIN_INSTRUCTIONS_PATH, PLUGIN_INSTRUCTIONS_LIMIT, createPluginInstructionsStore } from "../bridge/plugin-instructions.mjs";
-import { reverseInstructions, runAgent } from "../bridge/agent.mjs";
+import { BUILTIN_INSTRUCTIONS_PATH, PLUGIN_INSTRUCTIONS_LIMIT, createPluginInstructionsStore } from "../bridge/plugin-instructions.ts";
+import { reverseInstructions, runAgent } from "../bridge/agent.ts";
 
 async function folder(t) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-instructions-"));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkImage, decodeImage, imageBytesFormat } from '../bridge/http.mjs';
+import { checkImage, decodeImage, imageBytesFormat } from '../bridge/http.ts';
 
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
 const jpeg = Buffer.from([255, 216, 255, 224]);

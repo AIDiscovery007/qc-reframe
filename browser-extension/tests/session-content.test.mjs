@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readSessionContent } from "../bridge/session-content.mjs";
+import { readSessionContent } from "../bridge/session-content.ts";
 
 const source = { id: "11111111-1111-4111-8111-111111111111", updatedAt: 1 };
 const turn = id => ({ id, itemsView: "full", items: [{ id: `u${id}`, type: "userMessage", content: [{ type: "text", text: `正文${id}` }] }] });

@@ -1,8 +1,8 @@
 import { creationContext, emptyCreationState, resolveCreation, type CreationAction, type CreationState } from "./creation-context.ts";
 import { initialGenerationChannel, type GenerationChannel } from "./generation-settings.ts";
-import { validAspectRatio } from "./generation-request.mjs";
+import { validAspectRatio } from "./generation-request.ts";
 import { chainTargetSize } from "./generation-size.ts";
-import { validImageSizeRequest } from "./image-size.mjs";
+import { validImageSizeRequest } from "./image-size.ts";
 import { inputConflict } from "./project-inputs.ts";
 import { resultDrawers, type ResultDrawerAction, type ResultDrawers } from "./result-drawer.ts";
 import { deriveReverseAction, jobActive, reverseRunning } from "./reverse-action.ts";

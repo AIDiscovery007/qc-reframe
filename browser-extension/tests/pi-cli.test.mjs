@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, realpath, readdir, rename, lstat } from 'node:fs/promises';
-import { readPiCatalog, runPi } from '../bridge/pi-agent.mjs';
+import { readPiCatalog, runPi } from '../bridge/pi-agent.ts';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { runCliCommand } from '../bridge/cli.mjs';
-import { createPiCliManager, inspectPi, resolvePiExecutable, latestPiRelease } from '../bridge/pi-cli.mjs';
+import { runCliCommand } from '../bridge/cli.ts';
+import { createPiCliManager, inspectPi, resolvePiExecutable, latestPiRelease } from '../bridge/pi-cli.ts';
 const pkg = '@earendil-works/pi-coding-agent';
 const help = '--mode rpc --print --no-tools --no-session --no-extensions --no-skills --no-prompt-templates --no-context-files --no-themes --no-approve --offline --system-prompt --append-system-prompt --extension --tools --model --provider --thinking';
 async function directory(t) { const p = await realpath(await mkdtemp(join(tmpdir(), 'reframe-pi-cli-'))); t.after(() => rm(p, { recursive: true, force: true })); return p; }

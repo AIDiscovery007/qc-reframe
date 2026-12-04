@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm, rename, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTaskRecords } from "../bridge/task-records.mjs";
+import { createTaskRecords } from "../bridge/task-records.ts";
 
 const jobFor = () => ({ id: "10000000-0000-0000-0000-000000000001", projectId: "project", status: "running", createdAt: "2026-01-01T00:00:00.000Z" });
 

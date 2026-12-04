@@ -51,7 +51,7 @@ main() {
   restore() {
     printf 'QC-Reframe 升级失败：%s。正在恢复 %s…\n' "$1" "${from:-原版本}" >&2
     : > "$dir/$pending"
-    (cd "$dir" && node scripts/manage.mjs stop </dev/null >/dev/null 2>&1) || true
+    (cd "$dir" && node "$(manager)" stop </dev/null >/dev/null 2>&1) || true
     local name path
     if [ -n "$copying" ]; then while IFS= read -r name; do rm -rf "${dir:?}/$name"; done < <(owned); fi
     for path in "$dir/$previous"/* "$dir/$previous"/.[!.]*; do
@@ -65,21 +65,24 @@ main() {
     rmdir "$dir/$previous" 2>/dev/null || true
     rm -f "$dir/$pending"
     record rolled_back "$stage"
-    if (cd "$dir" && node scripts/manage.mjs start </dev/null); then
+    if (cd "$dir" && node "$(manager)" start </dev/null); then
       printf 'QC-Reframe 升级失败：%s；已恢复 %s 并重新启动服务，数据目录 .local 未改动。\n' "$1" "${from:-原版本}" >&2
     else
       printf 'QC-Reframe 升级失败：%s；已恢复 %s，但服务未能启动，请在 %s 运行 npm start。\n' "$1" "${from:-原版本}" "$dir" >&2
     fi
     exit 1
   }
+  # Earlier releases ship scripts/manage.mjs instead; a rollback may put one of those back.
+  manager() { if [ -f "$dir/scripts/manage.ts" ]; then printf 'scripts/manage.ts'; else printf 'scripts/manage.mjs'; fi; }
   sha256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | awk '{print $1}'; }
 
   case "$(uname -s)" in Darwin|Linux) ;; *) fail "一键安装只支持 macOS 和 Linux；Windows 请按 README 从源码安装。" ;; esac
   for tool in curl tar node npm; do
-    command -v "$tool" >/dev/null 2>&1 || fail "找不到 ${tool}。请先安装 Node.js 22.15+ LTS（含 npm）：https://nodejs.org/"
+    command -v "$tool" >/dev/null 2>&1 || fail "找不到 ${tool}。请先安装 Node.js 22.18+ LTS（含 npm）：https://nodejs.org/"
   done
-  node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 15) ? 0 : 1)' \
-    || fail "需要 Node.js 22.15+，当前为 $(node --version)。"
+  # The service runs its TypeScript sources directly, which Node runs without flags from 22.18 and 23.6.
+  node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 23 || (a === 23 && b >= 6) || (a === 22 && b >= 18) ? 0 : 1)' \
+    || fail "需要 Node.js 22.18+，当前为 $(node --version)。"
 
   local dir="${QC_REFRAME_DIR:-$HOME/QC-Reframe}"
   case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
@@ -136,10 +139,10 @@ main() {
 
   # A complete installation is stopped and kept aside for rollback. A pending marker means an earlier run was
   # interrupted after stopping the service: its folder is finished by a plain replacement, without rollback.
-  if [ -f "$dir/runtime-package.json" ] && [ ! -f "$dir/$pending" ] && [ -f "$dir/scripts/manage.mjs" ]; then
+  if [ -f "$dir/runtime-package.json" ] && [ ! -f "$dir/$pending" ] && { [ -f "$dir/scripts/manage.ts" ] || [ -f "$dir/scripts/manage.mjs" ]; }; then
     stage=stop
     say "停止 $dir 的现有服务…"
-    (cd "$dir" && node scripts/manage.mjs stop </dev/null) || fail "无法停止现有服务，未改动安装文件。"
+    (cd "$dir" && node "$(manager)" stop </dev/null) || fail "无法停止现有服务，未改动安装文件。"
     backup=1
   fi
   stage=replace

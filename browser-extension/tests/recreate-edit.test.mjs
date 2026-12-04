@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EDIT_LIMITS, editPrompt, editRequested, normalizeEditRequest, referenceAspectRatio, sanitizeEditProfile, validEditProfile } from '../lib/recreate-edit.mjs';
-import { parseResult } from '../bridge/agent.mjs';
+import { EDIT_LIMITS, editPrompt, editRequested, normalizeEditRequest, referenceAspectRatio, sanitizeEditProfile, validEditProfile } from '../lib/recreate-edit.ts';
+import { parseResult } from '../bridge/agent.ts';
 import { validEditRequest } from '../lib/message-validation.ts';
 import { createGenerationSession, generationReadiness } from '../lib/generation-session.ts';
 

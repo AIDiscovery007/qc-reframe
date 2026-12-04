@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENTS, agentConfigKeys } from "../bridge/agent-catalog.mjs";
-import { AGENT_ID, builtinAgents } from "../bridge/agents.mjs";
-import { runtimeKeys, launcherKeys } from "../scripts/service-control.mjs";
+import { AGENTS, agentConfigKeys } from "../bridge/agent-catalog.ts";
+import { AGENT_ID, builtinAgents } from "../bridge/agents.ts";
+import { runtimeKeys, launcherKeys } from "../scripts/service-control.ts";
 
 // The contract every reverse Agent meets, so adding one is a definition and its adapter, checked here without real CLIs.
 const store = id => ({ selectedModel: `${id}-model`, busy: false, selection: () => ({ model: `${id}-model` }), reset: async () => {}, close() {} });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createImageSettingsStore } from '../bridge/image-settings.mjs';
+import { createImageSettingsStore } from '../bridge/image-settings.ts';
 
 async function setup(t) {
   const dataDir = await mkdtemp(join(tmpdir(), 'reframe-image-settings-test-'));

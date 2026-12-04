@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newerVersion } from "../lib/release-version.mjs";
+import { newerVersion } from "../lib/release-version.ts";
 import {
   upgradeHint, remindedVersion, serviceUpdateNotice, manualUpgradeText, MANUAL_UPGRADE_GUIDE, waitForUpgrade, upgradeOutcomeMessage, markReopenAfterReload, reopenAfterReload, REOPEN_KEY,
 } from "../lib/service-upgrade.ts";

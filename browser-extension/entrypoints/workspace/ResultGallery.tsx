@@ -7,7 +7,7 @@ import Icon from "../popup/Icon";
 import SelectField from "../popup/SelectField";
 import GalleryImage, { thumbnailLoader } from "./GalleryImage";
 import useGallery from "./useGallery";
-import { MODE_LABELS as modes } from "../../lib/creation-modes.mjs";
+import { MODE_LABELS as modes } from "../../lib/creation-modes.ts";
 
 const day = (value: string) => new Date(value).toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
 

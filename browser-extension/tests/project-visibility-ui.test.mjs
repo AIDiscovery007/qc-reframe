@@ -4,7 +4,7 @@ import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { createBridge } from '../bridge/server.mjs';
+import { createBridge } from '../bridge/server.ts';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import React from 'react';

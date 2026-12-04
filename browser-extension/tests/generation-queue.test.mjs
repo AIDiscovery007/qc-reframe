@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGenerationQueue, MAX_GENERATION_CALLS } from "../bridge/generation-queue.mjs";
+import { createGenerationQueue, MAX_GENERATION_CALLS } from "../bridge/generation-queue.ts";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 // Ask for a slot and record when it is granted, in order.

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import { expectedRatio, gridLayout } from "../../lib/generation-grid";
-import { isQueued, QUEUED_STAGE } from "../../lib/generation-groups.mjs";
+import { isQueued, QUEUED_STAGE } from "../../lib/generation-groups.ts";
 import type { Generation } from "../../lib/types";
 
 type Size = { width: number; height: number };

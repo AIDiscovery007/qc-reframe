@@ -4,7 +4,8 @@ import { extensionChannel } from "./extension-channel";
 export const BRIDGE_URL = `http://127.0.0.1:${extensionChannel.port}`;
 
 export class BridgeError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
 }
 
 export class BridgeTransportError extends Error {}

@@ -1,5 +1,5 @@
 import { adaptDefaultInstruction } from "./task-instruction.ts";
-import { subjectShape } from "./creation-modes.mjs";
+import { subjectShape } from "./creation-modes.ts";
 import type { Mode, MultiSubject, Project, ReenactVariant, Selection } from "./types.ts";
 
 /** Working inputs belong to a project, mode and prompt version. Job references stay immutable. */

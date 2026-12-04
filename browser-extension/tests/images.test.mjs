@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, readdir, rm, mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createImageStore } from "../bridge/images.mjs";
+import { createImageStore } from "../bridge/images.ts";
 
 const image = { bytes: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=", "base64"), extension: "png" };
 const other = { bytes: Buffer.from([255, 216, 255, 217]), extension: "jpeg" };

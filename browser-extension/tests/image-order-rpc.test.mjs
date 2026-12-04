@@ -4,10 +4,10 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import sharp from "sharp";
-import { runAgent } from "../bridge/agent.mjs";
-import { runCodex } from "../bridge/codex-agent.mjs";
-import { runGeneration } from "../bridge/generation.mjs";
-import { readModelCatalog } from "../bridge/models.mjs";
+import { runAgent } from "../bridge/agent.ts";
+import { runCodex } from "../bridge/codex-agent.ts";
+import { runGeneration } from "../bridge/generation.ts";
+import { readModelCatalog } from "../bridge/models.ts";
 
 test("real agent and generation entries pass custom order through RPC and inspection", async t => {
   const dir = await mkdtemp(join(tmpdir(), "reframe-order-rpc-"));

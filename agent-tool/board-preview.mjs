@@ -5,7 +5,7 @@
 //   boardRunDelay=ms  how long each phase of a new run takes (default 1200)
 //   boardConflict=1   the first edit is refused as changed in another window
 // An uploaded subject over the service's subject limit is refused with the service's message.
-import { LIMITS } from "../browser-extension/lib/creation-modes.mjs";
+import { LIMITS } from "../browser-extension/lib/creation-modes.ts";
 
 export const boardSetup = `
   const boards=[], boardRuns=[], boardRequests=new Map();

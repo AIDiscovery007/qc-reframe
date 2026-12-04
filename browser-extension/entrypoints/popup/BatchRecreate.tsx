@@ -5,8 +5,8 @@ import type { AspectRatio, Batch, BatchPreview, BatchProject, ProjectSummary } f
 import SelectField from "./SelectField";
 import GenerationSizeFields from "./GenerationSizeFields";
 import { inheritedGenerationSize } from "../../lib/generation-size";
-import { requestedImageSize, validImageSizeRequest } from "../../lib/image-size.mjs";
-import { validAspectRatio } from "../../lib/generation-request.mjs";
+import { requestedImageSize, validImageSizeRequest } from "../../lib/image-size.ts";
+import { validAspectRatio } from "../../lib/generation-request.ts";
 
 type Submission = { generationModel?: string; requestId: string; projects: BatchProject[]; language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: AspectRatio; pixelSize?: boolean };
 

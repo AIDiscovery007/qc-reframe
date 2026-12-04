@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { runImageApi } from '../bridge/image-api.mjs';
+import { runImageApi } from '../bridge/image-api.ts';
 
 const settings = { provider: 'openai', baseUrl: 'https://images.example/v1/', apiKey: 'private-key', model: 'image-model' };
 const png = await sharp({ create: { width: 2, height: 3, channels: 3, background: '#f00' } }).png().toBuffer();

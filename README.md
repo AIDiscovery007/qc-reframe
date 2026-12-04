@@ -25,7 +25,7 @@ Copy this into Codex, Claude Code, Cursor or any agent that can run terminal com
 ```text
 Install QC-Reframe for me: https://github.com/AIDiscovery007/qc-reframe
 
-1. Check that Node.js 22.15+ and npm are installed. If not, tell me how to install them.
+1. Check that Node.js 22.18+ and npm are installed. If not, tell me how to install them.
 2. If QC-Reframe is already installed, upgrade that copy instead of making a second one.
 3. On macOS or Linux, run:
    curl -fsSL https://github.com/AIDiscovery007/qc-reframe/releases/latest/download/install.sh | bash
@@ -68,7 +68,7 @@ The app's labels are in Chinese, so each step shows the Chinese text in brackets
 
 ## Good to know
 
-- **You need:** Node.js 22.15+, Chrome or another Chromium browser that can load extensions, and the [Codex CLI](https://developers.openai.com/codex/cli), logged in. Pi needs Node.js 22.19+. Claude Code needs the [Claude Code CLI](https://code.claude.com/docs/en/setup), logged in; it reverses images but cannot generate them. Images can also be generated with an OpenAI-compatible API, Gemini or a local Magpie gateway. The one-command install works on macOS and Linux; on Windows, install from source.
+- **You need:** Node.js 22.18+, Chrome or another Chromium browser that can load extensions, and the [Codex CLI](https://developers.openai.com/codex/cli), logged in. Pi needs Node.js 22.19+. Claude Code needs the [Claude Code CLI](https://code.claude.com/docs/en/setup), logged in; it reverses images but cannot generate them. Images can also be generated with an OpenAI-compatible API, Gemini or a local Magpie gateway. The one-command install works on macOS and Linux; on Windows, install from source.
 - **After a restart:** on a Mac, just open QC-Reframe and the service starts by itself. On other systems, run the command the extension shows, or `cd ~/QC-Reframe && npm start`.
 - **Update:** from v0.8.0, open **Settings** (设置中心) → **Local connection** (本机连接), click **Check for updates** (检查更新), and click **Upgrade** (升级到) when a new version is found. After a release, the extension icon shows **NEW** and one system notification appears; you can also skip that version. The extension reloads by itself; refresh open pages afterwards. On v0.7.0 or earlier, run the install command again, then click reload on QC-Reframe in `chrome://extensions` and refresh open pages. Your projects stay.
 - **Installed v0.6.0 or earlier from source?** Update that copy instead: give your agent the prompt above, or follow the [upgrade steps](browser-extension/docs/INSTALL_WITH_CODEX.md#日常启动升级和排错). The extension now has a fixed ID, so remove the old QC-Reframe extension once and load the new `.output/chrome-mv3`. Your projects are kept.

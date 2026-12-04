@@ -4,10 +4,10 @@ import { mkdtemp, writeFile, rm, readFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { createBridge } from '../bridge/server.mjs';
-import { MAX_AGENT_SESSIONS } from '../bridge/agent-gate.mjs';
-import { decodeImage } from '../bridge/http.mjs';
-import { BATCH_WAITING_STAGE, HELD_STAGE } from '../bridge/batch-scheduler.mjs';
+import { createBridge } from '../bridge/server.ts';
+import { MAX_AGENT_SESSIONS } from '../bridge/agent-gate.ts';
+import { decodeImage } from '../bridge/http.ts';
+import { BATCH_WAITING_STAGE, HELD_STAGE } from '../bridge/batch-scheduler.ts';
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=';
 const result = { title: 'batch', promptZh: '一只猫', promptEn: 'A cat', negativePrompt: '', observations: [], uncertainties: [] };
 // Finish every held reverse and image call until no batch item is queued or running.
@@ -174,7 +174,7 @@ test('admission write failure starts no tasks and permits retry after storage re
   await rm(path, { recursive: true }); assert.equal((await request('/batches', payload)).status, 202); await waitFor(() => reverse.length === 4);
 });
 test('queued snapshot remains referenced during idle collection after input replacement', async t => {
-  const { createImageStore } = await import('../bridge/images.mjs');
+  const { createImageStore } = await import('../bridge/images.ts');
   const { request, reverse, projects, dir } = await setup(t, false, { count: 10 });
   const original = (await request(`/projects/${projects[9].projectId}/reference`)).body.image;
   const submitted = await request('/batches', { requestId: 'assets', projects, language: 'zh' }); assert.equal(submitted.status, 202); await waitFor(() => reverse.length === 4);
@@ -350,7 +350,7 @@ test('user sees recovered generation reconcile a stale failed batch after restar
   assert.equal(generation.length, 1);
 });
 test('a batch whose last queued reverse fails to start still releases its held images and starts the next batch without another request', async () => {
-  const { createBatchScheduler } = await import('../bridge/batch-scheduler.mjs');
+  const { createBatchScheduler } = await import('../bridge/batch-scheduler.ts');
   // Given one item holding its images and one queued item whose admission fails, and a later batch waiting.
   let all = [
     { id: 'first', createdAt: '2026-12-04T00:00:00.000Z', items: [{ projectId: 'p1', status: 'running', jobId: 'j1' }, { projectId: 'p2', status: 'queued', jobId: 'j2' }] },

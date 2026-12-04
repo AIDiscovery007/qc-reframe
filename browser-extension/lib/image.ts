@@ -1,4 +1,4 @@
-import { LIMITS } from "./creation-modes.mjs";
+import { LIMITS } from "./creation-modes.ts";
 
 export async function canvasDataUrl(canvas: OffscreenCanvas, maxBytes = LIMITS.imageBytes): Promise<string> {
   let blob = await canvas.convertToBlob({ type: "image/png" });

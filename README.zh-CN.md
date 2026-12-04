@@ -25,7 +25,7 @@ QC-Reframe 是一个浏览器扩展，加上一个运行在你电脑上的小服
 ```text
 请帮我安装 QC-Reframe：https://github.com/AIDiscovery007/qc-reframe
 
-1. 检查是否已安装 Node.js 22.15+ 和 npm；没有的话告诉我怎么装。
+1. 检查是否已安装 Node.js 22.18+ 和 npm；没有的话告诉我怎么装。
 2. 如果已经装过 QC-Reframe，就升级原来那份，不要再装第二份。
 3. macOS 或 Linux 运行：
    curl -fsSL https://github.com/AIDiscovery007/qc-reframe/releases/latest/download/install.sh | bash
@@ -66,7 +66,7 @@ curl -fsSL https://github.com/AIDiscovery007/qc-reframe/releases/latest/download
 
 ## 须知
 
-- **需要：** Node.js 22.15+、能加载扩展的 Chrome 或其他 Chromium 浏览器，以及已登录的 [Codex CLI](https://developers.openai.com/codex/cli)。Pi 需要 Node.js 22.19+。Claude Code 需要已登录的 [Claude Code CLI](https://code.claude.com/docs/en/setup)，只用于逆向，不能生图。生图也可以用 OpenAI 兼容 API、Gemini 或本机 Magpie 网关。一条命令安装支持 macOS 和 Linux；Windows 请从源码安装。
+- **需要：** Node.js 22.18+、能加载扩展的 Chrome 或其他 Chromium 浏览器，以及已登录的 [Codex CLI](https://developers.openai.com/codex/cli)。Pi 需要 Node.js 22.19+。Claude Code 需要已登录的 [Claude Code CLI](https://code.claude.com/docs/en/setup)，只用于逆向，不能生图。生图也可以用 OpenAI 兼容 API、Gemini 或本机 Magpie 网关。一条命令安装支持 macOS 和 Linux；Windows 请从源码安装。
 - **重启电脑后：** Mac 上直接打开 QC-Reframe，服务会自己启动。其他系统运行扩展里显示的命令，或 `cd ~/QC-Reframe && npm start`。
 - **更新：** v0.8.0 起，打开 **设置中心 → 本机连接**，点 **检查更新**，有新版本时点 **升级到** 即可。发布新版本后，扩展图标会显示 **NEW** 并弹出一次系统通知，也可以选择跳过这个版本。扩展会自己重新加载，之后刷新已打开的网页。v0.7.0 或更早版本请再运行一次安装命令，然后在 `chrome://extensions` 点 QC-Reframe 的重新加载按钮，并刷新已打开的网页。项目都会保留。
 - **以前用源码装过 v0.6.0 或更早版本？** 请升级原来那份：把上面的提示词交给 Agent，或按[升级步骤](browser-extension/docs/INSTALL_WITH_CODEX.md#日常启动升级和排错)操作。扩展 ID 现在是固定的，所以要先移除旧的 QC-Reframe 扩展，再加载新的 `.output/chrome-mv3`，只需一次。项目都会保留。

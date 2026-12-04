@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGenerationOutputs } from '../bridge/generation-output.mjs';
+import { createGenerationOutputs } from '../bridge/generation-output.ts';
 
 test('user retries saving a generated image after disk failure without generating again', async () => {
   // Given paid output, When storage fails and later recovers, Then the original bytes are saved once without another generation.
@@ -52,7 +52,7 @@ async function durableStore(t) {
   const { mkdtemp, mkdir, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
-  const { createImageStore } = await import('../bridge/images.mjs');
+  const { createImageStore } = await import('../bridge/images.ts');
   const dir = await mkdtemp(join(tmpdir(), 'reframe-output-recovery-'));
   const options = { directory: join(dir, 'generation-outputs'), recordsDir: join(dir, 'records') };
   await mkdir(options.recordsDir);

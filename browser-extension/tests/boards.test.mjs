@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import sharp from "sharp";
-import { createBridge } from "../bridge/server.mjs";
-import { MAX_AGENT_SESSIONS } from "../bridge/agent-gate.mjs";
-import { decodeImage } from "../bridge/http.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { MAX_AGENT_SESSIONS } from "../bridge/agent-gate.ts";
+import { decodeImage } from "../bridge/http.ts";
 
 const result = { title: "board", promptZh: "一只猫", promptEn: "A cat", negativePrompt: "", observations: [], uncertainties: [] };
 const png = async (width, height, color) => `data:image/png;base64,${(await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer()).toString("base64")}`;

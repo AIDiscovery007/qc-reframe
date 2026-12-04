@@ -1,5 +1,5 @@
 import type { CliStatus } from "./agent-cli";
-import { newerVersion } from "./release-version.mjs";
+import { newerVersion } from "./release-version.ts";
 import type { ChannelToken, GenerationHealth } from "./generation-settings";
 import type { SurfaceStore } from "./surface-store";
 import type { Project } from "./types";

@@ -9,9 +9,9 @@ import { once } from "node:events";
 import { endianness, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createBridge } from "../bridge/server.mjs";
-import { connectionOrigins } from "../bridge/connection.mjs";
-import { buildChannel, channels, serviceChannel } from "../lib/channel.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { connectionOrigins } from "../bridge/connection.ts";
+import { buildChannel, channels, serviceChannel } from "../lib/channel.ts";
 import { startCommand } from "../lib/start-command.ts";
 import wxtConfig from "../wxt.config.ts";
 
@@ -74,7 +74,7 @@ async function checkout(t, { runtimePackage = false, stubBuild = false } = {}) {
     for (const name of await readdir(join(root, "node_modules")))
       if (name !== "wxt") await symlink(join(root, "node_modules", name), join(installRoot, "node_modules", name));
     await writeFile(join(installRoot, "node_modules/wxt/bin/wxt.mjs"), wxtStub);
-    await writeFile(join(installRoot, "scripts/icons.mjs"), iconsStub);
+    await writeFile(join(installRoot, "scripts/icons.ts"), iconsStub);
   }
   const codex = join(dir, "codex-test");
   await writeFile(codex, '#!/usr/bin/env node\nconsole.log("codex-cli test");\n', { mode: 0o700 });
@@ -83,7 +83,7 @@ async function checkout(t, { runtimePackage = false, stubBuild = false } = {}) {
   for (const key of ["ALCHEMY_SKILL_PATH", "ALCHEMY_EXTENSION_ID", "ALCHEMY_CHANNEL", "ALCHEMY_PORT"]) delete env[key];
   const ports = { release: await unusedPort(), dev: await unusedPort() };
   const manage = (channel, command, ...args) => exec(process.execPath,
-    [join(installRoot, "scripts/manage.mjs"), ...(channel === "dev" ? ["--dev"] : []), command, ...args],
+    [join(installRoot, "scripts/manage.ts"), ...(channel === "dev" ? ["--dev"] : []), command, ...args],
     { env: { ...env, ALCHEMY_PORT: String(ports[channel]) }, timeout: 15000 });
   // The service answering on a channel's port with this data folder's token, or null when none does.
   const health = async channel => {
@@ -309,7 +309,7 @@ test("user's dev:build runs the same build a dev restart runs, and the release h
   // Then it runs the icon step and the WXT dev build, the same steps a dev restart runs
   assert.equal(await readFile(join(f.installRoot, "build-calls.log"), "utf8"), "icons\nwxt build --mode development\n");
   const { scripts } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-  assert.equal(scripts["dev:build"], "node scripts/manage.mjs --dev build");
+  assert.equal(scripts["dev:build"], "node scripts/manage.ts --dev build");
   assert.equal(scripts["predev:build"], undefined);
   // And the release build is not this command's to run
   await assert.rejects(f.manage("release", "build"), error => /npm run build/.test(error.stderr));

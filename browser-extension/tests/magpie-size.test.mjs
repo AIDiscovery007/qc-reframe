@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as sizes from '../lib/image-size.mjs';
+import * as sizes from '../lib/image-size.ts';
 const model = 'yylx/gpt-image-2.5-flare';
 const normalize = (value, selected = model) => sizes.normalizeMagpieSize(selected, value);
 const legal = ({ width: w, height: h }) => w % 16 === 0 && h % 16 === 0 && Math.max(w, h) <= 3840 && Math.max(w, h) <= 3 * Math.min(w, h) && w * h >= 655360 && w * h <= 8294400;

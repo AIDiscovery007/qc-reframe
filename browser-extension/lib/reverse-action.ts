@@ -1,6 +1,6 @@
-import { acceptsVariant, isGenericStyle, LIMITS, subjectShape } from "./creation-modes.mjs";
+import { acceptsVariant, isGenericStyle, LIMITS, subjectShape } from "./creation-modes.ts";
 import { creationKey, type resolveCreation } from "./creation-context.ts";
-import { requestedImageSize } from "./image-size.mjs";
+import { requestedImageSize } from "./image-size.ts";
 import type { SurfaceStore } from "./surface-store";
 import type { Job, Mode, Selection, SubjectInput } from "./types";
 

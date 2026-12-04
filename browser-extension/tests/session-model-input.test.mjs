@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agentInput, parseResult } from "../bridge/agent.mjs";
-import { generationInput } from "../bridge/generation.mjs";
+import { agentInput, parseResult } from "../bridge/agent.ts";
+import { generationInput } from "../bridge/generation.ts";
 
 const sessionContext = {
   version: 1, jobId: "job", capturedAt: "2026-10-05T00:00:00Z", hash: "snapshot-hash",

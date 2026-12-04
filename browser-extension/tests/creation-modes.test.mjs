@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CREATION_MODES, LIMITS, MODE_LABELS, VARIANT_LABELS, isCreationMode, subjectShape, acceptsVariant, admitInput, admitReference, admitSubject, parseImageDataUrl, imageFormat, imageBytes, orderImages, orderedImageIds, moveImage, referenceLabel, readSnapshot,
-  admitImageDataUrl, admitSubjects, admitVariant, attachmentProblem, reverseIntent, takesSubject, isGenericStyle, admitGeneration, uploadProblem } from "../lib/creation-modes.mjs";
+  admitImageDataUrl, admitSubjects, admitVariant, attachmentProblem, reverseIntent, takesSubject, isGenericStyle, admitGeneration, uploadProblem } from "../lib/creation-modes.ts";
 
 // A base64 data URL that decodes to exactly `bytes` bytes, without allocating the bytes themselves.
 const dataUrl = bytes => "data:image/png;base64," + "A".repeat(Math.floor(bytes / 3) * 4) + ["", "AA==", "AAA="][bytes % 3];

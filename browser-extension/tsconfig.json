@@ -3,6 +3,7 @@
   "exclude": ["**/node_modules", ".output", ".local", "design-extract-output", "prototypes"],
   "compilerOptions": {
     "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
     "jsx": "react-jsx"
   }
 }

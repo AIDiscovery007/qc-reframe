@@ -1,4 +1,4 @@
-import { MODE_LABELS, orderedImageIds } from "./creation-modes.mjs";
+import { MODE_LABELS, orderedImageIds } from "./creation-modes.ts";
 import type { Job } from "./types";
 
 /** A portable prompt sheet: attachment order follows the job's frozen image order, never the current input. */

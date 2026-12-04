@@ -1,0 +1,167 @@
+import { bad, readBody, decodeImage } from "../http.ts";
+import { batchActive } from "../batches.ts";
+import { admitBoardName, admitBoardProjects, admitBoardSettings, MAX_BOARDS } from "../../lib/boards.ts";
+import { admitSubject } from "../../lib/creation-modes.ts";
+import { isProjectId, isTaskId } from "../../lib/ids.ts";
+import { errorCode } from "../errors.ts";
+import type { Fields } from "../../lib/creation-modes.ts";
+import type { Board, ImageBytes } from "../types.ts";
+import type { App, RouteRequest } from "./context.ts";
+
+const SUBJECT_MODES = ["reenact", "style"] as const;
+type SubjectMode = typeof SUBJECT_MODES[number];
+const isSubjectMode = (value: unknown): value is SubjectMode => SUBJECT_MODES.some(mode => mode === value);
+const RUNS_SHOWN = 20;
+
+/** Mood board routes, and retrying a run's failed items. Returns true when the request was handled. */
+export async function boardRoutes(request: RouteRequest, app: App): Promise<boolean> {
+  const { req, path, query, json, validateQuery, submission } = request;
+  const { boards, batches, batchAdmission, publicBatch, projects, images, thumbnails, scheduler, batchGenerationSettings, taskFeed } = app;
+  const view = (board: Board) => ({ id: board.id, name: board.name, createdAt: board.createdAt, updatedAt: board.updatedAt, revision: board.revision,
+    projectIds: board.projectIds, settings: board.settings, subjects: board.subjects || {},
+    running: batches.all.some(batch => batch.boardId === board.id && batch.items.some(batchActive)),
+    // The first four references and their current image, so a page showing an older image reloads it.
+    cover: board.projectIds.slice(0, 4).map(projectId => ({ projectId, imageAsset: projects.summary(projectId)?.imageAsset })) });
+  // A board's references in order; one whose project is gone (only until deletion cleanup) shows as missing.
+  // Runs are the newest twenty plus `shown`, the run the user asked for by name (a reminder can name an older one);
+  // each keeps its number (第 N 次) counted from the board's first run, so dropping older ones renumbers nothing.
+  const detail = (board: Board, shown?: string | null) => {
+    const all = batches.all.filter(batch => batch.boardId === board.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const numbered = all.map((batch, index) => ({ ...publicBatch(batch), ordinal: index + 1 })).reverse();
+    const runs = numbered.slice(0, RUNS_SHOWN);
+    const asked = shown && !runs.some(run => run.id === shown) && numbered.find(run => run.id === shown);
+    return { ...view(board),
+      members: board.projectIds.map(projectId => { const project = projects.summary(projectId); return project ? { projectId, title: project.title, imageAsset: project.imageAsset } : { projectId, title: "项目不存在", missing: true }; }),
+      runs: asked ? [...runs, asked] : runs };
+  };
+  const find = (id: string) => {
+    const board = boards.get(id);
+    if (!board) throw bad("灵感板不存在", 404);
+    return board;
+  };
+  const existing = (ids: unknown) => {
+    const projectIds = admitBoardProjects(ids, isProjectId);
+    if (projectIds.some(id => !projects.summary(id))) throw bad("项目不存在，请刷新后重试", 404);
+    return projectIds;
+  };
+  const allowed = (body: Fields, keys: string[]) => { if (Object.keys(body).some(key => !keys.includes(key))) throw bad("无效灵感板请求"); };
+
+  if (req.method === "GET" && path === "/boards") {
+    validateQuery([]);
+    json(200, [...boards.all].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(view));
+    return true;
+  }
+  if (req.method === "POST" && path === "/boards") {
+    const body = await readBody(req);
+    allowed(body, ["name", "projectIds"]);
+    if (boards.all.length >= MAX_BOARDS) throw bad(`最多 ${MAX_BOARDS} 个灵感板`, 409);
+    json(201, detail(await boards.create({ name: admitBoardName(body.name), projectIds: existing(body.projectIds ?? []) })));
+    return true;
+  }
+  const match = /^\/boards\/([\da-f-]{36})(\/add|\/subject|\/delete|\/runs\/preview|\/runs)?$/.exec(path);
+  if (match) {
+    const [, id = "", action = ""] = match;
+    if (req.method === "GET" && !action) {
+      validateQuery(["run"]);
+      const run = query.get("run");
+      if (run !== null && !isTaskId(run)) throw bad("无效运行");
+      json(200, detail(find(id), run)); return true;
+    }
+    if (req.method === "GET" && action === "/subject") {
+      validateQuery(["mode"]);
+      const mode = query.get("mode");
+      const asset = isSubjectMode(mode) ? find(id).subjects?.[mode] : undefined;
+      if (!asset) throw bad("这个路径还没有主体图", 404);
+      json(200, { image: await images.stored({ subjectAsset: asset }, true) });
+      return true;
+    }
+    if (req.method !== "POST") return false;
+    const board = find(id);
+    const body = await readBody(req);
+    // Adding from the project library or the workspace appends without a revision: nothing the user typed can be lost.
+    if (action === "/add") {
+      allowed(body, ["projectIds"]);
+      const added = existing(body.projectIds).filter(projectId => !board.projectIds.includes(projectId));
+      const projectIds = existing([...board.projectIds, ...added]);
+      json(200, detail(added.length ? await boards.put({ ...board, projectIds }) : board));
+      return true;
+    }
+    if (action === "/delete") {
+      allowed(body, []);
+      // Deleting a board cancels its running runs; every task stays in its project's history. The run records stay,
+      // unlisted, so their reverses and images stay covered by the run and never come back as new tasks.
+      const runs = batches.all.filter(batch => batch.boardId === id);
+      for (const run of runs) {
+        if (!run.items.some(batchActive)) continue;
+        const next = structuredClone(run);
+        for (const item of next.items) if (batchActive(item)) await scheduler.cancelItem(item);
+        await batches.put(next);
+        batchGenerationSettings.delete(run.id);
+      }
+      await boards.remove(id);
+      taskFeed.touch();
+      json(200, { deletedId: id });
+      return true;
+    }
+    if (action === "/runs/preview") {
+      allowed(body, ["expectedRevision"]);
+      if (body.expectedRevision !== board.revision) throw bad("灵感板已更新，请重新打开", 409);
+      json(200, await batchAdmission.previewRun(board, submission.signal));
+      return true;
+    }
+    if (action === "/runs") {
+      allowed(body, ["expectedRevision", "requestId"]);
+      json(202, publicBatch(await batchAdmission.admitRun(board, body, submission.signal)));
+      return true;
+    }
+    // Edits name the revision they were made on, so an edit from another window is refused instead of overwritten.
+    allowed(body, ["expectedRevision", "name", "projectIds", "settings", "subject"]);
+    if (body.expectedRevision !== board.revision) throw bad("灵感板已在其他窗口更新，请重新打开", 409);
+    const next = structuredClone(board);
+    if (body.name !== undefined) next.name = admitBoardName(body.name);
+    if (body.projectIds !== undefined) next.projectIds = existing(body.projectIds);
+    if (body.settings !== undefined) next.settings = admitBoardSettings(body.settings);
+    if (body.subject !== undefined) {
+      // Read field by field below; a missing or non-object subject has none of them.
+      const { mode, image, projectId, clear } = (body.subject && typeof body.subject === "object" ? body.subject : {}) as Fields;
+      if (!isSubjectMode(mode) || [image, projectId, clear].filter(value => value !== undefined).length !== 1) throw bad("请提供一张主体图");
+      next.subjects ||= {};
+      if (clear === true) delete next.subjects[mode];
+      else {
+        // A subject is stored once by its content; a project's reference can stand in as the subject.
+        const subject: ImageBytes & { asset?: string } = projectId !== undefined ? await subjectFromProject(projectId) : decodeImage(image);
+        admitSubject(subject.bytes.length);
+        next.subjects[mode] = subject.asset ?? await images.put(subject);
+      }
+    }
+    json(200, detail(await boards.put(next)));
+    return true;
+  }
+  // A run's reference as that run froze it, not the project's current one: replacing or rotating it later changes nothing here.
+  const referenceMatch = /^\/batches\/([\da-f-]{36})\/references\/([a-f0-9]{64})\/thumbnail$/.exec(path);
+  if (req.method === "GET" && referenceMatch) {
+    validateQuery([]);
+    const item = batches.all.find(batch => batch.id === referenceMatch[1])?.items.find(value => value.projectId === referenceMatch[2]);
+    if (!item?.snapshot?.imageAsset) throw bad("这次运行没有这张参考图", 404);
+    try { json(200, { ...await thumbnails.read(item.snapshot.imageAsset), source: { kind: "reference" } }); }
+    catch (error) { if (errorCode(error) === "ENOENT") throw bad("这次运行的参考图已不存在", 404); throw error; }
+    return true;
+  }
+  const retryMatch = /^\/batches\/([\da-f-]{36})\/retry$/.exec(path);
+  if (req.method === "POST" && retryMatch) {
+    const source = batches.all.find(batch => batch.id === retryMatch[1]);
+    if (!source || !isTaskId(source.id) || source.boardId && !boards.get(source.boardId)) throw bad("运行不存在", 404);
+    const body = await readBody(req);
+    allowed(body, ["requestId"]);
+    json(202, publicBatch(await batchAdmission.retry(source, body, submission.signal)));
+    return true;
+  }
+  return false;
+
+  async function subjectFromProject(projectId: unknown) {
+    if (!isProjectId(projectId)) throw bad("项目编号无效");
+    const project = projects.summary(projectId);
+    if (!project) throw bad("项目不存在", 404);
+    return images.load(project);
+  }
+}

@@ -9,9 +9,9 @@ import { endianness, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { EXTENSION_ID, EXTENSION_PUBLIC_KEY } from "../lib/extension-identity.mjs";
-import { packageRuntime, runtimeArchive } from "../scripts/package-runtime.mjs";
-import { installerSigningKey, signChecksums } from "../scripts/sign-release.mjs";
+import { EXTENSION_ID, EXTENSION_PUBLIC_KEY } from "../lib/extension-identity.ts";
+import { packageRuntime, runtimeArchive } from "../scripts/package-runtime.ts";
+import { installerSigningKey, signChecksums } from "../scripts/sign-release.ts";
 
 const exec = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -44,7 +44,7 @@ async function variant(version, failingCommand) {
   const extension = join(top, ".output/chrome-mv3/manifest.json");
   await writeFile(extension, JSON.stringify({ ...JSON.parse(await readFile(extension, "utf8")), version }));
   if (failingCommand) {
-    const manage = join(top, "scripts/manage.mjs");
+    const manage = join(top, "scripts/manage.ts");
     await writeFile(manage, `if (process.argv[2] === ${JSON.stringify(failingCommand)}) { console.error("${failingCommand} fails in this release"); process.exit(1); }\n${await readFile(manage, "utf8")}`);
   }
   const archive = join(work, runtimeArchive);
@@ -88,7 +88,7 @@ if (process.argv[2] === "ci") { fs.rmSync("node_modules", { recursive: true, for
 `);
   await writeFile(join(bin, "npm"), `#!/usr/bin/env node
 const args = process.argv.slice(2), command = args[0] === "run" ? args[1] : args[0];
-const run = require("node:child_process").spawnSync(process.execPath, ["scripts/manage.mjs", command], { stdio: "inherit", env: { ...process.env, npm_execpath: ${JSON.stringify(npmExec)} } });
+const run = require("node:child_process").spawnSync(process.execPath, ["scripts/manage.ts", command], { stdio: "inherit", env: { ...process.env, npm_execpath: ${JSON.stringify(npmExec)} } });
 process.exit(run.status ?? 1);
 `, { mode: 0o755 });
   // Commands that fail partway: a copy that stops after package.json as when the disk fills, the same copy killed with its
@@ -109,7 +109,7 @@ process.exit(run.status ?? 1);
   for (const key of ["ALCHEMY_DATA_DIR", "ALCHEMY_SKILL_PATH", "ALCHEMY_EXTENSION_ID", "QC_REFRAME_VERSION"]) delete env[key];
   await mkdir(join(env.ALCHEMY_APP_SUPPORT_DIR, "Google/Chrome"), { recursive: true });
   const installDir = env.QC_REFRAME_DIR;
-  const manage = (...args) => exec(process.execPath, [join(installDir, "scripts/manage.mjs"), ...args], { cwd: installDir, env, timeout: 15000 });
+  const manage = (...args) => exec(process.execPath, [join(installDir, "scripts/manage.ts"), ...args], { cwd: installDir, env, timeout: 15000 });
   t.after(async () => {
     await manage("stop").catch(() => {});
     mirror.close();
@@ -140,13 +140,16 @@ test("release runtime package carries the built extension, service and skill wit
   const entries = (await exec("tar", ["-tzf", archive])).stdout.split("\n").filter(Boolean).map(entry => entry.replace(/\/$/, ""));
   // Then it has everything setup, start and the launcher read, under one top-level folder.
   for (const required of ["runtime-package.json", "package.json", "package-lock.json", ".output/chrome-mv3/manifest.json",
-    "bridge/server.mjs", "scripts/manage.mjs", "scripts/native-host.mjs", "scripts/install.sh", "lib/extension-identity.mjs",
-    "lib/image-size.mjs", ".agents/skills/alchemy/SKILL.md", "docs/INSTALL_WITH_CODEX.md"])
+    "bridge/server.ts", "scripts/manage.ts", "scripts/native-host.ts", "scripts/install.sh", "lib/extension-identity.ts",
+    "lib/image-size.ts", ".agents/skills/alchemy/SKILL.md", "docs/INSTALL_WITH_CODEX.md"])
     assert.ok(entries.includes(`qc-reframe/${required}`), `missing ${required}`);
   assert.ok(entries.every(entry => entry === "qc-reframe" || entry.startsWith("qc-reframe/")));
   // And no sources, tests, build tools, keys, dependencies or local data.
-  const leaked = entries.filter(entry => /^qc-reframe\/(entrypoints|components|tests|node_modules|\.local|\.keys)(\/|$)|\.(ts|tsx|pem)$|scripts\/(icons|package-runtime)\.mjs$|\._/.test(entry));
+  const leaked = entries.filter(entry => /^qc-reframe\/(entrypoints|components|tests|node_modules|\.local|\.keys)(\/|$)|\.(tsx|pem)$|scripts\/(icons|package-runtime|sign-release)\.ts$|\._/.test(entry));
   assert.deepEqual(leaked, []);
+  // The service runs its TypeScript sources, but of the extension's lib/ it carries only the rules it shares with the extension.
+  assert.deepEqual(entries.filter(entry => entry.startsWith("qc-reframe/lib/")).sort(), ["boards", "channel", "creation-modes", "extension-identity",
+    "generation-groups", "generation-request", "ids", "image-size", "recreate-edit", "release-version"].map(name => `qc-reframe/lib/${name}.ts`));
   const unpacked = await mkdtemp(join(tmpdir(), "qc-reframe-unpacked-"));
   try {
     await exec("tar", ["-xzf", archive, "-C", unpacked]);
@@ -380,7 +383,7 @@ test("release checksums are signed only with the key the installer trusts", { sk
   const dir = await mkdtemp(join(tmpdir(), "qc-reframe-sign-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, "SHA256SUMS"), "0  qc-reframe-runtime.tar.gz\n");
-  const signer = (env) => exec(process.execPath, [join(root, "scripts/sign-release.mjs"), join(dir, "SHA256SUMS")], { env: { ...process.env, ...env } });
+  const signer = (env) => exec(process.execPath, [join(root, "scripts/sign-release.ts"), join(dir, "SHA256SUMS")], { env: { ...process.env, ...env } });
   // Given no signing key, When the release is signed, Then it fails and says which secret is missing.
   await assert.rejects(signer({ RELEASE_SIGNING_KEY: "" }), /RELEASE_SIGNING_KEY/);
   // Given a key other than the one embedded in scripts/install.sh, Then signing fails instead of publishing an unverifiable release.

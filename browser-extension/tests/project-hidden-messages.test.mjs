@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import * as creationModes from "../lib/creation-modes.mjs";
+import * as creationModes from "../lib/creation-modes.ts";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import * as generationRequest from "../lib/generation-request.mjs";
-import * as ids from "../lib/ids.mjs";
+import * as generationRequest from "../lib/generation-request.ts";
+import * as ids from "../lib/ids.ts";
 import * as operationPolicy from "../lib/operation-policy.ts";
-import { buildChannel } from "../lib/channel.mjs";
+import { buildChannel } from "../lib/channel.ts";
 import * as serviceUpgrade from "../lib/service-upgrade.ts";
 
 const channelModule = { extensionChannel: buildChannel("production") };
@@ -64,12 +64,12 @@ function background(local = { preferences: { token: "private-token" } }) {
   runInNewContext(compiled, {
     exports: {}, defineBackground: fn => fn(), crypto, URLSearchParams, TextEncoder, console,
     AbortController, AbortSignal, setTimeout, clearTimeout,
-    require: name => (name in ownedModules ? instantiate(ownedModules[name], { "wxt/browser": { browser }, "./bridge": { ...bridgeModule, bridge }, "./extension-channel": channelModule, "./creation-modes.mjs": creationModes, "./ids.mjs": ids }) : undefined) ?? ({
+    require: name => (name in ownedModules ? instantiate(ownedModules[name], { "wxt/browser": { browser }, "./bridge": { ...bridgeModule, bridge }, "./extension-channel": channelModule, "./creation-modes.ts": creationModes, "./ids.ts": ids }) : undefined) ?? ({
       "../lib/reminder-background": { startReminderService: () => ({ wake: async () => {}, projectsChanged: async () => {} }) },
       "../lib/upgrade-reminder": { startUpgradeReminder: () => ({ seen: async () => {} }) },
       "wxt/browser": { browser }, "../lib/bridge": { ...bridgeModule, bridge },
       "../lib/operation-policy": operationPolicy, "../lib/extension-channel": channelModule, "../lib/service-upgrade": serviceUpgrade,
-      "../lib/generation-request.mjs": generationRequest, "../lib/ids.mjs": ids, "../lib/creation-modes.mjs": creationModes,
+      "../lib/generation-request.ts": generationRequest, "../lib/ids.ts": ids, "../lib/creation-modes.ts": creationModes,
       "../lib/capture": { captureImage: async () => ({ image, capture: "original" }) },
     })[name],
   });

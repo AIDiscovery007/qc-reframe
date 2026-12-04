@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import type { Mode, ProjectSummary } from "../../lib/types";
-import { MODE_LABELS as modes } from "../../lib/creation-modes.mjs";
+import { MODE_LABELS as modes } from "../../lib/creation-modes.ts";
 
 export default function RecentProject({ project, active, disabled, onOpen, currentMode }: { currentMode?: Mode; project: ProjectSummary; active: boolean; disabled: boolean; onOpen(): void }) {
   const button = useRef<HTMLButtonElement>(null);

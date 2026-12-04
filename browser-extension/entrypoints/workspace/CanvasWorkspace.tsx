@@ -1,4 +1,4 @@
-import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, moveImage, orderedImageIds, referenceLabel, takesSubject, uploadProblem } from "../../lib/creation-modes.mjs";
+import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, moveImage, orderedImageIds, referenceLabel, takesSubject, uploadProblem } from "../../lib/creation-modes.ts";
 import { createPortal } from "react-dom";
 import RecoveryAction from "../popup/RecoveryAction";
 import type { RecoverySource } from "../../lib/recovery";

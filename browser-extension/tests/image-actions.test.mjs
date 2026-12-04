@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createBridge } from "../bridge/server.mjs";
-import { openGeneratedImage } from "../bridge/image-actions.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { openGeneratedImage } from "../bridge/image-actions.ts";
 
 test("macOS image actions pass paths as literal arguments and report launch failures", async () => {
   const calls = [];

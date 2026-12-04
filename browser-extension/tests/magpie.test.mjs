@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { magpieBaseUrl, inspectMagpie } from '../bridge/magpie.mjs';
+import { magpieBaseUrl, inspectMagpie } from '../bridge/magpie.ts';
 
 const json = value => new Response(JSON.stringify(value));
 const model = { id: 'source/image-model', kind: 'image', display_name: 'Image model', modalities: { input: ['text'], output: ['image'] } };

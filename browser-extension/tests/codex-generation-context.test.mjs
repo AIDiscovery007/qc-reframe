@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import * as context from '../bridge/model-context.mjs';
-import { readGenerationSettings } from '../bridge/generation.mjs';
-import { runCodex } from '../bridge/codex-agent.mjs';
+import * as context from '../bridge/model-context.ts';
+import { readGenerationSettings } from '../bridge/generation.ts';
+import { runCodex } from '../bridge/codex-agent.ts';
 
 async function fixture(t, config = {}, pages = [{ data: [] }]) {
   const dir = await mkdtemp(join(tmpdir(), 'reframe-generation-context-'));

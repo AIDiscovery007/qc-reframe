@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputWriter } from '../lib/creation-context.ts';
-import { LIMITS } from '../lib/creation-modes.mjs';
+import { LIMITS } from '../lib/creation-modes.ts';
 import { projectInputActions } from '../lib/project-inputs.ts';
 import { submitReverse } from '../lib/reverse-action.ts';
 import { initialServiceStatus } from '../lib/service-health.ts';

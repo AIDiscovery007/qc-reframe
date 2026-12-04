@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAgentGate, MAX_AGENT_SESSIONS } from "../bridge/agent-gate.mjs";
+import { createAgentGate, MAX_AGENT_SESSIONS } from "../bridge/agent-gate.ts";
 
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
 const waitFor = async (fn, label) => { for (let i = 0; i < 300; i++) { if (fn()) return; await tick(10); } assert.fail(`timed out: ${label}`); };

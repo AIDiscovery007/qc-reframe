@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { browser } from "wxt/browser";
 import GenerationSizeFields from "./GenerationSizeFields";
 import GenerationModelField from "./GenerationModelField";
-import { takesSubject } from "../../lib/creation-modes.mjs";
+import { takesSubject } from "../../lib/creation-modes.ts";
 import { createCreationSurface, type CreationSurface } from "../../lib/creation-surface";
 import RecoveryAction, { RecoveryContext } from "./RecoveryAction";
 import { taskRecovery } from "../../lib/recovery";

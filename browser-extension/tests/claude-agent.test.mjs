@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, rm, access, mkdir } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { runClaude, readClaudeCatalog, verifyClaudeModel } from "../bridge/claude-agent.mjs";
+import { runClaude, readClaudeCatalog, verifyClaudeModel } from "../bridge/claude-agent.ts";
 
 // A stand-in for `claude`: answers --version, auth status, the initialize handshake and one stream-json user turn.
 const fake = `

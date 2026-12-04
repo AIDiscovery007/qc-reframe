@@ -1,5 +1,5 @@
 import { defineConfig } from "wxt";
-import { buildChannel } from "./lib/channel.mjs";
+import { buildChannel } from "./lib/channel.ts";
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],

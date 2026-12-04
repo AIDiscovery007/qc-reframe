@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTaskFeed } from "../bridge/task-feed.mjs";
+import { createTaskFeed } from "../bridge/task-feed.ts";
 
 test("automatic flow feed waits for the image stage and exposes preparation failures", () => {
   const feed = createTaskFeed(), job = { id: "job", projectId: "project", mode: "recreate", status: "running", createdAt: "2026-10-08", autoGeneration: { status: "pending", language: "en" } };

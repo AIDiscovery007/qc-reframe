@@ -1,4 +1,4 @@
-import { LIMITS, subjectShape, uploadProblem } from "./creation-modes.mjs";
+import { LIMITS, subjectShape, uploadProblem } from "./creation-modes.ts";
 import type { createInputWriter } from "./creation-context.ts";
 import { adaptDefaultInstruction } from "./task-instruction.ts";
 import type { SurfaceFacts, SurfaceState, SurfaceStore } from "./surface-store";

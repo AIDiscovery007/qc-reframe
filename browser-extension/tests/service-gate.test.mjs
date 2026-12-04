@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServiceGate } from "../bridge/service-gate.mjs";
+import { createServiceGate } from "../bridge/service-gate.ts";
 
 const CLI = "Agent CLI 正在安装或更新，请等待完成。";
 const VERIFYING = "正在验证模型，请稍候。";

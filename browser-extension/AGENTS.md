@@ -41,7 +41,7 @@
 
 - 「文生图」是默认方式，也是逆向并生图与批量完整复刻唯一的方式。逆向提示词正文须能脱离附图独立生图：首句用标准技法/媒介术语定性，随后写画幅、机位、主体位置占比与关键结构，再分区域写色彩、明暗和笔触；不写「还原参考图」等无画面信息的句子。
 - 「原图编辑」只在工作台的生图方式下拉中选择。逆向时 Agent 按技能「可编辑元素」规则输出 `editProfile`（画风锚点与 3–10 个图中现有元素），bridge 清洗并重新编号为 `e1…`，其他模式丢弃。点击生图打开「编辑原图」弹窗：按元素填写修改，留空表示保持不变，另有「其他修改」，至少填一项。
-- 提交后 bridge 校验修改项属于该提示词版本，再用 `lib/recreate-edit.mjs` 拼装编辑提示词：逐项写「图中为…，改为…」，其余元素按当前描述列为「保持不变」（与修改冲突时以修改为准），再写修改未涉及的身份、朝向、构图、光色与材质保持一致，并附画风锚点；不复用整段复刻提示词，排除项为空，输出比例只由 bridge 追加的比例句约束。随后把该版本参考图作为唯一的图 1 发给所选渠道，并在生图记录中冻结 `edit` 快照。
+- 提交后 bridge 校验修改项属于该提示词版本，再用 `lib/recreate-edit.ts` 拼装编辑提示词：逐项写「图中为…，改为…」，其余元素按当前描述列为「保持不变」（与修改冲突时以修改为准），再写修改未涉及的身份、朝向、构图、光色与材质保持一致，并附画风锚点；不复用整段复刻提示词，排除项为空，输出比例只由 bridge 追加的比例句约束。随后把该版本参考图作为唯一的图 1 发给所选渠道，并在生图记录中冻结 `edit` 快照。
 - 缺少 `editProfile` 的旧版本禁用原图编辑，须重新逆向；切回文生图不受影响。编辑结果取决于渠道的局部编辑能力，姿态等结构性修改不保证稳定。
 
 完整复刻「自动」尺寸（Magpie 除外）按参考图 EXIF 校正后的宽高比追加比例约束，记录在生图的 `referenceAspectRatio`；参考图缺失或无法解码时保持自动。
@@ -71,15 +71,15 @@
 - 成功保存的当前参考图、各路径主体和多图编排可随项目重新读取，移除成功保存空输入。单独键入的任务指令只保留在工作台内存中，随图片操作保存或任务提交持久化；提示词编辑须显式保存；工作台交接只存 session，不承诺跨浏览器重启恢复。历史查看读取当次参考/主体快照，不回写当前输入；在途任务使用提交快照，不受后续编辑影响。 旧项目首次保存输入时，只为缺失的路径从旧当前作业及最新生成主体补齐编排；已保存的空输入保留，缺失指令不补空串遮蔽客户端默认。
 - 输入更新携带 `inputRevision` 拒绝跨窗口旧写入，提交也校验输入版本；当前输入成功保存为新逆向任务时递增 revision，历史同图再次逆向不覆盖当前输入或已有版本指针；前端按项目/路径/版本上下文丢弃过期响应，失败保留旧输入。服务重启优先保留合法项目归属与当前输入，仅为缺失归属的旧记录补齐身份，不按历史图片重新拆分已有项目。
 - 网页 Reframe logo 按钮依次展开「在工作台打开 / 加入 Reframe」两个入口。「在工作台打开」捕获该图片，建立或打开其项目并在工作台标签中显示，不推理；失败时浮层提示「打开失败」，需重载网页时提示刷新。「加入 Reframe」只保存/复用参考图项目，不离开网页、不修改当前项目或选图状态、不调用模型；图片右键菜单同样提供「在 Reframe 工作台打开」与「加入 Reframe」。收集需本机服务运行且已配对，无离线队列；同捕获字节按既有 SHA256 规则去重，持久保存完成后才显示成功。打开项目和切换路径不自动触发推理。逆向与生图可跨项目、路径和提示词版本并行，每项任务按所选渠道独立执行，进度与取消信号隔离；关闭工作台不取消任务。仅同一提示词版本的生图防重复提交，任务执行期间限制模型切换；模型验证期间暂不提交新任务。保留失败与重启恢复状态，并行写入须有序且原子保存，避免结果覆盖。
-- 运行数据目录由 `bridge/storage.mjs` 管理：`.local/config/` 保存配对与设置，`records/` 保存项目/任务及删除恢复记录，`images/` 保存共享图片，`logs/` 保存日志，`runtime/` 保存启动锁。仅在旧服务停止后迁移已知文件；同名冲突保留双方并报错。管理命令兼容读取根部旧配置，禁止在状态查询或旧服务仍运行时迁移。正常运行不产生开发测试资料。日志达到 5 MB 时在下次启动轮替，仅保留上一份。
-- 图片由 `bridge/images.mjs` 统一按内容 SHA256 存入 `.local/images/`；项目、任务及生图记录保存 `imageAsset` / `subjectAsset`，多图任务还保存 `reenact.subjects[].subjectAsset` 与 `generations[].subjects[].subjectAsset`；不同角色可共享同一文件。保持文件不可变、路径校验和并行写入合并；旧记录先原子迁移引用并校验内容，再清理旧文件。共享文件回收扫描项目当前参考图、各路径主体/多图编排、历史任务及生图快照的持久引用，在启动时或所有图片任务结束且持有请求变更锁时执行；损坏记录或未完成迁移阻止回收，避免误删。 输入已成功落盘后，资源回收失败保留 `collectionPending` 稍后重试，不将回收错误报告为输入保存失败。
+- 运行数据目录由 `bridge/storage.ts` 管理：`.local/config/` 保存配对与设置，`records/` 保存项目/任务及删除恢复记录，`images/` 保存共享图片，`logs/` 保存日志，`runtime/` 保存启动锁。仅在旧服务停止后迁移已知文件；同名冲突保留双方并报错。管理命令兼容读取根部旧配置，禁止在状态查询或旧服务仍运行时迁移。正常运行不产生开发测试资料。日志达到 5 MB 时在下次启动轮替，仅保留上一份。
+- 图片由 `bridge/images.ts` 统一按内容 SHA256 存入 `.local/images/`；项目、任务及生图记录保存 `imageAsset` / `subjectAsset`，多图任务还保存 `reenact.subjects[].subjectAsset` 与 `generations[].subjects[].subjectAsset`；不同角色可共享同一文件。保持文件不可变、路径校验和并行写入合并；旧记录先原子迁移引用并校验内容，再清理旧文件。共享文件回收扫描项目当前参考图、各路径主体/多图编排、历史任务及生图快照的持久引用，在启动时或所有图片任务结束且持有请求变更锁时执行；损坏记录或未完成迁移阻止回收，避免误删。 输入已成功落盘后，资源回收失败保留 `collectionPending` 稍后重试，不将回收错误报告为输入保存失败。
 - 单个或批量删除项目须沿用现有确认与忙碌保护，只清理插件保存的副本，不删除用户上传原件或 Codex 原始生成文件。存储改动必须保护旧记录与重启恢复。
 - 图片已经由本机服务保存，结果保留“复制图片路径”，macOS 另提供“打开图片”和“在文件夹中显示”，不要恢复成误导性的“下载图片”。打开操作只传任务与生图记录 ID，由 bridge 解析并校验已保存图片；不接受前端路径或命令。排除项随 Prompt 送入生图，观察边界留在分析结果，不擅自混入视觉指令。
 
 - 项目 `hidden` 状态持久保存在 bridge，旧记录默认可见；隐藏过滤在项目分页、搜索、任务列表截取前执行。扩展 session 的显示开关由共用「包含隐藏项目」小眼睛统一控制，默认闭眼、包含时睁眼；指针操作成功后180ms过渡，键盘/减少动态效果即时，失败不改变图形；浏览器重启默认收起；全部项目、侧栏、任务中心、当前详情与任务徽标遵循同一开关。隐藏不取消任务，服务内部忙碌计数仍保留全量，避免绕过模型/CLI 互斥。运行中项目允许隐藏，但不能删除。常规卡片/列表浏览不显示勾选与批量栏；进入批量管理才出现。单项隐藏/恢复靠近项目，详情隐藏后返回可见视图；成功反馈提供撤销，仅作用实际更新且原状态需要变更的项目。部分成功保留未更新选择，失败保留状态与重试能力；操作同步防重入，旧响应不得覆盖新详情。范围切换失败在当前模态或页面内可读。隐藏只过滤 selection 的可见性，不清除持久选择，避免并发切项目时误删新选择。
 - 项目库通过服务端分页/搜索读取摘要，每页 24 个，侧栏仅最近 12 个；「全部 / 待逆向」筛选在分页前执行，待逆向指 jobCount 为 0，切换筛选回第一页并清空批量选择；列表摘要包含封面引用，不为卡片读取完整历史。项目任务索引与摘要缓存随持久化和进度变化失效；全局及单项目 revision 区分服务重启。隐藏界面暂停轮询，恢复后立即刷新。
 - 工作台项目库支持卡片/列表切换，默认卡片，显示偏好保存在扩展页面本地存储。列表仅在进入批量管理后展示复选框与批量操作；切换视图复用同一项目组件、缩略图和选择状态，不重置搜索、筛选或分页，返回卡片时有选择则保持管理状态。
-- 缩略图属于可重建派生缓存，由 `bridge/thumbnails.mjs` 保存到 `.local/cache/thumbnails/v1/`；保留原图与不可变图片引用，源图回收后清理对应缓存。分页、搜索与键盘切换不加过场动画；指针按压复用约 120ms 反馈，遵循减少动态效果偏好。
+- 缩略图属于可重建派生缓存，由 `bridge/thumbnails.ts` 保存到 `.local/cache/thumbnails/v1/`；保留原图与不可变图片引用，源图回收后清理对应缓存。分页、搜索与键盘切换不加过场动画；指针按压复用约 120ms 反馈，遵循减少动态效果偏好。
 
 ## 代码入口
 
@@ -88,7 +88,7 @@
 | `entrypoints/content.ts`、`lib/image-action-placement.ts` | 网页唯一的内容脚本：选图、悬浮菜单及避让、收集/打开反馈、closed Shadow DOM 浮层及焦点行为；不含 React 面板。 |
 | `entrypoints/background.ts`、`lib/bridge.ts`、`lib/client.ts` | 扩展消息路由、选图与任务编排、受限后台请求；令牌留在扩展后台。 |
 | `lib/service-connection.ts`、`lib/handoff-store.ts`、`lib/message-validation.ts` | 后台的本机服务连接（配对、401 续期、原生启动器）、工作台交接的串行 session 存储（一次性读取、24 小时过期）、消息参数纯校验。 |
-| `lib/creation-modes.mjs`、`lib/generation-request.mjs`、`lib/ids.mjs` | 界面、扩展后台与 bridge 共用的请求规则：创作路径的输入、上限与图序（含图片 data URL 与字节上限），生图要求（语言与比例/像素尺寸），项目、任务与批量请求编号；提示逐字相同。 |
+| `lib/creation-modes.ts`、`lib/generation-request.ts`、`lib/ids.ts` | 界面、扩展后台与 bridge 共用的请求规则：创作路径的输入、上限与图序（含图片 data URL 与字节上限），生图要求（语言与比例/像素尺寸），项目、任务与批量请求编号；提示逐字相同。 |
 | `lib/agents.ts` | 扩展端 Agent ID 格式与查询构造；支持哪些 Agent 由 bridge 注册表决定。 |
 | `entrypoints/popup/`、`entrypoints/workspace/` | `popup/` 存放工作台使用的 React 组件与共用样式（品牌变量在 `tokens.css`）；`workspace/` 是唯一的扩展页面入口，提供分栏、任务中心及宽版设置。 |
 | `entrypoints/popup/App.tsx` | 工作台的组合根：订阅 surface store、在 effect 中调用 surface 方法并布局；布局、焦点、媒体查询与 portal 目标留在 React，不在此新增同步、轮询或提交规则。 |
@@ -100,27 +100,27 @@
 | `lib/reverse-action.ts`、`lib/prompt-export.ts` | 逆向资格、提交参数与按任务取消锁；按冻结图序导出提示词。 |
 | `lib/generation-session.ts`、`lib/use-generation.ts` | 工作台的生图资格、提交、取消和资源读取，以及 React adapter。 |
 | `lib/operation-policy.ts` | UI 请求来源、通信方式及超时的共同目录：网页内容脚本只能发送 `alchemy:select`、`alchemy:collect` 与 `alchemy:get-motion-preference`，其余操作只接受 Reframe 自己的扩展页面；不能替代发送方、参数与 HTTP 鉴权。 |
-| `bridge/cli.mjs`、`bridge/pi-cli.mjs`、`bridge/claude-cli.mjs` | `cli.mjs` 的共用 CLI 管理器负责检查、安装升级、复检与清理；各文件只提供 Codex/Pi/Claude Code 的安装来源识别、版本查询与升级方式，复用固定参数的进程执行器；安装更新与模型验证和任务全局互斥。 |
-| `bridge/server.mjs`、`bridge/routes/`、`bridge/http.mjs` | 本机 HTTP 服务装配、鉴权与 mutation lock；路由按服务/项目/任务拆分，请求体与图片解码集中在 http.mjs。 |
-| `bridge/batch-scheduler.mjs` | 批次公开视图与空闲时启动下一项的调度泵：同时最多 4 个条目逆向，逆向结束即释放位置。 |
-| `bridge/generation-queue.mjs` | 全局生图队列：服务同时最多 8 个生图调用，手动先于批次，同级先进先出。 |
-| `bridge/agent-gate.mjs` | 每个 Agent 的模型会话闸门：同时最多 4 个、启动间隔 2 秒、手动先于批次；会话静默 2 分钟视为停滞，暂停该 Agent 的新会话。注册表为每个 Agent 建一个，逆向经 `runAgent` 等待；Codex 内置生图在 server 的 `launchGeneration` 先等会话位置再申请生图槽位。 |
-| `lib/boards.mjs`、`bridge/boards.mjs`、`bridge/routes/boards.mjs` | 灵感板共用规则（名称、引用、运行设置、能否运行、预检计数、运行进度）；`records/boards.json` 的 revision 校验与原子写入、删除项目时移出；灵感板与运行的 HTTP 路由（运行经 `batch-admission.mjs` 受理为带 `boardId` 的批次）。 |
+| `bridge/cli.ts`、`bridge/pi-cli.ts`、`bridge/claude-cli.ts` | `cli.ts` 的共用 CLI 管理器负责检查、安装升级、复检与清理；各文件只提供 Codex/Pi/Claude Code 的安装来源识别、版本查询与升级方式，复用固定参数的进程执行器；安装更新与模型验证和任务全局互斥。 |
+| `bridge/server.ts`、`bridge/routes/`、`bridge/http.ts` | 本机 HTTP 服务装配、鉴权与 mutation lock；路由按服务/项目/任务拆分，请求体与图片解码集中在 http.ts。 |
+| `bridge/batch-scheduler.ts` | 批次公开视图与空闲时启动下一项的调度泵：同时最多 4 个条目逆向，逆向结束即释放位置。 |
+| `bridge/generation-queue.ts` | 全局生图队列：服务同时最多 8 个生图调用，手动先于批次，同级先进先出。 |
+| `bridge/agent-gate.ts` | 每个 Agent 的模型会话闸门：同时最多 4 个、启动间隔 2 秒、手动先于批次；会话静默 2 分钟视为停滞，暂停该 Agent 的新会话。注册表为每个 Agent 建一个，逆向经 `runAgent` 等待；Codex 内置生图在 server 的 `launchGeneration` 先等会话位置再申请生图槽位。 |
+| `lib/boards.ts`、`bridge/boards.ts`、`bridge/routes/boards.ts` | 灵感板共用规则（名称、引用、运行设置、能否运行、预检计数、运行进度）；`records/boards.json` 的 revision 校验与原子写入、删除项目时移出；灵感板与运行的 HTTP 路由（运行经 `batch-admission.ts` 受理为带 `boardId` 的批次）。 |
 | `lib/board-session.ts`、`entrypoints/workspace/BoardsView.tsx`、`entrypoints/workspace/AddToBoard.tsx` | 灵感板页面的唯一状态所有者：串行写入队列（每次按最新 revision）、他处修改时重新读取、迟到响应丢弃、运行与取消重试的防重入；页面只做布局与效果；「加入灵感板」对话框供项目库与工作台使用；灵感板内的「从项目添加」对话框分页读取项目摘要，经会话的同一写入队列加入，保存失败时保留对话框并显示原因。 |
-| `bridge/projects.mjs`、`bridge/images.mjs`、`bridge/storage.mjs` | 任务与项目持久化、共享图片存储、迁移与回收。 |
-| `bridge/task-runtime.mjs`、`bridge/task-records.mjs` | 独立任务占用/取消/收尾，任务快照有序原子保存、提交发布及重启恢复。 |
-| `bridge/agents.mjs` | 逆向 Agent 注册表：登记 adapter、持久化选择、按任务快照解析执行者；新增本机 Agent 在 `builtinAgents()` 登记。 |
-| `bridge/agent.mjs`、`bridge/codex-agent.mjs`、`bridge/codex-rpc.mjs`、`bridge/pi-agent.mjs`、`bridge/claude-agent.mjs`、`bridge/reframe-tools.mjs` | 与 Agent 无关的逆向输入、图片顺序与结果校验；Codex（app-server JSON-RPC）、Pi（子进程）与 Claude Code（`claude -p` 加本次任务的 MCP 工具）adapter；Pi 与 Claude Code 共用的 Reframe 工具（MCP 服务或映射到 Agent 自己的工具接口）。 |
-| `bridge/plugin-instructions.mjs`、`bridge/plugin-instructions.md`、`entrypoints/popup/PluginInstructionsSettings.tsx` | 插件指令（Reframe 自己的 AGENTS.md / CLAUDE.md）：内置逆向/设计师指令、用户覆盖的原子保存与 revision 校验、受理时冻结；设置中心「插件指令」编辑。 |
-| `bridge/sessions.mjs`、`entrypoints/workspace/SessionPicker.tsx` | 本机会话列表与整会话选择、正文过滤及私有快照；通过既有后台与 bridge 鉴权链路访问。 |
-| `bridge/inspection.mjs` | 逆向专用只读图像工具；仅按当次输入编号裁切、放大和取样，内存返回图像与元信息。 |
-| `bridge/models.mjs`、`bridge/model-context.mjs` | 动态模型目录、真实验证、选择保存与账号/CLI 上下文检查。 |
-| `bridge/generation.mjs` | 按路径以纯文字、单张风格参考图或主体与参考图组合，携带 Prompt 调用 Codex 内置 `image_gen`，读取真实图片结果。 |
+| `bridge/projects.ts`、`bridge/images.ts`、`bridge/storage.ts` | 任务与项目持久化、共享图片存储、迁移与回收。 |
+| `bridge/task-runtime.ts`、`bridge/task-records.ts` | 独立任务占用/取消/收尾，任务快照有序原子保存、提交发布及重启恢复。 |
+| `bridge/agents.ts` | 逆向 Agent 注册表：登记 adapter、持久化选择、按任务快照解析执行者；新增本机 Agent 在 `builtinAgents()` 登记。 |
+| `bridge/agent.ts`、`bridge/codex-agent.ts`、`bridge/codex-rpc.ts`、`bridge/pi-agent.ts`、`bridge/claude-agent.ts`、`bridge/reframe-tools.ts` | 与 Agent 无关的逆向输入、图片顺序与结果校验；Codex（app-server JSON-RPC）、Pi（子进程）与 Claude Code（`claude -p` 加本次任务的 MCP 工具）adapter；Pi 与 Claude Code 共用的 Reframe 工具（MCP 服务或映射到 Agent 自己的工具接口）。 |
+| `bridge/plugin-instructions.ts`、`bridge/plugin-instructions.md`、`entrypoints/popup/PluginInstructionsSettings.tsx` | 插件指令（Reframe 自己的 AGENTS.md / CLAUDE.md）：内置逆向/设计师指令、用户覆盖的原子保存与 revision 校验、受理时冻结；设置中心「插件指令」编辑。 |
+| `bridge/sessions.ts`、`entrypoints/workspace/SessionPicker.tsx` | 本机会话列表与整会话选择、正文过滤及私有快照；通过既有后台与 bridge 鉴权链路访问。 |
+| `bridge/inspection.ts` | 逆向专用只读图像工具；仅按当次输入编号裁切、放大和取样，内存返回图像与元信息。 |
+| `bridge/models.ts`、`bridge/model-context.ts` | 动态模型目录、真实验证、选择保存与账号/CLI 上下文检查。 |
+| `bridge/generation.ts` | 按路径以纯文字、单张风格参考图或主体与参考图组合，携带 Prompt 调用 Codex 内置 `image_gen`，读取真实图片结果。 |
 | `.agents/skills/alchemy/` | 随仓库分发的运行技能及必要参考文档。修改技能时维护伴随引用，不引入私人案例。 |
-| `scripts/manage.mjs`、`scripts/native-host.mjs`、`scripts/package-runtime.mjs`、`scripts/install.sh`、`scripts/icons.mjs`、`tests/` | 安装及服务管理、浏览器按需启动器注册、Release 运行包与一键安装、构建图标、隔离的自动测试。 |
-| `lib/extension-identity.mjs`、`lib/start-command.ts` | 固定扩展 ID 的公开 manifest key；离线时可复制的启动命令（安装目录来自服务健康响应，仅存 trusted local storage）。 |
-| `lib/channel.mjs`、`lib/extension-channel.ts`、`bridge/service-record.mjs` | 发行版与开发版两套身份（扩展 ID、端口、启动器、构建目录、命令）；扩展按构建 mode、服务按 `--dev` / `ALCHEMY_CHANNEL` 取得通道；同一数据目录只允许一个服务。 |
-| `bridge/upgrade.mjs`、`scripts/sign-release.mjs`、`lib/service-upgrade.ts`、`lib/upgrade-reminder.ts`、`entrypoints/popup/ServiceUpgrade.tsx` | 插件内升级：GitHub 检查、更新要点、跳过与受理，启动本安装的安装器；Release 签名；扩展端跟随、结果文案与 reload 后重新打开；后台定时提醒（图标 `NEW` 与系统通知）；「本机连接」升级卡片。 |
+| `scripts/manage.ts`、`scripts/native-host.ts`、`scripts/package-runtime.ts`、`scripts/install.sh`、`scripts/icons.ts`、`tests/` | 安装及服务管理、浏览器按需启动器注册、Release 运行包与一键安装、构建图标、隔离的自动测试。 |
+| `lib/extension-identity.ts`、`lib/start-command.ts` | 固定扩展 ID 的公开 manifest key；离线时可复制的启动命令（安装目录来自服务健康响应，仅存 trusted local storage）。 |
+| `lib/channel.ts`、`lib/extension-channel.ts`、`bridge/service-record.ts` | 发行版与开发版两套身份（扩展 ID、端口、启动器、构建目录、命令）；扩展按构建 mode、服务按 `--dev` / `ALCHEMY_CHANNEL` 取得通道；同一数据目录只允许一个服务。 |
+| `bridge/upgrade.ts`、`scripts/sign-release.ts`、`lib/service-upgrade.ts`、`lib/upgrade-reminder.ts`、`entrypoints/popup/ServiceUpgrade.tsx` | 插件内升级：GitHub 检查、更新要点、跳过与受理，启动本安装的安装器；Release 签名；扩展端跟随、结果文案与 reload 后重新打开；后台定时提醒（图标 `NEW` 与系统通知）；「本机连接」升级卡片。 |
 | [Agent 工具库](../agent-tool/README.md) | 根目录开发辅助脚本，包含 UI 示例预览与性能基准；用途、入口和副作用查工具索引。 |
 
 ## 连接、模型和图片边界
@@ -131,7 +131,7 @@
 
 - 插件内升级只升级到服务向 GitHub 重新确认的最新正式版本，只启动本安装自带的 `scripts/install.sh`，且必须验证发布签名；忙碌、源码仓库、Windows 或前台服务时拒绝。检查只请求固定的 GitHub 地址，不带用户数据，每小时最多自动一次且可关闭；新版本提醒（图标 `NEW` 与每版本一次的系统通知）只依据服务返回的 `remind`，后台不自行联系 GitHub、不唤醒已停止的服务，跳过只停止提醒、不禁止升级。签名私钥只在 Actions secret 与维护者备份中，不进仓库或对话；换钥须先发布同时信任新旧公钥的安装器。模块边界见[架构的插件内升级](docs/architecture.md#插件内升级)。
 - 开发版（`npm run dev*`，端口 43197，QC-Reframe Dev）与发行版身份分离，各自只信任自己的扩展 ID；不要让开发版服务接受发行版扩展，也不要在运行包安装中提供开发版命令。
-- bridge 默认仅监听 `127.0.0.1:43187`（开发版 `43197`），保留 Bearer 认证、Host / Origin 和消息来源检查。manifest 带固定公钥，任何目录加载的 QC-Reframe 扩展 ID 均为 `lib/extension-identity.mjs` 的固定 ID；`POST /connection` 只对该 ID 及安装配置显式批准的 `ALCHEMY_EXTENSION_ID` 返回既有令牌，不能信任任意扩展或首个请求来源。公钥公开，开发者模式下其他扩展也能声明同一 ID，此取舍已由用户确认；私钥不进仓库。后台自动取得/恢复凭据，不回传界面；仅认证拒绝允许一次恢复重试，网络失败不重放业务写入。页面内容不能任意请求本机文件或端点；不将配对码暴露到页面 DOM。
+- bridge 默认仅监听 `127.0.0.1:43187`（开发版 `43197`），保留 Bearer 认证、Host / Origin 和消息来源检查。manifest 带固定公钥，任何目录加载的 QC-Reframe 扩展 ID 均为 `lib/extension-identity.ts` 的固定 ID；`POST /connection` 只对该 ID 及安装配置显式批准的 `ALCHEMY_EXTENSION_ID` 返回既有令牌，不能信任任意扩展或首个请求来源。公钥公开，开发者模式下其他扩展也能声明同一 ID，此取舍已由用户确认；私钥不进仓库。后台自动取得/恢复凭据，不回传界面；仅认证拒绝允许一次恢复重试，网络失败不重放业务写入。页面内容不能任意请求本机文件或端点；不将配对码暴露到页面 DOM。
 - 逆向模型目录取自插件实际调用的对应 CLI；列表出现不等于账号有权限。验证成功才保存插件选择，失败保留原有效选择；账号、登录、提供方或 CLI 变化需重新确认上下文。不要硬编码“可用模型”，不要悄悄回退到全局默认模型。
 - CLI 管理只允许固定认证端点，不接受用户传入命令或路径。Codex 已确认来源的独立版/npm/Homebrew 可更新；独立版校验包元数据与稳定入口，固定执行原 CLI 的 codex update。Pi 新安装及受管更新使用本机私有 runtime，验证成功后切换安装指针；Pi 外部 npm 安装须核实官方包、原入口、原 prefix 和配套 Node/npm 真实路径，更新前后复检来源与运行时；确认原 CLI 支持本体升级时优先使用原入口的原生升级，无此能力时仅在 npm 真实 prefix 匹配原安装后，通过该 manager 将固定官方版本更新到原 prefix。App/custom 或无法确认来源的安装保留原安装方式。检测对应 manager 与运行时，安装更新与两类 Agent 的任务/模型验证全局互斥；完成后复检安装并清除对应 Agent 的模型信任，失败如实报告，已发生部分替换也不得保留旧信任；Pi 外部 npm 更新一旦启动写入，失败或取消也清除 Pi 模型信任。定时检查只读，安装更新由用户显式触发；Pi 具体安装条件及模块边界见[架构的逆向 Agent](docs/architecture.md#逆向-agent)。
 - 独立安装的 Codex CLI 与桌面 App 更新是两回事；检查 `CODEX_BIN` 实际指向。API / 协议变化需核对实际 CLI 能力和官方文档，不根据模型名字推断支持情况。

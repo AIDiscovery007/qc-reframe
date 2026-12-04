@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import { request as httpRequest } from "node:http";
-import { createBridge } from "../bridge/server.mjs";
-import { decodeImage } from "../bridge/http.mjs";
-import { agentInput, parseResult } from "../bridge/agent.mjs";
-import { generationInput } from "../bridge/generation.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { decodeImage } from "../bridge/http.ts";
+import { agentInput, parseResult } from "../bridge/agent.ts";
+import { generationInput } from "../bridge/generation.ts";
 import sharp from "sharp";
-import { editPrompt } from "../lib/recreate-edit.mjs";
+import { editPrompt } from "../lib/recreate-edit.ts";
 
 for (const failure of ['image', 'record']) test(`user retries only local saving after generated ${failure} persistence fails`, async t => {
   // Given completed model output, When the image or task commit fails, Then recovery saves the same result and never calls the model again.

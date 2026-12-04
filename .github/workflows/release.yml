@@ -62,7 +62,7 @@ jobs:
         working-directory: browser-extension
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: node scripts/sign-release.mjs .output/SHA256SUMS > .output/SHA256SUMS.sig
+        run: node scripts/sign-release.ts .output/SHA256SUMS > .output/SHA256SUMS.sig
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
