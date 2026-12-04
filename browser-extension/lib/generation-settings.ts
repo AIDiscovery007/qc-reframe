@@ -2,10 +2,10 @@ import type { ImageSettings } from "./types";
 
 export type GenerationHealth = { generationProvider: string; generationReady: boolean; generationModel: string | null; model?: string };
 /** The image channel as the UI may act on it: only accepted health snapshots change it. */
-export type GenerationChannel = { magpie: boolean; model?: string; ready: boolean; pending: boolean; error: string; revision: number };
+export type GenerationChannel = { provider: string; magpie: boolean; model?: string; ready: boolean; pending: boolean; error: string; revision: number };
 export type ChannelToken = { readonly saving: boolean };
 
-export const initialGenerationChannel: GenerationChannel = { magpie: false, ready: false, pending: false, error: "", revision: 0 };
+export const initialGenerationChannel: GenerationChannel = { provider: "", magpie: false, ready: false, pending: false, error: "", revision: 0 };
 
 /**
  * Serializes image-settings writes against health polling. Every poll captures a token before it
@@ -21,6 +21,7 @@ export function createGenerationSettings(io: {
   const apply = (health: GenerationHealth, token: ChannelToken) => {
     if (token !== sync || token.saving) return false;
     set({
+      provider: health.generationProvider,
       magpie: health.generationProvider === "magpie",
       model: health.generationModel || undefined,
       ready: health.generationReady,

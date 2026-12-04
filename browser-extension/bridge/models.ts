@@ -83,6 +83,8 @@ export async function createModelStore({ dataDir, cwd, readCatalog = readModelCa
   return {
     get busy() { return !!controller || !!loading; },
     get selectedModel() { return current()?.model || null; },
+    /** Effort of the verified selection; null with no selection or when the model's default applies. */
+    get selectedEffort() { return current()?.model && current()?.reasoningEffort || null; },
     async list() { return catalog ? view() : refresh(); },
     refresh,
     async reset() {

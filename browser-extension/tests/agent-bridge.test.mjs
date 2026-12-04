@@ -14,7 +14,7 @@ async function setup(t, overrides = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'reframe-agent-bridge-'));
   const skillPath = join(dir, 'SKILL.md'); await writeFile(skillPath, 'name: alchemy');
   const reverse = [], generation = [], features = [], invalidated = [];
-  const modelStore = (provider, model) => ({ busy: false, selectedModel: model, selection: () => ({ provider, model, reasoningEffort: 'high' }), list: async () => ({ selected: model }), refresh: async () => ({ selected: model }), invalidate: async (...args) => invalidated.push(args), close() {} });
+  const modelStore = (provider, model) => ({ busy: false, selectedModel: model, selectedEffort: 'high', selection: () => ({ provider, model, reasoningEffort: 'high' }), list: async () => ({ selected: model }), refresh: async () => ({ selected: model }), invalidate: async (...args) => invalidated.push(args), close() {} });
   const models = modelStore('openai', 'codex-model'), piModels = modelStore('pi-provider', 'pi-model');
   const context = { provider: 'openai', model: 'codex-model', reasoningEffort: 'high', accountKey: 'fixture', codexGeneration: true };
   let unsupported = false, piUpdates = 0;
@@ -96,6 +96,17 @@ test('user queued batch keeps Pi and Codex snapshots after current settings chan
   assert.ok(s.generation.every(args => args.modelSettings.model === 'codex-model'));
   const saved = JSON.parse(await readFile(join(s.dir, 'records/batches.json')));
   assert.equal(saved[0].modelSettings.agent, 'pi'); assert.equal(saved[0].generationModelSettings.model, 'codex-model');
+});
+
+test('user sees the selected reverse Agent, its model and effort in service health', async t => {
+  // Given Pi verified at high effort, When the surface reads health, Then it names Pi, the model and the effort;
+  // When Pi has no verified model, Then no stale effort is reported.
+  const s = await setup(t); await s.request('/agents/select', { agent: 'pi' });
+  const health = (await s.request('/health')).body;
+  assert.deepEqual([health.agent, health.agentLabel, health.model, health.reasoningEffort], ['pi', 'Pi', 'pi-model', 'high']);
+  s.piModels.selectedModel = null; s.piModels.selectedEffort = null;
+  const unselected = (await s.request('/health')).body;
+  assert.deepEqual([unselected.agentLabel, unselected.model, unselected.reasoningEffort], ['Pi', null, null]);
 });
 
 test('user with only Pi verified can submit manual and automatic Codex generation without text model validation', async t => {

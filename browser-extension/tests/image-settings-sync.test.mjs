@@ -23,7 +23,7 @@ for (const [from, to] of [['codex', 'magpie'], ['magpie', 'codex']]) test(`user 
   assert.equal(f.state.revision, 1, 'a remounted settings panel must reread the committed configuration');
   assert.equal(f.reads.length, 1); assert.equal(f.state.pending, true); assert.equal(f.state.ready, false);
   f.reads[0].resolve(health(to)); await saving;
-  assert.equal(f.state.pending, false); assert.equal(f.state.ready, true); assert.equal(f.state.magpie, to === 'magpie');
+  assert.equal(f.state.pending, false); assert.equal(f.state.ready, true); assert.equal(f.state.magpie, to === 'magpie'); assert.equal(f.state.provider, to);
 });
 
 test('user channel cannot roll back when a health poll started before or during saving arrives late', async () => {

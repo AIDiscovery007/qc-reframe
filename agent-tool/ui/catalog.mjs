@@ -103,6 +103,10 @@ export const scenarios = [
     id: `automatic-connection-${surface}`, surface: 'workspace',
     path: '/workspace.html?state=empty&connectionRegression=1', viewport, regression: 'connectionRegression', rules: [],
   })),
+  ...['selected', 'unselected', 'magpie'].map(state => ({
+    id: `runtime-summary-${state}`, surface: 'workspace', path: `/workspace.html?state=library&runtimeSummaryRegression=${state}`,
+    viewport: wide, regression: 'runtimeSummaryRegression', rules: [],
+  })),
   { id: 'settings-recovery-narrow', surface: 'workspace', path: '/workspace.html?state=library&settingsRegression=1', viewport: { width: 320, height: 740 }, regression: 'settingsRegression', rules: [] },
   { id: 'settings-recovery', surface: 'workspace', path: '/workspace.html?state=library&settingsRegression=1', viewport: wide, regression: 'settingsRegression', rules: [] },
   ...['failure', 'narrow'].map(variant => ({ id: `plugin-instructions-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&pluginInstructionsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'pluginInstructionsRegression', rules: [] })),
