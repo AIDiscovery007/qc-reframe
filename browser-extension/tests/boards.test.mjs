@@ -703,3 +703,22 @@ test("user's board saved before runs had a direction reads as one subject over i
   await s.settled(board.id);
   assert.equal(await readFile(file, "utf8"), before);
 });
+
+test("user runs many subjects whose first image is gone: that subject is not accepted, and the run still shows its reference", async t => {
+  const s = await setup(t, { count: 1 });
+  let board = await s.board();
+  board = (await addSubjects(s, board.id, [{ image: await png(4, 4, "#ff0000") }, { image: await png(4, 4, "#00ff00") }])).body;
+  board = await s.configure(board, { settings: many(s.projects[0], { count: 1 }) });
+  // Given the first subject's image was lost from disk
+  await rm(join(s.dir, "images", board.subjectList[0]));
+  // When the user runs the board, Then only the second subject is accepted
+  const run = (await s.request(`/boards/${board.id}/runs`, { requestId: "lost", expectedRevision: board.revision })).body;
+  assert.deepEqual(run.items.map(item => item.status), ["rejected", "queued"]);
+  // And the run's reference still shows, read from the accepted subject's frozen snapshot.
+  assert.equal((await s.request(`/batches/${run.id}/references/${s.projects[0]}/thumbnail`)).status, 200);
+  await waitFor(() => s.reverse.length === 1, "1 reverse");
+  s.reverse[0].resolve(result);
+  await waitFor(() => s.generation.length === 1, "1 image");
+  s.generation[0].resolve(decodeImage(s.subject));
+  await s.settled(board.id);
+});

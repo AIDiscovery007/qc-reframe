@@ -223,10 +223,11 @@ export async function boardRoutes(request: RouteRequest, app: App): Promise<bool
     return true;
   }
   // A run's reference as that run froze it, not the project's current one: replacing or rotating it later changes nothing here.
+  // In a run of many subjects every item names the same project, and a subject that was not accepted froze nothing: read an item that did.
   const referenceMatch = /^\/batches\/([\da-f-]{36})\/references\/([a-f0-9]{64})\/thumbnail$/.exec(path);
   if (req.method === "GET" && referenceMatch) {
     validateQuery([]);
-    const item = batches.all.find(batch => batch.id === referenceMatch[1])?.items.find(value => value.projectId === referenceMatch[2]);
+    const item = batches.all.find(batch => batch.id === referenceMatch[1])?.items.find(value => value.projectId === referenceMatch[2] && value.snapshot?.imageAsset);
     if (!item?.snapshot?.imageAsset) throw bad("这次运行没有这张参考图", 404);
     await thumbnail(item.snapshot.imageAsset, "这次运行的参考图已不存在");
     return true;
