@@ -4,6 +4,7 @@ import { hydrateProjectInput, projectInputActions, restoreJobReference } from ".
 import { projectVisibilityActions, type ProjectVisibilityIo } from "./project-visibility.ts";
 import { createReverseCancellation, submitReverse } from "./reverse-action.ts";
 import { pollServiceHealth } from "./service-health.ts";
+import { switchRuntime, type RuntimeChoice } from "./runtime-switch.ts";
 import { createSurfaceStore, type PromptDraft, type SurfaceState } from "./surface-store.ts";
 import { createSurfaceSync, type SurfaceSync, type SurfaceSyncIo } from "./surface-sync.ts";
 import type { RecoveryTarget } from "./recovery";
@@ -100,6 +101,11 @@ export function createCreationSurface(io: CreationSurfaceIo) {
       store.update({ settingsTarget: target, settings: true });
     },
     saveImageSettings: (value: Record<string, unknown>) => generation.save(value),
+    /** Makes a choice the reverse configuration (see runtime-switch.ts), then rereads health so every control shows it. */
+    async switchRuntime(choice: RuntimeChoice) {
+      try { await switchRuntime({ request, query, wait: ms => new Promise(resolve => setTimeout(resolve, ms)) }, choice, store.getState().service.reverseAgent); }
+      finally { store.update(({ refreshNonce }) => ({ refreshNonce: refreshNonce + 1 })); }
+    },
 
     /** The mode picker waits for restored drafts and any submission. */
     saveMode(mode: Mode) {

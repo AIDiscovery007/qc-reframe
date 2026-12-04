@@ -14,13 +14,15 @@ import ImagePreview from "../popup/ImagePreview";
 import PromptSheet from "./PromptSheet";
 import useEditorExpansion from "./useEditorExpansion";
 
-export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, errorSource, stale, hasPrompt, promptEditing, reduced, versions, prompt, actionsTarget, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
+export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, errorSource, stale, hasPrompt, promptEditing, reduced, versions, prompt, actionsTarget, runtimeControl, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
   revealPrompt?: number; onPromptRevealed?(): void; contextKey: string; mode: Mode; image?: string; subjectImage: string; subjects: MultiSubject[]; selected: string; onSelect(id: string): void;
   referenceIndex: number; onImageOrder(referenceIndex: number, subjects: MultiSubject[], onSaved?: () => void): Promise<void>;
   instruction: string; disabled: boolean; modeDisabled: boolean; reverseDisabled: boolean; running: boolean; continuous: boolean; submitting: boolean; cancelling: boolean;
   status?: string; error?: string; errorTaskId?: string; errorSource?: RecoverySource; stale: boolean; hasPrompt: boolean; promptEditing: boolean; reduced: boolean;
   sessionTitle?: string; onSessions?(): void;
   versions: ReactNode; prompt: ReactNode; actionsTarget?: HTMLElement | null;
+  /** The reverse Agent, model and effort switcher, shown after the reverse buttons. */
+  runtimeControl?: ReactNode;
   onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant, onSaved?: () => void): void | Promise<void>;
   onInstruction(value: string): void; onSubject(image: string, onSaved?: () => void): void | Promise<void>; onAvailability(available: boolean): void;
   onSubjects(subjects: MultiSubject[], onSaved?: () => void): void | Promise<void>; onReference(image: string, onSaved?: () => void): Promise<void>; onReferenceRotate(image: string, onSaved?: () => void): Promise<void>; onSwap(id?: string): void;
@@ -122,6 +124,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
   const reverseButton = <>
     <button ref={generate} className="primary canvas-generate" hidden={running && continuous} data-ready={!running} disabled={!running && !submitting && (reverseDisabled || uploading)} aria-disabled={running ? cancelling : reverseDisabled || uploading} aria-busy={running && !continuous} onClick={running ? cancelling ? undefined : onCancel : reverseDisabled || uploading ? undefined : onReverse}><Icon name={running ? "close" : hasPrompt ? "retry" : "edit"} />{running ? cancelling ? "正在取消…" : "取消提示词" : hasPrompt ? "更新提示词" : "仅逆向"}</button>
     <button className="primary canvas-generate" hidden={running && !continuous} disabled={!running && !submitting && (chainDisabled || uploading)} aria-disabled={running ? cancelling : chainDisabled || uploading} aria-busy={running && continuous} onClick={running ? cancelling ? undefined : onCancel : chainDisabled || uploading ? undefined : onGenerate}><Icon name={running ? "close" : "image"} />{running ? cancelling ? "正在取消…" : "取消流程" : "逆向并生图"}</button>
+    {runtimeControl}
   </>;
   return <section className="canvas-workspace" data-prompt-open={sheetOpen} aria-label={`${modes[mode]}工作区`}>
     <div className="canvas-input" ref={inputArea}>

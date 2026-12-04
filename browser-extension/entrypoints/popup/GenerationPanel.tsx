@@ -22,8 +22,10 @@ import RecreateEditDialog, { editDraftFrom, emptyEditDraft, type EditDraft } fro
 
 export const GenerationEffectContext = createContext<ComponentType<{ running: boolean; image: string; failed: boolean }> | null>(null);
 
-export default function GenerationPanel({ modelControl, generationModel, pixelSize = false, onAspectRatioChange, onImageSizeChange, targetGeneration, onTargetSelected, job, lang, disabled, disabledReason = "", subjectImage, subjects, onUpdate, actionsTarget, hideActions = false, versionNumber = 1, drawerOpen = true, onRequestState, requestError = "", requestPending = false }: {
+export default function GenerationPanel({ modelControl, channelControl, generationModel, pixelSize = false, onAspectRatioChange, onImageSizeChange, targetGeneration, onTargetSelected, job, lang, disabled, disabledReason = "", subjectImage, subjects, onUpdate, actionsTarget, hideActions = false, versionNumber = 1, drawerOpen = true, onRequestState, requestError = "", requestPending = false }: {
   modelControl?: ReactNode; generationModel?: string; pixelSize?: boolean;
+  /** The image channel switcher, shown just before the generate button. */
+  channelControl?: ReactNode;
   onAspectRatioChange?(ratio?: AspectRatio): void;
   onImageSizeChange?(size?: AspectRatio): void;
   targetGeneration?: string; onTargetSelected?(): void; requestPending?: boolean; requestError?: string; drawerOpen?: boolean; onRequestState?(pending: boolean, error?: string): void;
@@ -145,7 +147,7 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
     {!running && !busy && <Icon name="image" />}{recovery ? busy ? "正在保存…" : "重试保存" : running ? isQueued(running) ? "排队等待生图…" : "图片生成中…" : busy ? "正在提交…" : editing ? "填写修改并生成" : generations.length ? "再生成图片" : "生成图片"}
   </button>;
   const warning = recovery ? "图片已生成，保存尚未完成。重试保存不会再次生图；服务重启后未落盘的结果可能无法恢复。" : disabledReason || (editing && !editProfile ? "此版本没有可编辑元素，请重新逆向后再使用原图编辑。" : "") || ((generic || incomplete) ? "请先上传主体图，生成专属提示词。" : !inputsReady ? multi ? "请添加至少 2 张可用的主体图。" : "请先上传可用的主体图。" : "");
-  const generationControls = <>{ratioControls}{generateButton}{warning && <p className="hint">{warning}</p>}{error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}</>;
+  const generationControls = <>{ratioControls}{channelControl}{generateButton}{warning && <p className="hint">{warning}</p>}{error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}</>;
   const action = hideActions ? null : actionsTarget ? createPortal(generationControls, actionsTarget) : generationControls;
   const dimensions = image && asset?.width && asset?.height ? <p className="generation-dimensions">实际图片：{asset.width} × {asset.height} px · {imageRatio(asset.width, asset.height)}</p> : null;
   const recordLabel = !shownGroup ? "图片待生成" : grouped

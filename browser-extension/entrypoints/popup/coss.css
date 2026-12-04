@@ -1,0 +1,31 @@
+/*
+ * Tailwind for the vendored coss UI components in ./ui only: theme and utilities, no preflight, so the extension's
+ * own styles stay as they are. coss's semantic colors map onto the brand tokens (tokens.css); the extension has no
+ * dark theme, so coss's `dark:` styles never apply.
+ */
+@import "tailwindcss/theme" layer(theme);
+@import "tailwindcss/utilities" layer(utilities) source(none);
+@source "./ui";
+
+@custom-variant dark (&:where(.coss-dark-theme-unused));
+
+@theme inline {
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-accent: var(--surface-muted);
+  --color-accent-foreground: var(--ink);
+  --color-muted-foreground: var(--muted);
+  --color-border: var(--line);
+  --color-destructive-foreground: #892d24;
+  --color-ring: var(--muted);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --font-sans: var(--font);
+}
+
+:root { --radius: 0.625rem; }
+
+/* coss's base layer gives every element its border color; scoped here to coss parts so nothing else changes. */
+[data-slot^="menu"] { border-color: var(--color-border); }

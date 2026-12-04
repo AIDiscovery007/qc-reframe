@@ -1,0 +1,83 @@
+// Production App and the vendored coss menus over the preview's synthetic Agents, models and image settings; never
+// calls a real CLI or model. Flows (runtimeSwitchRegression=…):
+// reverse: user switches the reverse Agent, model and effort from the nested menu beside 逆向并生图
+//   Given Codex · preview-vision · medium current and Pi with a verified model
+//   When the user picks Pi's checked model, Then only the Agent changes (no verification) and the label follows;
+//   When the user then picks Codex · Vision Model · high, Then it is verified first (trigger busy), Codex is selected and the label shows high.
+// reverse-failure: user picks a model that fails verification
+//   Then the failure is shown beside the switcher, no Agent is selected and the label keeps the original configuration.
+// channel: user switches the image channel from the menu beside 生成图片
+//   Given Codex built-in current and only Magpie configured, Then unconfigured channels are disabled;
+//   When the user picks Magpie, Then only the provider is saved and the label and Magpie model field follow; 「生图渠道设置…」 opens that page.
+// channel-failure: the save fails, Then the error is shown and the channel label is unchanged.
+// narrow: at 360px the triggers and nested menus stay inside the viewport without horizontal overflow.
+const flow = new URLSearchParams(location.search).get('runtimeSwitchRegression');
+const requests = [], send = chrome.runtime.sendMessage;
+chrome.runtime.sendMessage = message => { requests.push(structuredClone(message)); return send(message); };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const waitFor = async (predicate, message, timeout = 8000) => {
+  const deadline = Date.now() + timeout;
+  while (!predicate()) { if (Date.now() > deadline) throw new Error(message); await sleep(20); }
+};
+const assert = (value, message) => { if (!value) throw new Error(message); };
+const reverse = () => document.querySelector('.canvas-reverse-actions .runtime-switch');
+const channel = () => document.querySelector('.canvas-generation-actions .runtime-switch');
+const text = node => node?.querySelector('span')?.textContent;
+const item = (name, role = '[role^=menuitem]') => [...document.querySelectorAll(role)].find(node => node.textContent.trim().startsWith(name));
+const openItem = async name => { await waitFor(() => item(name), `菜单项「${name}」未出现`); item(name).click(); await sleep(150); };
+const sent = type => requests.filter(message => message.type === type);
+const inViewport = () => [...document.querySelectorAll('[data-slot=menu-popup],[data-slot=menu-sub-content]')].every(node => {
+  const box = node.getBoundingClientRect();
+  return box.left >= 0 && box.top >= 0 && box.right <= innerWidth + 0.5 && box.bottom <= innerHeight + 0.5;
+});
+try {
+  await waitFor(() => text(reverse()) === 'Codex · preview-vision · medium' && text(channel()) === 'Codex 内置', '切换器未显示当前配置');
+  if (flow === 'reverse') {
+    reverse().click(); await openItem('Pi');
+    await waitFor(() => item('Pi Model', '[role=menuitemradio]')?.getAttribute('aria-checked') === 'true', 'Pi 已验证的模型应已勾选');
+    item('Pi Model', '[role=menuitemradio]').click();
+    await waitFor(() => text(reverse()) === 'Pi · preview/pi-model', `切换 Agent 后标签应更新，实际「${text(reverse())}」`);
+    assert(!sent('alchemy:model-verify').length && sent('alchemy:agent-select').at(-1)?.agent === 'pi', '已验证配置只切换 Agent，不重新验证');
+    reverse().click(); await openItem('Codex'); await openItem('Vision Model');
+    await openItem('high');
+    await waitFor(() => reverse().disabled && text(reverse()).startsWith('正在验证'), '验证期间应显示忙碌并禁用');
+    await waitFor(() => text(reverse()) === 'Codex · preview-vision · high', `验证后应切到 Codex · high，实际「${text(reverse())}」`);
+    const verify = sent('alchemy:model-verify').at(-1);
+    assert(verify?.agent === 'codex' && verify.model === 'preview-vision' && verify.reasoningEffort === 'high', '应验证所选模型与强度');
+    assert(sent('alchemy:agent-select').at(-1)?.agent === 'codex', '验证成功后才选择 Agent');
+  } else if (flow === 'reverse-failure') {
+    reverse().click(); await openItem('Codex'); await openItem('Unavailable Model'); await openItem('high');
+    await waitFor(() => document.querySelector('.canvas-reverse-actions .runtime-switch-error')?.textContent.includes('该模型当前无法调用'), '验证失败应就近提示');
+    assert(text(reverse()) === 'Codex · preview-vision · medium', '失败后保留原配置');
+    assert(!sent('alchemy:agent-select').length, '失败后不能选择 Agent');
+  } else if (flow === 'channel' || flow === 'channel-failure') {
+    channel().click();
+    await waitFor(() => item('Magpie', '[role=menuitemradio]'), '渠道菜单未加载');
+    assert(item('OpenAI', '[role=menuitemradio]').hasAttribute('data-disabled') && item('Gemini', '[role=menuitemradio]').hasAttribute('data-disabled'), '未配置的渠道应禁用');
+    assert(item('Codex 内置', '[role=menuitemradio]').getAttribute('aria-checked') === 'true', '当前渠道应勾选');
+    item('Magpie', '[role=menuitemradio]').click();
+    await waitFor(() => sent('alchemy:image-settings-save').length, '应保存渠道');
+    assert(JSON.stringify(sent('alchemy:image-settings-save')[0].settings) === '{"provider":"magpie"}', '只切换渠道，不改写其配置');
+    if (flow === 'channel') {
+      await waitFor(() => text(channel()) === 'Magpie' && document.querySelector('.generation-model-field'), '切换后标签与 Magpie 模型选择应更新');
+      channel().click(); await openItem('生图渠道设置');
+      await waitFor(() => document.querySelector('.settings-center-nav [aria-current="page"]')?.textContent === '生图渠道', '应打开生图渠道设置');
+    } else {
+      await waitFor(() => document.querySelector('.canvas-generation-actions .runtime-switch-error')?.textContent.includes('保存失败'), '保存失败应就近提示');
+      assert(text(channel()) === 'Codex 内置', '失败后保留原渠道');
+    }
+  } else if (flow === 'narrow') {
+    assert(reverse().getBoundingClientRect().right <= innerWidth && channel().getBoundingClientRect().right <= innerWidth, '窄屏切换器应在视口内');
+    reverse().click(); await openItem('Codex'); await openItem('Vision Model');
+    await waitFor(() => item('xhigh'), '强度菜单未打开');
+    await sleep(200);
+    assert(inViewport(), '嵌套菜单应完整留在视口内');
+    assert(document.documentElement.scrollWidth <= innerWidth, '页面不应横向溢出');
+  } else throw new Error(`未知场景 ${flow}`);
+  document.documentElement.dataset.runtimeSwitchRegression = 'passed';
+  document.querySelector('#preview-notice').textContent = '切换器回归：PASS';
+} catch (error) {
+  document.documentElement.dataset.runtimeSwitchRegression = 'failed';
+  document.querySelector('#preview-notice').textContent = `切换器回归：FAIL · ${error.message}`;
+  console.error(error);
+}
