@@ -5,16 +5,16 @@ import type { SurfaceStore } from "./surface-store";
 import type { Project } from "./types";
 
 export type ServiceHealth = GenerationHealth & {
-  version: string; agent: string; ready: boolean; serviceReady: boolean; skill: string; active: number; visibleActive: number;
+  version: string; agent: string; agentLabel?: string; reasoningEffort?: string | null; ready: boolean; serviceReady: boolean; skill: string; active: number; visibleActive: number;
   hiddenProjectIds: string[]; projectsRevision: string; modelBusy?: boolean; cliBusy?: boolean; cli?: CliStatus | null;
 };
 /** What the surface shows about the local service, its reverse Agent and model. */
 export type ServiceStatus = {
   connected: boolean; connectionText: string; cliBusy: boolean; cliStatus?: CliStatus | null;
-  modelBusy: boolean; reverseAgent: string; selectedModel: string | null; serviceVersion: string | null;
+  modelBusy: boolean; reverseAgent: string; reverseAgentLabel: string; selectedModel: string | null; reasoningEffort: string | null; serviceVersion: string | null;
 };
 export const initialServiceStatus: ServiceStatus = {
-  connected: false, connectionText: "正在连接本机服务…", cliBusy: false, modelBusy: false, reverseAgent: "codex", selectedModel: null, serviceVersion: null,
+  connected: false, connectionText: "正在连接本机服务…", cliBusy: false, modelBusy: false, reverseAgent: "codex", reverseAgentLabel: "Codex", selectedModel: null, reasoningEffort: null, serviceVersion: null,
 };
 
 /**
@@ -53,7 +53,8 @@ export function pollServiceHealth(store: SurfaceStore, io: {
       if (revision === store.projectRevision.current)
         store.update({ serviceBusy: health.active > 0, activeCount: health.visibleActive, hiddenProjectIds: health.hiddenProjectIds });
       setStatus({ connected: health.serviceReady, cliBusy: !!health.cliBusy, cliStatus: health.cli, modelBusy: !!health.modelBusy,
-        reverseAgent: health.agent, selectedModel: health.model || null, serviceVersion: health.version,
+        reverseAgent: health.agent, reverseAgentLabel: health.agentLabel || health.agent, selectedModel: health.model || null,
+        reasoningEffort: health.model && health.reasoningEffort || null, serviceVersion: health.version,
         connectionText: health.ready ? `已连接 · ${health.skill}` : "未找到图片逆向技能" });
       delay = health.active || health.modelBusy || health.cliBusy ? 2000 : 10_000;
       const nextRevision = health.projectsRevision;

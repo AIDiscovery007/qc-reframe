@@ -36,6 +36,7 @@ import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { query, readState, request } from "../../lib/client";
 import type { ProjectSummary, ReenactVariant } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
+import { runtimeSummary } from "../../lib/runtime-summary";
 import ProjectHistory from "./ProjectHistory";
 import GenerationPanel from "./GenerationPanel";
 import Icon from "./Icon";
@@ -91,6 +92,7 @@ export default function App() {
   const recentProjects = library.recent.items.filter(visibleProject);
   const { connected, connectionText, cliBusy, cliStatus, modelBusy, reverseAgent, selectedModel } = service;
   const upgrade = useUpgradeHint(connected);
+  const runtime = runtimeSummary(service, channel);
   const codexMissing = reverseAgent === "codex" && !!cliStatus && !cliStatus.installed;
   // Nothing beyond its version is read from an older service, so its notice replaces the setup checks.
   const outdated = connected ? serviceUpdateNotice(browser.runtime.getManifest().version, service.serviceVersion) : undefined;
@@ -216,6 +218,10 @@ export default function App() {
         <button className="nav-action" aria-label="任务中心" disabled={!connected} onClick={() => update({ tasksOpen: true })}><Icon name="clock" /><span>任务中心</span>{reminders.unread.length > 0 && <span className="reminder-dot" data-failed={reminders.unread.some(item => item.status === "failed")} role="img" aria-label={`${reminders.unread.length} 项结果未查看`} />}{activeCount > 0 && <span className="count">{activeCount}</span>}</button>
         <div className="sidebar-label">最近项目</div>
         <div className="project-nav">{recentProjects.map(item => <RecentProject key={item.id} project={item} currentMode={mode} active={!historyOpen && !pageOpen && activeProject?.id === item.id} disabled={busy} onOpen={() => openProject(item)} />)}</div>
+        {runtime && <div className="runtime-summary" role="group" aria-label="当前配置">
+          <button type="button" onClick={() => surface.openRecovery({ section: "models" })}><span>逆向</span><span>{runtime.reverse}</span></button>
+          <button type="button" onClick={() => surface.openRecovery({ section: "generation" })}><span>生图</span><span>{runtime.generation}</span></button>
+        </div>}
         <div className="sidebar-bottom"><button className="nav-action" aria-label="设置中心" onClick={() => update({ settings: true })}><Icon name="settings" /><span>设置中心</span></button><div className="connection-state"><i className={`online-dot ${connected ? "" : "offline"}`} />{connected ? "本机服务已连接" : "本机未连接"}{connected && upgrade.hint ? <button className="text-button" onClick={() => surface.openRecovery({ section: "connection" })}>{upgrade.hint === "reload" ? "需重新加载" : "新版本"}</button>
           : connected && cliStatus?.updateAvailable && <button className="text-button" onClick={() => surface.openRecovery({ section: "cli", agent: LEGACY_AGENT })}>{cliStatus.comparisonReference ? "版本参考" : "可更新"}</button>}</div></div>
       </aside>

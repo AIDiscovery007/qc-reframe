@@ -29,13 +29,23 @@ function fixture({ projectId, health = [], projects = [], token = { current: 1 }
 const idle = { busy: false, active: 0, hiddenProjectIds: [] };
 const ready = { version: '0.9.1', ready: true, serviceReady: true, skill: 'alchemy', active: 0, visibleActive: 0, hiddenProjectIds: [], model: 'gpt-image', agent: 'pi', projectsRevision: 'r1' };
 
+test('user sees the reverse Agent name and effort the service reports, without a stale effort once the model is cleared', async () => {
+  // Given Pi verified at high effort, When the surface polls, Then its name and effort are shown;
+  // When the service later reports no verified model, Then neither model nor effort remains.
+  const f = fixture({ health: [{ ...ready, agentLabel: 'Pi', reasoningEffort: 'high' }, { ...ready, agentLabel: 'Pi', model: null, reasoningEffort: null }] });
+  await f.poll();
+  assert.deepEqual([f.state.status.reverseAgentLabel, f.state.status.selectedModel, f.state.status.reasoningEffort], ['Pi', 'gpt-image', 'high']);
+  await f.poll();
+  assert.deepEqual([f.state.status.reverseAgentLabel, f.state.status.selectedModel, f.state.status.reasoningEffort], ['Pi', null, null]);
+});
+
 test('user sees the connected service version, Agent and model, with fast polling only while the service is busy', async () => {
   // Given a paired service that is idle, then running one visible task.
   const f = fixture({ health: [ready, { ...ready, active: 2, visibleActive: 1, hiddenProjectIds: ['hidden'] }, { ...ready, cliBusy: true }] });
   // When the surface polls.
   assert.equal(await f.poll(), 10_000);
   // Then status, pairing and the idle delay are shown.
-  assert.deepEqual(f.state.status, { ...initialServiceStatus, connected: true, connectionText: '已连接 · alchemy', cliBusy: false, cliStatus: undefined, modelBusy: false, reverseAgent: 'pi', selectedModel: 'gpt-image', serviceVersion: '0.9.1' });
+  assert.deepEqual(f.state.status, { ...initialServiceStatus, connected: true, connectionText: '已连接 · alchemy', cliBusy: false, cliStatus: undefined, modelBusy: false, reverseAgent: 'pi', reverseAgentLabel: 'pi', selectedModel: 'gpt-image', reasoningEffort: null, serviceVersion: '0.9.1' });
   assert.equal(f.state.paired, true);
   assert.equal(await f.poll(), 2000);
   assert.deepEqual(f.state.activity, { busy: true, active: 1, hiddenProjectIds: ['hidden'] });
