@@ -55,6 +55,8 @@ test('batch reverses at most 4 items at once, frees a place as soon as a reverse
   const held = await waitFor(async () => (await request('/batches')).body[0].items.find(item => item.stage === HELD_STAGE));
   assert.equal(held.status, 'running');
   await new Promise(r => setTimeout(r, 50)); assert.equal(generation.length, 0);
+  // The service stays busy for the held item: 4 reverses plus the one holding its image.
+  assert.equal((await request('/health')).body.active, 5);
   assert.notEqual(reverse[4].args.instruction, 'later edit');
   assert.equal(reverse[4].args.modelSettings.model, 'test');
   const current = (await request(`/projects/${projects[4].projectId}/reference`)).body;
@@ -346,4 +348,27 @@ test('user sees recovered generation reconcile a stale failed batch after restar
   assert.equal((await request('/batches')).body[0].items[0].error, undefined);
   assert.equal(reverse.length, 1);
   assert.equal(generation.length, 1);
+});
+test('a batch whose last queued reverse fails to start still releases its held images and starts the next batch without another request', async () => {
+  const { createBatchScheduler } = await import('../bridge/batch-scheduler.mjs');
+  // Given one item holding its images and one queued item whose admission fails, and a later batch waiting.
+  let all = [
+    { id: 'first', createdAt: '2026-12-04T00:00:00.000Z', items: [{ projectId: 'p1', status: 'running', jobId: 'j1' }, { projectId: 'p2', status: 'queued', jobId: 'j2' }] },
+    { id: 'second', createdAt: '2026-12-04T00:00:01.000Z', items: [{ projectId: 'p3', status: 'queued', jobId: 'j3' }] },
+  ];
+  const jobs = new Map([['j1', { id: 'j1', status: 'completed', autoGeneration: { status: 'pending' }, generations: [] }]]);
+  const released = [], launched = [];
+  const scheduler = createBatchScheduler({
+    batches: { get all() { return all; }, get active() { return all.flatMap(batch => batch.items).filter(item => ['queued', 'running'].includes(item.status)); }, async put(batch) { all = all.map(value => value.id === batch.id ? structuredClone(batch) : value); } },
+    jobs, projects: { get: () => undefined }, runtime: { has: () => false }, batchGenerationSettings: new Map(),
+    jobAdmission: { fromBatchItem: async (batch, item) => { if (item.projectId === 'p2') throw new Error('参考图读取失败'); return { batch: batch.id, item: item.projectId }; } },
+    launchJob: async record => { launched.push(record.item); },
+    releaseHeldGeneration: async job => { released.push(job.id); Object.assign(job.autoGeneration, { status: 'failed', error: '生图未能启动' }); },
+    generateItem: async () => {}, acquireMutation: async () => () => {}, stopped: () => false, idle: () => true,
+  });
+  // When the scheduler runs once, Then the failed admission leaves no reverse, so the held images start and the next batch follows.
+  scheduler.kick();
+  await waitFor(() => released.includes('j1') && launched.includes('p3'));
+  assert.deepEqual(all[0].items.map(item => item.status), ['failed', 'failed']);
+  scheduler.close();
 });

@@ -132,9 +132,12 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
         const batch = runningBatch();
         if (batch) {
           const generating = !reversesLeft(batch);
+          // A start that fails leaves no task to call back when it settles, so the pass runs again to settle it and go on.
           if (generating) for (const item of batch.items) {
             const job = item.status === 'running' && jobs.get(item.jobId);
-            if (job && held(item, job)) await releaseHeldGeneration(job);
+            if (!job || !held(item, job)) continue;
+            await releaseHeldGeneration(job);
+            if (job.autoGeneration.status !== 'started') again = true;
           }
           for (const candidate of batch.items) {
             if (candidate.status !== 'queued' || candidate.generateOnly && !generating) continue;
@@ -153,6 +156,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
             } catch (error) {
               item.status = 'failed'; item.stage = '启动失败'; item.error = error.message;
               await batches.put(next);
+              again = true;
             }
           }
         }
@@ -195,5 +199,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
     }
     return { tasks, covered };
   };
-  return { view, kick, cancelItem, runFeed, close() { closed = true; } };
+  /** Accepted batch items not running a task now: queued ones and those holding their images. */
+  const waiting = (visible = () => true) => batches.active.filter(item => visible(item.projectId) && (item.status === 'queued' || held(item, jobs.get(item.jobId)))).length;
+  return { view, kick, cancelItem, runFeed, waiting, close() { closed = true; } };
 }
