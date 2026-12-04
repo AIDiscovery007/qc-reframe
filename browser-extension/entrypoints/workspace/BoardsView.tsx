@@ -348,7 +348,8 @@ type SubjectPick = { projectId: string; asset: string };
 /**
  * Picks subjects from projects: open a project to see the images it can lend (its reference and the subjects saved on
  * its paths), pick any of them across projects, and add them in the order picked. An image already on the list shows as
- * added; picks stop at the list's room. The dialog closes once the board saved them; a refused add keeps it open with the reason.
+ * added, and a pick that another window added meanwhile drops out of the selection; picks stop at the list's room. The dialog
+ * closes once the board saved them; a refused add keeps it open with the reason.
  */
 function SubjectPicker({ session, detail, cache, onClose }: { session: Session; detail: BoardDetail; cache: Cache; onClose(): void }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
@@ -368,13 +369,14 @@ function SubjectPicker({ session, detail, cache, onClose }: { session: Session; 
   };
   const back = () => { opens.current++; setOpened(undefined); };
   const room = MAX_BOARD_SUBJECTS - detail.subjectList.length;
-  const isPicked = (asset: string) => picked.some(item => item.asset === asset);
-  const toggle = (pick: SubjectPick) => setPicked(current => current.some(item => item.asset === pick.asset) ? current.filter(item => item.asset !== pick.asset) : current.length < room ? [...current, pick] : current);
+  const fresh = picked.filter(item => !detail.subjectList.includes(item.asset));
+  const isPicked = (asset: string) => fresh.some(item => item.asset === asset);
+  const toggle = (pick: SubjectPick) => setPicked(current => current.some(item => item.asset === pick.asset) ? current.filter(item => item.asset !== pick.asset) : fresh.length < room ? [...current, pick] : current);
   const close = () => { if (!pending.current) onClose(); };
   const submit = async () => {
-    if (pending.current || !picked.length) return;
+    if (pending.current || !fresh.length) return;
     pending.current = true; setBusy(true); setRefused(false);
-    const saved = await session.pickSubjects(picked);
+    const saved = await session.pickSubjects(fresh);
     pending.current = false; setBusy(false);
     if (saved) onClose(); else setRefused(true);
   };
@@ -391,7 +393,7 @@ function SubjectPicker({ session, detail, cache, onClose }: { session: Session; 
         {opened ? opened.items?.length ? <ul className="board-picker-grid">{opened.items.map(item => {
           const added = detail.subjectList.includes(item.asset), chosen = !added && isPicked(item.asset);
           return <li key={item.asset}><button type="button" className="board-picker-card" aria-pressed={added ? undefined : chosen}
-            disabled={added || busy || (!chosen && picked.length >= room)} onClick={() => toggle({ projectId: opened.project.id, asset: item.asset })}>
+            disabled={added || busy || (!chosen && fresh.length >= room)} onClick={() => toggle({ projectId: opened.project.id, asset: item.asset })}>
             <span className="board-image"><img src={item.image} alt="" decoding="async" /></span>
             <span className="board-picker-title">{item.label}</span>
             <span className="board-picker-state">{added ? "已加入" : chosen ? <><Icon name="check" />已选</> : null}</span>
@@ -402,15 +404,15 @@ function SubjectPicker({ session, detail, cache, onClose }: { session: Session; 
             <button type="button" className="board-picker-card" disabled={busy} onClick={() => open(project)} aria-label={`打开项目：${project.title}`}>
               <LazyImage id={`${project.id}:${project.imageAsset ?? ""}`} alt="" load={() => referenceImage(cache, project.id, project.imageAsset)} />
               <span className="board-picker-title">{project.title}</span>
-              <span className="board-picker-state">{picked.filter(item => item.projectId === project.id).length ? <><Icon name="check" />已选 {picked.filter(item => item.projectId === project.id).length} 张</> : null}</span>
+              <span className="board-picker-state">{fresh.filter(item => item.projectId === project.id).length ? <><Icon name="check" />已选 {fresh.filter(item => item.projectId === project.id).length} 张</> : null}</span>
             </button></li>)}</ul> : !error && <p role="status" className="hint">{loading || !shown ? "正在读取项目…" : search ? "没有匹配的项目" : "还没有项目"}</p>}
             {error && <p className="error" role="alert">{error}<button type="button" className="text-button" onClick={() => read(search, shown ? shown.page + 1 : 1)}>重试</button></p>}
             {shown && shown.items.length < shown.total && !error && <button type="button" className="outline-button board-picker-more" disabled={loading} onClick={() => read(search, shown.page + 1)}>{loading ? "正在读取…" : "加载更多"}</button>}</>}
       </div>
-      <p className="hint" role="status">{room <= 0 ? `灵感板已有 ${MAX_BOARD_SUBJECTS} 个主体` : picked.length ? `已选 ${picked.length} 张，还可加入 ${room - picked.length} 个主体` : `还可加入 ${room} 个主体`}</p>
+      <p className="hint" role="status">{room <= 0 ? `灵感板已有 ${MAX_BOARD_SUBJECTS} 个主体` : fresh.length ? `已选 ${fresh.length} 张，还可加入 ${room - fresh.length} 个主体` : `还可加入 ${room} 个主体`}</p>
       {refused && state.actionError && <p className="error" role="alert">{state.actionError}</p>}
       <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={close}>取消</button>
-        <button type="button" className="primary" disabled={busy || !picked.length} aria-busy={busy} onClick={() => void submit()}>{busy ? "正在加入…" : picked.length ? `加入 ${picked.length} 个主体` : "加入"}</button></div>
+        <button type="button" className="primary" disabled={busy || !fresh.length} aria-busy={busy} onClick={() => void submit()}>{busy ? "正在加入…" : fresh.length ? `加入 ${fresh.length} 个主体` : "加入"}</button></div>
     </div>
   </dialog>;
 }

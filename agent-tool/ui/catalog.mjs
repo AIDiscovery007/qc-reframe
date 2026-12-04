@@ -177,7 +177,7 @@ export const exampleScenarios = [
   })),
   ...['wide', 'narrow'].map(width => ({
     id: `boards-subjects-${width}`, title: `灵感板 · 一张参考多个主体 · ${width === 'narrow' ? '窄屏' : '宽屏'}`, surface: 'workspace',
-    path: `/workspace.html?state=works&boards=many&boardsRegression=subjects-${width}&boardRunDelay=300`,
+    path: `/workspace.html?state=works&boards=many&boardsRegression=subjects-${width}&boardRunDelay=300&boardSubjectRace=1`,
     viewport: width === 'narrow' ? { width: 360, height: 740 } : wide, example: 'boards', regression: 'boardsRegression',
     states: ['busy', 'failed', 'dialog', ...(width === 'narrow' ? ['narrow'] : [])],
     components: ['BoardsView', 'SelectField', 'motion-dialog'],

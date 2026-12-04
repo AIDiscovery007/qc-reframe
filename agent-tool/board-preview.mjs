@@ -5,13 +5,15 @@
 //   boards=many the first board runs one reference over five subjects (「一张参考 · 多个主体」), with such a run in progress
 //   boardRunDelay=ms  how long each phase of a new run takes (default 1200)
 //   boardConflict=1   the first edit is refused as changed in another window
+//   boardSubjectRace=1  opening a second project in the subject picker has another window add the first opened project's
+//                       first image to the subject list
 // An uploaded subject over the service's subject limit is refused with the service's message.
 import { LIMITS } from "../browser-extension/lib/creation-modes.ts";
 
 export const boardSetup = `
   const boards=[], boardRuns=[], boardRequests=new Map(), boardSubjectImages=new Map();
   const boardOption=previewOptions.get('boards');
-  let boardSeq=0, boardConflict=previewOptions.get('boardConflict')==='1';
+  let boardSeq=0, boardConflict=previewOptions.get('boardConflict')==='1', boardSubjectRace=previewOptions.get('boardSubjectRace')==='1', boardSubjectsOpened=[];
   const boardUuid=(kind,n)=>kind+'0a2d000-0000-4000-8000-'+String(n).padStart(12,'0');
   const boardDefaults=()=>({direction:'references',mode:'reenact',paths:{reenact:{},style:{},recreate:{}},count:1,size:{mode:'reference'},language:'zh'});
   const boardRunActive=run=>run.items.some(item=>item.status==='queued'||item.status==='running');
@@ -180,6 +182,10 @@ export const boardMessages = `
   if(message.type==='alchemy:project-subjects'){const project=projects.find(p=>p.id===message.id);
     if(!project)return {error:'项目不存在'};
     await new Promise(resolve=>setTimeout(resolve,150));
+    if(!boardSubjectsOpened.includes(project.id))boardSubjectsOpened.push(project.id);
+    const raced=boardSubjectRace&&boardSubjectsOpened.length===2&&boards.find(b=>b.settings.direction==='subjects');
+    if(raced){boardSubjectRace=false;const first=boardLendable(projects.find(p=>p.id===boardSubjectsOpened[0])).find(item=>!raced.subjectList.includes(item.asset));
+      if(first){raced.subjectList.push(first.asset);raced.revision++;raced.updatedAt=new Date().toISOString();}}
     return {ok:true,value:boardLendable(project)};}
   if(message.type==='alchemy:run-subject'){const run=boardRuns.find(item=>item.id===message.id);
     if(!run?.items.some(item=>item.subject?.asset===message.asset))return {ok:false,error:'这次运行没有这个主体'};

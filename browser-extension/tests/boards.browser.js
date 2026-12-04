@@ -1,5 +1,5 @@
 // Build + preview, then /workspace.html?state=works&boards=run&boardsRegression=wide|narrow|conflict&boardRunDelay=300
-// or /workspace.html?state=works&boards=many&boardsRegression=subjects-wide|subjects-narrow&boardRunDelay=300 (one reference over many subjects)
+// or /workspace.html?state=works&boards=many&boardsRegression=subjects-wide|subjects-narrow&boardRunDelay=300&boardSubjectRace=1 (one reference over many subjects)
 // Runs the real React bundle with fake extension messages (agent-tool/board-preview.mjs); no CLI/model calls.
 const flow = new URLSearchParams(location.search).get('boardsRegression');
 const find = selector => document.querySelector(selector);
@@ -88,8 +88,11 @@ try {
     await waitFor(() => button('返回项目列表', picker()) && cards().some(card => !card.disabled && card.getAttribute('aria-pressed') === 'false'), '应打开第二个项目');
     cards().find(card => !card.disabled && card.getAttribute('aria-pressed') === 'false').click();
     await waitFor(() => button('加入 2 个主体', picker()), '跨项目应能多选');
-    button('加入 2 个主体', picker()).click();
-    await waitFor(() => !picker() && count() === '7 / 100', '加入后窗口关闭，多两个主体');
+    // When another window adds the first pick meanwhile, Then it drops out of the selection and only the new pick is added.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => count() === '6 / 100' && button('加入 1 个主体', picker()), '别处已加入的图片应移出选择');
+    button('加入 1 个主体', picker()).click();
+    await waitFor(() => !picker() && count() === '7 / 100', '加入后窗口关闭，只加入仍未在列表中的主体');
     // When the chosen reference is cleared, Then the board says to choose one; When another is chosen, Then it can run.
     button('已选参考').click();
     await waitFor(() => find('.board-run-bar .hint')?.textContent === '先选一张参考图' && find('.board-run').disabled, '没有参考图时应说明原因且不能运行');
