@@ -8,8 +8,8 @@ import { once } from "node:events";
 import { endianness, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createBridge } from "../bridge/server.mjs";
-import { EXTENSION_ID } from "../lib/extension-identity.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { EXTENSION_ID } from "../lib/extension-identity.ts";
 
 const exec = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,7 +37,7 @@ async function installation(t, copyRoot = false) {
     ALCHEMY_APP_SUPPORT_DIR: join(dir, "app support"),
     CODEX_BIN: codex, CODEX_HOME: join(dir, "codex-home") };
   delete env.ALCHEMY_SKILL_PATH;
-  const run = (command, ...args) => exec(process.execPath, [join(installRoot, "scripts/manage.mjs"), command, ...args], { env, timeout: 15000 });
+  const run = (command, ...args) => exec(process.execPath, [join(installRoot, "scripts/manage.ts"), command, ...args], { env, timeout: 15000 });
   t.after(async () => { await run("stop").catch(() => {}); await rm(dir, { recursive: true, force: true }); });
   return { dir, env, run, installRoot };
 }
@@ -130,7 +130,7 @@ fs.promises.writeFile = async (path, data, options) => {
 syncBuiltinESMExports();
 `);
   f.env.ALCHEMY_EXTENSION_ID = "c".repeat(32);
-  await assert.rejects(exec(process.execPath, ["--import", fault, join(f.installRoot, "scripts/manage.mjs"), "native-install", "codex"], { env: f.env, timeout: 15000 }), error => /INJECTED_NATIVE_WRITE_FAILURE/.test(error.stderr));
+  await assert.rejects(exec(process.execPath, ["--import", fault, join(f.installRoot, "scripts/manage.ts"), "native-install", "codex"], { env: f.env, timeout: 15000 }), error => /INJECTED_NATIVE_WRITE_FAILURE/.test(error.stderr));
   // Then the previous file remains complete, temporary writes are removed, and a normal retry recovers.
   assert.equal(await readFile(target, "utf8"), before);
   assert.deepEqual(await readdir(dirname(target)), entries);
@@ -577,10 +577,10 @@ for (const issue of ["node", "skill"]) test(`maintenance setup still rejects inv
     await writeFile(env.ALCHEMY_SKILL_PATH, "name: wrong-skill");
   } else {
     const preload = join(dir, "old-node.cjs");
-    await writeFile(preload, 'Object.defineProperty(process.versions, "node", { value: "22.14.0" });');
+    await writeFile(preload, 'Object.defineProperty(process.versions, "node", { value: "22.17.0" });');
     env.NODE_OPTIONS = `--require=${JSON.stringify(preload)}`;
   }
-  await assert.rejects(run("setup"), result => (issue === "skill" ? /Alchemy skill 缺失或名称不匹配/ : /需要 Node.js 22.15/).test(result.stderr) && !result.stderr.includes("npm must not run"));
+  await assert.rejects(run("setup"), result => (issue === "skill" ? /Alchemy skill 缺失或名称不匹配/ : /需要 Node.js 22.18/).test(result.stderr) && !result.stderr.includes("npm must not run"));
 });
 
 test("managed shutdown requires authentication and refuses while a model task is active", async t => {
@@ -703,7 +703,7 @@ for (const cancel of ['disconnect', 'SIGTERM', 'timeout']) {
     const { dir, env, run } = await installation(t);
     await run('start');
     const before = JSON.parse((await run('status')).stdout);
-    const manager = fork(join(root, 'scripts/manage.mjs'), ['restart-after', before.instanceId], {
+    const manager = fork(join(root, 'scripts/manage.ts'), ['restart-after', before.instanceId], {
       execArgv: [], env: { ...env, ALCHEMY_RESTART_ID: 'cancel-test' }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
     t.after(() => { if (manager.exitCode === null) manager.kill(); });

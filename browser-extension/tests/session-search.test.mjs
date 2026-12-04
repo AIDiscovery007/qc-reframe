@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile, readFile, readdir } from "node:fs/promises";
 import { Worker } from "node:worker_threads";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSessionSearch } from "../bridge/session-search.mjs";
+import { createSessionSearch } from "../bridge/session-search.ts";
 const id = "11111111-1111-4111-8111-111111111111";
 const second = "22222222-2222-4222-8222-222222222222";
 async function fixture(t, options = {}) {

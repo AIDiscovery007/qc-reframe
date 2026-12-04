@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PROMPT_LANGUAGES, validAspectRatio, admitGenerationRequest, admitAutoGeneration, admitGenerationCount, MAX_GENERATION_COUNT } from "../lib/generation-request.mjs";
+import { PROMPT_LANGUAGES, validAspectRatio, admitGenerationRequest, admitAutoGeneration, admitGenerationCount, MAX_GENERATION_COUNT } from "../lib/generation-request.ts";
 
 const refuses = (admit, value, message) => assert.throws(() => admit(value), error => {
   assert.equal(error.message, message, JSON.stringify(value));

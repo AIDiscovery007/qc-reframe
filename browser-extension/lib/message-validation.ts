@@ -1,9 +1,9 @@
-import { isCreationMode } from "./creation-modes.mjs";
-import { isProjectId } from "./ids.mjs";
-import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.mjs";
+import { isCreationMode } from "./creation-modes.ts";
+import { isProjectId } from "./ids.ts";
+import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.ts";
 
 // Pure format checks for UI messages; the background rejects malformed input before it touches storage or the bridge.
-// What each creation path accepts is ruled by lib/creation-modes.mjs.
+// What each creation path accepts is ruled by lib/creation-modes.ts.
 
 /** Refuses a malformed message with the reason the user sees. */
 export function need(ok: unknown, reason: string): asserts ok {

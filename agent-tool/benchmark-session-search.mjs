@@ -2,8 +2,8 @@
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { performance } from "node:perf_hooks";
-import { withCodex } from "../browser-extension/bridge/codex-rpc.mjs";
-import { createSessionReader } from "../browser-extension/bridge/session-rpc.mjs";
+import { withCodex } from "../browser-extension/bridge/codex-rpc.ts";
+import { createSessionReader } from "../browser-extension/bridge/session-rpc.ts";
 
 const count = Number(process.argv[2] ?? 5);
 if (process.argv.length > 3 || !Number.isInteger(count) || count < 2 || count > 20)

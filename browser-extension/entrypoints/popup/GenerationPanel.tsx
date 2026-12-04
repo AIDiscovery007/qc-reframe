@@ -1,4 +1,4 @@
-import { orderedImageIds } from "../../lib/creation-modes.mjs";
+import { orderedImageIds } from "../../lib/creation-modes.ts";
 import RecoveryAction from "./RecoveryAction";
 import { showMotionDialog } from "../../lib/motion-dialog";
 import ImageFileActions from "./ImageFileActions";
@@ -13,11 +13,11 @@ import Icon from "./Icon";
 import { logo } from "../../lib/brand";
 import GenerationSizeFields from "./GenerationSizeFields";
 import { generationSizeDescription, inheritedGenerationSize } from "../../lib/generation-size";
-import type { EditRequest } from "../../lib/recreate-edit.mjs";
+import type { EditRequest } from "../../lib/recreate-edit.ts";
 import SelectField from "./SelectField";
 import GenerationGrid from "./GenerationGrid";
-import { generationGroupId, generationGroups, groupProgress, isQueued } from "../../lib/generation-groups.mjs";
-import { MAX_GENERATION_COUNT } from "../../lib/generation-request.mjs";
+import { generationGroupId, generationGroups, groupProgress, isQueued } from "../../lib/generation-groups.ts";
+import { MAX_GENERATION_COUNT } from "../../lib/generation-request.ts";
 import RecreateEditDialog, { editDraftFrom, emptyEditDraft, type EditDraft } from "./RecreateEditDialog";
 
 export const GenerationEffectContext = createContext<ComponentType<{ running: boolean; image: string; failed: boolean }> | null>(null);

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, statSync, readFileSync, readdirSync, mkdirSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createSessionSearchIndex } from "../bridge/session-search-index.mjs";
+import { createSessionSearchIndex } from "../bridge/session-search-index.ts";
 
 function fixture(t, limits) {
   const root = mkdtempSync(join(tmpdir(), "reframe-search-test-")), directory = join(root, "private");

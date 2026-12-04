@@ -45,7 +45,7 @@ export async function sourceState() {
       hash.update(relative(extension, path)).update('\0').update(await readFile(path));
     }
   }
-  for (const name of ['wxt.config.ts', 'package.json', 'package-lock.json', 'tsconfig.json', 'scripts/icons.mjs']) hash.update(name).update(await readFile(resolve(extension, name)));
+  for (const name of ['wxt.config.ts', 'package.json', 'package-lock.json', 'tsconfig.json', 'scripts/icons.ts']) hash.update(name).update(await readFile(resolve(extension, name)));
   return {
     hash: hash.digest('hex'),
     revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),

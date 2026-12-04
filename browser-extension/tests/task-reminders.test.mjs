@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { createTaskFeed } from '../bridge/task-feed.mjs';
+import { createTaskFeed } from '../bridge/task-feed.ts';
 
 const exports = {};
 runInNewContext(ts.transpileModule(await readFile(new URL('../lib/task-reminders.ts', import.meta.url), 'utf8'), {

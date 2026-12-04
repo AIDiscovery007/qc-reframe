@@ -58,7 +58,7 @@ test('Markdown outside product inputs and .gitignore stay lightweight', t => {
 
 test('bridge, service scripts and product tests run the backend lane, alone or with docs', t => {
   const f = fixture(t);
-  for (const name of ['browser-extension/bridge/server.mjs', 'browser-extension/bridge/routes/service.mjs', 'browser-extension/scripts/manage.mjs', 'browser-extension/tests/install.test.mjs']) {
+  for (const name of ['browser-extension/bridge/server.ts', 'browser-extension/bridge/routes/service.ts', 'browser-extension/scripts/manage.ts', 'browser-extension/tests/install.test.mjs']) {
     f.git('reset', '--hard', f.base);
     f.write('README.md', 'docs\n'); f.write(name, 'change\n');
     assert.equal(f.push(f.commit()).mode, 'backend', name);
@@ -67,9 +67,9 @@ test('bridge, service scripts and product tests run the backend lane, alone or w
 
 test('product-read Markdown, preview inputs, frontend, tools, dependencies and workflows require full', t => {
   const f = fixture(t);
-  for (const name of ['browser-extension/.agents/skills/alchemy/SKILL.md', 'browser-extension/docs/uiux/README.md', 'browser-extension/docs/gallery/README.md', 'browser-extension/public/sounds/README.md', 'browser-extension/docs/uiux/visual-baselines/linux/manifest.json', 'browser-extension/lib/creation-modes.mjs', 'browser-extension/scripts/icons.mjs', 'browser-extension/tests/end-to-end.browser.js', 'browser-extension/lib/client.ts', 'agent-tool/ci.mjs', 'browser-extension/package-lock.json', '.github/workflows/ci.yml', 'source.js']) {
+  for (const name of ['browser-extension/.agents/skills/alchemy/SKILL.md', 'browser-extension/docs/uiux/README.md', 'browser-extension/docs/gallery/README.md', 'browser-extension/public/sounds/README.md', 'browser-extension/docs/uiux/visual-baselines/linux/manifest.json', 'browser-extension/lib/creation-modes.ts', 'browser-extension/scripts/icons.ts', 'browser-extension/tests/end-to-end.browser.js', 'browser-extension/lib/client.ts', 'agent-tool/ci.mjs', 'browser-extension/package-lock.json', '.github/workflows/ci.yml', 'source.js']) {
     f.git('reset', '--hard', f.base);
-    f.write('browser-extension/bridge/server.mjs', 'backend\n'); f.write(name, 'change\n');
+    f.write('browser-extension/bridge/server.ts', 'backend\n'); f.write(name, 'change\n');
     assert.equal(f.push(f.commit()).mode, 'full', name);
   }
 });

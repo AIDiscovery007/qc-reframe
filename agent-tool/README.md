@@ -4,7 +4,7 @@
 
 ## 准备与入口
 
-沿用 [扩展安装要求](../browser-extension/README.md)：Node.js >=22.15.0，在 `browser-extension/` 安装依赖。预览直接导入产品 TypeScript 策略，需要 Node 原生类型擦除支持；本轮验证使用 Node 24.19.0。以下命令从仓库根目录执行；脚本与内置资源按自身位置定位，也可使用绝对脚本路径从其他目录运行。
+沿用 [扩展安装要求](../browser-extension/README.md)：Node.js >=22.18.0，在 `browser-extension/` 安装依赖。预览直接导入产品 TypeScript 策略，需要 Node 原生类型擦除支持；本轮验证使用 Node 24.19.0。以下命令从仓库根目录执行；脚本与内置资源按自身位置定位，也可使用绝对脚本路径从其他目录运行。
 
 | 工具 | 用途与入口 | 输入 | 输出 |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@
 
 - 按改动路径分三档，取全部改动中最重的一档：
   - `docs`：仓库内任意 `.md` 与 `.gitignore`；插件目录下仅插件根 `.md` 和 `docs/`（不含 `docs/uiux/`、`docs/gallery/`）。产品、预览或 UI 工具会读取的 Markdown（`.agents/` 技能、`public/`、UIUX 契约、画廊 fixture）按代码处理。只做 `git diff --check` 与仓库链接检查。
-  - `backend`：`bridge/`、`scripts/manage.mjs`、`scripts/native-host.mjs` 及 `tests/*.test.mjs`。构建、类型检查、全部产品测试，跳过工具自测与 UI 门禁。
+  - `backend`：`bridge/`、`scripts/manage.ts`、`scripts/native-host.ts` 及 `tests/*.test.mjs`。构建、类型检查、全部产品测试，跳过工具自测与 UI 门禁。
   - `full`：其余一切，包括前端、工具、依赖与工作流，运行下述完整回归。
 - PR比较 merge-base→head 的累计差异；push比较 before→sha。改名检查两端，删除仍参与分类；空差异、未知事件、基准不可读、非普通文件或Git错误均回退代码验证，手动触发始终完整。视觉层级由既有基线/手动参数决定。
 - 文档检查读取提交中的文件，不读取未跟踪工作区文件作为有效目标。检查变更文档内的相对文件/目录链接及图片路径，也扫描其他白名单文档中因删除/改名新失效的入链；未修改文档原有断链不追溯阻断。支持仓库常用行内链接和引用定义、角括号及URL编码路径；忽略代码示例、协议URL、绝对机器路径及纯锚点，不联网、不验证标题锚点或完整CommonMark/HTML语法。
@@ -62,7 +62,7 @@ Magpie 工作流：`node agent-tool/ui.mjs verify --scenarios magpie-workflows-m
 
 输出保存恢复反例：`node --test browser-extension/tests/generation-output.test.mjs browser-extension/tests/image-api-bridge.test.mjs browser-extension/tests/task-runtime.test.mjs browser-extension/tests/task-records.test.mjs browser-extension/tests/bridge.test.mjs`。临时数据目录、合成图片与 stub 下故障注入图片落盘/任务记录失败、取消期间迟到输出、重复保存失败和服务重启；核验终态及失败补写连续失败后重启仍保留图片、保存重试零模型二次调用，恢复关联损坏保留原件及取消/删除不复活。仅内存保留的未落盘图片不能跨服务重启恢复。
 
-先运行 `npm --prefix browser-extension run build`，再运行 `npm --prefix browser-extension run preview`。原来的 `cd browser-extension && npm run preview` 入口保留。仅监听 `127.0.0.1`，按 Ctrl+C 停止自己的预览进程。预览把 `browser-extension/lib/creation-modes.mjs` 整份嵌入页面脚本，保存项目输入时与本机服务按同一路径规则受理并保存规范化字段；该文件因此不得导入其他文件，否则预览启动即报错。
+先运行 `npm --prefix browser-extension run build`，再运行 `npm --prefix browser-extension run preview`。原来的 `cd browser-extension && npm run preview` 入口保留。仅监听 `127.0.0.1`，按 Ctrl+C 停止自己的预览进程。预览把 `browser-extension/lib/creation-modes.ts` 整份嵌入页面脚本，保存项目输入时与本机服务按同一路径规则受理并保存规范化字段；该文件因此不得导入其他文件，否则预览启动即报错。
 
 - `PREVIEW_PORT`：默认 `43188`，整数 0–65535；0 自动分配空闲端口，实际地址见 stdout。占用端口报错，不关闭已有服务。
 - `PREVIEW_INPUT_IMAGE` / `PREVIEW_RESULT_IMAGE`：可选本地比对图片，默认使用仓库公开海报素材；自定义相对路径按调用目录解释，也可使用绝对路径。
@@ -169,7 +169,7 @@ npm --prefix browser-extension test
 
 聚焦验证：`node --test browser-extension/tests/agent-tool.test.mjs browser-extension/tests/preview-contract.test.mjs`。覆盖两个调用目录、预览静态资源与生产消息契约、参数拒绝、临时索引清理以及隔离 CLI 的协议/进程回收。
 
-新增或迁移工具须同步本索引、调用入口与必要行为验证，记录依赖、输入输出、副作用和适用边界。安装/服务管理 `browser-extension/scripts/manage.mjs` 与构建图标 `browser-extension/scripts/icons.mjs` 属于产品运行/构建链，保留原位。
+新增或迁移工具须同步本索引、调用入口与必要行为验证，记录依赖、输入输出、副作用和适用边界。安装/服务管理 `browser-extension/scripts/manage.ts` 与构建图标 `browser-extension/scripts/icons.ts` 属于产品运行/构建链，保留原位。
 
 ### 设置页 Agent 联动与生图独立就绪
 

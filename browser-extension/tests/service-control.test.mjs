@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { channels } from "../lib/channel.mjs";
-import { createServiceControl } from "../scripts/service-control.mjs";
+import { channels } from "../lib/channel.ts";
+import { createServiceControl } from "../scripts/service-control.ts";
 
 const refused = () => Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
 const dropped = () => Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });

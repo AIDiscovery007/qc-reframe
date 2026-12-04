@@ -4,8 +4,8 @@ import { mkdtemp, readFile, writeFile, readdir, rm, symlink } from "node:fs/prom
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import sharp from "sharp";
-import { createImageStore } from "../bridge/images.mjs";
-import { createThumbnailStore } from "../bridge/thumbnails.mjs";
+import { createImageStore } from "../bridge/images.ts";
+import { createThumbnailStore } from "../bridge/thumbnails.ts";
 
 const raster = (width, height, background = "#fe7da8") => sharp({ create: { width, height, channels: 4, background } }).png().toBuffer();
 const decode = ({ image }) => Buffer.from(image.split(",")[1], "base64");

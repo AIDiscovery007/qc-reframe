@@ -1,7 +1,7 @@
 // What the extension needs to offer and follow an in-extension upgrade of a release installation. The service decides
 // whether an upgrade may start; this module only reads its answers. Its one runtime import is the release version rules
 // it shares with the service, so tests still load it directly.
-import { newerVersion } from "./release-version.mjs";
+import { newerVersion } from "./release-version.ts";
 import type { RecoveryTarget } from "./recovery";
 
 export type UpgradeStage = "download" | "verify" | "stop" | "replace" | "setup" | "start";

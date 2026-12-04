@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import * as creationModes from '../lib/creation-modes.mjs';
+import * as creationModes from '../lib/creation-modes.ts';
 
 const { outputText } = ts.transpileModule(await readFile(new URL('../lib/image.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -13,7 +13,7 @@ function setup({ fail = false } = {}) {
   let closed = 0, decoded = 0;
   const exports = {};
   runInNewContext(outputText, {
-    exports, require: id => { assert.equal(id, './creation-modes.mjs'); return creationModes; }, Uint8Array, btoa, fetch: async () => ({ blob: async () => new Blob() }),
+    exports, require: id => { assert.equal(id, './creation-modes.ts'); return creationModes; }, Uint8Array, btoa, fetch: async () => ({ blob: async () => new Blob() }),
     createImageBitmap: async () => { decoded++; return { width: 3, height: 5, close() { closed++; } }; },
     OffscreenCanvas: class {
       constructor(width, height) { this.width = width; this.height = height; }

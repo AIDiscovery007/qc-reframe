@@ -4,11 +4,11 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import sharp from "sharp";
-import { runAgent } from "../bridge/agent.mjs";
-import { runCodex } from "../bridge/codex-agent.mjs";
-import { runGeneration, readGenerationSettings } from "../bridge/generation.mjs";
-import { readModelCatalog } from "../bridge/models.mjs";
-import { createAgentGate } from "../bridge/agent-gate.mjs";
+import { runAgent } from "../bridge/agent.ts";
+import { runCodex } from "../bridge/codex-agent.ts";
+import { runGeneration, readGenerationSettings } from "../bridge/generation.ts";
+import { readModelCatalog } from "../bridge/models.ts";
+import { createAgentGate } from "../bridge/agent-gate.ts";
 
 const RESULT = { title: "test", observations: [], promptZh: "猫", promptEn: "cat", negativePrompt: "", uncertainties: [] };
 

@@ -1,6 +1,6 @@
 import { createEntryReader } from "./creation-entry.ts";
 import { creationKey, versionKey } from "./creation-context.ts";
-import { isTaskId } from "./ids.mjs";
+import { isTaskId } from "./ids.ts";
 import type { UiState } from "./client";
 import { recoveryTargetFrom } from "./recovery.ts";
 import { noticeParams, type TaskNotice } from "./task-reminders.ts";

@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import sharp from "sharp";
-import { runPi, readPiCatalog } from "../bridge/pi-agent.mjs";
-import { createReframeTools } from "../bridge/reframe-tools.mjs";
+import { runPi, readPiCatalog } from "../bridge/pi-agent.ts";
+import { createReframeTools } from "../bridge/reframe-tools.ts";
 
 async function fixture(t, body) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-pi-test-"));
@@ -130,8 +130,8 @@ test("user must reverify a changed Pi context before a task starts", async t => 
 async function extensionFixture(t, blockImages = false) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-pi-tools-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  await copyFile(new URL("../bridge/pi-extension.mjs", import.meta.url), join(dir, "extension.mjs"));
-  for (const name of ["inspection.mjs", "skill-resources.mjs", "reframe-tools.mjs"]) await symlink(fileURLToPath(new URL(`../bridge/${name}`, import.meta.url)), join(dir, name));
+  await copyFile(new URL("../bridge/pi-extension.ts", import.meta.url), join(dir, "extension.ts"));
+  for (const name of ["errors.ts", "inspection.ts", "skill-resources.ts", "reframe-tools.ts"]) await symlink(fileURLToPath(new URL(`../bridge/${name}`, import.meta.url)), join(dir, name));
   const sdk = join(dir, "node_modules", "@earendil-works", "pi-coding-agent");
   await mkdir(sdk, { recursive: true });
   await writeFile(join(sdk, "package.json"), '{"type":"module","exports":"./index.js"}');
@@ -153,7 +153,7 @@ test("user can inspect task images while Pi references remain restricted", async
   process.env.REFRAME_PI_MANIFEST = manifest;
   t.after(() => { if (previous === undefined) delete process.env.REFRAME_PI_MANIFEST; else process.env.REFRAME_PI_MANIFEST = previous; });
   const tools = new Map();
-  const { default: register } = await import(pathToFileURL(join(dir, "extension.mjs")));
+  const { default: register } = await import(pathToFileURL(join(dir, "extension.ts")));
   await register({ registerTool: tool => tools.set(tool.name, tool) });
   const shared = createReframeTools(JSON.parse(await readFile(manifest, "utf8"))).tools;
   assert.deepEqual([...tools.values()].map(({ name, label, description, parameters }) => ({ name, label, description, parameters })),
@@ -177,7 +177,7 @@ test("user receives a Pi image-blocking error before tools become ready", async 
   // When the trusted extension starts in a synthetic subprocess.
   // Then it exits with the blocking error and emits no readiness signal.
   const { dir, manifest } = await extensionFixture(t, true);
-  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `import register from ${JSON.stringify(pathToFileURL(join(dir, "extension.mjs")).href)}; await register({registerTool(){throw new Error('must not register')}});`],
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `import register from ${JSON.stringify(pathToFileURL(join(dir, "extension.ts")).href)}; await register({registerTool(){throw new Error('must not register')}});`],
     { env: { ...process.env, REFRAME_PI_MANIFEST: manifest }, encoding: "utf8" });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /blockImages/);

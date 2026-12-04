@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { request as httpRequest } from "node:http";
-import { createBridge } from "../bridge/server.mjs";
-import { connectionOrigins } from "../bridge/connection.mjs";
-import { EXTENSION_ID, EXTENSION_PUBLIC_KEY } from "../lib/extension-identity.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { connectionOrigins } from "../bridge/connection.ts";
+import { EXTENSION_ID, EXTENSION_PUBLIC_KEY } from "../lib/extension-identity.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Chromium's extension ID: the first 128 bits of SHA-256(public key DER), written with letters a-p.

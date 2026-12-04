@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTaskRuntime } from "../bridge/task-runtime.mjs";
+import { createTaskRuntime } from "../bridge/task-runtime.ts";
 
 const pending = () => Promise.withResolvers();
 const jobFor = id => ({ id, projectId: "project", status: "running" });

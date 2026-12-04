@@ -1,4 +1,4 @@
-import { buildChannel } from "./channel.mjs";
+import { buildChannel } from "./channel.ts";
 
 /** This build's identity: the dev build reaches only the dev service and launcher, the release only the release ones. */
 export const extensionChannel = buildChannel(import.meta.env?.MODE);

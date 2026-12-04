@@ -4,9 +4,9 @@ import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { once } from "node:events";
-import { createCliManager, inspectCodex, latestRelease, newerVersion, runCliCommand } from "../bridge/cli.mjs";
-import { createBridge } from "../bridge/server.mjs";
-import { readModelContext } from "../bridge/model-context.mjs";
+import { createCliManager, inspectCodex, latestRelease, newerVersion, runCliCommand } from "../bridge/cli.ts";
+import { createBridge } from "../bridge/server.ts";
+import { readModelContext } from "../bridge/model-context.ts";
 
 async function directory(t) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-cli-"));

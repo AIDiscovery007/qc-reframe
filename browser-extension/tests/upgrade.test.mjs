@@ -6,9 +6,9 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createBridge } from "../bridge/server.mjs";
-import { RELEASE_URL } from "../bridge/upgrade.mjs";
-import { channels } from "../lib/channel.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { RELEASE_URL } from "../bridge/upgrade.ts";
+import { channels } from "../lib/channel.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version: current } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validImageSizeRequest } from '../lib/image-size.mjs';
+import { validImageSizeRequest } from '../lib/image-size.ts';
 import { chainTargetSize } from '../lib/generation-size.ts';
-import { validAspectRatio } from '../lib/generation-request.mjs';
+import { validAspectRatio } from '../lib/generation-request.ts';
 import { creationContext, emptyCreationState, resolveCreation } from '../lib/creation-context.ts';
 import { deriveReverseAction, reverseSubmission } from '../lib/reverse-action.ts';
 

@@ -11,7 +11,7 @@ const extensionDoc = /^browser-extension\/(?:[^/]+\.md|docs\/(?!uiux\/|gallery\/
 export const isDoc = file => file === '.gitignore'
   || (file.endsWith('.md') && (!file.startsWith('browser-extension/') || extensionDoc.test(file)));
 // Bridge and service scripts run only in product tests; the UI preview and gate never load them.
-export const isBackend = file => /^browser-extension\/(?:bridge\/.+|scripts\/(?:manage|native-host)\.mjs|tests\/[^/]+\.test\.mjs)$/.test(file);
+export const isBackend = file => /^browser-extension\/(?:bridge\/.+|scripts\/(?:manage|native-host)\.ts|tests\/[^/]+\.test\.mjs)$/.test(file);
 const decode = buffer => new TextDecoder('utf-8', { fatal: true }).decode(buffer);
 function git(cwd, ...args) {
   return decode(execFileSync('git', args, { cwd, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }));

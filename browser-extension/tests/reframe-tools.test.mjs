@@ -7,7 +7,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createReframeTools, serve } from "../bridge/reframe-tools.mjs";
+import { createReframeTools, serve } from "../bridge/reframe-tools.ts";
 
 function session(handlers) {
   const input = new PassThrough(), output = new PassThrough(), replies = [];
@@ -70,7 +70,7 @@ test("user's Agent tool server refuses references outside the task and an unread
     await assert.rejects(call("alchemy_read_reference", args), /仅允许读取本次技能的参考文档/);
   await assert.rejects(call("Bash", {}), /未知工具/);
   // Given no readable manifest, When an Agent starts the server, Then it exits without exposing tools.
-  const server = fileURLToPath(new URL("../bridge/reframe-tools.mjs", import.meta.url));
+  const server = fileURLToPath(new URL("../bridge/reframe-tools.ts", import.meta.url));
   const started = spawnSync(process.execPath, [server, "/nonexistent/reframe-task.json"], { input: "", encoding: "utf8" });
   assert.equal(started.status, 1);
   assert.match(started.stderr, /无法读取 Reframe 任务资料/);

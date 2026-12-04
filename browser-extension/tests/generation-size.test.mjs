@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as generationSize from '../lib/generation-size.ts';
 import { inheritedGenerationSize, parseImageDimensions, generationSizeDescription } from '../lib/generation-size.ts';
-import { validImageSize } from '../lib/image-size.mjs';
+import { validImageSize } from '../lib/image-size.ts';
 
 test('user switches channels without converting old ratios into pixels or pixels into ratios', () => {
   // Given legacy ratios and pixel history, When the active channel changes, Then only dimensions of the same kind are inherited.

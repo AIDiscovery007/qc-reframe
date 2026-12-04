@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validImageSize, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from '../lib/image-size.mjs';
+import { validImageSize, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from '../lib/image-size.ts';
 
 test('user selects gateway default or integer dimensions within the shared pixel budget', () => {
   // Given an omitted or explicit size, When validating, Then only bounded width/height pairs are accepted.

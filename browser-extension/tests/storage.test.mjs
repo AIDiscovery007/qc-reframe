@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, readFile, readdir, rm, link, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { ensureStorage, migrateStorage, readStoredConfig, rotateServiceLog } from "../bridge/storage.mjs";
+import { ensureStorage, migrateStorage, readStoredConfig, rotateServiceLog } from "../bridge/storage.ts";
 
 async function setup(t) {
   const root = await mkdtemp(join(tmpdir(), "qc-storage-"));

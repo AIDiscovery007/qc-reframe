@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import sharp from "sharp";
-import { createBridge } from "../bridge/server.mjs";
+import { createBridge } from "../bridge/server.ts";
 
 const raster = (width, height, background = "#fe7da8") => sharp({ create: { width, height, channels: 4, background } }).png().toBuffer();
 const post = body => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

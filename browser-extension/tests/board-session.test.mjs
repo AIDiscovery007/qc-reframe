@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boardDefaultInstruction, boardInstruction, boardRunBlocked, createBoardSession, runCellPhase, runSummary } from '../lib/board-session.ts';
-import { defaultBoardSettings } from '../lib/boards.mjs';
+import { defaultBoardSettings } from '../lib/boards.ts';
 
 const BOARD = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';

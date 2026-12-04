@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { runInNewContext } from "node:vm";
-import { createImageInspection } from "../bridge/inspection.mjs";
+import { createImageInspection } from "../bridge/inspection.ts";
 
 async function fixture(t, bytes) {
   const dir = await mkdtemp(join(tmpdir(), "alchemy-inspection-"));

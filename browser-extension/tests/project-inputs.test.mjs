@@ -4,11 +4,11 @@ import { mkdtemp, readFile, writeFile, rm, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { createBridge } from "../bridge/server.mjs";
-import { decodeImage } from "../bridge/http.mjs";
-import { createProjectStore, projectIdFor } from "../bridge/projects.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { decodeImage } from "../bridge/http.ts";
+import { createProjectStore, projectIdFor } from "../bridge/projects.ts";
 
-import { createImageStore } from "../bridge/images.mjs";
+import { createImageStore } from "../bridge/images.ts";
 import { mkdir } from "node:fs/promises";
 const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=";
 const otherImage = "data:image/jpeg;base64,/9j/2Q==";

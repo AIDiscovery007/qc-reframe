@@ -1,6 +1,6 @@
-import type { BoardMode, BoardSettings } from "./boards.mjs";
+import type { BoardMode, BoardSettings } from "./boards.ts";
 import type { AgentId } from "./agents";
-import type { EditProfile, EditSnapshot } from "./recreate-edit.mjs";
+import type { EditProfile, EditSnapshot } from "./recreate-edit.ts";
 export type SessionSummary = { id: string; title: string; updatedAt: number };
 export type SessionIndexIssue = { code: "content_limit" | "response_limit" | "page_limit" | "index_capacity" | "changed" | "timeout" | "read_failed"; count: number };
 export type SessionIndexStatus = { state: "empty" | "stale" | "building" | "partial" | "ready"; indexed: number; processed?: number; total: number; failed: number; issues?: SessionIndexIssue[]; updatedAt: number | null; error?: string };
@@ -12,8 +12,8 @@ export type ImageProvider = "codex" | "openai" | "gemini" | "magpie";
 export type PluginInstructions = { text: string; builtin: string; custom: boolean; revision: string; maxLength: number };
 export type ImageSettings = { provider: ImageProvider; configs: Record<"openai" | "gemini", { baseUrl: string; model: string; hasApiKey: boolean }> & { magpie?: { baseUrl: string; model: string } } };
 
-export type { Mode, ReenactVariant } from "./creation-modes.mjs";
-import type { Mode, ReenactVariant } from "./creation-modes.mjs";
+export type { Mode, ReenactVariant } from "./creation-modes.ts";
+import type { Mode, ReenactVariant } from "./creation-modes.ts";
 export type MultiSubject = { id: string; subjectImage: string; role: string; detail: string };
 export type SavedSubject = Omit<MultiSubject, "subjectImage"> & { subjectAsset: string };
 export type SubjectInput = {
@@ -139,7 +139,7 @@ export type BoardRunPreview = { revision: number; mode: BoardMode; model: string
   items: { projectId: string; title: string; eligible: boolean; error?: string }[] };
 export type MagpieModels = { version: string; models: { id: string; name: string; inputImages: boolean }[] };
 export type Generation = {
-  /** One of `size` images accepted together (lib/generation-groups.mjs); a single image has none. */
+  /** One of `size` images accepted together (lib/generation-groups.ts); a single image has none. */
   group?: { id: string; size: number; index: number };
   submittedImageSize?: ImageSize | null;
   sizeRule?: string;

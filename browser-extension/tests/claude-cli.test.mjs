@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createClaudeCliManager, inspectClaude, latestClaudeRelease, resolveClaudeExecutable } from "../bridge/claude-cli.mjs";
+import { createClaudeCliManager, inspectClaude, latestClaudeRelease, resolveClaudeExecutable } from "../bridge/claude-cli.ts";
 
 async function directory(t) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "reframe-claude-cli-")));

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgentRegistry, LEGACY_AGENT } from '../bridge/agents.mjs';
+import { createAgentRegistry, LEGACY_AGENT } from '../bridge/agents.ts';
 import { missingAgentCli, setupNotice } from '../lib/agents.ts';
 
 const store = (model, extra = {}) => ({ selectedModel: model, busy: false, selection: () => ({ model }), close() {}, ...extra });

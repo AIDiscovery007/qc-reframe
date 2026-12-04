@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectProtocol, createCompatibilityChecker, assertFeatureSupported } from "../bridge/compatibility.mjs";
-import { codexRpcError } from "../bridge/errors.mjs";
+import { inspectProtocol, createCompatibilityChecker, assertFeatureSupported } from "../bridge/compatibility.ts";
+import { codexRpcError } from "../bridge/errors.ts";
 
 // Public app-server schema shape, including nullable refs and nested enum unions.
 function protocol() {

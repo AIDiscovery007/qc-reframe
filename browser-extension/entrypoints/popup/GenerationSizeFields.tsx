@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
-import { magpieSizePresets, magpieSizeProfile } from "../../lib/image-size.mjs";
-import { ASPECT_RATIO_RULE, validAspectRatio } from "../../lib/generation-request.mjs";
+import { magpieSizePresets, magpieSizeProfile } from "../../lib/image-size.ts";
+import { ASPECT_RATIO_RULE, validAspectRatio } from "../../lib/generation-request.ts";
 import { parseImageDimensions, parsePixelDimensions } from "../../lib/generation-size";
 import type { ImageSize } from "../../lib/types";
 import SelectField from "./SelectField";

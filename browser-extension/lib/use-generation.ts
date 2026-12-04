@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { request } from "./client";
 import { createGenerationSession, generationReadiness, type GenerationCallbacks, type GenerationInput } from "./generation-session";
-import type { EditRequest } from "./recreate-edit.mjs";
+import type { EditRequest } from "./recreate-edit.ts";
 import type { Generation } from "./types";
 
 export function useGeneration(input: GenerationInput & GenerationCallbacks & { generation?: Generation; compare?: boolean }) {

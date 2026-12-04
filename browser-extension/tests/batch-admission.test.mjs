@@ -6,8 +6,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createBridge } from "../bridge/server.mjs";
-import { decodeImage } from "../bridge/http.mjs";
+import { createBridge } from "../bridge/server.ts";
+import { decodeImage } from "../bridge/http.ts";
 
 const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=";
 const result = { title: "batch", promptZh: "一只猫", promptEn: "A cat", negativePrompt: "", observations: [], uncertainties: [] };

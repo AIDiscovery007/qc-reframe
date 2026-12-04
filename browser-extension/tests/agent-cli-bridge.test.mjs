@@ -4,8 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { createBridge } from '../bridge/server.mjs';
-import { AGENTS } from '../bridge/agent-catalog.mjs';
+import { createBridge } from '../bridge/server.ts';
+import { AGENTS } from '../bridge/agent-catalog.ts';
 
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'reframe-agent-cli-'));

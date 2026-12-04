@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runAgentProcess } from "../bridge/agent-process.mjs";
+import { runAgentProcess } from "../bridge/agent-process.ts";
 
 // A stand-in CLI: a Node script run with `node -e`, so each test states exactly what the CLI does.
 const cli = source => ({ command: process.execPath, args: ["-e", source] });

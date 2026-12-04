@@ -4,11 +4,11 @@ import { access, mkdir, mkdtemp, writeFile, readFile, rm } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { withCodex } from "../bridge/codex-rpc.mjs";
-import { runAgent } from "../bridge/agent.mjs";
-import { runCodex } from "../bridge/codex-agent.mjs";
-import { readModelCatalog } from "../bridge/models.mjs";
-import { runGeneration } from "../bridge/generation.mjs";
+import { withCodex } from "../bridge/codex-rpc.ts";
+import { runAgent } from "../bridge/agent.ts";
+import { runCodex } from "../bridge/codex-agent.ts";
+import { readModelCatalog } from "../bridge/models.ts";
+import { runGeneration } from "../bridge/generation.ts";
 
 async function fakeCodex(t, turnCode, initializeCode = "", config = {}) {
   const dir = await mkdtemp(join(tmpdir(), "alchemy-inspection-rpc-"));

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSessionStore, sessionIds } from "../bridge/sessions.mjs";
+import { createSessionStore, sessionIds } from "../bridge/sessions.ts";
 const id = "11111111-1111-4111-8111-111111111111", jobId = "22222222-2222-4222-8222-222222222222";
 const source = { id, title: "小说", updatedAt: 1 };
 const meta = { id, name: source.title, updatedAt: 1, historyMode: "paginated" };

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import sharp from "sharp";
-import { createBridge } from "../bridge/server.mjs";
+import { createBridge } from "../bridge/server.ts";
 
 const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=";
 const result = { title: "测试", observations: ["观察"], promptZh: "主体站在窗边", promptEn: "the subject stands by the window", negativePrompt: "blur", uncertainties: [] };

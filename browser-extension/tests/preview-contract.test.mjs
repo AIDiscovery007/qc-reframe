@@ -6,7 +6,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { createSessionSearch } from "../bridge/session-search.mjs";
+import { createSessionSearch } from "../bridge/session-search.ts";
 
 let server, script, baseURL;
 before(async () => {

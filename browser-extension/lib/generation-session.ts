@@ -1,8 +1,8 @@
-import { isGenericStyle, LIMITS, takesSubject } from "./creation-modes.mjs";
-import { requestedImageSize, validImageSizeRequest } from "./image-size.mjs";
-import { validAspectRatio } from "./generation-request.mjs";
-import { groupMembers } from "./generation-groups.mjs";
-import { editRequested, validEditProfile, type EditRequest } from "./recreate-edit.mjs";
+import { isGenericStyle, LIMITS, takesSubject } from "./creation-modes.ts";
+import { requestedImageSize, validImageSizeRequest } from "./image-size.ts";
+import { validAspectRatio } from "./generation-request.ts";
+import { groupMembers } from "./generation-groups.ts";
+import { editRequested, validEditProfile, type EditRequest } from "./recreate-edit.ts";
 import type { AspectRatio, Generation, ImageSize, Job, MultiSubject } from "./types";
 
 export type GenerationInput = {

@@ -1,5 +1,5 @@
 import type { Mode, ReenactVariant } from "./types";
-import { LIMITS, orderedImageIds, subjectShape, takesSubject } from "./creation-modes.mjs";
+import { LIMITS, orderedImageIds, subjectShape, takesSubject } from "./creation-modes.ts";
 
 export const defaultInstructions: Record<Mode, string> = {
   session: "提取参考图的风格，结合所选会话的完整上下文，生成符合本次创作目标的图片提示词。",

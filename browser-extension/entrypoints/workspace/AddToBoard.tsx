@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import { showMotionDialog } from "../../lib/motion-dialog";
-import { MAX_BOARD_NAME, MAX_BOARD_REFERENCES } from "../../lib/boards.mjs";
+import { MAX_BOARD_NAME, MAX_BOARD_REFERENCES } from "../../lib/boards.ts";
 import type { Board, BoardDetail } from "../../lib/types";
 import SelectField from "../popup/SelectField";
 

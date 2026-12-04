@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { createBridge } from '../bridge/server.mjs';
-import { buildChannel, channels } from '../lib/channel.mjs';
+import { createBridge } from '../bridge/server.ts';
+import { buildChannel, channels } from '../lib/channel.ts';
 
 async function fixture(t, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'reframe-restart-'));

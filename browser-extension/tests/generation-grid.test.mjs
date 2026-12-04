@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { expectedRatio, gridLayout as layout } from "../lib/generation-grid.ts";
-import { generationGroups, groupMembers, groupProgress } from "../lib/generation-groups.mjs";
+import { generationGroups, groupMembers, groupProgress } from "../lib/generation-groups.ts";
 
 const gridLayout = options => { const { columns, rows } = layout(options); return { columns, rows }; };
 

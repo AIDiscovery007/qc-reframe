@@ -1,8 +1,8 @@
 // 灵感板页面 Board Session：灵感板列表、打开的灵感板、它的运行设置与运行记录。
 // 页面只订阅这里的状态并调用动作。每个请求在开始时记下打开的灵感板与轮次，响应只在两者都未变时应用。
 import type { Batch, BatchItem, Board, BoardDetail, BoardRunPreview } from "./types";
-import { boardRunProblem, runProgress, type BoardMode, type BoardSettings } from "./boards.mjs";
-import { isQueued } from "./generation-groups.mjs";
+import { boardRunProblem, runProgress, type BoardMode, type BoardSettings } from "./boards.ts";
+import { isQueued } from "./generation-groups.ts";
 import { adaptDefaultInstruction, numberedDefaultInstruction } from "./task-instruction.ts";
 
 export type BoardIO = {

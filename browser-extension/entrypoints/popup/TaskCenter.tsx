@@ -5,15 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { query, request } from "../../lib/client";
 import type { Batch, Generation, Job } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
-import { generationGroups, groupProgress } from "../../lib/generation-groups.mjs";
-import { runProgress } from "../../lib/boards.mjs";
+import { generationGroups, groupProgress } from "../../lib/generation-groups.ts";
+import { runProgress } from "../../lib/boards.ts";
 import { taskCoverage } from "../../lib/task-coverage";
 import Icon from "./Icon";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { logo } from "../../lib/brand";
 
 type GroupRow = { id: string; size: number; running: number };
-import { MODE_LABELS as modes } from "../../lib/creation-modes.mjs";
+import { MODE_LABELS as modes } from "../../lib/creation-modes.ts";
 
 const statuses = { running: "进行中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const batchStatuses = { ...statuses, queued: "排队中", rejected: "未受理" };

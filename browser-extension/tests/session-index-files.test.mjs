@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, readFile, readdir, symlink, link, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { clearSessionIndexFiles } from "../bridge/session-index-files.mjs";
+import { clearSessionIndexFiles } from "../bridge/session-index-files.ts";
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "reframe-index-clear-"));

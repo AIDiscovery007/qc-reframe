@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { showMotionDialog } from "../../lib/motion-dialog";
-import { EDIT_LIMITS, editPrompt, editRequested, type EditProfile, type EditRequest, type EditSnapshot } from "../../lib/recreate-edit.mjs";
+import { EDIT_LIMITS, editPrompt, editRequested, type EditProfile, type EditRequest, type EditSnapshot } from "../../lib/recreate-edit.ts";
 import RecoveryAction from "./RecoveryAction";
 
 export type EditDraft = { values: Record<string, string>; note: string };

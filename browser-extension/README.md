@@ -95,7 +95,7 @@ App 内置和无法确认来源的自定义安装只显示版本及原安装方�
 
 ## 首次使用
 
-要求：可加载 MV3 扩展的浏览器、Node.js 22.15+、已安装并配置登录的 Codex CLI、Pi 或 Claude Code；Codex 内置生图及会话读取需要 Codex CLI；API 生图使用独立渠道配置。首发在 macOS 验证。
+要求：可加载 MV3 扩展的浏览器、Node.js 22.18+、已安装并配置登录的 Codex CLI、Pi 或 Claude Code；Codex 内置生图及会话读取需要 Codex CLI；API 生图使用独立渠道配置。首发在 macOS 验证。
 
 macOS/Linux 可一键安装 Release 运行包（校验、初始化并启动服务，之后只需在浏览器加载打印的扩展目录），说明见[安装指引](docs/INSTALL_WITH_CODEX.md#一键安装macos--linux)：
 

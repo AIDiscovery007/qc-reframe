@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { LIMITS } from "../../lib/creation-modes.mjs";
+import { LIMITS } from "../../lib/creation-modes.ts";
 
 export default function TaskInstruction({ value, disabled, onChange }: {
   value: string;
