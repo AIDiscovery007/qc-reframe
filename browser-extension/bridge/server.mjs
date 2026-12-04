@@ -197,6 +197,28 @@ export async function createBridge({
     return job;
   };
   const startGeneration = async (job, body, options = {}) => launchGeneration(job, await generationAdmission.admit(job, body, options), options);
+  // Start a reverse's automatic generation with the settings and prompt the reverse admitted; a failure to start is saved on the job.
+  const startAutoGeneration = async (job, autoGeneration, promptResult, signal) => {
+    try {
+      await startGeneration(job, autoGeneration.options, { modelSettings: autoGeneration.modelSettings, promptResult, automatic: true, sizeSnapshot: autoGeneration.sizeSnapshot, signal,
+        count: autoGeneration.count, followReference: autoGeneration.followReference, priority: job.batchId ? "batch" : "interactive" });
+      return;
+    } catch (error) { Object.assign(job.autoGeneration, { status: "failed", error: error.message }); }
+    await save(job);
+  };
+  // A batch item's automatic generation does not start when its reverse completes: it is held here, in memory, until no item of
+  // its batch is still waiting to reverse or reversing (bridge/batch-scheduler.mjs), so a batch's reverses and images never
+  // draw on the model at the same time. A restart fails the pending generation (bridge/task-records.mjs) and the batch item.
+  const heldGenerations = new Map();
+  // Called under the mutation lock: start the job's held generation while it is still pending, else only forget it.
+  const releaseHeldGeneration = async job => {
+    const held = heldGenerations.get(job.id);
+    heldGenerations.delete(job.id);
+    if (job.status !== "completed" || job.autoGeneration?.status !== "pending") return;
+    if (held) return startAutoGeneration(job, held.autoGeneration, held.promptResult);
+    Object.assign(job.autoGeneration, { status: "failed", error: "自动生图未能启动，请重新生成图片" });
+    await save(job);
+  };
   // Launch an admitted record (bridge/job-admission.mjs): store its images, persist the job, record the project's
   // current version, then run the Agent and any automatic generation. It reads nothing the record does not carry.
   const launchJob = async (record, { assertSessionRequestActive, signal } = {}) => {
@@ -253,14 +275,9 @@ export async function createBridge({
         if (job.autoGeneration.status !== "pending") return;
         if (job.status !== "completed" || signal.aborted) {
           Object.assign(job.autoGeneration, { status: job.status === "cancelled" || signal.aborted ? "cancelled" : "failed", error: job.error });
-        } else {
-          try {
-            await startGeneration(job, autoGeneration.options, { modelSettings: autoGeneration.modelSettings, promptResult: promptSnapshot, automatic: true, sizeSnapshot: autoGeneration.sizeSnapshot, signal,
-              count: autoGeneration.count, followReference: autoGeneration.followReference, priority: job.batchId ? "batch" : "interactive" });
-            return;
-          } catch (error) { Object.assign(job.autoGeneration, { status: "failed", error: error.message }); }
-        }
-        await save(job);
+          await save(job);
+        } else if (job.batchId) heldGenerations.set(job.id, { autoGeneration, promptResult: promptSnapshot });
+        else await startAutoGeneration(job, autoGeneration, promptSnapshot, signal);
       } finally { release(); }
     } : undefined, completedStage: "逆向完成", failedStage: "逆向失败",
       execute: async ({ signal, progress }) => {
@@ -313,7 +330,7 @@ export async function createBridge({
       ...(item.snapshot?.promptResult ? { promptResult: item.snapshot.promptResult } : {}) }), { priority: "batch" });
     return job.generations[before].id;
   };
-  const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, generateItem, acquireMutation,
+  const scheduler = createBatchScheduler({ batches, jobs, projects, runtime, batchGenerationSettings, jobAdmission, launchJob, generateItem, releaseHeldGeneration, acquireMutation,
     stopped: () => state.shuttingDown || state.deletionFailed, idle: () => !(cliBusy() || agents.busy || runtime.reading || sessions.busy), boardName: id => boards.get(id)?.name });
   const publicBatch = scheduler.view;
   await generationOutputs.recover(jobs, save);
