@@ -139,9 +139,9 @@ Magpie 文生图使用 Images JSON generations，附图使用 multipart edits，
 
 `generation-output.ts` 在图片与任务记录均成功提交前保留模型返回的字节；写图片前先原子保存 `generation-outputs/<generationId>.json`，独立关联任务、图片 hash 与输出元数据。即使终态和失败补写连续失败，启动也先按关联恢复 resultSavePending，再回收图片；所有回收入口保护关联引用。恢复索引损坏或所指任务文件损坏时停止启动并保留原件；已取消、已删除或已完成任务不复活。图片写入或终态保存失败，任务为 failed；`POST /jobs/:jobId/generations/:generationId/save` 只重试保存原输出，不调用模型、不新增 generation。失败不清除恢复项，保存成功、取消或删除后释放；尚无磁盘图片时仅服务内存可恢复。任务记录存在未提交写入时也禁止图片回收。
 
-`bridge/image-settings.ts` 原子保存渠道与各 API 配置；扩展专用 `/image-settings` 仅返回非敏感字段及密钥存在状态。`image-api.ts` 处理 OpenAI Images 和 Gemini generateContent 协议、有序附图、比例适配、受限下载及取消；Codex 路径继续使用原 generator。完整复刻文生图只发送提示词；原图编辑只附任务参考图作为图 1，走 `/images/edits` 或 Gemini `inlineData`。其余模式沿用任务的图片顺序与分工。失败不回退其他渠道、不自动重试。
+`bridge/image-settings.ts` 原子保存渠道与各 API 渠道的 Key 列表（`version: 2`，`0600`）：每个 Key 有 id、名称、地址、密钥、模型（`catalog` / `manual`）与目录读取时间，渠道另存所选 `{keyId, model}`。旧单 Key 文件读取时迁移为 id `legacy` 的「默认 Key」，下次保存才改写。`/image-settings` 只返回 Key 的末四位提示，`POST /image-settings/keys` 处理 add / refresh / rename / add-model / remove-model / remove；add 与 refresh 在写队列之外经 `bridge/image-catalog.ts` 读取模型目录（OpenAI 兼容 `GET /models` 带 Bearer，Gemini `GET /models` 分页并只留 `generateContent`；拒绝重定向，响应与条目数有界，错误只含 HTTP 状态），失败不改动设置；刷新期间 Key 被删除则放弃写入。`POST /image-settings` 以 `{provider, keyId, model}` 选择，模型须在该 Key 的列表中。受理时冻结 keyId、Key 名称、地址、模型与密钥；任务记录只存 keyId 与名称，健康状态带 `generationKeyLabel`。`image-api.ts` 处理 OpenAI Images 和 Gemini generateContent 协议、有序附图、比例适配、受限下载及取消；Codex 路径继续使用原 generator。完整复刻文生图只发送提示词；原图编辑只附任务参考图作为图 1，走 `/images/edits` 或 Gemini `inlineData`。其余模式沿用任务的图片顺序与分工。失败不回退其他渠道、不自动重试。
 
-手动、连续及批次任务在受理时冻结生图配置。凭据只保存在私有设置文件和在途内存快照，不进入任务、批次或历史响应；批次终结及服务关闭清理快照。历史保留渠道、地址和模型；重启沿既有规则终结中断批次，不读取当前密钥继续旧请求。
+手动、连续及批次任务在受理时冻结生图配置。凭据只保存在私有设置文件和在途内存快照，不进入任务、批次或历史响应；删除 Key 不影响已受理的快照；批次终结及服务关闭清理快照。历史保留渠道、地址和模型；重启沿既有规则终结中断批次，不读取当前密钥继续旧请求。
 
 Codex 内置生图不依赖插件中的文字模型选择或验证。`generation.ts` 通过只读 RPC 读取 CLI 执行上下文，`model-context.ts` 优先采用有效配置中的显式模型；缺省时只接受完整目录中唯一标记的默认模型，不任取首项，也不要求显式自定义模型出现在目录。受理时冻结模型、提供方、推理强度和账号上下文，不启动文字探针；执行前继续检查账号/提供方/CLI 是否改变以及内置生图能力。明确的模型与推理强度沿用原快照；原快照未指定推理强度时，若 CLI 后来新增强度配置，则拒绝继续，避免隐式采用新值。解析中的请求断开会取消 RPC，迟到结果不能启动任务。生图失败不撤销逆向文字模型的验证状态；逆向仍保留原验证流程。
 

@@ -10,6 +10,10 @@
 //   Given Codex built-in current and only Magpie configured, Then unconfigured channels are disabled;
 //   When the user picks Magpie, Then only the provider is saved and the label and Magpie model field follow; 「生图渠道设置…」 opens that page.
 // channel-failure: the save fails, Then the error is shown and the channel label is unchanged.
+// channel-keys: user picks an API channel's key and model from the three-level menu
+//   Given OpenAI with 主力 Key (selected, gpt-image-2) and 备用 Key, while Codex is current
+//   When the user opens OpenAI 兼容 → 备用 Key → gpt-image-2.6, Then provider, key and model are saved together and the label names all three;
+//   And Gemini without keys offers 添加 API Key…, and every nested popup stays inside the viewport.
 // narrow: at 360px the triggers and nested menus stay inside the viewport without horizontal overflow.
 const flow = new URLSearchParams(location.search).get('runtimeSwitchRegression');
 const requests = [], send = chrome.runtime.sendMessage;
@@ -53,7 +57,7 @@ try {
   } else if (flow === 'channel' || flow === 'channel-failure') {
     channel().click();
     await waitFor(() => item('Magpie', '[role=menuitemradio]'), '渠道菜单未加载');
-    assert(item('OpenAI', '[role=menuitemradio]').hasAttribute('data-disabled') && item('Gemini', '[role=menuitemradio]').hasAttribute('data-disabled'), '未配置的渠道应禁用');
+    assert(item('OpenAI')?.textContent.includes('未配置') && item('Gemini')?.textContent.includes('未配置'), '未添加 Key 的渠道应标明未配置');
     assert(item('Codex 内置', '[role=menuitemradio]').getAttribute('aria-checked') === 'true', '当前渠道应勾选');
     item('Magpie', '[role=menuitemradio]').click();
     await waitFor(() => sent('alchemy:image-settings-save').length, '应保存渠道');
@@ -66,6 +70,22 @@ try {
       await waitFor(() => document.querySelector('.canvas-generation-actions .runtime-switch-error')?.textContent.includes('保存失败'), '保存失败应就近提示');
       assert(text(channel()) === 'Codex 内置', '失败后保留原渠道');
     }
+  } else if (flow === 'channel-keys') {
+    channel().click(); await openItem('OpenAI 兼容');
+    await waitFor(() => item('主力 Key'), 'Key 层未出现');
+    assert(item('主力 Key').textContent.includes('已选') && !item('备用 Key').textContent.includes('已选'), '已保存的 Key 应标记');
+    await openItem('备用 Key');
+    await waitFor(() => item('gpt-image-2.6', '[role=menuitemradio]'), '模型层未出现');
+    assert(item('gpt-image-2.5', '[role=menuitemradio]').getAttribute('aria-checked') === 'false', '未选 Key 下的模型不应勾选');
+    await sleep(200); assert(inViewport(), '三层菜单应完整留在视口内');
+    item('gpt-image-2.6', '[role=menuitemradio]').click();
+    await waitFor(() => sent('alchemy:image-settings-save').length, '应保存 Key 与模型');
+    assert(JSON.stringify(sent('alchemy:image-settings-save')[0].settings) === '{"provider":"openai","keyId":"key-2","model":"gpt-image-2.6"}', '渠道、Key 与模型一起保存');
+    await waitFor(() => text(channel()) === 'OpenAI 兼容 · 备用 Key · gpt-image-2.6', `标签应写明渠道、Key 与模型，实际「${text(channel())}」`);
+    channel().click(); await openItem('Gemini');
+    await waitFor(() => item('添加 API Key'), '没有 Key 的渠道应引导添加');
+    await openItem('添加 API Key');
+    await waitFor(() => document.querySelector('.settings-center-nav [aria-current="page"]')?.textContent === '生图渠道', '应打开生图渠道设置');
   } else if (flow === 'narrow') {
     assert(reverse().getBoundingClientRect().right <= innerWidth && channel().getBoundingClientRect().right <= innerWidth, '窄屏切换器应在视口内');
     reverse().click(); await openItem('Codex'); await openItem('Vision Model');

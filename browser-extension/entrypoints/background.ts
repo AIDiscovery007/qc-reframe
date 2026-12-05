@@ -522,6 +522,10 @@ export default defineBackground(() => {
       need(settings && typeof settings === "object" && !Array.isArray(settings), "无效生图设置");
       return ["/image-settings", settings];
     }),
+    "alchemy:image-key": forward(({ operation }) => {
+      need(operation && typeof operation === "object" && !Array.isArray(operation), "无效 Key 操作");
+      return ["/image-settings/keys", operation];
+    }),
     "alchemy:plugin-instructions": forward(() => ["/plugin-instructions"]),
     "alchemy:plugin-instructions-save": forward(({ text, revision }) => {
       need(typeof text === "string" && text.length <= 20000 && typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision), "无效插件指令");

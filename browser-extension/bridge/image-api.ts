@@ -17,7 +17,8 @@ const MAX_RESPONSE_BYTES = 30 * 1024 * 1024;
 const RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 const failure = (message: string) => Object.assign(new Error(message), { imageApiSafe: true });
 
-function endpoint(baseUrl: unknown): string {
+/** A generation or catalog API address: HTTPS, or HTTP on loopback, without credentials, query or fragment. */
+export function apiEndpoint(baseUrl: unknown): string {
   let url: URL;
   try { url = new URL(String(baseUrl)); } catch { throw failure('生图 API 地址无效'); }
   if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && (['localhost', '[::1]'].includes(url.hostname) || /^127\.\d+\.\d+\.\d+$/.test(url.hostname)))))
@@ -78,7 +79,7 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     const magpie = provider === 'magpie', imagesApi = provider !== 'gemini';
     if (typeof provider !== 'string' || !['openai', 'gemini', 'magpie'].includes(provider) || (!magpie && (typeof apiKey !== 'string' || !apiKey.trim())) || typeof model !== 'string' || !model.trim())
       throw failure('请先在设置中完整配置生图 API');
-    const base = magpie ? magpieBaseUrl(baseUrl) : endpoint(baseUrl);
+    const base = magpie ? magpieBaseUrl(baseUrl) : apiEndpoint(baseUrl);
     if (magpie && aspectRatio !== undefined) throw failure('Magpie 使用像素尺寸，不接受宽高比例');
     if (!validImageSize(imageSize) || (!magpie && imageSize !== undefined)) throw failure('像素尺寸仅用于 Magpie，宽高须为 1–10000 整数且总像素不超过 40000000');
     if (typeof prompt !== 'string' || !prompt.trim() || /\[SUBJECT\]/i.test(prompt)) throw failure('请先补充主体并重新逆向，再生成图片');

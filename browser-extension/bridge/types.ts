@@ -44,6 +44,9 @@ export type Generation = {
   negativePrompt: string;
   provider?: ImageProvider;
   baseUrl?: string;
+  /** The API key an OpenAI-compatible or Gemini generation used, by ID and the name it had then; never the secret. */
+  keyId?: string;
+  keyLabel?: string;
   model?: string;
   reasoningEffort?: string;
   threadId?: string;
@@ -275,6 +278,6 @@ export type GeneratedImage = ImageBytes & { revisedPrompt?: string; gatewayRepor
  * The channel a generation runs on, frozen when it is accepted: Codex built-in generation (no `imageProvider`, the CLI's
  * model and account) or an API channel with its private configuration, which is never written to records.
  */
-export type GenerationSettings = ModelSelection & { imageProvider?: Exclude<ImageProvider, "codex">; baseUrl?: string; apiKey?: string };
+export type GenerationSettings = ModelSelection & { imageProvider?: Exclude<ImageProvider, "codex">; baseUrl?: string; apiKey?: string; keyId?: string; keyLabel?: string };
 /** The pixel size a Magpie generation submits, computed once when it is accepted. */
 export type SizeSnapshot = { imageSize?: ImageSize; submittedImageSize: ImageSize | null; sizeRule?: string };

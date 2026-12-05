@@ -20,7 +20,9 @@ async function setup(t, magpieInspector = async () => ({ version: "test", models
   const skillPath = join(dir, 'SKILL.md'); await writeFile(skillPath, 'name: alchemy');
   const reverse = [], generation = [], codex = [], invalidated = [];
   const store = { busy: false, selectedModel: 'text-model', selection: () => ({ model: 'text-model' }), invalidate: async (...args) => invalidated.push(args), close() {} };
-  const options = { magpieInspector, dataDir: dir, skillPath,
+  const catalogReads = [];
+  const imageCatalog = async ({ provider, baseUrl, apiKey }) => { catalogReads.push({ provider, baseUrl, apiKey }); if (apiKey === 'refused-key') throw Object.assign(new Error('API Key 无效或无权读取模型列表（HTTP 401），未保存。'), { status: 400 }); return ['image-model', 'new-image', 'new-model']; };
+  const options = { magpieInspector, imageCatalog, dataDir: dir, skillPath,
     agentOverrides: { codex: { models: store, cli: { busy: false, status: async () => ({}), close() {} } }, pi: { models: store } },
     compatibility: { snapshot: () => ({}), getCompatibility: async () => ({ features: { generation: { status: 'unsupported', message: 'Codex unavailable' } } }) },
     agent: args => new Promise((resolve, reject) => { reverse.push({ args, resolve, reject }); args.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }); }),
@@ -30,7 +32,15 @@ async function setup(t, magpieInspector = async () => ({ version: "test", models
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const request = async (path, body, signal) => { const response = await fetch(`http://127.0.0.1:${app.server.address().port}${path}`, { signal, method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${app.token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: response.status, body: await response.json() }; };
   t.after(async () => { for (const item of reverse) item.reject(new Error('cleanup')); for (const item of generation) item.reject(new Error('cleanup')); await wait(async () => !(await request('/health')).body.active); app.server.closeAllConnections(); await new Promise(r => app.server.close(r)); await rm(dir, { recursive: true, force: true }); });
-  return { dir, reverse, generation, codex, invalidated, request, restart: async () => {
+  const defaults = { openai: 'https://api.openai.com/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
+  /** Adds the fixture's key to its channel and selects its model: the multi-key form of saving one API configuration. */
+  const configure = async ({ provider, baseUrl = defaults[provider], apiKey, model, label = `${provider} · ${model}` }) => {
+    const added = await request('/image-settings/keys', { action: 'add', provider, label, baseUrl, apiKey });
+    if (added.status !== 200) return added;
+    const key = added.body.configs[provider].keys.find(item => item.label === label);
+    return request('/image-settings', { provider, keyId: key.id, model });
+  };
+  return { dir, reverse, generation, codex, invalidated, request, configure, catalogReads, restart: async () => {
     await wait(async () => !(await request('/health')).body.active);
     app.server.closeAllConnections(); await new Promise(r => app.server.close(r));
     await new Promise(r => setTimeout(r, 50));
@@ -42,8 +52,8 @@ test('user configures API generation without exposing credentials or requiring C
   // Given legacy settings, When an API is configured, Then only redacted settings return and API generation works without Codex.
   const s = await setup(t);
   assert.equal((await s.request('/image-settings')).body.provider, 'codex');
-  const saved = await s.request('/image-settings', settings);
-  assert.equal(saved.status, 200); assert.equal(saved.body.configs.openai.hasApiKey, true);
+  const saved = await s.configure(settings);
+  assert.equal(saved.status, 200); assert.equal(saved.body.configs.openai.keys.length, 1);
   assert.ok(!JSON.stringify(saved).includes(settings.apiKey));
   const task = await s.request('/jobs', { image, mode: 'recreate' });
   await wait(() => s.reverse.length); s.reverse[0].resolve(result);
@@ -63,10 +73,10 @@ test('user configures API generation without exposing credentials or requiring C
 
 test('user changes API settings during reverse while automatic generation retains its accepted snapshot', async t => {
   // Given an accepted flow, When endpoint/key/model changes, Then its generation uses the old complete snapshot.
-  const s = await setup(t); await s.request('/image-settings', settings);
+  const s = await setup(t); await s.configure(settings);
   const task = await s.request('/jobs', { image, mode: 'recreate', generation: { language: 'en' } });
   assert.equal(task.status, 202); await wait(() => s.reverse.length);
-  assert.equal((await s.request('/image-settings', { ...settings, baseUrl: 'https://new.example/v1', apiKey: 'new-key', model: 'new-image' })).status, 200);
+  assert.equal((await s.configure({ ...settings, baseUrl: 'https://new.example/v1', apiKey: 'new-key', model: 'new-image' })).status, 200);
   s.reverse[0].resolve(result); await wait(() => s.generation.length);
   assert.equal(s.generation[0].args.settings.baseUrl, settings.baseUrl);
   assert.equal(s.generation[0].args.settings.apiKey, settings.apiKey);
@@ -81,7 +91,7 @@ test('user changes API settings during reverse while automatic generation retain
 
 test('user queued API batch freezes credentials in memory without persisting them in batch records', async t => {
   // Given more projects than slots, When settings change, Then even queued items retain the accepted API and no task file stores its key.
-  const s = await setup(t); await s.request('/image-settings', settings);
+  const s = await setup(t); await s.configure(settings);
   const projects = [];
   for (let i = 0; i < 9; i++) {
     const p = await s.request('/projects', { image: `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` });
@@ -90,7 +100,7 @@ test('user queued API batch freezes credentials in memory without persisting the
   const batch = await s.request('/batches', { requestId: 'image-batch', projects, language: 'en' });
   assert.equal(batch.status, 202); await wait(() => s.reverse.length === MAX_BATCH_REVERSES);
   assert.ok(!(await readFile(join(s.dir, 'records/batches.json'), 'utf8')).includes(settings.apiKey));
-  await s.request('/image-settings', { provider: 'gemini', baseUrl: 'https://gemini.example/v1beta', apiKey: 'new-key', model: 'new-model' });
+  await s.configure({ provider: 'gemini', baseUrl: 'https://gemini.example/v1beta', apiKey: 'new-key', model: 'new-model' });
   const retry = await s.request('/batches', { requestId: 'image-batch', projects, language: 'en' });
   assert.equal(retry.body.id, batch.body.id);
   // The batch's images start only after all 9 reverses.
@@ -105,7 +115,7 @@ test('user queued API batch freezes credentials in memory without persisting the
 
 test('user cancels reverse or encounters API failure without starting another paid request', async t => {
   // Given a flow, When reverse is cancelled, Then no API starts; When API fails, Then prompt remains and Codex is never tried.
-  const s = await setup(t); await s.request('/image-settings', settings);
+  const s = await setup(t); await s.configure(settings);
   const task = await s.request('/jobs', { image, mode: 'recreate', generation: { language: 'en' } });
   await wait(() => s.reverse.length); await s.request(`/jobs/${task.body.id}/cancel`, {});
   await wait(async () => !(await s.request('/health')).body.active); assert.equal(s.generation.length, 0);
@@ -120,7 +130,7 @@ test('user cancels reverse or encounters API failure without starting another pa
 
 test('user cancels queued API batch items and a later batch uses the newly saved channel', async t => {
   // Given a full queue, When its waiting items are cancelled and settings change, Then no cancelled item calls the API and a new batch uses its own snapshot.
-  const s = await setup(t); await s.request('/image-settings', settings);
+  const s = await setup(t); await s.configure(settings);
   const projects = [];
   for (let i = 0; i < 9; i++) {
     const p = await s.request('/projects', { image: `data:image/jpeg;base64,${Buffer.from([255,216,255,i]).toString('base64')}` });
@@ -130,7 +140,7 @@ test('user cancels queued API batch items and a later batch uses the newly saved
   await wait(() => s.reverse.length === MAX_BATCH_REVERSES);
   const cancelled = await s.request(`/batches/${batch.body.id}/cancel`, {});
   assert.equal(cancelled.body.items[8].status, 'cancelled');
-  await s.request('/image-settings', { provider: 'gemini', model: 'new-model', apiKey: 'new-fixture-key' });
+  const switched = await s.configure({ provider: 'gemini', model: 'new-model', apiKey: 'new-fixture-key' }); assert.equal(switched.status, 200, JSON.stringify(switched.body));
   s.reverse.forEach(item => item.resolve(result));
   await wait(() => s.generation.length === MAX_BATCH_REVERSES); s.generation.forEach(item => item.resolve(decodeImage(image)));
   await wait(async () => !(await s.request('/health')).body.active);
@@ -155,7 +165,7 @@ test('user using Magpie needs no provider key and freezes a manual request with 
   await wait(async () => !(await s.request('/health')).body.active);
   assert.equal((await s.request(`/jobs/${task.body.id}/generations`, { language: 'en' })).status, 202);
   await wait(() => s.generation.length);
-  await s.request('/image-settings', settings);
+  await s.configure(settings);
   assert.equal(s.generation[0].args.settings.provider, 'magpie');
   assert.equal(s.generation[0].args.settings.apiKey, undefined);
   assert.equal(s.generation[0].args.aspectRatio, undefined);
@@ -180,7 +190,7 @@ test('user rejects incompatible Magpie dimensions before catalog or model calls'
     assert.equal((await s.request('/batches', { requestId: 'invalid-size', language: 'en', projects: [{ projectId: project.id, inputRevision: project.inputRevision }], ...size })).status, 400);
   }
   assert.equal(inspected, 0); assert.equal(s.reverse.length, 1); assert.equal(s.generation.length, 0);
-  await s.request('/image-settings', settings);
+  await s.configure(settings);
   assert.equal((await s.request(`/jobs/${task.body.id}/generations`, { language: 'en', imageSize: { width: 640, height: 480 } })).status, 400);
 });
 test('user using Magpie refuses models absent from the image catalog without fallback', async t => {
@@ -205,7 +215,7 @@ test('user keeps the completed prompt when the accepted Magpie model disappears 
   assert.equal(task.status, 202);
   await wait(() => s.reverse.length);
   available = false;
-  assert.equal((await s.request('/image-settings', settings)).status, 200);
+  assert.equal((await s.configure(settings)).status, 200);
   s.reverse[0].resolve(result);
   await wait(async () => !(await s.request('/health')).body.active);
   const job = (await s.request(`/jobs/${task.body.id}`)).body;
@@ -277,7 +287,7 @@ test('user changes Magpie settings during a continuous workflow without changing
   const task = await s.request('/jobs', { image, mode: 'reenact', referenceIndex: 0, reenact: { subjectImage: image, basePrompt: 'cat' }, generation: { language: 'en', imageSize } });
   assert.equal(task.status, 202); assert.equal(task.body.autoGeneration.provider, 'magpie'); assert.deepEqual(task.body.autoGeneration.imageSize, imageSize);
   assert.deepEqual(task.body.autoGeneration.submittedImageSize, { width: 1024, height: 1024 }); assert.ok(task.body.autoGeneration.sizeRule);
-  await wait(() => s.reverse.length); await s.request('/image-settings', settings); s.reverse[0].resolve(result); await wait(() => s.generation.length);
+  await wait(() => s.reverse.length); await s.configure(settings); s.reverse[0].resolve(result); await wait(() => s.generation.length);
   const args = s.generation[0].args; assert.equal(args.settings.provider, 'magpie'); assert.equal(args.settings.model, model.model);
   assert.deepEqual(args.imageSize, { width: 1024, height: 1024 }); assert.equal(args.referenceIndex, 0); assert.ok(args.imagePath); assert.ok(args.subjectImagePath);
   s.generation[0].resolve({ ...decodeImage(image), outputSize: { width: 1, height: 1 } }); await wait(async () => !(await s.request('/health')).body.active);
@@ -305,7 +315,7 @@ test('user keeps Magpie batch dimensions, per-item inputs and provider frozen wh
   const imageSize = { width: 1025, height: 1024 }, payload = { requestId: 'magpie-batch', projects, language: 'en', imageSize };
   const batch = await s.request('/batches', payload); assert.equal(batch.status, 202); assert.deepEqual(batch.body.imageSize, imageSize); assert.equal(batch.body.provider, 'magpie');
   assert.deepEqual(batch.body.submittedImageSize, { width: 1024, height: 1024 }); assert.ok(batch.body.sizeRule);
-  await wait(() => s.reverse.length === MAX_BATCH_REVERSES); await s.request('/image-settings', settings);
+  await wait(() => s.reverse.length === MAX_BATCH_REVERSES); await s.configure(settings);
   const retry = await s.request('/batches', payload); assert.equal(retry.body.id, batch.body.id); assert.deepEqual(retry.body.submittedImageSize, batch.body.submittedImageSize); assert.equal(retry.body.sizeRule, batch.body.sizeRule);
   await s.request(`/projects/${projects[MAX_BATCH_REVERSES].projectId}/input`, { expectedRevision: projects[MAX_BATCH_REVERSES].inputRevision, mode: 'recreate', instruction: 'later edit' });
   s.reverse[0].resolve(result); await wait(() => s.reverse.length === MAX_BATCH_REVERSES + 1); assert.equal(s.generation.length, 0);
@@ -363,7 +373,7 @@ for (const change of ['cancel', 'save failure']) test(`user prevents Magpie imag
 
 test('user sees a failed batch item complete after retrying only local image saving', async t => {
   // Given paid batch output with a failed record commit, When local save recovers, Then both records complete without another model request.
-  const s = await setup(t); await s.request('/image-settings', settings);
+  const s = await setup(t); await s.configure(settings);
   const project = (await s.request('/projects', { image })).body;
   const batch = await s.request('/batches', { requestId: 'save-recovery-batch', projects: [{ projectId: project.id, inputRevision: project.inputRevision }], language: 'en' });
   assert.equal(batch.status, 202);
@@ -398,7 +408,7 @@ test('user sees a failed batch item complete after retrying only local image sav
 
 test('user saving another project preserves an uncommitted paid image and later saves it without calling the model again', async t => {
   // Given an output whose terminal task records cannot commit, When another input requests collection, Then output survives and local save recovers the same generation.
-  const s = await setup(t); await s.request('/image-settings', settings);
+  const s = await setup(t); await s.configure(settings);
   const otherBytes = await sharp({ create: { width: 2, height: 1, channels: 3, background: '#10bc4f' } }).png().toBuffer();
   const other = (await s.request('/projects', { image: `data:image/png;base64,${otherBytes.toString('base64')}` })).body;
   const obsolete = join(s.dir, 'images', other.imageAsset);
@@ -493,7 +503,7 @@ for (const action of ['recover', 'delete']) test(`user can ${action} paid output
 
 test('user cancellation during image persistence remains cancelled after restart despite a paid output association', async t => {
   // Given a returned image waiting for disk rename, When the user cancels, Then restart does not expose a recovery action or restore the cancelled output.
-  const s = await setup(t); await s.request('/image-settings', settings);
+  const s = await setup(t); await s.configure(settings);
   const task = await s.request('/jobs', { image, mode: 'recreate', generation: { language: 'en' } });
   await wait(() => s.reverse.length); s.reverse[0].resolve(result); await wait(() => s.generation.length);
   const bytes = await sharp({ create: { width: 3, height: 1, channels: 3, background: '#2311ef' } }).png().toBuffer();
@@ -562,7 +572,7 @@ test('user recreating through an image API with automatic size gets the referenc
   // When the user generates text-only and then submits an edit with size left automatic,
   // Then both requests carry the 4:3 reference ratio, only the edit attaches the stored original, and the edit has no exclusions.
   const s = await setup(t);
-  await s.request('/image-settings', settings);
+  await s.configure(settings);
   const bytes = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#557733' } }).png().toBuffer();
   const editProfile = { styleZh: '水彩', styleEn: 'Watercolor', elements: [{ id: 'e1', label: '天空', currentZh: '晴朗蓝天', currentEn: 'clear blue sky' }] };
   const task = await s.request('/jobs', { image: `data:image/png;base64,${bytes.toString('base64')}`, mode: 'recreate' });
@@ -587,4 +597,78 @@ test('user recreating through an image API with automatic size gets the referenc
     await wait(async () => !(await s.request('/health')).body.active);
   }
   assert.equal(s.codex.length, 0);
+});
+
+test('user picks a model under a second key and the generation and its record follow that key', async t => {
+  // Given two OpenAI-compatible keys, When a model under the second is selected, Then generation uses its address and secret,
+  // the record names the key without its secret, and health reports the key's name.
+  const s = await setup(t);
+  await s.configure({ provider: 'openai', baseUrl: 'https://a.example/v1', apiKey: 'first-secret', model: 'image-model', label: 'A' });
+  assert.equal((await s.configure({ provider: 'openai', baseUrl: 'https://b.example/v1', apiKey: 'second-secret', model: 'new-image', label: 'B' })).status, 200);
+  const view = (await s.request('/image-settings')).body;
+  const b = view.configs.openai.keys.find(key => key.label === 'B');
+  assert.deepEqual(view.configs.openai.selected, { keyId: b.id, model: 'new-image' });
+  const health = (await s.request('/health')).body;
+  assert.equal(health.generationModel, 'new-image'); assert.equal(health.generationKeyLabel, 'B');
+  const task = await s.request('/jobs', { image, mode: 'recreate', generation: { language: 'en' } });
+  await wait(() => s.reverse.length); s.reverse[0].resolve(result);
+  await wait(() => s.generation.length);
+  assert.equal(s.generation[0].args.settings.apiKey, 'second-secret');
+  assert.equal(s.generation[0].args.settings.baseUrl, 'https://b.example/v1');
+  assert.equal(s.generation[0].args.settings.model, 'new-image');
+  s.generation[0].resolve(decodeImage(image));
+  await wait(async () => !(await s.request('/health')).body.active);
+  const job = (await s.request(`/jobs/${task.body.id}`)).body;
+  assert.equal(job.generations[0].keyId, b.id); assert.equal(job.generations[0].keyLabel, 'B');
+  for (const body of [view, health, job, (await s.request('/batches')).body]) {
+    assert.ok(!JSON.stringify(body).includes('first-secret')); assert.ok(!JSON.stringify(body).includes('second-secret'));
+  }
+});
+
+test('user removing the selected key lets the running generation finish and refuses the next one', async t => {
+  // Given a generation running on the selected key, When that key is removed, Then it completes with its frozen key and new generation asks for a key.
+  const s = await setup(t);
+  await s.configure({ provider: 'gemini', apiKey: 'gemini-secret', model: 'new-model', label: 'G' });
+  const task = await s.request('/jobs', { image, mode: 'recreate', generation: { language: 'en' } });
+  await wait(() => s.reverse.length); s.reverse[0].resolve(result);
+  await wait(() => s.generation.length);
+  const key = (await s.request('/image-settings')).body.configs.gemini.keys[0];
+  const removed = await s.request('/image-settings/keys', { action: 'remove', provider: 'gemini', keyId: key.id });
+  assert.equal(removed.status, 200); assert.equal(removed.body.configs.gemini.selected, null);
+  assert.equal((await s.request('/health')).body.generationReady, false);
+  s.generation[0].resolve(decodeImage(image));
+  await wait(async () => !(await s.request('/health')).body.active);
+  assert.equal((await s.request(`/jobs/${task.body.id}`)).body.generations[0].status, 'completed');
+  assert.equal(s.generation[0].args.settings.apiKey, 'gemini-secret');
+  const refused = await s.request(`/jobs/${task.body.id}/generations`, { language: 'en' });
+  assert.equal(refused.status, 409); assert.match(refused.body.error, /添加 API Key/);
+  assert.equal(s.generation.length, 1);
+});
+
+test('user whose key is refused at generation sees the failure and no other key is tried', async t => {
+  // Given two keys on a channel, When generation with the selected one fails with 401, Then the task fails once and the other key is never used.
+  const s = await setup(t);
+  await s.configure({ provider: 'openai', apiKey: 'spare-secret', model: 'image-model', label: 'spare' });
+  await s.configure({ provider: 'openai', apiKey: 'exhausted-secret', model: 'image-model', label: 'exhausted' });
+  const task = await s.request('/jobs', { image, mode: 'recreate', generation: { language: 'en' } });
+  await wait(() => s.reverse.length); s.reverse[0].resolve(result);
+  await wait(() => s.generation.length);
+  s.generation[0].reject(Object.assign(new Error('生图 API 请求失败（HTTP 401），请检查 API Key 和模型权限'), { imageApiSafe: true }));
+  await wait(async () => !(await s.request('/health')).body.active);
+  const generation = (await s.request(`/jobs/${task.body.id}`)).body.generations[0];
+  assert.equal(generation.status, 'failed'); assert.match(generation.error, /HTTP 401/);
+  assert.equal(s.generation.length, 1); assert.equal(s.generation[0].args.settings.apiKey, 'exhausted-secret');
+});
+
+test('user adding a refused key or sending a malformed key operation changes nothing', async t => {
+  // Given a saved key, When a refused key is added or an operation is malformed, Then the response explains it and the settings are unchanged.
+  const s = await setup(t);
+  await s.configure(settings);
+  const before = (await s.request('/image-settings')).body;
+  const refused = await s.request('/image-settings/keys', { action: 'add', provider: 'openai', label: 'x', baseUrl: 'https://relay.example/v1', apiKey: 'refused-key' });
+  assert.equal(refused.status, 400); assert.match(refused.body.error, /HTTP 401/); assert.ok(!refused.body.error.includes('refused-key'));
+  for (const body of [{ action: 'explode', provider: 'openai' }, { action: 'add', provider: 'codex', label: 'x', baseUrl: 'https://relay.example/v1', apiKey: 'k' }, []])
+    assert.equal((await s.request('/image-settings/keys', body)).status, 400);
+  assert.deepEqual((await s.request('/image-settings')).body, before);
+  assert.deepEqual(s.catalogReads.map(read => read.apiKey), [settings.apiKey, 'refused-key']);
 });

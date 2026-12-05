@@ -101,6 +101,7 @@ export function createCreationSurface(io: CreationSurfaceIo) {
       store.update({ settingsTarget: target, settings: true });
     },
     saveImageSettings: (value: Record<string, unknown>) => generation.save(value),
+    updateImageKeys: (operation: Record<string, unknown>) => generation.updateKeys(operation),
     /** Makes a choice the reverse configuration (see runtime-switch.ts), then rereads health so every control shows it. */
     async switchRuntime(choice: RuntimeChoice) {
       try { await switchRuntime({ request, query, wait: ms => new Promise(resolve => setTimeout(resolve, ms)) }, choice, store.getState().service.reverseAgent); }

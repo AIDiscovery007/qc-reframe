@@ -50,6 +50,7 @@ export const uiOperations = {
   "alchemy:image-models": page,
   "alchemy:image-settings": page,
   "alchemy:image-settings-save": page,
+  "alchemy:image-key": page,
   "alchemy:plugin-instructions": page,
   "alchemy:plugin-instructions-save": page,
   "alchemy:agent-select": page,

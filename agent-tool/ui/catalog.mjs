@@ -17,9 +17,10 @@ export const components = [
   { name: 'GenerationGrid', source: popup + 'GenerationGrid.tsx', use: '一组多张生图的宫格；行列随画布与预期比例计算，生成一张显示一张，格子是原生按钮，生成中只用静态占位。' },
   { name: 'GenerationSizeFields', source: popup + 'GenerationSizeFields.tsx', use: '原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。' },
   { name: 'ImageGenerationSettings', source: popup + 'ImageGenerationSettings.tsx', use: '设置中的生图渠道、私有凭据及保存反馈。' },
+  { name: 'ApiKeySettings', source: popup + 'ApiKeySettings.tsx', use: 'OpenAI 兼容与 Gemini 渠道的多 Key 管理：添加时读取模型目录、刷新、重命名、删除、手动模型，以及按 Key 选模型保存。' },
   { name: 'AgentCliSettings', source: popup + 'AgentCliSettings.tsx', use: '按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。' },
   { name: 'AgentSettings', source: popup + 'AgentSettings.tsx', use: '设置中的原生 Agent 单选卡片，独立模型与失败保留。' },
-  { name: 'RuntimeSwitch / ChannelSwitch', source: popup + 'RuntimeSwitch.tsx', use: '逆向并生图、生成图片旁的配置芯片；向上展开 coss Menu（ui/menu.tsx，原样引入），嵌套切换 Agent → 模型 → 强度，或切换生图渠道。' },
+  { name: 'RuntimeSwitch / ChannelSwitch', source: popup + 'RuntimeSwitch.tsx', use: '逆向并生图、生成图片旁的配置芯片；向上展开 coss Menu（ui/menu.tsx，原样引入），嵌套切换 Agent → 模型 → 强度，或生图渠道（API 渠道再分 Key → 模型）。' },
   { name: 'SelectField', source: popup + 'SelectField.tsx', use: '所有下拉框；保留原生键盘、禁用及 Escape 行为。' },
   { name: 'ImagePreview / ImageViewer', source: popup + 'ImagePreview.tsx', use: '可放大图片；列表缩略图不开放预览，编辑输入才传旋转能力。' },
   { name: 'CanvasWorkspace', source: workspace + 'CanvasWorkspace.tsx', use: '工作台输入画布与共享轨道。新增控件先确认所在轨道。' },
@@ -114,12 +115,12 @@ export const scenarios = [
 ];
 
 export const exampleScenarios = [
-  ...['reverse', 'reverse-failure', 'channel', 'channel-failure', 'narrow'].map(flow => ({
+  ...['reverse', 'reverse-failure', 'channel', 'channel-failure', 'channel-keys', 'narrow'].map(flow => ({
     id: `runtime-switch-${flow}`, surface: 'workspace', path: `/workspace.html?state=result&runtimeSwitchRegression=${flow}`,
     viewport: flow === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'runtimeSwitchRegression', rules: [],
     example: 'runtime-switch', title: `按钮旁配置切换：${flow}`, components: ['RuntimeSwitch / ChannelSwitch'],
     states: flow.endsWith('failure') ? ['failed'] : flow === 'narrow' ? ['narrow'] : ['busy'],
-    steps: '从逆向并生图、生成图片旁的芯片向上展开 coss 菜单，切换 Agent → 模型 → 强度或生图渠道；合成目录，不调用真实模型。',
+    steps: '从逆向并生图、生成图片旁的芯片向上展开 coss 菜单，切换 Agent → 模型 → 强度或生图渠道 → Key → 模型；合成目录，不调用真实模型。',
   })),
   ...['switch', 'empty', 'narrow', 'directory-failure', 'save-failure', 'stale-directory', 'stale-health', 'snapshot', 'reverse-busy', 'background-busy'].map(flow => ({
     example: 'workspace-image-model', title: `工作台生图模型：${flow}`, states: [flow], components: ['GenerationModelField'],
@@ -143,6 +144,7 @@ export const exampleScenarios = [
     states: ['busy', 'failed', ...(variant === 'narrow' ? ['narrow'] : [])], components: ['GenerationGrid'], steps: '8 张一组，其中 1 张生成中、1 张排队等待生图、1 张失败并显示原因；检查宫格与操作栏不重叠。',
     id: `generation-group-grid-${variant}`, surface: 'workspace', path: '/workspace.html?state=alignment&group=8&groupState=mixed', viewport })),
   ...['wide', 'narrow'].map(variant => ({ id: `image-settings-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&imageSettingsRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'imageSettingsRegression', example: 'image-settings', title: '生图渠道设置', states: ['saved', 'failure', 'narrow'], components: ['ImageGenerationSettings'], steps: '打开设置保存直连API与Magpie，检查连接失败、旧目录迟到、保存恢复、重开与密钥不回显。', rules: [] })),
+  ...['wide', 'narrow'].map(variant => ({ id: `image-keys-${variant}`, surface: 'workspace', path: `/workspace.html?state=library&imageKeysRegression=${variant}`, viewport: variant === 'narrow' ? { width: 360, height: 740 } : wide, regression: 'imageKeysRegression', example: 'image-keys', title: 'API 渠道的 Key 与模型', states: ['saved', 'failure', 'narrow'], components: ['ApiKeySettings'], steps: '在生图渠道设置中添加被拒与可用的 Key、刷新目录、手动加减模型、按 Key 选模型保存、重命名与删除已选 Key；合成目录，不调用真实服务。', rules: [] })),
   { id: 'example-workspace-empty', title: '工作台新项目空态', surface: 'workspace', path: '/workspace.html?state=empty', viewport: wide, example: 'empty', states: ['empty'], components: ['CanvasWorkspace'], steps: '首次打开直接查看尚未选择参考图的工作台。' },
   { id: 'example-input-loading', title: '参考图读取中', surface: 'workspace', path: '/workspace.html?state=alignment&reference=pending&referenceDelay=60000', viewport: wide, example: 'loading', states: ['loading', 'disabled'], components: ['CanvasWorkspace'], steps: '读取延迟60秒，检查原画布等待反馈与提交保护。' },
   { id: 'example-reverse-busy', title: '逆向忙碌与取消入口', surface: 'workspace', path: '/workspace.html?state=running', viewport: wide, example: 'busy', states: ['busy', 'disabled'], components: ['CanvasWorkspace'], steps: '查看阶段状态、取消入口和输入禁用；不调用真实模型。' },

@@ -55,7 +55,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch']
+const regressions = Object.fromEntries(['input-operation', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -314,7 +314,16 @@ const server = createServer(async (req, res) => {
         remindUpgrade();
         let connectionFailures=previewOptions.has('connectionRegression')?1:0;
       let imageSaveFailed=false, magpieSaveFailed=false, magpieChangingDirectoryReads=0;
-      const imageSettings={provider:'codex',configs:{magpie:{baseUrl:'http://127.0.0.1:3425',model:''},openai:{baseUrl:'https://api.openai.com/v1',model:'',hasApiKey:false},gemini:{baseUrl:'https://generativelanguage.googleapis.com/v1beta',model:'',hasApiKey:false}}};
+      const imageSettings={provider:'codex',configs:{magpie:{baseUrl:'http://127.0.0.1:3425',model:''},openai:{defaultBaseUrl:'https://api.openai.com/v1',keys:[],selected:null},gemini:{defaultBaseUrl:'https://generativelanguage.googleapis.com/v1beta',keys:[],selected:null}}};
+      // Synthetic key catalogs: adding or refreshing a key "reads" these; 'refused-key' is refused like a 401. No key reaches any service.
+      const keyCatalogs={openai:['gpt-image-2','gpt-image-2.5'],gemini:['gemini-3-pro-image','nano-banana-pro']};
+      let keySeq=0;
+      const previewKey=(provider,label,apiKey,models=keyCatalogs[provider])=>({id:'key-'+(++keySeq),label,baseUrl:imageSettings.configs[provider].defaultBaseUrl,keyHint:'••••'+apiKey.slice(-4),models:models.map(id=>({id,source:'catalog'})),checkedAt:'2026-12-05T08:00:00.000Z'});
+      /** The generation health a saved channel implies; API channels are ready only when the selected key still lists the model. */
+      const channelHealth=()=>{const provider=imageSettings.provider;if(provider==='magpie')return {generationProvider:provider,generationReady:true,generationModel:imageSettings.configs.magpie.model,generationKeyLabel:null};
+        if(provider==='codex')return {generationProvider:provider,generationReady:true,generationModel:'preview-image',generationKeyLabel:null};
+        const {keys,selected}=imageSettings.configs[provider],key=keys.find(item=>item.id===selected?.keyId);
+        return {generationProvider:provider,generationReady:!!key?.models.some(model=>model.id===selected.model),generationModel:selected?.model||null,generationKeyLabel:key?.label||null};};
       // Synthetic plugin instruction: the real store, normalization and revision checks are covered by bridge tests.
       const pluginBuiltin='# Reframe 插件指令（预览）\\n\\n你同时以逆向生图专家与资深视觉设计师的身份工作，把图中可见证据转成专业、具体、可执行的描述。';
       const pluginInstructions={text:pluginBuiltin,builtin:pluginBuiltin,custom:false,revision:'0'.repeat(64),maxLength:16000};
@@ -325,6 +334,11 @@ const server = createServer(async (req, res) => {
         if(workspaceImageModel==='empty')for(const project of projects)for(const saved of project.jobs){delete saved.result;saved.generations=[];}
         const runtimeSwitch=previewOptions.get('runtimeSwitchRegression');
         if(runtimeSwitch){imageSaveFailed=runtimeSwitch!=='channel-failure';magpieSaveFailed=true;imageSettings.configs.magpie.model='fixture/gpt-image-2';}
+        if(runtimeSwitch==='channel-keys'){imageSettings.configs.openai.keys=[previewKey('openai','主力 Key','fixture-main-0001'),previewKey('openai','备用 Key','fixture-spare-0002',['gpt-image-2.5','gpt-image-2.6'])];imageSettings.configs.openai.selected={keyId:imageSettings.configs.openai.keys[0].id,model:'gpt-image-2'};}
+        // The Magpie save's own failure covers 保存失败保持原渠道 here; API saves are covered by imageKeysRegression.
+        if(previewOptions.has('imageSettingsRegression'))imageSaveFailed=true;
+        const imageKeys=previewOptions.get('imageKeysRegression');
+        if(imageKeys){imageSaveFailed=true;imageSettings.provider='gemini';imageSettings.configs.gemini.keys=[previewKey('gemini','默认 Key','fixture-legacy-0003',[])];imageSettings.configs.gemini.keys[0].id='legacy';imageSettings.configs.gemini.keys[0].models=[{id:'nano-banana-pro',source:'manual'}];imageSettings.configs.gemini.keys[0].checkedAt=null;imageSettings.configs.gemini.selected={keyId:'legacy',model:'nano-banana-pro'};}
         if(imageSettingsSync){imageSaveFailed=true;magpieSaveFailed=true;imageSettings.provider=imageSettingsSync.startsWith('magpie-to-')?'magpie':'codex';imageSettings.configs.magpie.model='fixture/gpt-image-2';}
         const magpieWorkflow=previewOptions.get('magpieWorkflowsRegression');
         if(magpieWorkflow) {
@@ -556,7 +570,21 @@ const server = createServer(async (req, res) => {
             if(!imageSaveFailed){imageSaveFailed=true;return {error:'生图设置保存失败（预览）'};}
             const value=message.settings;if(value.provider==='magpie'&&!magpieSaveFailed){magpieSaveFailed=true;return {error:'Magpie 保存失败（预览）'};}imageSettings.provider=value.provider;
             if(value.provider==='magpie')imageSettings.configs.magpie={...imageSettings.configs.magpie,...Object.fromEntries(['baseUrl','model'].filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]))};
-            else if(value.provider!=='codex')imageSettings.configs[value.provider]={baseUrl:value.baseUrl??imageSettings.configs[value.provider].baseUrl,model:value.model??imageSettings.configs[value.provider].model,hasApiKey:value.clearApiKey?false:!!value.apiKey||imageSettings.configs[value.provider].hasApiKey};
+            else if(value.provider!=='codex'&&value.keyId){const channel=imageSettings.configs[value.provider],key=channel.keys.find(item=>item.id===value.keyId);
+              if(!key)return {error:'找不到这个 Key，可能已被删除。'};if(!key.models.some(model=>model.id===value.model))return {error:'模型 '+value.model+' 不在「'+key.label+'」的模型列表中。'};channel.selected={keyId:key.id,model:value.model};}
+            return {ok:true,value:structuredClone(imageSettings)};
+          }
+          if(message.type==='alchemy:image-key') {
+            const op=message.operation,channel=imageSettings.configs[op.provider],key=channel?.keys.find(item=>item.id===op.keyId);
+            if(!channel||op.provider==='magpie')return {error:'无效渠道'};
+            await new Promise(resolve=>setTimeout(resolve,300));
+            if(op.action==='add'){if(op.apiKey==='refused-key')return {error:'API Key 无效或无权读取模型列表（HTTP 401），未保存。'};channel.keys.push({...previewKey(op.provider,op.label,op.apiKey),baseUrl:op.baseUrl});}
+            else if(!key)return {error:'找不到这个 Key，可能已被删除。'};
+            else if(op.action==='refresh'){const manual=key.models.filter(model=>model.source==='manual'&&!keyCatalogs[op.provider].includes(model.id));key.models=[...keyCatalogs[op.provider].map(id=>({id,source:'catalog'})),...manual];key.checkedAt=new Date().toISOString();}
+            else if(op.action==='rename')key.label=op.label;
+            else if(op.action==='add-model'){if(key.models.some(model=>model.id===op.model))return {error:'该 Key 已有这个模型。'};key.models.push({id:op.model,source:'manual'});}
+            else if(op.action==='remove-model')key.models=key.models.filter(model=>model.id!==op.model);
+            else if(op.action==='remove'){channel.keys=channel.keys.filter(item=>item!==key);if(channel.selected?.keyId===key.id)channel.selected=null;}
             return {ok:true,value:structuredClone(imageSettings)};
           }
           if(message.type==='alchemy:query'&&message.path==='/agents')return {ok:true,value:structuredClone(agents)};
@@ -616,7 +644,7 @@ const server = createServer(async (req, res) => {
           }
           ${galleryMessages}
           if(message.type==='alchemy:generation-thumbnail')return {ok:true,value:{image:state==='alignment'?alignment[1].image:state==='gallery'?gallery.result:template,source:{kind:'generation',jobId:message.id,generationId:message.generationId}}};
-          if(message.type==='alchemy:query')return {ok:true,value:structuredClone(message.path==='/health'?{...service,...generationHealth,...((imageSettingsSync||workspaceImageModel||runtimeSwitch)?{generationProvider:imageSettings.provider,generationReady:true,generationModel:imageSettings.provider==='magpie'?imageSettings.configs.magpie.model:'preview-image'}:{}),agent:agents.selected,ready:true,serviceReady:true,skillReady:true,cli,hiddenProjectIds:projects.filter(p=>p.hidden).map(p=>p.id),visibleActive:visibleProjects().flatMap(p=>p.jobs).reduce((n,j)=>n+Number(j.status==='running')+(j.generations||[]).filter(g=>g.status==='running').length,0),projectsRevision:'preview-'+projectsRevision,skill:'alchemy · 预览',agentLabel:agents.agents.find(agent=>agent.id===agents.selected)?.label,model:(agents.selected==='pi'?piModels:models).selected,reasoningEffort:(agents.selected==='pi'?piModels:models).selected&&(agents.selected==='pi'?piModels:models).reasoningEffort||null,modelBusy:models.verification?.status==='running',active:models.verification?.status==='running'?1:projects.some(p=>p.jobs.some(j=>j.status==='running'||j.generations?.some(g=>g.status==='running')))?1:0}:message.path==='/jobs'?visibleProjects().flatMap(p=>p.jobs):message.path==='/projects'?visibleProjects().map(summary):message.path.startsWith('/projects/')?structuredClone({...summary(projects.find(p=>p.id===message.path.split('/')[2])),jobs:projects.find(p=>p.id===message.path.split('/')[2]).jobs}):findJob(message.path.split('/')[2]))};
+          if(message.type==='alchemy:query')return {ok:true,value:structuredClone(message.path==='/health'?{...service,...generationHealth,...((imageSettingsSync||workspaceImageModel||runtimeSwitch||imageKeys)?channelHealth():{}),agent:agents.selected,ready:true,serviceReady:true,skillReady:true,cli,hiddenProjectIds:projects.filter(p=>p.hidden).map(p=>p.id),visibleActive:visibleProjects().flatMap(p=>p.jobs).reduce((n,j)=>n+Number(j.status==='running')+(j.generations||[]).filter(g=>g.status==='running').length,0),projectsRevision:'preview-'+projectsRevision,skill:'alchemy · 预览',agentLabel:agents.agents.find(agent=>agent.id===agents.selected)?.label,model:(agents.selected==='pi'?piModels:models).selected,reasoningEffort:(agents.selected==='pi'?piModels:models).selected&&(agents.selected==='pi'?piModels:models).reasoningEffort||null,modelBusy:models.verification?.status==='running',active:models.verification?.status==='running'?1:projects.some(p=>p.jobs.some(j=>j.status==='running'||j.generations?.some(g=>g.status==='running')))?1:0}:message.path==='/jobs'?visibleProjects().flatMap(p=>p.jobs):message.path==='/projects'?visibleProjects().map(summary):message.path.startsWith('/projects/')?structuredClone({...summary(projects.find(p=>p.id===message.path.split('/')[2])),jobs:projects.find(p=>p.id===message.path.split('/')[2]).jobs}):findJob(message.path.split('/')[2]))};
           if(message.type==='alchemy:delete-projects') {
             if(state==='delete-failed')return {error:'本机服务暂时不可用，请重试'};
             if(projects.some(p=>message.ids.includes(p.id)&&summary(p).busy))return {error:'所选项目仍在逆向或生图'};
@@ -783,6 +811,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/input-operation-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('boardsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/boards-regression.js"></script></body>'));
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('imageKeysRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/image-keys-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('runtimeSwitchRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/runtime-switch-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('creationContextRegression'))

@@ -23,9 +23,10 @@
 | GenerationGrid | 一组多张生图的宫格；行列随画布与预期比例计算，生成一张显示一张，格子是原生按钮，生成中只用静态占位。 | [browser-extension/entrypoints/popup/GenerationGrid.tsx](../../../browser-extension/entrypoints/popup/GenerationGrid.tsx) |
 | GenerationSizeFields | 原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。 | [browser-extension/entrypoints/popup/GenerationSizeFields.tsx](../../../browser-extension/entrypoints/popup/GenerationSizeFields.tsx) |
 | ImageGenerationSettings | 设置中的生图渠道、私有凭据及保存反馈。 | [browser-extension/entrypoints/popup/ImageGenerationSettings.tsx](../../../browser-extension/entrypoints/popup/ImageGenerationSettings.tsx) |
+| ApiKeySettings | OpenAI 兼容与 Gemini 渠道的多 Key 管理：添加时读取模型目录、刷新、重命名、删除、手动模型，以及按 Key 选模型保存。 | [browser-extension/entrypoints/popup/ApiKeySettings.tsx](../../../browser-extension/entrypoints/popup/ApiKeySettings.tsx) |
 | AgentCliSettings | 按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。 | [browser-extension/entrypoints/popup/AgentCliSettings.tsx](../../../browser-extension/entrypoints/popup/AgentCliSettings.tsx) |
 | AgentSettings | 设置中的原生 Agent 单选卡片，独立模型与失败保留。 | [browser-extension/entrypoints/popup/AgentSettings.tsx](../../../browser-extension/entrypoints/popup/AgentSettings.tsx) |
-| RuntimeSwitch / ChannelSwitch | 逆向并生图、生成图片旁的配置芯片；向上展开 coss Menu（ui/menu.tsx，原样引入），嵌套切换 Agent → 模型 → 强度，或切换生图渠道。 | [browser-extension/entrypoints/popup/RuntimeSwitch.tsx](../../../browser-extension/entrypoints/popup/RuntimeSwitch.tsx) |
+| RuntimeSwitch / ChannelSwitch | 逆向并生图、生成图片旁的配置芯片；向上展开 coss Menu（ui/menu.tsx，原样引入），嵌套切换 Agent → 模型 → 强度，或生图渠道（API 渠道再分 Key → 模型）。 | [browser-extension/entrypoints/popup/RuntimeSwitch.tsx](../../../browser-extension/entrypoints/popup/RuntimeSwitch.tsx) |
 | SelectField | 所有下拉框；保留原生键盘、禁用及 Escape 行为。 | [browser-extension/entrypoints/popup/SelectField.tsx](../../../browser-extension/entrypoints/popup/SelectField.tsx) |
 | ImagePreview / ImageViewer | 可放大图片；列表缩略图不开放预览，编辑输入才传旋转能力。 | [browser-extension/entrypoints/popup/ImagePreview.tsx](../../../browser-extension/entrypoints/popup/ImagePreview.tsx) |
 | CanvasWorkspace | 工作台输入画布与共享轨道。新增控件先确认所在轨道。 | [browser-extension/entrypoints/workspace/CanvasWorkspace.tsx](../../../browser-extension/entrypoints/workspace/CanvasWorkspace.tsx) |
@@ -135,6 +136,7 @@
 | runtime-switch-reverse-failure | workspace 1440×1000 | /workspace.html?state=result&runtimeSwitchRegression=reverse-failure | runtimeSwitchRegression |
 | runtime-switch-channel | workspace 1440×1000 | /workspace.html?state=result&runtimeSwitchRegression=channel | runtimeSwitchRegression |
 | runtime-switch-channel-failure | workspace 1440×1000 | /workspace.html?state=result&runtimeSwitchRegression=channel-failure | runtimeSwitchRegression |
+| runtime-switch-channel-keys | workspace 1440×1000 | /workspace.html?state=result&runtimeSwitchRegression=channel-keys | runtimeSwitchRegression |
 | runtime-switch-narrow | workspace 360×740 | /workspace.html?state=result&runtimeSwitchRegression=narrow | runtimeSwitchRegression |
 | workspace-image-model-switch | workspace 1440×1000 | /workspace.html?state=projects&count=4&mode=style&workspaceImageModelRegression=switch&generationDelay=60000&reverseDelay=60000 | workspaceImageModelRegression |
 | workspace-image-model-empty | workspace 1440×1000 | /workspace.html?state=projects&count=4&mode=style&workspaceImageModelRegression=empty&generationDelay=60000&reverseDelay=60000 | workspaceImageModelRegression |
@@ -163,6 +165,8 @@
 | generation-group-grid-narrow | workspace 360×740 | /workspace.html?state=alignment&group=8&groupState=mixed | UI-EXAMPLE-STATE, UI-LAYOUT-CANVAS |
 | image-settings-wide | workspace 1440×1000 | /workspace.html?state=library&imageSettingsRegression=wide | imageSettingsRegression |
 | image-settings-narrow | workspace 360×740 | /workspace.html?state=library&imageSettingsRegression=narrow | imageSettingsRegression |
+| image-keys-wide | workspace 1440×1000 | /workspace.html?state=library&imageKeysRegression=wide | imageKeysRegression |
+| image-keys-narrow | workspace 360×740 | /workspace.html?state=library&imageKeysRegression=narrow | imageKeysRegression |
 | example-workspace-empty | workspace 1440×1000 | /workspace.html?state=empty | UI-EXAMPLE-STATE |
 | example-input-loading | workspace 1440×1000 | /workspace.html?state=alignment&reference=pending&referenceDelay=60000 | UI-EXAMPLE-STATE |
 | example-reverse-busy | workspace 1440×1000 | /workspace.html?state=running | UI-EXAMPLE-STATE |

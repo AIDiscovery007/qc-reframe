@@ -1,7 +1,7 @@
 import { agentQuery, type AgentCatalog, type AgentId } from "./agents.ts";
 import type { GenerationChannel } from "./generation-settings";
 import type { ServiceStatus } from "./service-health";
-import type { ImageProvider, ImageSettings, ModelCatalog } from "./types";
+import type { ApiImageProvider, ImageProvider, ImageSettings, ModelCatalog } from "./types";
 
 const channels: Record<ImageProvider, string> = { codex: "Codex 内置", magpie: "Magpie", openai: "OpenAI 兼容", gemini: "Gemini" };
 const channelLabel = (provider: string) => provider in channels ? channels[provider as ImageProvider] : provider;
@@ -13,16 +13,29 @@ const channelLabel = (provider: string) => provider in channels ? channels[provi
 export function runtimeSummary(service: ServiceStatus, channel: GenerationChannel) {
   if (!service.connected || !channel.provider) return null;
   const model = service.selectedModel ? [service.selectedModel, service.reasoningEffort].filter(Boolean).join(" · ") : "未选择模型";
-  return { reverse: `${service.reverseAgentLabel} · ${model}`, generation: channelLabel(channel.provider) };
+  const api = channel.provider === "openai" || channel.provider === "gemini";
+  const generation = api && channel.ready && channel.keyLabel && channel.model ? [channelLabel(channel.provider), channel.keyLabel, channel.model].join(" · ") : channelLabel(channel.provider);
+  return { reverse: `${service.reverseAgentLabel} · ${model}`, generation };
 }
 
-/** Every image channel, in settings order; one that is not configured enough to generate is not ready. */
-export function channelOptions(settings: ImageSettings) {
-  return (Object.keys(channels) as ImageProvider[]).map(id => {
-    const ready = id === "codex" ? true : id === "magpie" ? !!settings.configs.magpie?.model
-      : !!settings.configs[id].model && settings.configs[id].hasApiKey;
-    return { id, label: channels[id], ready };
-  });
+export type ChannelKeyOption = { id: string; label: string; keyHint: string; selected: boolean; models: { id: string; selected: boolean }[] };
+export type ChannelOption = { id: ImageProvider; label: string; ready: boolean; keys?: ChannelKeyOption[] };
+
+/**
+ * An API channel's keys in saved order, each with the models it lists; the selected key, and its model when that key still
+ * lists it, are marked. The channel is ready only when its selected model is listed under its selected key.
+ */
+function apiChannel(id: ApiImageProvider, settings: ImageSettings): ChannelOption {
+  const { keys, selected } = settings.configs[id];
+  const options = keys.map(key => ({ id: key.id, label: key.label, keyHint: key.keyHint, selected: key.id === selected?.keyId,
+    models: key.models.map(model => ({ id: model.id, selected: key.id === selected?.keyId && model.id === selected.model })) }));
+  return { id, label: channels[id], ready: options.some(key => key.models.some(model => model.selected)), keys: options };
+}
+
+/** Every image channel, in menu order; one that is not configured enough to generate is not ready. */
+export function channelOptions(settings: ImageSettings): ChannelOption[] {
+  return (Object.keys(channels) as ImageProvider[]).map(id => id === "openai" || id === "gemini" ? apiChannel(id, settings)
+    : { id, label: channels[id], ready: id === "codex" || !!settings.configs.magpie?.model });
 }
 
 export type RuntimeChoice = { agent: AgentId; model: string; reasoningEffort?: string };

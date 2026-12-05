@@ -12,7 +12,7 @@ function fixture(provider = 'codex') {
     query: path => { assert.equal(path, '/health'); const d = deferred(); reads.push(d); return d.promise; },
     publish: update => { channel = update(channel); },
   });
-  return { save: settings.save, apply: settings.apply, token: settings.token, requests, reads, get state() { return channel; } };
+  return { save: settings.save, updateKeys: settings.updateKeys, apply: settings.apply, token: settings.token, requests, reads, get state() { return channel; } };
 }
 const tick = async () => { await Promise.resolve(); await Promise.resolve(); };
 for (const [from, to] of [['codex', 'magpie'], ['magpie', 'codex']]) test(`user saves ${from} to ${to} and can submit only after fresh channel readiness arrives`, async () => {
@@ -24,6 +24,17 @@ for (const [from, to] of [['codex', 'magpie'], ['magpie', 'codex']]) test(`user 
   assert.equal(f.reads.length, 1); assert.equal(f.state.pending, true); assert.equal(f.state.ready, false);
   f.reads[0].resolve(health(to)); await saving;
   assert.equal(f.state.pending, false); assert.equal(f.state.ready, true); assert.equal(f.state.magpie, to === 'magpie'); assert.equal(f.state.provider, to);
+});
+
+test('user changing an API key blocks generation until fresh health shows what the key change left', async () => {
+  // Given a ready channel, When its selected key is removed, Then generation waits for health, which reports the channel unready.
+  const f = fixture('openai'), removing = f.updateKeys({ action: 'remove', provider: 'openai', keyId: 'k1' });
+  assert.deepEqual(f.requests[0].message, { type: 'alchemy:image-key', operation: { action: 'remove', provider: 'openai', keyId: 'k1' } });
+  assert.equal(f.state.pending, true); assert.equal(f.state.ready, false);
+  f.requests[0].resolve({ provider: 'openai' }); await tick();
+  assert.equal(f.state.revision, 1);
+  f.reads[0].resolve({ generationProvider: 'openai', generationReady: false, generationModel: null }); await removing;
+  assert.equal(f.state.pending, false); assert.equal(f.state.ready, false); assert.equal(f.state.provider, 'openai');
 });
 
 test('user channel cannot roll back when a health poll started before or during saving arrives late', async () => {
