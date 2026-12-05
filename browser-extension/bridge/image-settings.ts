@@ -285,8 +285,11 @@ export async function createImageSettingsStore({ dataDir, readCatalog }: { dataD
           const key = findKey(state.configs[id], body.keyId);
           const models = await catalog(id, key.baseUrl, key.apiKey, signal);
           return write(next => {
+            // A model added by hand stays manual even while the catalog lists it, so a later refresh that drops it cannot erase it.
             const current = findKey(next.configs[id], key.id), listed = new Set(models);
-            current.models = [...models.map(model => ({ id: model, source: 'catalog' as const })), ...current.models.filter(model => model.source === 'manual' && !listed.has(model.id))].slice(0, MAX_MODELS);
+            const manual = new Set(current.models.filter(model => model.source === 'manual').map(model => model.id));
+            current.models = [...models.map(model => ({ id: model, source: manual.has(model) ? 'manual' as const : 'catalog' as const })),
+              ...current.models.filter(model => model.source === 'manual' && !listed.has(model.id))].slice(0, MAX_MODELS);
             current.checkedAt = new Date().toISOString();
           });
         }
@@ -305,6 +308,7 @@ export async function createImageSettingsStore({ dataDir, readCatalog }: { dataD
           return write(next => {
             const current = findKey(next.configs[id], key.id);
             if (current.models.some(item => item.id === model)) throw invalid(`「${current.label}」已有模型 ${model}。`, 409);
+            if (current.models.length >= MAX_MODELS) throw invalid(`每个 Key 最多 ${MAX_MODELS} 个模型。`, 409);
             current.models.push({ id: model, source: 'manual' });
           });
         }

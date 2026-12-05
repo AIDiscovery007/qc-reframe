@@ -108,7 +108,7 @@ test('user refreshing a key keeps manual models and flags a selected model that 
   await store.save({ provider: 'openai', keyId: id, model: 'gpt-image-2.5' });
   options.catalog.catalogs['synthetic-gpt-key'] = ['gpt-image-2', 'my-private-image'];
   const view = await store.updateKeys({ action: 'refresh', provider: 'openai', keyId: id });
-  assert.deepEqual(keyOf(view, 'openai', 'A').models, [{ id: 'gpt-image-2', source: 'catalog' }, { id: 'my-private-image', source: 'catalog' }]);
+  assert.deepEqual(keyOf(view, 'openai', 'A').models, [{ id: 'gpt-image-2', source: 'catalog' }, { id: 'my-private-image', source: 'manual' }], 'a model added by hand stays manual when the catalog lists it too');
   assert.deepEqual(view.configs.openai.selected, { keyId: id, model: 'gpt-image-2.5' });
   assert.equal(store.ready(), false);
   assert.throws(() => store.selection(), error => error.status === 409 && /已不在「A」的模型列表中/.test(error.message));
@@ -119,6 +119,32 @@ test('user refreshing a key keeps manual models and flags a selected model that 
   await assert.rejects(store.updateKeys({ action: 'remove-model', provider: 'openai', keyId: id, model: 'gpt-image-2' }), { status: 400 }, 'catalog models leave only by refreshing');
   const renamed = await store.updateKeys({ action: 'rename', provider: 'openai', keyId: id, label: 'GPT 组' });
   assert.equal(renamed.configs.openai.keys[0].label, 'GPT 组');
+});
+
+test('user keeps a model added by hand after the catalog lists it and then drops it again', async t => {
+  // Given a manual model, When one refresh lists it and the next omits it, Then it is still there, still manual and still usable.
+  const options = await setup(t), store = await createImageSettingsStore(options);
+  const id = keyOf(await add(store, 'openai', 'synthetic-gpt-key', { label: 'A' }), 'openai', 'A').id;
+  await store.updateKeys({ action: 'add-model', provider: 'openai', keyId: id, model: 'my-private-image' });
+  await store.save({ provider: 'openai', keyId: id, model: 'my-private-image' });
+  options.catalog.catalogs['synthetic-gpt-key'] = ['gpt-image-2', 'my-private-image'];
+  await store.updateKeys({ action: 'refresh', provider: 'openai', keyId: id });
+  options.catalog.catalogs['synthetic-gpt-key'] = ['gpt-image-2'];
+  const view = await store.updateKeys({ action: 'refresh', provider: 'openai', keyId: id });
+  assert.deepEqual(keyOf(view, 'openai', 'A').models.find(model => model.id === 'my-private-image'), { id: 'my-private-image', source: 'manual' });
+  assert.equal(store.selection().model, 'my-private-image');
+});
+
+test('user adding models from two windows at once cannot pass the per-key limit', async t => {
+  // Given a key one model short of the limit, When two windows each add a different model at once, Then one is refused and the file still loads.
+  const full = Array.from({ length: 499 }, (_, index) => `catalog-model-${String(index).padStart(3, '0')}`);
+  const options = await setup(t, fakeCatalog({ 'synthetic-full-key': full })), store = await createImageSettingsStore(options);
+  const id = keyOf(await add(store, 'openai', 'synthetic-full-key', { label: 'Full' }), 'openai', 'Full').id;
+  const results = await Promise.allSettled(['manual-a', 'manual-b'].map(model => store.updateKeys({ action: 'add-model', provider: 'openai', keyId: id, model })));
+  assert.deepEqual(results.map(result => result.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal(results.find(result => result.status === 'rejected').reason.status, 409);
+  const reopened = await createImageSettingsStore({ dataDir: options.dataDir });
+  assert.equal(keyOf(reopened.view(), 'openai', 'Full').models.length, 500);
 });
 
 test('user refreshing a key that was removed meanwhile changes nothing', async t => {

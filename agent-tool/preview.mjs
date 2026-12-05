@@ -580,7 +580,7 @@ const server = createServer(async (req, res) => {
             await new Promise(resolve=>setTimeout(resolve,300));
             if(op.action==='add'){if(op.apiKey==='refused-key')return {error:'API Key 无效或无权读取模型列表（HTTP 401），未保存。'};channel.keys.push({...previewKey(op.provider,op.label,op.apiKey),baseUrl:op.baseUrl});}
             else if(!key)return {error:'找不到这个 Key，可能已被删除。'};
-            else if(op.action==='refresh'){const manual=key.models.filter(model=>model.source==='manual'&&!keyCatalogs[op.provider].includes(model.id));key.models=[...keyCatalogs[op.provider].map(id=>({id,source:'catalog'})),...manual];key.checkedAt=new Date().toISOString();}
+            else if(op.action==='refresh'){const manual=key.models.filter(model=>model.source==='manual'),manualIds=new Set(manual.map(model=>model.id));key.models=[...keyCatalogs[op.provider].map(id=>({id,source:manualIds.has(id)?'manual':'catalog'})),...manual.filter(model=>!keyCatalogs[op.provider].includes(model.id))];key.checkedAt=new Date().toISOString();}
             else if(op.action==='rename')key.label=op.label;
             else if(op.action==='add-model'){if(key.models.some(model=>model.id===op.model))return {error:'该 Key 已有这个模型。'};key.models.push({id:op.model,source:'manual'});}
             else if(op.action==='remove-model')key.models=key.models.filter(model=>model.id!==op.model);
