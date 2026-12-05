@@ -1,4 +1,5 @@
 // Build + preview, then /workspace.html?state=works&boards=run&boardsRegression=wide|narrow|conflict&boardRunDelay=300
+// or /workspace.html?state=works&boards=many&boardsRegression=subjects-wide|subjects-narrow&boardRunDelay=300&boardSubjectRace=1 (one reference over many subjects)
 // Runs the real React bundle with fake extension messages (agent-tool/board-preview.mjs); no CLI/model calls.
 const flow = new URLSearchParams(location.search).get('boardsRegression');
 const find = selector => document.querySelector(selector);
@@ -28,7 +29,111 @@ const openBoard = async name => {
 };
 try {
   await waitFor(() => button('灵感板'), '侧栏应有灵感板入口');
-  if (flow === 'conflict') {
+  if (flow?.startsWith('subjects-')) {
+    const subjects = () => all('.board-subject-list .board-member');
+    const count = () => find('.board-subject-list h2 small')?.textContent;
+    const pngFile = async (name, color) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
+      const context = canvas.getContext('2d'); context.fillStyle = color; context.fillRect(0, 0, 40, 30);
+      return new File([await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))], name, { type: 'image/png' });
+    };
+    const uploadSubject = async file => {
+      const transfer = new DataTransfer(); transfer.items.add(file);
+      const input = find('input[aria-label="上传主体到灵感板"]');
+      input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    await openBoard('夏日海报');
+    // Given a board that runs one reference over five subjects with a run in progress,
+    // Then the run shows its reference once and one row per subject, each in its phase with its subject.
+    await waitFor(() => find('.board-subject-list') && subjects().length === 5, '应显示五个主体');
+    assert(find('select[aria-label="运行方式"]').value === 'subjects', '运行方式应为一张参考 · 多个主体');
+    assert(all('select[aria-label="创作路径"] option').map(option => option.value).join() === 'reenact,style', '多个主体只应提供主体重演和提取风格');
+    assert(all('.board-member[data-chosen]').length === 1 && button('已选参考'), '应有一张参考图被选中');
+    await waitFor(() => phases().length === 5, '运行记录应逐个主体显示');
+    assert(['已完成', '逆向中', '排队中', '生图中', '失败'].every((phase, index) => phases()[index] === phase), `各主体阶段不对：${phases()}`);
+    assert(find('.board-run-reference')?.textContent.includes('5 个主体'), '运行应在顶部显示一次参考图');
+    assert(all('.board-result-meta strong').map(item => item.textContent).join() === '主体 1,主体 2,主体 3,主体 4,主体 5', '每行应是一个主体');
+    assert(all('.board-result img.board-result-reference, .board-result .board-result-reference').length === 5, '每行应带上它的主体');
+    if (flow === 'subjects-narrow') assert(noOverflow(), '窄屏多主体灵感板不应横向溢出');
+    // Every new control is a native select or button, so the keyboard reaches and operates it.
+    assert(find('select[aria-label="运行方式"]').tagName === 'SELECT' && button('从项目选')?.tabIndex === 0 && button('已选参考')?.tabIndex === 0 && button('后移：主体 1')?.tabIndex === 0, '运行方式、从项目选、参考图与主体排序都应可用键盘操作');
+    // When a subject moves later and another is removed, Then the order and count follow.
+    find('.board-subject-list').scrollIntoView();
+    await waitFor(() => subjects().slice(0, 2).every(item => item.querySelector('img')?.src), '主体图应加载');
+    const firstSrc = subjects()[0].querySelector('img').src;
+    button('后移：主体 1').click();
+    await waitFor(() => subjects()[1].querySelector('img')?.src === firstSrc, '后移后原主体 1 应排在第二');
+    button('移除：主体 5').click();
+    await waitFor(() => count() === '4 / 100', '移除后应剩 4 个主体');
+    // When an image is uploaded, Then it joins the list; When the same image is uploaded again, Then it is refused as a duplicate.
+    const file = await pngFile('subject.png', '#c33');
+    await uploadSubject(file);
+    await waitFor(() => count() === '5 / 100', '上传后应加入主体');
+    await uploadSubject(file);
+    await waitFor(() => all('[role="alert"]').some(item => item.textContent.includes('这张主体已在列表中')), '重复的主体应被拒绝并说明原因');
+    assert(count() === '5 / 100', '重复的主体不应加入');
+    button('知道了')?.click();
+    // When subjects are picked from two projects, Then they join in the order picked.
+    const picker = () => find('dialog.board-project-picker[open]');
+    const cards = () => all('dialog.board-project-picker .board-picker-card');
+    button('从项目选').click();
+    await waitFor(() => picker() && cards().length >= 2, '应打开项目选择并列出项目');
+    cards()[0].click();
+    await waitFor(() => button('返回项目列表', picker()) && cards().some(card => card.textContent.includes('参考图')), '打开项目后应列出可用作主体的图片');
+    cards().find(card => !card.disabled).click();
+    await waitFor(() => button('加入 1 个主体', picker()), '选中后应能加入 1 个主体');
+    button('返回项目列表', picker()).click();
+    await waitFor(() => cards().some(card => card.textContent.includes('已选 1 张')), '项目列表应标出已选张数');
+    cards()[1].click();
+    await waitFor(() => button('返回项目列表', picker()) && cards().some(card => !card.disabled && card.getAttribute('aria-pressed') === 'false'), '应打开第二个项目');
+    cards().find(card => !card.disabled && card.getAttribute('aria-pressed') === 'false').click();
+    await waitFor(() => button('加入 2 个主体', picker()), '跨项目应能多选');
+    // When another window adds the first pick meanwhile, Then it drops out of the selection and only the new pick is added.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => count() === '6 / 100' && button('加入 1 个主体', picker()), '别处已加入的图片应移出选择');
+    button('加入 1 个主体', picker()).click();
+    await waitFor(() => !picker() && count() === '7 / 100', '加入后窗口关闭，只加入仍未在列表中的主体');
+    // When the chosen reference is cleared, Then the board says to choose one; When another is chosen, Then it can run.
+    button('已选参考').click();
+    await waitFor(() => find('.board-run-bar .hint')?.textContent === '先选一张参考图' && find('.board-run').disabled, '没有参考图时应说明原因且不能运行');
+    all('.board-member-actions .text-button').filter(item => item.textContent === '设为参考图')[1].click();
+    await waitFor(() => all('.board-member[data-chosen]').length === 1 && find('.board-run-bar .hint')?.textContent.startsWith('1 张参考图 × 7 个主体'), '选中参考图后应能运行');
+    setValue(find('select[aria-label="每个主体生成数量"]'), '1');
+    await waitFor(() => find('.board-run-bar .hint')?.textContent.includes('各生成 1 张'), '数量应保存为每个主体 1 张');
+    // When the board runs and the confirmation is clicked twice, Then one run of seven subjects starts.
+    button('运行灵感板').click();
+    await waitFor(() => find('dialog.board-preview[open]')?.textContent.includes('将用 1 张参考图逆向 7 个主体，生成 7 张图片'), '预检应说明主体与生图数量');
+    assert(find('dialog.board-preview').textContent.includes('最多同时逆向 4 个'), '预检应说明同时逆向的上限');
+    const start = button('开始运行 7 个主体', find('dialog.board-preview'));
+    start.click(); start.click();
+    await waitFor(() => !find('dialog.board-preview[open]') && runOptions().length === 2, '确认后应只新增一次运行');
+    await waitFor(() => find('.board-run-summary strong')?.textContent === '已完成', '新运行应逐个完成', 30000);
+    assert(all('.board-result-image').length === 7, `每个主体应显示一张结果，实际 ${all('.board-result-image').length}`);
+    // When a result is opened, Then subject, reference and result show together, and Escape returns.
+    find('.board-result-image').click();
+    await waitFor(() => find('dialog.board-compare[open] .board-compare-pair[data-count="3"]'), '应打开主体、参考与结果对比');
+    assert(all('dialog.board-compare figcaption').map(item => item.textContent).join() === '主体,参考,结果', '对比应依次是主体、参考、结果');
+    await waitFor(() => all('dialog.board-compare figure img').length === 3, '对比应显示三张图');
+    if (flow === 'subjects-narrow') {
+      assert(find('dialog.board-compare').getBoundingClientRect().width <= innerWidth, '对比窗口应在窄屏内');
+      const [one, two] = all('dialog.board-compare figure').map(item => item.getBoundingClientRect());
+      assert(two.top >= one.bottom - 1, '窄屏对比应上下排列');
+    }
+    find('dialog.board-compare').dispatchEvent(new Event('cancel', { cancelable: true }));
+    await waitFor(() => !find('dialog.board-compare'), 'Escape 应关闭对比');
+    // When the earlier run's rest is cancelled and its failures retried, Then a new run holds only the failed subject.
+    setValue(find('select[aria-label="选择运行"]'), runOptions().at(-1).value);
+    await waitFor(() => button('取消剩余'), '应切回进行中的运行');
+    button('取消剩余').click();
+    await waitFor(() => button('重试失败项'), '取消后应能重试失败项');
+    button('重试失败项').click();
+    await waitFor(() => runOptions().length === 3 && phases().length === 1 && find('.board-result-meta strong')?.textContent === '主体 5', '重试应只运行失败的主体');
+    assert(find('.board-run-reference'), '重试的运行也应显示参考图');
+    // When the run direction switches back, Then the subject list hides and 完整复刻 is offered again.
+    setValue(find('select[aria-label="运行方式"]'), 'references');
+    await waitFor(() => !find('.board-subject-list') && all('select[aria-label="创作路径"] option').some(option => option.value === 'recreate'), '切回后应隐藏主体列表并提供完整复刻');
+    if (flow === 'subjects-narrow') assert(noOverflow(), '窄屏切换后不应横向溢出');
+  } else if (flow === 'conflict') {
     // Given a board another window renames, When the user renames it here, Then the edit is refused and the saved name shows.
     await openBoard('夏日海报');
     button('重命名').click();

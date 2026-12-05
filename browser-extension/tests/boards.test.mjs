@@ -482,3 +482,243 @@ test("user deletes a board after its run ended: the run's reverses and images ne
   assert.equal(listed.boardDeleted, undefined);
   assert.equal((await s.request(`/batches/${run.id}/retry`, { requestId: "gone" })).status, 404);
 });
+
+// 「一张参考 · 多个主体」: one reference of the board over each subject of its subject list.
+const many = (reference, extra = {}) => ({ ...reenact, direction: "subjects", reference, ...extra });
+const addSubjects = (s, id, subjects) => s.request(`/boards/${id}/subjects/add`, { subjects });
+
+test("user runs one reference over three subjects in 主体重演: each pair reverses alone, images wait for every reverse, and every result goes into the reference's history", async t => {
+  const s = await setup(t, { count: 2 });
+  let board = await s.board();
+  // Given two uploaded subjects and, from the second project, its reference as a third.
+  for (const image of [await png(4, 4, "#ff0000"), await png(4, 4, "#0000ff")]) assert.equal((await addSubjects(s, board.id, [{ image }])).status, 200);
+  const lent = (await s.request(`/projects/${s.projects[1]}/subjects`)).body;
+  assert.deepEqual(lent.map(item => [item.label, item.image.startsWith("data:image/")]), [["参考图", true]]);
+  board = (await addSubjects(s, board.id, [{ projectId: s.projects[1], asset: lent[0].asset }])).body;
+  assert.equal(board.subjectList.length, 3);
+  assert.equal((await s.request(`/boards/${board.id}/subjects/${board.subjectList[0]}/thumbnail`)).status, 200);
+  board = await s.configure(board, { settings: many(s.projects[0]) });
+  assert.deepEqual([board.settings.direction, board.settings.reference], ["subjects", s.projects[0]]);
+  // When the user previews it, Then it reverses once per subject and makes 2 images each.
+  const preview = (await s.request(`/boards/${board.id}/runs/preview`, { expectedRevision: board.revision })).body;
+  assert.deepEqual([preview.direction, preview.reverses, preview.images], ["subjects", 3, 6]);
+  assert.deepEqual(preview.items.map(item => [item.title, item.eligible, item.subject.asset]), board.subjectList.map((asset, index) => [`主体 ${index + 1}`, true, asset]));
+  // When the user runs it, Then each subject reverses in its own call with the one reference.
+  const started = await s.request(`/boards/${board.id}/runs`, { requestId: "many", expectedRevision: board.revision });
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  assert.deepEqual([started.body.direction, started.body.hasSubject], ["subjects", true]);
+  assert.deepEqual(started.body.items.map(item => [item.projectId, item.subject.asset]), board.subjectList.map(asset => [s.projects[0], asset]));
+  // When the same confirmation arrives again, Then it answers the run already accepted.
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "many", expectedRevision: board.revision })).body.id, started.body.id);
+  await waitFor(() => s.reverse.length === 3, "3 reverses");
+  assert.ok(s.reverse.every(call => call.args.mode === "reenact" && call.args.basePrompt === reenact.paths.reenact.instruction && call.args.imagePath === s.reverse[0].args.imagePath));
+  assert.equal(new Set(s.reverse.map(call => call.args.subjectImagePath)).size, 3);
+  // When two reverses finish, Then their images wait for the third.
+  s.reverse[0].resolve(result); s.reverse[1].resolve(result);
+  await waitFor(async () => (await s.runs(board.id))[0].items.filter(item => item.stage === "逆向完成，等待本批其余逆向完成后生图…").length === 2, "2 held");
+  await new Promise(r => setTimeout(r, 50)); assert.equal(s.generation.length, 0);
+  s.reverse[2].resolve(result);
+  await waitFor(() => { for (const call of s.generation) call.resolve(decodeImage(s.subject)); return s.generation.length === 6; }, "6 images");
+  for (const call of s.generation) call.resolve(decodeImage(s.subject));
+  const run = await s.settled(board.id);
+  assert.deepEqual(run.items.map(item => [item.status, item.images.length]), Array(3).fill(["completed", 2]));
+  // Then all three versions are history of the reference's project, each with its own subject; nothing became current.
+  const project = (await s.request(`/projects/${s.projects[0]}/reference`)).body;
+  assert.deepEqual([project.inputVersions.reenact, project.inputRevision, project.inputs?.reenact?.subjectAsset], ["new", 0, undefined]);
+  const jobs = await Promise.all(run.items.map(async item => (await s.request(`/jobs/${item.jobId}`)).body));
+  assert.deepEqual(jobs.map(job => [job.projectId, job.batchId, job.subjectAsset]), run.items.map(item => [s.projects[0], run.id, item.subject.asset]));
+  assert.equal((await s.request(`/projects/${s.projects[0]}`)).body.jobCount, 3);
+  // The run shows each subject as it froze it, and nothing else.
+  assert.equal((await s.request(`/batches/${run.id}/subjects/${run.items[2].subject.asset}/thumbnail`)).status, 200);
+  assert.equal((await s.request(`/batches/${run.id}/subjects/${"a".repeat(64)}.png/thumbnail`)).status, 404);
+  assert.equal((await s.request(`/batches/${run.id}/references/${s.projects[0]}/thumbnail`)).status, 200);
+});
+
+test("user's run of one reference over many subjects needs a chosen reference, a subject, an instruction and a path that takes a subject", async t => {
+  const s = await setup(t, { count: 2 });
+  let board = await s.board();
+  const refused = async error => assert.deepEqual(Object.values(await s.request(`/boards/${board.id}/runs/preview`, { expectedRevision: board.revision })), [400, { error }]);
+  board = await s.configure(board, { settings: { ...many(s.projects[0]), mode: "recreate" } });
+  await refused("「一张参考 · 多个主体」只支持主体重演和提取风格");
+  board = await s.configure(board, { settings: { ...reenact, direction: "subjects" } });
+  await refused("先选一张参考图");
+  board = await s.configure(board, { settings: many(s.projects[0]) });
+  await refused("先加入主体");
+  board = (await addSubjects(s, board.id, [{ image: s.subject }])).body;
+  board = await s.configure(board, { settings: many(s.projects[0], { paths: { reenact: {} } }) });
+  await refused("主体重演需要任务指令");
+  // A reference that is not on the board cannot be chosen.
+  const outside = (await s.request("/projects", { image: await png(3, 3, "#123456") })).body.id;
+  assert.deepEqual(Object.values(await s.request(`/boards/${board.id}`, { expectedRevision: board.revision, settings: many(outside) })), [409, { error: "参考图须是这个灵感板里的图片，请刷新后重试" }]);
+  // Given 提取风格 with a subject list, Then every subject makes images.
+  board = await s.configure(board, { settings: many(s.projects[1], { mode: "style", paths: { style: { instruction: "把主体画成参考图的风格" } }, count: 1 }) });
+  assert.deepEqual((await s.request(`/boards/${board.id}/runs/preview`, { expectedRevision: board.revision })).body.images, 1);
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "style", expectedRevision: board.revision })).status, 202);
+  await waitFor(() => s.reverse.length === 1, "style reverse");
+  assert.ok(s.reverse[0].args.mode === "style" && s.reverse[0].args.subjectImagePath);
+  s.reverse[0].resolve(result);
+  await waitFor(() => s.generation.length === 1, "style image");
+  s.generation[0].resolve(decodeImage(s.subject));
+  await s.settled(board.id);
+  // Given 身材重建, Then the run reverses with it.
+  board = await s.configure(board, { settings: many(s.projects[1], { paths: { reenact: { instruction: "身材重建", variant: "figure" } }, count: 1 }) });
+  const figure = (await s.request(`/boards/${board.id}/runs`, { requestId: "figure", expectedRevision: board.revision })).body;
+  await waitFor(() => s.reverse.length === 2, "figure reverse");
+  assert.deepEqual([figure.variant, s.reverse[1].args.variant], ["figure", "figure"]);
+  // When the chosen reference leaves the board, Then nothing is chosen; the same happens when its project is deleted.
+  board = (await s.request(`/boards/${board.id}`)).body;
+  board = await s.configure(board, { settings: many(s.projects[0]) });
+  const left = (await s.request(`/boards/${board.id}`, { expectedRevision: board.revision, projectIds: [s.projects[1]] })).body;
+  assert.deepEqual([left.settings.direction, left.settings.reference], ["subjects", undefined]);
+  board = await s.configure(left, { projectIds: undefined, settings: many(s.projects[1]) });
+  s.reverse[1].resolve(result);
+  await waitFor(() => s.generation.length === 2, "figure image");
+  s.generation[1].resolve(decodeImage(s.subject));
+  await s.settled(board.id);
+  assert.equal((await s.request("/projects/delete", { ids: [s.projects[1]] })).status, 200);
+  assert.equal((await s.request(`/boards/${board.id}`)).body.settings.reference, undefined);
+});
+
+test("user builds a subject list from uploads and from projects: each image once, at most 100, reordered and trimmed on the revision it was made on", async t => {
+  const s = await setup(t, { count: 2 });
+  const [face, shared, other] = [await png(4, 4, "#ff0000"), await png(5, 5, "#00ff00"), await png(6, 6, "#0000ff")];
+  // Given the second project keeps a 主体重演 subject and two 多图重演 subjects, one of them the same image.
+  const save = async body => { const project = (await s.request(`/projects/${s.projects[1]}/reference`)).body;
+    const saved = await s.request(`/projects/${s.projects[1]}/input`, { expectedRevision: project.inputRevision, ...body }); assert.equal(saved.status, 200, JSON.stringify(saved.body)); };
+  await save({ mode: "reenact", instruction: "主体", subjectImage: shared });
+  await save({ mode: "multi-reenact", instruction: "", subjects: [{ id: "a", role: "人物", detail: "", subjectImage: shared }, { id: "b", role: "人物", detail: "", subjectImage: other }] });
+  // When the user picks from it, Then its reference and each saved subject show once.
+  const lent = (await s.request(`/projects/${s.projects[1]}/subjects`)).body;
+  assert.deepEqual(lent.map(item => item.label), ["参考图", "主体重演的主体", "多图重演的主体 2"]);
+  let board = (await addSubjects(s, (await s.board()).id, [{ projectId: s.projects[1], asset: lent[1].asset }, { projectId: s.projects[1], asset: lent[2].asset }])).body;
+  board = (await addSubjects(s, board.id, [{ image: face }])).body;
+  assert.deepEqual(board.subjectList.slice(0, 2), [lent[1].asset, lent[2].asset]);
+  // The same image again, from a project or uploaded, twice in one request, or a project's image it does not have, is refused.
+  for (const [subjects, status, error] of [
+    [[{ projectId: s.projects[1], asset: lent[1].asset }], 409, "这张主体已在列表中"],
+    [[{ image: shared }], 409, "这张主体已在列表中"],
+    [[{ image: await png(7, 7, "#777777") }, { image: await png(7, 7, "#777777") }], 409, "这张主体已在列表中"],
+    [[{ projectId: s.projects[0], asset: lent[1].asset }], 409, "这张图不属于所选项目，请刷新后重试"],
+    [[{ projectId: s.projects[0] }], 400, "请提供一张主体图"],
+  ]) assert.deepEqual(Object.values(await addSubjects(s, board.id, subjects)), [status, { error }], JSON.stringify(subjects).slice(0, 80));
+  assert.equal((await s.request(`/boards/${board.id}`)).body.subjectList.length, 3);
+  // When the project later changes its subject, Then the board keeps the image it added.
+  await save({ mode: "reenact", instruction: "主体", subjectImage: await png(8, 8, "#888888") });
+  assert.deepEqual((await s.request(`/boards/${board.id}`)).body.subjectList, board.subjectList);
+  assert.equal((await s.request(`/boards/${board.id}/subjects/${lent[1].asset}/thumbnail`)).status, 200);
+  // Reordering and removing name the revision they were made on and only reorder or shorten the list.
+  const reordered = await s.request(`/boards/${board.id}`, { expectedRevision: board.revision, subjectList: [...board.subjectList].reverse() });
+  assert.deepEqual([reordered.status, reordered.body.subjectList], [200, [...board.subjectList].reverse()]);
+  for (const [body, status, error] of [
+    [{ expectedRevision: board.revision, subjectList: [] }, 409, "灵感板已在其他窗口更新，请重新打开"],
+    [{ expectedRevision: reordered.body.revision, subjectList: [lent[0].asset] }, 409, "主体列表已更新，请刷新后重试"],
+    [{ expectedRevision: reordered.body.revision, subjectList: [lent[1].asset, lent[1].asset] }, 400, "这张主体已在列表中"],
+  ]) assert.deepEqual(Object.values(await s.request(`/boards/${board.id}`, body)), [status, { error }]);
+  const trimmed = (await s.request(`/boards/${board.id}`, { expectedRevision: reordered.body.revision, subjectList: [lent[1].asset] })).body;
+  assert.deepEqual(trimmed.subjectList, [lent[1].asset]);
+  assert.equal((await s.request(`/boards/${board.id}/subjects/${lent[2].asset}/thumbnail`)).status, 404);
+  // At most 100 subjects.
+  const ninetyNine = await Promise.all(Array.from({ length: 99 }, (_, i) => png(1, 1, { r: i, g: 1, b: 2 })));
+  assert.equal((await addSubjects(s, board.id, ninetyNine.map(image => ({ image })))).body.subjectList.length, 100);
+  assert.deepEqual(Object.values(await addSubjects(s, board.id, [{ image: face }])), [409, { error: "最多 100 个主体" }]);
+  await s.restart();
+  assert.equal((await s.request(`/boards/${board.id}`)).body.subjectList.length, 100);
+});
+
+test("user retries a run of many subjects: a failed reverse reverses its own subject again and a failed image only generates again", async t => {
+  const s = await setup(t, { count: 1 });
+  let board = await s.board();
+  board = (await addSubjects(s, board.id, await Promise.all(["#ff0000", "#00ff00", "#0000ff"].map(async color => ({ image: await png(4, 4, color) }))))).body;
+  board = await s.configure(board, { settings: many(s.projects[0], { count: 1 }) });
+  const first = (await s.request(`/boards/${board.id}/runs`, { requestId: "first", expectedRevision: board.revision })).body;
+  await waitFor(() => s.reverse.length === 3, "3 reverses");
+  // Given the first subject's reverse fails and the second subject's image fails.
+  s.reverse[0].reject(new Error("逆向失败"));
+  s.reverse[1].resolve(result); s.reverse[2].resolve(result);
+  await waitFor(() => s.generation.length === 2, "2 images");
+  const secondImage = s.generation.findIndex(call => call.args.subjectImagePath === s.reverse[1].args.subjectImagePath);
+  s.generation[secondImage].reject(new Error("生图失败")); s.generation[1 - secondImage].resolve(decodeImage(s.subject));
+  const failed = await s.settled(board.id);
+  assert.deepEqual(failed.items.map(item => item.status), ["failed", "failed", "completed"]);
+  // When the user removes the first subject from the board and retries, Then the retry still takes both failed subjects.
+  board = (await s.request(`/boards/${board.id}`)).body;
+  assert.equal((await s.request(`/boards/${board.id}`, { expectedRevision: board.revision, subjectList: board.subjectList.slice(1) })).status, 200);
+  const retried = await s.request(`/batches/${first.id}/retry`, { requestId: "retry" });
+  assert.equal(retried.status, 202, JSON.stringify(retried.body));
+  assert.deepEqual(retried.body.items.map(item => [item.title, item.subject.asset, !!item.generateOnly]), [["主体 1", failed.items[0].subject.asset, false], ["主体 2", failed.items[1].subject.asset, true]]);
+  assert.equal(retried.body.items[1].jobId, failed.items[1].jobId);
+  // Then the first subject reverses again on the same reference, and the second only generates again after it.
+  await waitFor(() => s.reverse.length === 4, "one new reverse");
+  assert.deepEqual([s.reverse[3].args.subjectImagePath, s.reverse[3].args.imagePath], [s.reverse[0].args.subjectImagePath, s.reverse[0].args.imagePath]);
+  await new Promise(r => setTimeout(r, 50)); assert.equal(s.generation.length, 2);
+  s.reverse[3].resolve(result);
+  await waitFor(() => s.generation.length === 4, "both images");
+  assert.ok(s.generation.slice(2).some(call => call.args.subjectImagePath === s.reverse[1].args.subjectImagePath));
+  for (const call of s.generation.slice(2)) call.resolve(decodeImage(s.subject));
+  const done = await waitFor(async () => { const [run] = await s.runs(board.id); return run.id === retried.body.id && run.items.every(item => item.status === "completed") && run; }, "retry completed");
+  assert.equal(done.items.length, 2);
+});
+
+test("user removes a subject after its run was accepted: the waiting run still reverses it, its image kept through cleanup", async t => {
+  const sessions = { busy: false, close() {}, resetReader() {} };
+  const s = await setup(t, { count: 2, sessions });
+  let board = await s.board();
+  board = (await addSubjects(s, board.id, [{ image: await png(4, 4, "#ff0000") }, { image: await png(4, 4, "#00ff00") }])).body;
+  board = await s.configure(board, { settings: many(s.projects[0], { count: 1 }) });
+  // Given a session read keeps the accepted run waiting
+  sessions.busy = true;
+  assert.equal((await s.request(`/boards/${board.id}/runs`, { requestId: "kept", expectedRevision: board.revision })).status, 202);
+  // When the user removes its second subject and an input save cleans up unused images
+  assert.equal((await s.request(`/boards/${board.id}`, { expectedRevision: board.revision, subjectList: board.subjectList.slice(0, 1) })).status, 200);
+  const project = (await s.request(`/projects/${s.projects[1]}/reference`)).body;
+  assert.equal((await s.request(`/projects/${s.projects[1]}/input`, { expectedRevision: project.inputRevision, mode: "recreate", instruction: "清理" })).status, 200);
+  // Then the run reverses both subjects once it starts.
+  sessions.busy = false;
+  await s.request("/batches");
+  await waitFor(() => s.reverse.length === 2, "2 reverses");
+  for (const call of s.reverse) assert.ok((await readFile(call.args.subjectImagePath)).length > 0);
+  // And a restart mid-run fails both and replays nothing.
+  await s.restart();
+  assert.deepEqual((await s.runs(board.id))[0].items.map(item => [item.status, item.stage]), Array(2).fill(["failed", "批量任务中断"]));
+});
+
+test("user's board saved before runs had a direction reads as one subject over its references and is not rewritten until edited", async t => {
+  const s = await setup(t, { count: 1 });
+  const board = await s.configure(await s.board(), { settings: { mode: "style", count: 1 } });
+  // Given the board as an older version stored it: no direction, reference or subject list.
+  const file = join(s.dir, "records", "boards.json");
+  const stored = JSON.parse(await readFile(file, "utf8"));
+  for (const value of stored) { delete value.settings.direction; delete value.settings.reference; delete value.subjectList; }
+  await writeFile(file, JSON.stringify(stored));
+  await s.restart();
+  const before = await readFile(file, "utf8");
+  // Then it reads as 「一个主体 · 多张参考」 with an empty subject list, and runs each reference as before.
+  const read = (await s.request(`/boards/${board.id}`)).body;
+  assert.deepEqual([read.settings.direction, read.settings.reference, read.subjectList], ["references", undefined, []]);
+  const run = await s.request(`/boards/${board.id}/runs`, { requestId: "old", expectedRevision: read.revision });
+  assert.equal(run.status, 202, JSON.stringify(run.body));
+  assert.deepEqual([run.body.direction, run.body.items.map(item => item.subject)], [undefined, [undefined]]);
+  await waitFor(() => s.reverse.length === 1, "reverse");
+  s.reverse[0].resolve(result);
+  await s.settled(board.id);
+  assert.equal(await readFile(file, "utf8"), before);
+});
+
+test("user runs many subjects whose first image is gone: that subject is not accepted, and the run still shows its reference", async t => {
+  const s = await setup(t, { count: 1 });
+  let board = await s.board();
+  board = (await addSubjects(s, board.id, [{ image: await png(4, 4, "#ff0000") }, { image: await png(4, 4, "#00ff00") }])).body;
+  board = await s.configure(board, { settings: many(s.projects[0], { count: 1 }) });
+  // Given the first subject's image was lost from disk
+  await rm(join(s.dir, "images", board.subjectList[0]));
+  // When the user runs the board, Then only the second subject is accepted
+  const run = (await s.request(`/boards/${board.id}/runs`, { requestId: "lost", expectedRevision: board.revision })).body;
+  assert.deepEqual(run.items.map(item => item.status), ["rejected", "queued"]);
+  // And the run's reference still shows, read from the accepted subject's frozen snapshot.
+  assert.equal((await s.request(`/batches/${run.id}/references/${s.projects[0]}/thumbnail`)).status, 200);
+  await waitFor(() => s.reverse.length === 1, "1 reverse");
+  s.reverse[0].resolve(result);
+  await waitFor(() => s.generation.length === 1, "1 image");
+  s.generation[0].resolve(decodeImage(s.subject));
+  await s.settled(board.id);
+});
