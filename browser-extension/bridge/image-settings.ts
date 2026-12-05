@@ -265,7 +265,8 @@ export async function createImageSettingsStore({ dataDir, readCatalog }: { dataD
      * Removing the selected key clears the channel's selection; a selected model that a refresh drops stays selected and
      * blocks generation until it is chosen again or added by hand.
      */
-    async updateKeys(body: unknown, { signal }: { signal?: AbortSignal } = {}): Promise<ImageSettingsView> {
+    /** `unlocked` wraps each catalog read, so the route can let other requests through while the key's service answers. */
+    async updateKeys(body: unknown, { signal, unlocked = action => action() }: { signal?: AbortSignal; unlocked?: <T>(action: () => Promise<T>) => Promise<T> } = {}): Promise<ImageSettingsView> {
       object(body, ['action', 'provider', 'keyId', 'label', 'baseUrl', 'apiKey', 'model'], ['action', 'provider']);
       const id = apiProvider(body.provider);
       const fields = (...names: string[]) => object(body, ['action', 'provider', ...names], ['action', 'provider', ...names]);
@@ -274,7 +275,7 @@ export async function createImageSettingsStore({ dataDir, readCatalog }: { dataD
           fields('label', 'baseUrl', 'apiKey');
           const input = { label: label(body.label), baseUrl: endpoint(body.baseUrl), apiKey: secret(body.apiKey) };
           roomFor(state.configs[id], input);
-          const models = await catalog(id, input.baseUrl, input.apiKey, signal);
+          const models = await unlocked(() => catalog(id, input.baseUrl, input.apiKey, signal));
           return write(next => {
             roomFor(next.configs[id], input);
             next.configs[id].keys.push({ id: randomUUID(), ...input, models: models.slice(0, MAX_MODELS).map(model => ({ id: model, source: 'catalog' })), checkedAt: new Date().toISOString() });
@@ -283,7 +284,7 @@ export async function createImageSettingsStore({ dataDir, readCatalog }: { dataD
         case 'refresh': {
           fields('keyId');
           const key = findKey(state.configs[id], body.keyId);
-          const models = await catalog(id, key.baseUrl, key.apiKey, signal);
+          const models = await unlocked(() => catalog(id, key.baseUrl, key.apiKey, signal));
           return write(next => {
             // A model added by hand stays manual even while the catalog lists it, so a later refresh that drops it cannot erase it.
             const current = findKey(next.configs[id], key.id), listed = new Set(models);

@@ -20,8 +20,8 @@ async function setup(t, magpieInspector = async () => ({ version: "test", models
   const skillPath = join(dir, 'SKILL.md'); await writeFile(skillPath, 'name: alchemy');
   const reverse = [], generation = [], codex = [], invalidated = [];
   const store = { busy: false, selectedModel: 'text-model', selection: () => ({ model: 'text-model' }), invalidate: async (...args) => invalidated.push(args), close() {} };
-  const catalogReads = [];
-  const imageCatalog = async ({ provider, baseUrl, apiKey }) => { catalogReads.push({ provider, baseUrl, apiKey }); if (apiKey === 'refused-key') throw Object.assign(new Error('API Key 无效或无权读取模型列表（HTTP 401），未保存。'), { status: 400 }); return ['image-model', 'new-image', 'new-model']; };
+  const catalogReads = [], slowCatalog = Promise.withResolvers();
+  const imageCatalog = async ({ provider, baseUrl, apiKey }) => { catalogReads.push({ provider, baseUrl, apiKey }); if (apiKey === 'slow-key') return slowCatalog.promise; if (apiKey === 'refused-key') throw Object.assign(new Error('API Key 无效或无权读取模型列表（HTTP 401），未保存。'), { status: 400 }); return ['image-model', 'new-image', 'new-model']; };
   const options = { magpieInspector, imageCatalog, dataDir: dir, skillPath,
     agentOverrides: { codex: { models: store, cli: { busy: false, status: async () => ({}), close() {} } }, pi: { models: store } },
     compatibility: { snapshot: () => ({}), getCompatibility: async () => ({ features: { generation: { status: 'unsupported', message: 'Codex unavailable' } } }) },
@@ -40,7 +40,7 @@ async function setup(t, magpieInspector = async () => ({ version: "test", models
     const key = added.body.configs[provider].keys.find(item => item.label === label);
     return request('/image-settings', { provider, keyId: key.id, model });
   };
-  return { dir, reverse, generation, codex, invalidated, request, configure, catalogReads, restart: async () => {
+  return { dir, reverse, generation, codex, invalidated, request, configure, catalogReads, slowCatalog, restart: async () => {
     await wait(async () => !(await request('/health')).body.active);
     app.server.closeAllConnections(); await new Promise(r => app.server.close(r));
     await new Promise(r => setTimeout(r, 50));
@@ -671,4 +671,19 @@ test('user adding a refused key or sending a malformed key operation changes not
     assert.equal((await s.request('/image-settings/keys', body)).status, 400);
   assert.deepEqual((await s.request('/image-settings')).body, before);
   assert.deepEqual(s.catalogReads.map(read => read.apiKey), [settings.apiKey, 'refused-key']);
+});
+
+test('user adding a key whose catalog is slow can still cancel running work meanwhile', async t => {
+  // Given a key add waiting on a slow catalog, When the user cancels a running reverse, Then the cancel is answered before the catalog returns.
+  const s = await setup(t);
+  const task = await s.request('/jobs', { image, mode: 'recreate' });
+  await wait(() => s.reverse.length);
+  const adding = s.request('/image-settings/keys', { action: 'add', provider: 'openai', label: 'Slow', baseUrl: 'https://slow.example/v1', apiKey: 'slow-key' });
+  await wait(() => s.catalogReads.some(read => read.apiKey === 'slow-key'));
+  const cancelled = await Promise.race([s.request(`/jobs/${task.body.id}/cancel`, {}), new Promise(resolve => setTimeout(() => resolve('blocked'), 1000))]);
+  assert.notEqual(cancelled, 'blocked', 'a pending catalog read must not hold the service-wide lock');
+  assert.equal(cancelled.status, 200);
+  s.slowCatalog.resolve(['image-model']);
+  const added = await adding;
+  assert.equal(added.status, 200); assert.equal(added.body.configs.openai.keys[0].label, 'Slow');
 });

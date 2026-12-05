@@ -90,7 +90,7 @@ export async function serviceRoutes(request: RouteRequest, app: App): Promise<bo
   }
   if (req.method === "POST" && path === "/image-settings/keys") {
     validateQuery([]);
-    json(200, await imageSettings.updateKeys(await readBody(req), { signal: submission.signal }));
+    json(200, await imageSettings.updateKeys(await readBody(req), { signal: submission.signal, unlocked: request.unlocked }));
     return true;
   }
   if (path === "/plugin-instructions" && (req.method === "GET" || req.method === "POST")) {

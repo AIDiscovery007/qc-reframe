@@ -5,7 +5,8 @@
 //   When a usable key is added, Then its models are listed, the secret input is cleared and only its last four characters show;
 //   When 默认 Key is refreshed, a model is added by hand and removed, Then the list follows each change;
 //   When a model under the new key is saved, Then provider, key and model are sent together;
-//   When that key is renamed and then deleted, Then the selection is cleared and saving needs a new choice.
+//   When that key is renamed and then deleted, Then the selection is cleared and saving needs a new choice;
+//   When a key add starts on OpenAI and the user switches back to Gemini before it finishes, Then the late result does not touch the Gemini form.
 const requests = [], send = chrome.runtime.sendMessage;
 chrome.runtime.sendMessage = message => { requests.push(structuredClone(message)); return send(message); };
 const sent = type => requests.filter(message => message.type === type);
@@ -77,6 +78,12 @@ try {
   assert(modelSelect().value === '' && section().querySelector('.api-key-select .primary').disabled, '删除已选 Key 后需要重新选择');
   assert(!sent('alchemy:image-key').some(message => JSON.stringify(message).includes('fixture-secret-0004') && message.operation.action !== 'add'), '只有添加时发送密钥');
 
+  fill(section().querySelector('select'), 'openai'); await wait(() => field('API 地址')?.value.includes('openai'), 'OpenAI 表单应显示其默认地址');
+  fill(field('名称'), '切换中 Key'); fill(field('API Key'), 'fixture-secret-0005'); button(section(), '读取模型并添加').click();
+  fill(section().querySelector('select'), 'gemini'); await wait(() => field('API 地址')?.value.includes('googleapis'), 'Gemini 表单应显示其默认地址');
+  fill(field('名称'), 'Gemini 草稿');
+  await new Promise(resolve => setTimeout(resolve, 700));
+  assert(field('API 地址').value.includes('googleapis') && field('名称').value === 'Gemini 草稿' && !alert(), '另一渠道迟到的添加结果不得改写当前表单');
   const content = document.querySelector('.settings-center-content');
   assert(content.scrollWidth <= content.clientWidth + 1, '设置页不能横向溢出');
   document.documentElement.dataset.imageKeysRegression = 'passed';

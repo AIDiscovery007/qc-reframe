@@ -95,7 +95,7 @@ export default function ImageGenerationSettings({ onSave, onKeys, settingsRevisi
       </>}
       {(provider === "codex" || provider === "magpie") && <button className="primary" disabled={!saved || pending || checking || (provider === "magpie" && !selectedModelAvailable)}>{pending ? "正在保存…" : "保存生图设置"}</button>}
     </form>
-    {saved && (provider === "openai" || provider === "gemini") && <ApiKeySettings provider={provider} channel={saved.configs[provider]} current={saved.provider === provider} disabled={pending}
+    {saved && (provider === "openai" || provider === "gemini") && <ApiKeySettings key={provider} provider={provider} channel={saved.configs[provider]} current={saved.provider === provider} disabled={pending}
       onKeys={onKeys} onSave={onSave} onChange={value => { draftEdited.current = false; setSaved(value); }} />}
     <p className="fine" role="status">{notice}</p>
     {error && <div className="settings-info settings-error" role="alert">{error}</div>}

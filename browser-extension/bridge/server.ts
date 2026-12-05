@@ -503,7 +503,15 @@ export async function createBridge({
         gate.assert("agent");
         return result;
       };
-      const request: RouteRequest = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive };
+      const unlocked = async <T>(action: () => Promise<T>): Promise<T> => {
+        releaseMutation?.(); releaseMutation = undefined;
+        try { return await action(); }
+        finally {
+          releaseMutation = await acquireMutation();
+          if (state.shuttingDown) throw bad("服务正在停止，请重新启动后再试。", 503);
+        }
+      };
+      const request: RouteRequest = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive, unlocked };
       if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await boardRoutes(request, app) || await jobRoutes(request, app)) return;
       if (req.method !== "POST" || path !== "/jobs")
         throw bad("Not found", 404);

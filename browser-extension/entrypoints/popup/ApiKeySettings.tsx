@@ -32,9 +32,9 @@ export default function ApiKeySettings({ provider, channel, current, disabled, o
   const saved = channel.selected ? choiceValue(channel.selected.keyId, channel.selected.model) : "";
   const [choice, setChoice] = useState(saved);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-  useEffect(() => { setChoice(saved); }, [provider, saved]);
-  useEffect(() => { setBaseUrl(channel.defaultBaseUrl); setLabel(""); setApiKey(""); setRenaming(null); setRemoving(""); setError(""); setNotice(""); }, [provider]);
+  // The parent mounts one instance per provider (keyed), so a key operation finishing after a switch lands on an unmounted form.
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => { setChoice(saved); }, [saved]);
   const locked = disabled || !!busy;
   const selectedKey = channel.keys.find(key => key.id === channel.selected?.keyId);
   const stale = !!channel.selected && !selectedKey?.models.some(model => model.id === channel.selected?.model);
