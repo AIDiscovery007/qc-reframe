@@ -35,8 +35,14 @@ try {
   assert(actions.contains(find('.canvas-generate')) && actions.contains(generate()), '两个生成动作必须在同一操作栏');
   assert(find('.canvas-generate').textContent === '更新提示词' && generate().textContent === '再生成图片', '两个动作名称必须明确区分');
   assert(!footer.closest('[inert]') && !sheet().contains(footer) && sheet().inert, '主操作不应依赖提示词面板');
-  await showInput();
+  const inputTab = () => [...document.querySelectorAll('.workspace-canvas-tabs button')].find(button => button.textContent === '输入画布');
+  await waitFor(inputTab, '已有结果时应显示输入画布切换');
   const expand = find('[aria-label="放大指令"]');
+  inputTab().click();
+  expand.focus();
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  assert(document.activeElement === expand, '收起结果后不能夺走用户已移动的焦点');
+  await waitFor(() => !find('.workspace-editor').inert, '应返回输入画布');
   assert(expand.querySelector('svg') && !expand.textContent && expand.title, '放大入口应为有名称的图标');
   expand.focus();
   expand.click();
