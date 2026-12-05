@@ -79,6 +79,12 @@ try {
   assert(!sent('alchemy:image-key').some(message => JSON.stringify(message).includes('fixture-secret-0004') && message.operation.action !== 'add'), '只有添加时发送密钥');
 
   fill(section().querySelector('select'), 'openai'); await wait(() => field('API 地址')?.value.includes('openai'), 'OpenAI 表单应显示其默认地址');
+  fill(field('名称'), 'OpenAI Key'); fill(field('API Key'), 'fixture-secret-0006'); button(section(), '读取模型并添加').click();
+  await wait(() => keyItem('OpenAI Key') && status().includes('已添加'), '浏览 OpenAI 时应能添加 Key');
+  button(keyItem('OpenAI Key'), '刷新模型').click();
+  await wait(() => status().includes('已刷新「OpenAI Key」'), '浏览 OpenAI 时应能刷新 Key');
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert(section().querySelector('select').value === 'openai' && keyItem('OpenAI Key'), 'Key 操作不得把正在浏览的渠道切回已保存的 Gemini');
   fill(field('名称'), '切换中 Key'); fill(field('API Key'), 'fixture-secret-0005'); button(section(), '读取模型并添加').click();
   fill(section().querySelector('select'), 'gemini'); await wait(() => field('API 地址')?.value.includes('googleapis'), 'Gemini 表单应显示其默认地址');
   fill(field('名称'), 'Gemini 草稿');

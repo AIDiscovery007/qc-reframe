@@ -29,7 +29,8 @@ async function catalogJson(response: Response): Promise<unknown> {
   catch { throw refused("模型列表接口返回的不是有效 JSON。"); }
 }
 
-const modelId = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 256 && !controls.test(value) ? value : undefined;
+/** The same normalization the settings file applies on reload (trimmed, non-empty, at most 256, no controls), so a saved catalog always reloads. */
+const modelId = (value: unknown) => typeof value === "string" && value.length <= 256 && !controls.test(value) && value.trim() ? value.trim() : undefined;
 
 /**
  * Reads the models one key may use, without generating anything: OpenAI-compatible `GET /models` lists every model the

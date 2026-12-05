@@ -16,6 +16,13 @@ test('user adding an OpenAI-compatible key reads every model the key lists, with
   assert.equal(calls[0].init.method, 'GET');
 });
 
+test('user adding a key whose catalog pads or blanks IDs gets them trimmed, deduplicated and the blanks dropped', async () => {
+  // Given IDs that differ only by surrounding spaces, or are only spaces, When read, Then they match what the settings file accepts on reload.
+  const models = await readImageCatalog({ provider: 'openai', baseUrl: 'https://relay.example/v1', apiKey: 'synthetic-key',
+    fetchImpl: async () => json({ data: [{ id: ' image-model ' }, { id: 'image-model' }, { id: '   ' }, { id: 'other\u3000' }] }) });
+  assert.deepEqual(models, ['image-model', 'other']);
+});
+
 test('user adding a Gemini key reads only generateContent models across pages', async () => {
   // Given a paged Gemini catalog, When it is read, Then models that cannot generateContent are skipped and the models/ prefix removed.
   const calls = [];
