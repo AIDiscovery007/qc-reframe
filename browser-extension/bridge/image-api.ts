@@ -14,6 +14,8 @@ type GeminiPart = { thought?: unknown; inlineData?: ReplyImage };
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 30 * 1024 * 1024;
+const ERROR_BODY_BYTES = 16 * 1024;
+const REASON_CHARS = 200;
 const RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 const failure = (message: string) => Object.assign(new Error(message), { imageApiSafe: true });
 
@@ -37,13 +39,39 @@ async function imageResult(bytes: Buffer): Promise<GeneratedImage & { extension:
   } catch { throw failure('生图图片无效，仅支持可解码的 PNG、JPEG 或 WebP 静态图片'); }
 }
 
-async function responseBytes(response: Response, limit: number): Promise<Buffer> {
+/**
+ * The reason a generation API gave for refusing, for the user to act on (a relay saying a key's group has no account for
+ * the model, say). Only a JSON body of at most 16 KB is read, only its `error.message` / `error` / `message` string is
+ * taken, the key is masked, control characters go and the text is cut to 200 characters; any other body gives nothing.
+ */
+async function refusalReason(response: Response, apiKey: unknown): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  try {
+    const chunks: Uint8Array[] = []; let length = 0;
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      length += read.value.length;
+      if (length > ERROR_BODY_BYTES) return '';
+      chunks.push(read.value);
+    }
+    const body = JSON.parse(Buffer.concat(chunks, length).toString('utf8')) as { error?: unknown; message?: unknown } | null;
+    const nested = body?.error && typeof body.error === 'object' ? (body.error as { message?: unknown }).message : undefined;
+    const reason = [nested, body?.error, body?.message].find((value): value is string => typeof value === 'string' && value.trim() !== '');
+    if (!reason) return '';
+    const masked = typeof apiKey === 'string' && apiKey ? reason.replaceAll(apiKey, '[已隐藏]') : reason;
+    const text = masked.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    return text.length > REASON_CHARS ? `${text.slice(0, REASON_CHARS)}…` : text;
+  } catch { return ''; } finally { await reader.cancel().catch(() => {}); }
+}
+
+/** A response's body within `limit`; a refusal throws with its status, plus the API's own reason when `apiKey` is given. */
+async function responseBytes(response: Response, limit: number, refusal?: { apiKey: unknown }): Promise<Buffer> {
   if (!response.ok) {
-    await response.body?.cancel();
+    const reason = refusal ? await refusalReason(response, refusal.apiKey) : (await response.body?.cancel(), '');
     const help = response.status === 401 || response.status === 403 ? '请检查 API Key 和模型权限'
       : response.status === 429 ? '额度不足或请求过于频繁，请稍后重试'
       : response.status === 400 || response.status === 404 ? '请检查地址、模型及其生图/附图能力' : '请稍后重试';
-    throw failure(`生图 API 请求失败（HTTP ${response.status}），${help}`);
+    throw failure(`生图 API 请求失败（HTTP ${response.status}），${help}${reason ? `。服务返回：${reason}` : ''}`);
   }
   if (Number(response.headers.get('content-length')) > limit) {
     await response.body?.cancel(); throw failure('生图 API 响应超过大小限制');
@@ -133,7 +161,7 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     const response = await fetchImpl(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers, body });
     // Provider JSON: only the fields read below are used, each checked first.
     let data: { model?: unknown; data?: ReplyImage[]; candidates?: { content?: { parts?: GeminiPart[] } }[] } | null;
-    try { data = JSON.parse((await responseBytes(response, MAX_RESPONSE_BYTES)).toString('utf8')); }
+    try { data = JSON.parse((await responseBytes(response, MAX_RESPONSE_BYTES, { apiKey })).toString('utf8')); }
     catch (error) { if ((error as SafeFailure).imageApiSafe) throw error; throw failure('生图 API 返回的响应不是有效 JSON'); }
     controller.signal.throwIfAborted();
     const item: ReplyImage | undefined = imagesApi ? data?.data?.[0] : data?.candidates?.[0]?.content?.parts?.find(part => part.inlineData && !part.thought)?.inlineData;
