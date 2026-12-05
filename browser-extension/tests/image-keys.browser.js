@@ -6,7 +6,8 @@
 //   When 默认 Key is refreshed, a model is added by hand and removed, Then the list follows each change;
 //   When a model under the new key is saved, Then provider, key and model are sent together;
 //   When that key is renamed and then deleted, Then the selection is cleared and saving needs a new choice;
-//   When a key add starts on OpenAI and the user switches back to Gemini before it finishes, Then the late result does not touch the Gemini form.
+//   When a key add starts on OpenAI and the user switches back to Gemini before it finishes, Then the late result does not touch the Gemini form;
+//   When an OpenAI model save is still pending as the user switches to Gemini, Then its completion does not pull the page back to OpenAI.
 const requests = [], send = chrome.runtime.sendMessage;
 chrome.runtime.sendMessage = message => { requests.push(structuredClone(message)); return send(message); };
 const sent = type => requests.filter(message => message.type === type);
@@ -90,6 +91,16 @@ try {
   fill(field('名称'), 'Gemini 草稿');
   await new Promise(resolve => setTimeout(resolve, 700));
   assert(field('API 地址').value.includes('googleapis') && field('名称').value === 'Gemini 草稿' && !alert(), '另一渠道迟到的添加结果不得改写当前表单');
+  fill(section().querySelector('select'), 'openai'); await wait(() => option('OpenAI Key', 'gpt-image-2'), 'OpenAI Key 的模型应可选');
+  fill(modelSelect(), option('OpenAI Key', 'gpt-image-2').value); section().querySelector('.api-key-select .primary').click();
+  fill(section().querySelector('select'), 'gemini'); await wait(() => field('API 地址')?.value.includes('googleapis'), '保存未完成时应能切到 Gemini');
+  fill(field('名称'), 'Gemini 第二草稿');
+  await wait(() => sent('alchemy:image-settings-save').some(message => message.settings.provider === 'openai'), '应发出 OpenAI 保存');
+  await new Promise(resolve => setTimeout(resolve, 900));
+  button(keyItem('默认 Key'), '刷新模型').click();
+  await wait(() => status().includes('已刷新「默认 Key」') || section().querySelector('select').value !== 'gemini', 'Gemini 刷新应完成');
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert(section().querySelector('select').value === 'gemini' && field('名称').value === 'Gemini 第二草稿', '迟到的 OpenAI 保存不得让之后的设置刷新把页面切回 OpenAI');
   const content = document.querySelector('.settings-center-content');
   assert(content.scrollWidth <= content.clientWidth + 1, '设置页不能横向溢出');
   document.documentElement.dataset.imageKeysRegression = 'passed';

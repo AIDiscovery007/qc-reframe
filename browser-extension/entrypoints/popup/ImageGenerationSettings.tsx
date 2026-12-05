@@ -11,6 +11,9 @@ export default function ImageGenerationSettings({ onSave, onKeys, settingsRevisi
 }) {
   const [saved, setSaved] = useState<ImageSettings>();
   const [provider, setProvider] = useState<ImageProvider>("codex");
+  // The channel shown now: a key-model save that lands after the user moved to another channel must leave that draft alone.
+  const browsing = useRef(provider);
+  browsing.current = provider;
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   const [catalog, setCatalog] = useState<MagpieModels>();
@@ -97,7 +100,7 @@ export default function ImageGenerationSettings({ onSave, onKeys, settingsRevisi
     </form>
     {saved && (provider === "openai" || provider === "gemini") && <ApiKeySettings key={provider} provider={provider} channel={saved.configs[provider]} current={saved.provider === provider} disabled={pending}
       onKeys={onKeys} onChange={setSaved}
-      onSave={async value => { const result = await onSave(value); draftEdited.current = false; return result; }} />}
+      onSave={async value => { const result = await onSave(value); if (browsing.current === value.provider) draftEdited.current = false; return result; }} />}
     <p className="fine" role="status">{notice}</p>
     {error && <div className="settings-info settings-error" role="alert">{error}</div>}
   </section>;

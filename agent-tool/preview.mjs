@@ -567,6 +567,7 @@ const server = createServer(async (req, res) => {
             return {ok:true,value:structuredClone(pluginInstructions)};
           }
           if(message.type==='alchemy:image-settings-save') {
+            if(imageKeys)await new Promise(resolve=>setTimeout(resolve,300));
             if(!imageSaveFailed){imageSaveFailed=true;return {error:'生图设置保存失败（预览）'};}
             const value=message.settings;if(value.provider==='magpie'&&!magpieSaveFailed){magpieSaveFailed=true;return {error:'Magpie 保存失败（预览）'};}imageSettings.provider=value.provider;
             if(value.provider==='magpie')imageSettings.configs.magpie={...imageSettings.configs.magpie,...Object.fromEntries(['baseUrl','model'].filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]))};
