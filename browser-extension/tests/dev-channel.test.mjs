@@ -4,7 +4,6 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { createServer } from "node:http";
 import { once } from "node:events";
 import { endianness, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -14,6 +13,7 @@ import { connectionOrigins } from "../bridge/connection.ts";
 import { buildChannel, channels, serviceChannel } from "../lib/channel.ts";
 import { startCommand } from "../lib/start-command.ts";
 import wxtConfig from "../wxt.config.ts";
+import { servicePort } from "./support/service-port.mjs";
 
 const exec = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,14 +21,6 @@ const idFromKey = key => createHash("sha256").update(Buffer.from(key, "base64"))
   .digest("hex").slice(0, 32).replace(/[0-9a-f]/g, value => String.fromCharCode(97 + parseInt(value, 16)));
 const origin = id => `chrome-extension://${id}`;
 
-async function unusedPort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  await new Promise(done => server.close(done));
-  return port;
-}
 
 // One Native Messaging exchange with a registered launcher, as the browser performs it for the given extension.
 async function launch(path, id) {
@@ -81,7 +73,7 @@ async function checkout(t, { runtimePackage = false, stubBuild = false } = {}) {
   const env = { ...process.env, ALCHEMY_DATA_DIR: join(dir, "data"), ALCHEMY_APP_SUPPORT_DIR: join(dir, "app support"),
     CODEX_BIN: codex, CODEX_HOME: join(dir, "codex-home") };
   for (const key of ["ALCHEMY_SKILL_PATH", "ALCHEMY_EXTENSION_ID", "ALCHEMY_CHANNEL", "ALCHEMY_PORT"]) delete env[key];
-  const ports = { release: await unusedPort(), dev: await unusedPort() };
+  const ports = { release: await servicePort(), dev: await servicePort() };
   const manage = (channel, command, ...args) => exec(process.execPath,
     [join(installRoot, "scripts/manage.ts"), ...(channel === "dev" ? ["--dev"] : []), command, ...args],
     { env: { ...env, ALCHEMY_PORT: String(ports[channel]) }, timeout: 15000 });
