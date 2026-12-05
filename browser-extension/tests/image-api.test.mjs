@@ -122,6 +122,23 @@ for (const status of [400, 401, 403, 404, 429, 500, 302]) test(`user: Given HTTP
   } })), error => { assert.match(error.message, new RegExp(`HTTP ${status}`)); assert.doesNotMatch(error.message, /private/); return true; });
 });
 
+test('user: Given a relay refuses the model with a JSON reason, When generation fails, Then the error shows that reason without the key', async () => {
+  const reason = 'No available Gemini accounts: no available accounts supporting model: nano-banana-pro (channel pricing restriction)';
+  for (const [provider, body] of [['gemini', { error: { code: 503, message: `${reason}\u0000 key=private-key`, status: 'INTERNAL' } }], ['openai', { error: { message: `${reason} key=private-key`, type: 'upstream_error' } }]]) {
+    await assert.rejects(runImageApi(options({ settings: { ...settings, provider }, fetchImpl: async () => new Response(JSON.stringify(body), { status: 503, headers: { 'Content-Type': 'application/json' } }) })), error => {
+      assert.match(error.message, /HTTP 503/); assert.ok(error.message.includes(`服务返回：${reason}`), error.message);
+      assert.doesNotMatch(error.message, /private-key|\u0000/); assert.match(error.message, /\[已隐藏\]/); return true;
+    });
+  }
+});
+
+test('user: Given a long, non-JSON or oversized error body, When generation fails, Then the reason is cut short or left out', async () => {
+  const failing = body => runImageApi(options({ fetchImpl: async () => new Response(body, { status: 503 }) }));
+  await assert.rejects(failing(JSON.stringify({ error: { message: 'x'.repeat(1000) } })), error => { assert.ok(error.message.length < 300, error.message); assert.match(error.message, /服务返回：x+…$/); return true; });
+  await assert.rejects(failing('<html>private-key private contents</html>'), error => { assert.doesNotMatch(error.message, /服务返回|private/); return true; });
+  await assert.rejects(failing(JSON.stringify({ error: { message: 'too big' }, padding: 'p'.repeat(64 * 1024) })), error => { assert.doesNotMatch(error.message, /服务返回/); return true; });
+});
+
 for (const baseUrl of ['http://remote.example/v1', 'file:///tmp/image', 'https://user:private-key@remote.example', 'https://example.test/v1?key=private-key', 'https://example.test/#secret'])
   test(`user: Given an invalid ${baseUrl.split(':')[0]} API address, When generating, Then validation rejects it before network access`, async () => {
     let calls = 0;
