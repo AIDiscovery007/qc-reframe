@@ -156,8 +156,13 @@ export default function App() {
   const drawerOpen = !historyOpen && !pageOpen && drawer.open;
   const openResults = () => store.drawer({ type: "toggle", key: contextKey, open: true, seen: drawer.completed });
   const closeResults = () => {
+    const origin = document.activeElement;
     store.drawer({ type: "toggle", key: contextKey, open: false, seen: drawer.completed });
-    requestAnimationFrame(() => resultReturn.current?.focus({ preventScroll: true }));
+    // Wait for the closed layout; focus the user moved in the meantime stays where they put it.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active === origin || active === document.body || resultPane?.contains(active)) resultReturn.current?.focus({ preventScroll: true });
+    });
   };
   useEffect(() => {
     const media = matchMedia("(max-width: 650px)");
