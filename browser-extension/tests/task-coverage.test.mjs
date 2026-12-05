@@ -37,3 +37,21 @@ test("user opens the task center with a board run and a batch recreate: the run 
   // And a run whose every reference was refused is not listed
   assert.deepEqual(taskCoverage([run({ items: [{ ...item(project(1)), status: 'rejected', jobId: undefined }] })], true, []).runs, []);
 });
+
+test("user cancels the rest of a run of one reference over many subjects: each subject keeps its own result, and the run still stands for every reverse", async () => {
+  const { withCancelled } = await import('../lib/task-coverage.ts');
+  // Given a run where 主体 1 finished and 主体 2 is still reversing, both on the same reference project
+  const subject = (n, patch) => ({ ...item(project(1), uuid(n), uuid(n + 1)), title: `主体 ${n}`, subject: { asset: `${String(n).repeat(64)}.png` }, ...patch });
+  const before = run({ direction: 'subjects', items: [subject(1), subject(3, { status: 'running', stage: '逆向中', images: [], generationId: undefined, reversed: false })] });
+  // When 「取消剩余」 answers with the run as the service now holds it
+  const answer = { ...before, items: [subject(1), subject(3, { status: 'cancelled', stage: '已取消', images: [], generationId: undefined, reversed: false })] };
+  const [after] = withCancelled([before], answer);
+  // Then 主体 1 stays completed and 主体 2 becomes cancelled, rather than both turning into copies of the first
+  assert.deepEqual(after.items.map(value => [value.title, value.status]), [['主体 1', 'completed'], ['主体 3', 'cancelled']]);
+  // And the task center still counts both reverses as the run's, so neither shows as a separate task
+  const coverage = taskCoverage([after], false, []);
+  assert.equal(coverage.covers(job(1)), true);
+  assert.equal(coverage.covers(job(3)), true);
+  // And an item the answer leaves out keeps what the list held
+  assert.deepEqual(withCancelled([before], { ...answer, items: [answer.items[1]] })[0].items.map(value => value.status), ['completed', 'cancelled']);
+});

@@ -6,8 +6,8 @@ import { createHandoffStore } from "../lib/handoff-store";
 import { handoffContext, need, validEditRequest } from "../lib/message-validation";
 import { admitInput, admitReference, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.ts";
 import { admitAutoGeneration, admitGenerationCount, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.ts";
-import { isProjectId, isRequestId, isTaskId } from "../lib/ids.ts";
-import { admitBoardName, admitBoardProjects, admitBoardSettings } from "../lib/boards.ts";
+import { isImageAsset, isProjectId, isRequestId, isTaskId } from "../lib/ids.ts";
+import { admitBoardName, admitBoardProjects, admitBoardSettings, admitBoardSubjectList, MAX_BOARD_SUBJECTS } from "../lib/boards.ts";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE, type OperationType } from "../lib/operation-policy";
 import { captureImage } from "../lib/capture";
 import { splitStartLocation, startCommand, startLocationKey } from "../lib/start-command";
@@ -442,7 +442,7 @@ export default defineBackground(() => {
       return [run === undefined ? `/boards/${id}` : `/boards/${id}?run=${run}`];
     }),
     "alchemy:board-create": forward(({ name, projectIds }) => ["/boards", { name: admitBoardName(name), projectIds: admitBoardProjects(projectIds ?? [], isProjectId) }]),
-    "alchemy:board-update": forward(({ id, expectedRevision, name, projectIds, settings, subject }) => {
+    "alchemy:board-update": forward(({ id, expectedRevision, name, projectIds, settings, subject, subjectList }) => {
       need(isTaskId(id) && Number.isSafeInteger(expectedRevision), "无效灵感板");
       if (subject !== undefined) {
         need(subject && ["reenact", "style"].includes(subject.mode) && [subject.image, subject.projectId, subject.clear].filter(value => value !== undefined).length === 1
@@ -453,6 +453,7 @@ export default defineBackground(() => {
         ...(name !== undefined ? { name: admitBoardName(name) } : {}),
         ...(projectIds !== undefined ? { projectIds: admitBoardProjects(projectIds, isProjectId) } : {}),
         ...(settings !== undefined ? { settings: admitBoardSettings(settings) } : {}),
+        ...(subjectList !== undefined ? { subjectList: admitBoardSubjectList(subjectList, isImageAsset) } : {}),
         ...(subject !== undefined ? { subject: { mode: subject.mode, ...(subject.image !== undefined ? { image: subject.image } : subject.projectId !== undefined ? { projectId: subject.projectId } : { clear: true }) } } : {}) }];
     }),
     "alchemy:board-add": forward(({ id, projectIds }) => {
@@ -472,6 +473,24 @@ export default defineBackground(() => {
       need(isTaskId(id) && ["reenact", "style"].includes(mode), "无效灵感板主体");
       return [`/boards/${id}/subject?mode=${mode}`];
     }),
+    // Subjects join a board's list as uploads or as images a project lends (its reference or a saved subject).
+    "alchemy:board-subjects-add": forward(({ id, subjects }) => {
+      need(isTaskId(id) && Array.isArray(subjects) && subjects.length > 0 && subjects.length <= MAX_BOARD_SUBJECTS, "请提供要加入的主体");
+      return [`/boards/${id}/subjects/add`, { subjects: subjects.map((subject: { image?: unknown; projectId?: unknown; asset?: unknown } | null) => {
+        if (subject?.image !== undefined) {
+          need(subject.projectId === undefined && subject.asset === undefined && typeof subject.image === "string" && parseImageDataUrl(subject.image), "请上传有效的主体图");
+          admitSubject(imageBytes(subject.image as string));
+          return { image: subject.image };
+        }
+        need(isProjectId(subject?.projectId) && isImageAsset(subject?.asset), "请提供一张主体图");
+        return { projectId: subject!.projectId, asset: subject!.asset };
+      }) }];
+    }),
+    "alchemy:board-subject-image": forward(({ id, asset }) => { need(isTaskId(id) && isImageAsset(asset), "无效灵感板主体"); return [`/boards/${id}/subjects/${asset}/thumbnail`]; }),
+    // The images a project can lend as a subject, with their thumbnails.
+    "alchemy:project-subjects": forward(({ id }) => { need(isProjectId(id), "无效项目"); return [`/projects/${id}/subjects`]; }),
+    // A run item's subject as the run froze it.
+    "alchemy:run-subject": forward(({ id, asset }) => { need(isTaskId(id) && isImageAsset(asset), "无效运行主体"); return [`/batches/${id}/subjects/${asset}/thumbnail`]; }),
     // A run's reference as the run froze it, for comparing with its results.
     "alchemy:run-reference": forward(({ id, projectId }) => { need(isTaskId(id) && isProjectId(projectId), "无效运行参考图"); return [`/batches/${id}/references/${projectId}/thumbnail`]; }),
     "alchemy:board-delete": forward(({ id }) => { need(isTaskId(id), "无效灵感板"); return [`/boards/${id}/delete`, {}]; }),

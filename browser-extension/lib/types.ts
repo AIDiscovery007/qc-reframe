@@ -116,13 +116,15 @@ export type BatchItem = {
    * when fewer than the run's count), and every image it asked for.
    */
   reversed?: boolean; generateOnly?: boolean; count?: number; images?: { id: string; status: Generation["status"]; stage?: string }[];
+  /** A 「一张参考 · 多个主体」 run's item: the subject image it reverses with, as the run froze it. */
+  subject?: { asset: string };
 };
 export type Batch = {
   submittedImageSize?: ImageSize | null;
   sizeRule?: string;
   id: string; createdAt: string; language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: ImageSize; provider?: ImageProvider; model: string;
   /** Set on a mood board run (code calls it a batch; the UI says 运行). */
-  boardId?: string; boardName?: string; mode?: BoardMode; count?: number; generates?: boolean; hasSubject?: boolean; variant?: ReenactVariant; sizeMode?: "reference"; retryOf?: string;
+  boardId?: string; boardName?: string; mode?: BoardMode; direction?: "subjects"; count?: number; generates?: boolean; hasSubject?: boolean; variant?: ReenactVariant; sizeMode?: "reference"; retryOf?: string;
   /** Set on a run of a deleted board: the task center lists no such run but still counts its tasks as the run's. */
   boardDeleted?: true;
   /** A board run's number among the board's runs, oldest first (第 N 次). */
@@ -132,11 +134,15 @@ export type Batch = {
 /** A mood board: references (projects) in order, and the settings its next run uses. `subjects` names each path's stored subject. */
 export type Board = { id: string; name: string; createdAt: string; updatedAt: string; revision: number; projectIds: string[];
   settings: BoardSettings; subjects: Partial<Record<"reenact" | "style", string>>; running: boolean;
+  /** The subject list of 「一张参考 · 多个主体」: stored subject images (asset hashes) in order. */
+  subjectList: string[];
   /** The first four references with their current image (`imageAsset` changes when a reference is replaced). */
   cover?: { projectId: string; imageAsset?: string }[] };
 export type BoardDetail = Board & { members: { projectId: string; title: string; imageAsset?: string; missing?: boolean }[]; runs: Batch[] };
-export type BoardRunPreview = { revision: number; mode: BoardMode; model: string; reverses: number; images: number;
-  items: { projectId: string; title: string; eligible: boolean; error?: string }[] };
+export type BoardRunPreview = { revision: number; mode: BoardMode; direction?: "subjects"; model: string; reverses: number; images: number;
+  items: { projectId: string; title: string; eligible: boolean; error?: string; subject?: { asset: string } }[] };
+/** An image a project can lend as a subject: its reference or a subject saved on one of its paths. */
+export type ProjectSubject = { asset: string; label: string; image: string };
 export type MagpieModels = { version: string; models: { id: string; name: string; inputImages: boolean }[] };
 export type Generation = {
   /** One of `size` images accepted together (lib/generation-groups.ts); a single image has none. */

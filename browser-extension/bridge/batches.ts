@@ -45,10 +45,10 @@ export async function createBatchStore(path: string, onChange: (projectIds: stri
   return {
     get all() { return batches; },
     get active() { return batches.flatMap(batch => batch.items).filter(batchActive); },
-    // Accepted work keeps its reference and, for a mood board run, the subject it froze.
+    // Accepted work keeps its reference and, for a mood board run, the subject it froze (each item's own in a run of many subjects).
     get assets() {
       return batches.filter(batch => batch.items.some(batchActive))
-        .flatMap(batch => [batch.subject?.asset, ...batch.items.filter(batchActive).map(item => item.snapshot?.imageAsset)])
+        .flatMap(batch => [batch.subject?.asset, ...batch.items.filter(batchActive).flatMap(item => [item.snapshot?.imageAsset, item.subject?.asset])])
         .filter((asset): asset is string => Boolean(asset));
     },
     hasProject(id: string): boolean { return batches.flatMap(batch => batch.items).filter(batchActive).some(item => item.projectId === id); },

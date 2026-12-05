@@ -10,17 +10,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBridge } from "../bridge/server.ts";
 import { EXTENSION_ID } from "../lib/extension-identity.ts";
+import { servicePort } from "./support/service-port.mjs";
 
 const exec = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-async function unusedPort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  await new Promise(resolve => server.close(resolve));
-  return port;
-}
 async function installation(t, copyRoot = false) {
   const dir = await mkdtemp(join(tmpdir(), "alchemy install "));
   let installRoot = root;
@@ -33,7 +26,7 @@ async function installation(t, copyRoot = false) {
   }
   const codex = join(dir, "codex-test");
   await writeFile(codex, '#!/usr/bin/env node\nconsole.log("codex-cli test");\n', { mode: 0o700 });
-  const env = { ...process.env, ALCHEMY_DATA_DIR: dir, ALCHEMY_PORT: String(await unusedPort()),
+  const env = { ...process.env, ALCHEMY_DATA_DIR: dir, ALCHEMY_PORT: String(await servicePort()),
     ALCHEMY_APP_SUPPORT_DIR: join(dir, "app support"),
     CODEX_BIN: codex, CODEX_HOME: join(dir, "codex-home") };
   delete env.ALCHEMY_SKILL_PATH;
@@ -154,7 +147,7 @@ test("user opens concurrent windows and the registered launcher starts one servi
   const f = await registeredLauncher(t), cliMarker = join(f.dir, "cli-called");
   await writeFile(f.env.CODEX_BIN, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(cliMarker)}, 'called'); process.exit(99);\n`, { mode: 0o700 });
   // A browser may have no shell PATH or may inherit unrelated configuration; the installed launcher owns its location.
-  const browserEnv = { ...f.env, PATH: "", ALCHEMY_DATA_DIR: join(f.dir, "wrong-data"), ALCHEMY_PORT: String(await unusedPort()) };
+  const browserEnv = { ...f.env, PATH: "", ALCHEMY_DATA_DIR: join(f.dir, "wrong-data"), ALCHEMY_PORT: String(await servicePort()) };
   const results = await Promise.all([nativeRequest(f, { fragment: true, env: browserEnv }), nativeRequest(f, { env: browserEnv }), nativeRequest(f, { env: browserEnv })]);
   assert.deepEqual(results, [{ ok: true }, { ok: true }, { ok: true }]);
   await assert.rejects(readFile(cliMarker), { code: "ENOENT" });

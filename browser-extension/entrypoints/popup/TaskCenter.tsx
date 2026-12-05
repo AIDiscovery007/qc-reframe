@@ -7,7 +7,7 @@ import type { Batch, Generation, Job } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
 import { generationGroups, groupProgress } from "../../lib/generation-groups.ts";
 import { runProgress } from "../../lib/boards.ts";
-import { taskCoverage } from "../../lib/task-coverage";
+import { taskCoverage, withCancelled } from "../../lib/task-coverage";
 import Icon from "./Icon";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
 import { logo } from "../../lib/brand";
@@ -82,8 +82,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
       const updated = await request<Batch>({ type: "alchemy:batch-cancel", id: batch.id, ...(projectId ? { projectId } : {}) });
       if (!alive.current) return;
       revision.current++;
-      setBatches(items => items.map(item => item.id === updated.id ? { ...updated,
-        items: item.items.map(previous => updated.items.find(value => value.projectId === previous.projectId) || previous) } : item));
+      setBatches(items => withCancelled(items, updated));
     } catch (e) { if (alive.current) setActionError((e as Error).message); }
     finally { batchPending.current.delete(key); if (alive.current) setPending(items => items.filter(item => item !== key)); }
   };

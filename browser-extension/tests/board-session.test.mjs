@@ -9,7 +9,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const board = (patch = {}) => ({ id: BOARD, name: '夏日', createdAt: '2026-12-02T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z', revision: 1,
   projectIds: ['a'.repeat(64), 'b'.repeat(64)], settings: defaultBoardSettings(), subjects: { reenact: 'c'.repeat(64) }, running: false,
-  members: [{ projectId: 'a'.repeat(64), title: 'A' }, { projectId: 'b'.repeat(64), title: 'B' }], runs: [], ...patch });
+  members: [{ projectId: 'a'.repeat(64), title: 'A' }, { projectId: 'b'.repeat(64), title: 'B' }], runs: [], subjectList: [], ...patch });
 
 /** A session whose every request waits until the test answers it. */
 function fixture() {
@@ -304,4 +304,115 @@ test("user adds projects from the board's project picker: the picker learns whet
   f.requests.shift().reject(new Error('一个灵感板最多 100 张参考图'));
   assert.equal(await refused, false);
   assert.equal(f.session.getState().actionError, '一个灵感板最多 100 张参考图');
+});
+
+const SUBJECTS = ['1', '2', '3'].map(digit => `${digit.repeat(64)}.png`);
+const many = (patch = {}, settings = {}) => board({ subjectList: SUBJECTS, ...patch, settings: { ...defaultBoardSettings(), direction: 'subjects', mode: 'reenact', reference: 'a'.repeat(64), ...settings } });
+
+test('user switches a 完整复刻 board to one reference over many subjects: the path becomes 主体重演 in the same save', async () => {
+  // Given a board on 完整复刻, When the run direction switches to many subjects, Then one edit saves the direction and 主体重演 together,
+  // And switching back keeps the path the user had then.
+  const f = await opened(board({ settings: { ...defaultBoardSettings(), mode: 'recreate' } }));
+  const switched = f.session.setDirection('subjects');
+  await tick();
+  assert.equal(f.requests[0].message.type, 'alchemy:board-update');
+  assert.equal(f.requests[0].message.expectedRevision, 1);
+  assert.deepEqual([f.requests[0].message.settings.direction, f.requests[0].message.settings.mode], ['subjects', 'reenact']);
+  f.requests.shift().resolve(board({ revision: 2, settings: { ...defaultBoardSettings(), direction: 'subjects', mode: 'reenact' } }));
+  await switched;
+  const back = f.session.setDirection('references');
+  await tick();
+  assert.deepEqual([f.requests[0].message.settings.direction, f.requests[0].message.settings.mode], ['references', 'reenact']);
+  f.requests.shift().resolve(board({ revision: 3 }));
+  await back;
+});
+
+test('user chooses the reference of a run of many subjects and clears it again', async () => {
+  // Given a many-subject board without a reference, When a member is chosen, Then the settings name it;
+  // When it is chosen again to clear it, Then the saved settings carry no reference at all.
+  const f = await opened(many({}, { reference: undefined }));
+  const chosen = f.session.setReference('b'.repeat(64));
+  await tick();
+  assert.equal(f.requests[0].message.settings.reference, 'b'.repeat(64));
+  f.requests.shift().resolve(many({ revision: 2 }, { reference: 'b'.repeat(64) }));
+  await chosen;
+  const cleared = f.session.setReference();
+  await tick();
+  assert.equal('reference' in f.requests[0].message.settings, false);
+  f.requests.shift().resolve(many({ revision: 3 }, { reference: undefined }));
+  await cleared;
+});
+
+test('user reorders and removes subjects quickly: each write builds on the list and revision the last one saved', async () => {
+  // Given three subjects, When the first moves back and then the third is removed before the move saves,
+  // Then one write is in flight, the second names revision 2 and keeps the moved order.
+  const f = await opened(many());
+  const [one, two, three] = SUBJECTS;
+  const move = f.session.moveSubject(one, 1);
+  const remove = f.session.removeSubject(three);
+  await tick();
+  assert.equal(f.requests.length, 1);
+  assert.deepEqual([f.requests[0].message.expectedRevision, f.requests[0].message.subjectList], [1, [two, one, three]]);
+  f.requests.shift().resolve(many({ revision: 2, subjectList: [two, one, three] }));
+  await move; await tick();
+  assert.deepEqual([f.requests[0].message.expectedRevision, f.requests[0].message.subjectList], [2, [two, one]]);
+  f.requests.shift().resolve(many({ revision: 3, subjectList: [two, one] }));
+  await remove;
+  assert.deepEqual(f.session.getState().detail.subjectList, [two, one]);
+  // A move past either end sends nothing.
+  await f.session.moveSubject(two, -1);
+  assert.equal(f.requests.length, 0);
+});
+
+test('user removes a subject another window already changed: the saved list reloads with the reason', async () => {
+  // Given an open board, When the service refuses the removal's revision, Then the board reloads and the error shows.
+  const f = await opened(many());
+  const remove = f.session.removeSubject(SUBJECTS[0]);
+  await tick();
+  f.requests.shift().reject(new Error('主体列表已更新，请刷新后重试'));
+  await tick();
+  assert.equal(f.requests[0].message.type, 'alchemy:board');
+  f.requests.shift().resolve(many({ revision: 4, subjectList: [SUBJECTS[2]] }));
+  await remove;
+  assert.deepEqual(f.session.getState().detail.subjectList, [SUBJECTS[2]]);
+  assert.match(f.session.getState().actionError, /主体列表已更新/);
+});
+
+test('user adds subjects picked from projects and uploaded: the picker learns whether they were saved, uploads go one by one', async () => {
+  // Given an open board, When two project images are picked, Then one add carries them in pick order and answers true;
+  // When the next pick is refused as a duplicate, Then it answers false with the reason; When two files are uploaded, Then each is its own add, sent after the one before it saved.
+  const f = await opened(many({ subjectList: [] }));
+  const picks = [{ projectId: 'b'.repeat(64), asset: SUBJECTS[1] }, { projectId: 'a'.repeat(64), asset: SUBJECTS[0] }];
+  const picked = f.session.pickSubjects(picks);
+  await tick();
+  assert.deepEqual(f.requests[0].message, { type: 'alchemy:board-subjects-add', id: BOARD, subjects: picks });
+  f.requests.shift().resolve(many({ revision: 2, subjectList: [SUBJECTS[1], SUBJECTS[0]] }));
+  assert.equal(await picked, true);
+  const refused = f.session.pickSubjects([picks[0]]);
+  await tick();
+  f.requests.shift().reject(new Error('这张主体已在列表中'));
+  assert.equal(await refused, false);
+  assert.equal(f.session.getState().actionError, '这张主体已在列表中');
+  const uploaded = f.session.uploadSubjects(['data:image/png;base64,AA==', 'data:image/png;base64,AQ==']);
+  await tick();
+  assert.deepEqual(f.requests.map(item => item.message.subjects), [[{ image: 'data:image/png;base64,AA==' }]]);
+  f.requests.shift().resolve(many({ revision: 3, subjectList: [SUBJECTS[1], SUBJECTS[0], SUBJECTS[2]] }));
+  await tick();
+  assert.deepEqual(f.requests.map(item => item.message.subjects), [[{ image: 'data:image/png;base64,AQ==' }]]);
+  f.requests.shift().resolve(many({ revision: 4, subjectList: [...SUBJECTS] }));
+  await uploaded;
+  assert.equal(f.session.getState().uploading, 0);
+});
+
+test('user sees why a run of one reference over many subjects cannot start yet', () => {
+  // Given many-subject boards missing a supported path, a chosen reference, subjects or an instruction, Then each says what is missing;
+  // And a reference that left the board counts as none, And 提取风格 with subjects can run.
+  assert.equal(boardRunBlocked(many({}, { mode: 'recreate' })), '「一张参考 · 多个主体」只支持主体重演和提取风格');
+  assert.equal(boardRunBlocked(many({}, { reference: undefined })), '先选一张参考图');
+  assert.equal(boardRunBlocked(many({}, { reference: 'f'.repeat(64) })), '先选一张参考图');
+  assert.equal(boardRunBlocked(many({ subjectList: [] })), '先加入主体');
+  assert.equal(boardRunBlocked(many({ subjects: {} })), '');
+  assert.equal(boardRunBlocked(many({}, { mode: 'style' })), '');
+  const empty = { ...defaultBoardSettings().paths, reenact: { instruction: ' ' } };
+  assert.match(boardRunBlocked(many({}, { paths: empty })), /需要任务指令/);
 });

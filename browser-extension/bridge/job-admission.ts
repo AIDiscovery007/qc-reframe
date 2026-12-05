@@ -187,7 +187,8 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
 
     async fromBatchItem(batch: Batch, item: BatchItem, { signal }: { signal?: AbortSignal } = {}): Promise<JobRecord> {
       const snapshot = item.snapshot ?? {};
-      // A mood board run freezes its path, subject and instruction on the run; a 完整复刻 batch keeps each project's own instruction.
+      // A mood board run freezes its path, subject and instruction on the run (a run of many subjects, each item's subject on
+      // the item); a 完整复刻 batch keeps each project's own instruction.
       const mode = batch.mode ?? "recreate";
       const instruction = batch.boardId ? batch.instruction : snapshot.instruction;
       const reference = await images.load(snapshot);
@@ -196,7 +197,8 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
       if (imageAsset === undefined) throw bad("这条历史记录的原图已不存在，请回到网页重新选择图片。", 404);
       gate.assert("task");
       const autoGeneration = batch.generates === false ? undefined : await this.batchGeneration(batch, reference, signal);
-      const subject = batch.subject ? await images.load({ subjectAsset: batch.subject.asset }, true) : undefined;
+      const frozenSubject = item.subject ?? batch.subject;
+      const subject = frozenSubject ? await images.load({ subjectAsset: frozenSubject.asset }, true) : undefined;
       const admitted = admitInput(mode, { instruction, referenceIndex: snapshot.referenceIndex,
         ...(subject ? { reenact: { subjectImage: `data:image/${subject.extension};base64,${subject.bytes.toString("base64")}`, ...(batch.variant ? { variant: batch.variant } : {}) } } : {}) },
       { stage: "reverse", reference: { bytes: reference.bytes.length, entering: false } });
@@ -207,7 +209,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
       return {
         mode, projectId: project.id, reference: { asset: imageAsset }, referenceIndex: admitted.referenceIndex,
         ...(admitted.instruction !== undefined ? { instruction: admitted.instruction } : {}),
-        ...(admitted.shape === "one" && subject && batch.subject ? { subject: { asset: batch.subject.asset, extension: subject.extension }, reenact: { basePrompt: admitted.instruction, ...(admitted.variant ? { variant: admitted.variant } : {}) } } : {}),
+        ...(admitted.shape === "one" && subject && frozenSubject ? { subject: { asset: frozenSubject.asset, extension: subject.extension }, reenact: { basePrompt: admitted.instruction, ...(admitted.variant ? { variant: admitted.variant } : {}) } } : {}),
         sourceUrl: sourceUrlFor(snapshot.sourceUrl), capture: snapshot.capture === "screenshot" ? "screenshot" : "original",
         agent: batch.modelSettings, pluginInstructions: batch.pluginInstructions, ...(autoGeneration ? { autoGeneration } : {}), jobId: item.jobId, batchId: batch.id,
         // A mood board run only adds to each project's history.
