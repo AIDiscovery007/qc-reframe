@@ -55,7 +55,8 @@ export async function serviceRoutes(request: RouteRequest, app: App): Promise<bo
       model: agents.get().models.selectedModel,
       reasoningEffort: agents.get().models.selectedEffort ?? null,
       generationReady: imageSettings.ready(),
-      generationModel: imageSettings.view().provider === "codex" ? null : (imageSettings.ready() ? imageSettings.view().configs[imageSettings.view().provider]?.model ?? null : null),
+      generationModel: imageSettings.summary().model,
+      generationKeyLabel: imageSettings.summary().keyLabel,
       generationProvider: imageSettings.view().provider,
     });
     return true;
@@ -85,6 +86,11 @@ export async function serviceRoutes(request: RouteRequest, app: App): Promise<bo
   if (path === "/image-settings" && (req.method === "GET" || req.method === "POST")) {
     validateQuery([]);
     json(200, req.method === "GET" ? imageSettings.view() : await imageSettings.save(await readBody(req)));
+    return true;
+  }
+  if (req.method === "POST" && path === "/image-settings/keys") {
+    validateQuery([]);
+    json(200, await imageSettings.updateKeys(await readBody(req), { signal: submission.signal, unlocked: request.unlocked }));
     return true;
   }
   if (path === "/plugin-instructions" && (req.method === "GET" || req.method === "POST")) {

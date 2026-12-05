@@ -10,7 +10,13 @@ export type SessionContext = { sources: SessionSummary[]; snapshotId?: string; h
 
 export type ImageProvider = "codex" | "openai" | "gemini" | "magpie";
 export type PluginInstructions = { text: string; builtin: string; custom: boolean; revision: string; maxLength: number };
-export type ImageSettings = { provider: ImageProvider; configs: Record<"openai" | "gemini", { baseUrl: string; model: string; hasApiKey: boolean }> & { magpie?: { baseUrl: string; model: string } } };
+export type ApiImageProvider = "openai" | "gemini";
+/** A model a key lists: read from its catalog, or added by hand (kept across refreshes). */
+export type ApiKeyModel = { id: string; source: "catalog" | "manual" };
+/** One saved API key as the bridge shows it: the secret stays in the bridge, only its last characters appear in `keyHint`. */
+export type ApiKeyView = { id: string; label: string; baseUrl: string; keyHint: string; models: ApiKeyModel[]; checkedAt: string | null };
+export type ApiChannelView = { defaultBaseUrl: string; keys: ApiKeyView[]; selected: { keyId: string; model: string } | null };
+export type ImageSettings = { provider: ImageProvider; configs: Record<ApiImageProvider, ApiChannelView> & { magpie?: { baseUrl: string; model: string } } };
 
 export type { Mode, ReenactVariant } from "./creation-modes.ts";
 import type { Mode, ReenactVariant } from "./creation-modes.ts";
@@ -156,6 +162,9 @@ export type Generation = {
   outputSize?: { width: number; height: number };
   provider?: ImageProvider;
   baseUrl?: string;
+  /** The API key the generation used: its ID and the name it had then. */
+  keyId?: string;
+  keyLabel?: string;
   referenceIndex?: number;
   id: string;
   subjects?: SavedSubject[];

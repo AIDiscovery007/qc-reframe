@@ -48,7 +48,7 @@ node agent-tool/ui.mjs gate --tier browser --no-build   # 全部登记场景＋�
 
 逆向 Agent 设置：`node agent-tool/ui.mjs verify --scenarios agent-settings-wide agent-settings-narrow`。覆盖 Codex/Pi 卡片、独立模型目录、保存失败与重开，使用合成消息，不调用真实 CLI 或模型。
 
-生图 API 设置：`node agent-tool/ui.mjs verify --scenarios image-settings-wide image-settings-narrow`。复用生产设置组件，覆盖两种直连 API 与 Magpie、进入/重开自动加载、空目录/失败邻近提示、失效模型保留并禁止保存、地址/渠道/卸载迟到目录、保存失败、密钥不回显、清除和窄屏；仅合成消息，不访问真实凭据、供应商或项目。桥接与协议反例：`node --test browser-extension/tests/image-api-bridge.test.mjs browser-extension/tests/image-api.test.mjs browser-extension/tests/image-settings.test.mjs browser-extension/tests/magpie.test.mjs`，使用临时配置、合成图片与 stub，不调用真实模型。
+生图 API 设置：`node agent-tool/ui.mjs verify --scenarios image-settings-wide image-settings-narrow image-keys-wide image-keys-narrow runtime-switch-channel-keys`。复用生产设置组件，覆盖 Magpie 进入/重开自动加载、空目录/失败邻近提示、失效模型保留并禁止保存、地址/渠道/卸载迟到目录与保存失败；`image-keys-*` 覆盖 API 渠道的多 Key：被拒 Key 不保存、添加后只显示末四位、刷新目录、手动模型增删、按 Key 选模型保存、重命名与删除已选 Key 和窄屏；`runtime-switch-channel-keys` 覆盖 渠道 → Key → 模型 三级菜单；仅合成消息，不访问真实凭据、供应商或项目。桥接与协议反例：`node --test browser-extension/tests/image-api-bridge.test.mjs browser-extension/tests/image-api.test.mjs browser-extension/tests/image-settings.test.mjs browser-extension/tests/magpie.test.mjs`，使用临时配置、合成图片与 stub，不调用真实模型。
 
 插件指令：`node agent-tool/ui.mjs verify --scenarios plugin-instructions-failure plugin-instructions-narrow`。覆盖内置指令载入、编辑后保存、保存失败保留草稿、重开持久、填入内置后恢复与窄屏无横向溢出；只用合成消息，不调用真实模型。Node 反例：`node --test browser-extension/tests/plugin-instructions.test.mjs`。
 

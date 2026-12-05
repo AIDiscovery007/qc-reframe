@@ -20,7 +20,7 @@ const sections: Record<Exclude<SettingsTarget["section"], "cli">, string> = { re
 /** A settings page; "cli" is the plugin models page focused on an Agent's CLI management, the selected Agent's without `agent`. */
 export type { SettingsTarget };
 
-export default function SettingsCenter({ target, onTargetChange: open, connected, serviceVersion, serviceBusy: busy, cliBusy, onClose, onConnected, onUpgradeStatus, onSaveImageSettings, imageSettingsRevision }: {
+export default function SettingsCenter({ target, onTargetChange: open, connected, serviceVersion, serviceBusy: busy, cliBusy, onClose, onConnected, onUpgradeStatus, onSaveImageSettings, onImageKeys, imageSettingsRevision }: {
   target?: SettingsTarget;
   onTargetChange(target: SettingsTarget): void;
   connected: boolean;
@@ -33,6 +33,7 @@ export default function SettingsCenter({ target, onTargetChange: open, connected
   onUpgradeStatus?(status: UpgradeStatus): void;
   imageSettingsRevision: number;
   onSaveImageSettings(settings: Record<string, unknown>): Promise<ImageSettings>;
+  onImageKeys(operation: Record<string, unknown>): Promise<ImageSettings>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { preference, reduced } = useMotion();
@@ -75,7 +76,7 @@ export default function SettingsCenter({ target, onTargetChange: open, connected
         </section>}
         {section === "models" && <section aria-label="模型设置">{connected ? <AgentSettings onSelected={() => setSection("models")} manageCli={cli} cliAgent={cli ? target?.agent : undefined} serviceBusy={serviceBusy} /> : <><h3>选择创作模型</h3><div className="settings-info">本机服务未连接，恢复后将自动接入。</div><button className="primary" onClick={() => setSection("connection")}>检查本机服务</button></>}</section>}
         {section === "instructions" && (connected ? <PluginInstructionsSettings /> : <section><h3>插件指令</h3><p className="settings-info">本机服务未连接，恢复后将自动接入。</p><button className="primary" onClick={() => setSection("connection")}>检查本机服务</button></section>)}
-        {section === "generation" && (connected ? <ImageGenerationSettings onSave={onSaveImageSettings} settingsRevision={imageSettingsRevision} /> : <section><h3>生图渠道</h3><p className="settings-info">本机服务未连接，恢复后将自动接入。</p><button className="primary" onClick={() => setSection("connection")}>检查本机服务</button></section>)}
+        {section === "generation" && (connected ? <ImageGenerationSettings onSave={onSaveImageSettings} onKeys={onImageKeys} settingsRevision={imageSettingsRevision} /> : <section><h3>生图渠道</h3><p className="settings-info">本机服务未连接，恢复后将自动接入。</p><button className="primary" onClick={() => setSection("connection")}>检查本机服务</button></section>)}
         <div hidden={section !== "connection"}><ServiceRestart connected={connected} busy={serviceBusy} onConnected={onConnected} /><ServiceUpgrade connected={connected} serviceVersion={serviceVersion} busy={serviceBusy} onStatus={onUpgradeStatus} /></div>
         {section === "storage" && <section aria-labelledby="storage-title">
           <h3 id="storage-title">本地数据</h3>

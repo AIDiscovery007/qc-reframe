@@ -27,6 +27,7 @@ import { inspectMagpie } from "./magpie.ts";
 import { createImageSettingsStore } from "./image-settings.ts";
 import { createPluginInstructionsStore } from "./plugin-instructions.ts";
 import { runImageApi } from "./image-api.ts";
+import { readImageCatalog, type ImageCatalogReader } from "./image-catalog.ts";
 import { builtinAgents, createAgentRegistry, LEGACY_AGENT } from "./agents.ts";
 import { createCompatibilityChecker, assertFeatureSupported } from "./compatibility.ts";
 import { createImageStore } from "./images.ts";
@@ -63,7 +64,7 @@ import type { Batch, BatchItem, Generation, GenerationSettings, Job, ReverseResu
 export type BridgeOptions = {
   dataDir?: string; extensionId?: string; channel?: Channel; skillPath?: string;
   agent?: typeof runAgent; generator?: typeof runGeneration; generationContext?: typeof readGenerationSettings;
-  apiGenerator?: typeof runImageApi; magpieInspector?: typeof inspectMagpie; allowShutdown?: boolean;
+  apiGenerator?: typeof runImageApi; magpieInspector?: typeof inspectMagpie; imageCatalog?: ImageCatalogReader; allowShutdown?: boolean;
   restart?: typeof prepareRestart; restartId?: string; imageAction?: typeof openGeneratedImage;
   agentOverrides?: Record<string, AgentOverride>; agentGate?: Parameters<typeof createAgentRegistry>[0]["gateOptions"];
   compatibility?: CompatibilityChecker; sessions?: SessionStore; sessionReadTimeoutMs?: number;
@@ -86,7 +87,7 @@ export async function createBridge({
   agent = runAgent,
   generator = runGeneration,
   generationContext = readGenerationSettings,
-  apiGenerator = runImageApi, magpieInspector = inspectMagpie,
+  apiGenerator = runImageApi, magpieInspector = inspectMagpie, imageCatalog = readImageCatalog,
   allowShutdown = false,
   restart,
   restartId,
@@ -116,7 +117,7 @@ export async function createBridge({
   }), gateOptions: agentGate });
   // Codex also hosts session reading and built-in generation, so its CLI state is reported regardless of the reverse Agent.
   const codexHost = agents.get("codex");
-  const imageSettings = await createImageSettingsStore({ dataDir: paths.config });
+  const imageSettings = await createImageSettingsStore({ dataDir: paths.config, readCatalog: imageCatalog });
   const pluginInstructions = await createPluginInstructionsStore({ dataDir: paths.config });
   const batchGenerationSettings = new Map<string, GenerationSettings>(); // Secrets live only until the accepted batch settles.
   const requireFeature = async (feature: Feature) => {
@@ -178,7 +179,7 @@ export async function createBridge({
     const launched = Array.from({ length: count }, (_, index) => {
       const id = randomUUID();
       const controller = runtime.reserve(id, job.projectId);
-      const next: Generation = { id, ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
+      const next: Generation = { id, ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), ...(modelSettings.keyId ? { keyId: modelSettings.keyId, keyLabel: modelSettings.keyLabel } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
       return { next, controller };
     });
     job.generations ||= [];
@@ -502,7 +503,15 @@ export async function createBridge({
         gate.assert("agent");
         return result;
       };
-      const request: RouteRequest = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive };
+      const unlocked = async <T>(action: () => Promise<T>): Promise<T> => {
+        releaseMutation?.(); releaseMutation = undefined;
+        try { return await action(); }
+        finally {
+          releaseMutation = await acquireMutation();
+          if (state.shuttingDown) throw bad("服务正在停止，请重新启动后再试。", 503);
+        }
+      };
+      const request: RouteRequest = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive, unlocked };
       if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await boardRoutes(request, app) || await jobRoutes(request, app)) return;
       if (req.method !== "POST" || path !== "/jobs")
         throw bad("Not found", 404);

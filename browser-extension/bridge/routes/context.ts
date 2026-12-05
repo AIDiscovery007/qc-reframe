@@ -43,6 +43,8 @@ export type RouteRequest = {
   submission: AbortController;
   readSessions: ReadSessions;
   assertSessionRequestActive(): void;
+  /** Runs a slow outside call without the service-wide mutation lock, then takes it back; refuses if the service began stopping meanwhile. */
+  unlocked<T>(action: () => Promise<T>): Promise<T>;
 };
 
 /** Service-level flags that routes and the batch scheduler read and set. */

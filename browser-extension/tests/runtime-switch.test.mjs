@@ -19,13 +19,44 @@ test('user sees the reverse Agent, model and effort, and the image channel, as t
   assert.equal(runtimeSummary(service, initialGenerationChannel), null);
 });
 
-test('user can pick only image channels that are configured, and Codex always', () => {
-  // Given Magpie with a model, OpenAI without a key and Gemini fully configured, Then only unconfigured OpenAI is unavailable.
-  const settings = { provider: 'codex', configs: { magpie: { baseUrl: 'http://127.0.0.1:3425', model: 'src/img' }, openai: { baseUrl: 'https://api.example', model: 'gpt-image', hasApiKey: false }, gemini: { baseUrl: 'https://g.example', model: 'imagen', hasApiKey: true } } };
-  assert.deepEqual(channelOptions(settings).map(({ id, label, ready }) => [id, label, ready]),
+const key = (id, label, models, extra = {}) => ({ id, label, baseUrl: 'https://relay.example/v1', keyHint: '••••' + id, models: models.map(model => ({ id: model, source: 'catalog' })), checkedAt: null, ...extra });
+const apiSettings = () => ({ provider: 'gemini', configs: {
+  magpie: { baseUrl: 'http://127.0.0.1:3425', model: 'src/img' },
+  openai: { defaultBaseUrl: 'https://api.openai.com/v1', keys: [], selected: null },
+  gemini: { defaultBaseUrl: 'https://g.example/v1beta', keys: [key('g1', 'Gemini 组', ['nano-banana-pro', 'gemini-3.1-flash-image']), key('g2', '备用', ['nano-banana-pro'])], selected: { keyId: 'g2', model: 'nano-banana-pro' } } } });
+
+test('user sees each API channel as its keys, and each key as its models, with the current choice marked', () => {
+  // Given Gemini with two keys sharing a model name and the second key's model selected, When the menu reads settings,
+  // Then Gemini lists both keys in order with their models, and only the second key's model is current.
+  const options = channelOptions(apiSettings());
+  assert.deepEqual(options.map(({ id, label, ready }) => [id, label, ready]),
     [['codex', 'Codex 内置', true], ['magpie', 'Magpie', true], ['openai', 'OpenAI 兼容', false], ['gemini', 'Gemini', true]]);
-  // Given Magpie without a chosen model, Then it is unavailable too.
-  assert.equal(channelOptions({ ...settings, configs: { ...settings.configs, magpie: { baseUrl: 'http://127.0.0.1:3425', model: '' } } })[1].ready, false);
+  const gemini = options.find(option => option.id === 'gemini');
+  assert.deepEqual(gemini.keys.map(item => [item.id, item.label, item.selected, item.models.map(model => [model.id, model.selected])]), [
+    ['g1', 'Gemini 组', false, [['nano-banana-pro', false], ['gemini-3.1-flash-image', false]]],
+    ['g2', '备用', true, [['nano-banana-pro', true]]],
+  ]);
+  // Given OpenAI without keys, Then it has no key to open and is not ready.
+  assert.deepEqual(options.find(option => option.id === 'openai').keys, []);
+  // Given Magpie without a chosen model, Then it is unavailable; Codex always is.
+  const noMagpie = apiSettings(); noMagpie.configs.magpie.model = '';
+  assert.equal(channelOptions(noMagpie).find(option => option.id === 'magpie').ready, false);
+});
+
+test('user whose selected model left its key sees the channel as not ready and no model marked', () => {
+  // Given the selected model is no longer listed under its key, Then the channel is not ready and the key shows no current model.
+  const settings = apiSettings(); settings.configs.gemini.selected = { keyId: 'g1', model: 'retired-model' };
+  const gemini = channelOptions(settings).find(option => option.id === 'gemini');
+  assert.equal(gemini.ready, false);
+  assert.equal(gemini.keys[0].selected, true);
+  assert.equal(gemini.keys[0].models.some(model => model.selected), false);
+});
+
+test('user sees the API channel label name its key and model', () => {
+  // Given health accepted a Gemini key and model, Then the switcher names channel, key and model; without a key name only the channel.
+  assert.equal(runtimeSummary(service, { ...channel('gemini'), model: 'nano-banana-pro', keyLabel: '备用' }).generation, 'Gemini · 备用 · nano-banana-pro');
+  assert.equal(runtimeSummary(service, { ...channel('gemini'), ready: false }).generation, 'Gemini');
+  assert.equal(runtimeSummary(service, { ...channel('magpie'), model: 'src/img' }).generation, 'Magpie');
 });
 
 // A bridge double: each Agent keeps its own verified model; verification runs for `polls` reads, then completes or fails.

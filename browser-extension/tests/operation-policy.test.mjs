@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { operationFor, allowsOperation, messageSource, bridgeTimeout, uiOperations } from "../lib/operation-policy.ts";
+import { CATALOG_TIMEOUT } from "../bridge/image-catalog.ts";
 
 test("only this extension's pages and top-frame web content acquire an operation source", () => {
   const source = sender => messageSource(sender, "test", "chrome-extension://test/");
@@ -46,7 +47,8 @@ test("session requests cannot inherit object-prototype permissions; legacy one-s
 
 test("bridge keeps slow read/write deadlines separate from management and ordinary requests", () => {
   for (const path of ["/sessions/list", "/sessions/index", "/projects/project/input", "/jobs", "/restart"]) assert.equal(bridgeTimeout(path), 120_000);
-  for (const path of ["/models/verify", "/cli/update", "/agents?detect=1"]) assert.equal(bridgeTimeout(path), 30_000);
+  for (const path of ["/models/verify", "/cli/update", "/agents?detect=1", "/image-settings/keys"]) assert.equal(bridgeTimeout(path), 30_000);
+  assert.ok(CATALOG_TIMEOUT < bridgeTimeout("/image-settings/keys"), "a key's catalog read must end before the extension stops waiting for the bridge");
   for (const path of ["/health", "/projects", "/jobs/job/generations", "/agents"]) assert.equal(bridgeTimeout(path), 15_000);
 });
 

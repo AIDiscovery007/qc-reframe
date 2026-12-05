@@ -136,3 +136,18 @@
 .settings-center-content .plugin-instructions-count { margin: 6px 0 0; color: var(--muted); text-align: right; }
 .plugin-instructions-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
 .settings-center-content .plugin-instructions-actions .primary { margin: 0; }
+
+.api-key-settings h4 { margin: 22px 0 8px; font-size: 12px; }
+.api-key-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.api-key-item { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.api-key-head { display: grid; gap: 4px; min-width: 0; }
+.api-key-head .fine { margin: 0; }
+.api-key-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+.api-key-models summary { cursor: pointer; font-size: 11px; margin-top: 6px; }
+.api-key-models ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; font-size: 11px; }
+.api-key-models code { font-size: 11px; }
+.api-key-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.api-key-inline input { flex: 1 1 160px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.api-key-add, .api-key-select { margin-top: 18px; }
+.api-key-add .settings-pair-label { margin-top: 10px; }
+.api-key-settings :is(button, summary):focus-visible { box-shadow: inset 0 0 0 2px var(--ink); }

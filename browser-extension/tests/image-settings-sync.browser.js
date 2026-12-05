@@ -76,7 +76,9 @@ const choose = async provider => {
     await wait(() => section().querySelector('[aria-label="生图模型"]') && !section().querySelector('[aria-label="生图模型"]').disabled, 'Magpie 模型目录应加载');
     fill(section().querySelector('[aria-label="生图模型"]'), 'fixture/gpt-image-2');
   }
-  await wait(() => !section().querySelector('.primary').disabled, '渠道应允许保存');
+  // An API channel saves a key's model, so without keys it shows the add-key form instead of an enabled save.
+  if (provider === 'openai' || provider === 'gemini') await wait(() => section().querySelector('.api-key-add input:not([disabled])'), 'API 渠道应显示添加 Key 表单');
+  else await wait(() => !section().querySelector('.primary').disabled, '渠道应允许保存');
 };
 const closeSettings = async () => { find('[aria-label="关闭设置"]').click(); await wait(() => !section(), '设置应关闭'); };
 const assertBlocked = async () => {
@@ -160,15 +162,18 @@ const run = async () => {
     await closeSettings(); await openSettings(false);
     await wait(() => section().textContent.includes('当前使用：Codex') && !section().querySelector('select').disabled, '重开应读到原渠道并允许编辑新草稿');
     await choose('gemini');
-    const draft = { baseUrl: 'https://gemini-draft.example/v1beta', model: 'gemini-draft-image', apiKey: 'fixture-draft-secret' };
-    fill(section().querySelector('input[type="url"]'), draft.baseUrl);
-    fill(section().querySelector('input:not([type])'), draft.model);
-    fill(section().querySelector('input[type="password"]'), draft.apiKey);
+    // The draft is a key being added to Gemini: its name, address and secret stay while the older save lands.
+    const draft = { baseUrl: 'https://gemini-draft.example/v1beta', label: 'Gemini 草稿 Key', apiKey: 'fixture-draft-secret' };
+    const addForm = () => section().querySelector('.api-key-add');
+    await wait(addForm, 'Gemini 应显示添加 Key 表单');
+    fill(addForm().querySelector('input[type="url"]'), draft.baseUrl);
+    fill(addForm().querySelector('input:not([type])'), draft.label);
+    fill(addForm().querySelector('input[type="password"]'), draft.apiKey);
     const assertDraft = () => {
       assert(section().querySelector('select').value === 'gemini', '旧保存完成不得覆盖新编辑的 Gemini 渠道');
-      assert(section().querySelector('input[type="url"]')?.value === draft.baseUrl, '旧保存完成不得覆盖新编辑的 API 地址');
-      assert(section().querySelector('input:not([type])')?.value === draft.model, '旧保存完成不得覆盖新编辑的模型 ID');
-      assert(section().querySelector('input[type="password"]')?.value === draft.apiKey, '旧保存完成不得清除新编辑的 API Key');
+      assert(addForm()?.querySelector('input[type="url"]')?.value === draft.baseUrl, '旧保存完成不得覆盖新编辑的 API 地址');
+      assert(addForm()?.querySelector('input:not([type])')?.value === draft.label, '旧保存完成不得覆盖新编辑的 Key 名称');
+      assert(addForm()?.querySelector('input[type="password"]')?.value === draft.apiKey, '旧保存完成不得清除新编辑的 API Key');
     };
     await settled(); assertDraft();
     const firstHealth = hold(health); firstSave.release();
