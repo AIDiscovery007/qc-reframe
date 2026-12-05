@@ -1,4 +1,4 @@
-import type { Batch, Generation, Job } from "./types";
+import type { Batch, BatchItem, Generation, Job } from "./types";
 
 /**
  * What the task center lists from the batch list, and which task rows those batches already stand for.
@@ -20,4 +20,14 @@ export function taskCoverage(batches: readonly Batch[], showHidden: boolean, hid
     ? generations.has(generation.id) || jobs.has(job.id) && job.autoGeneration?.generationId === generation.id
     : jobs.has(job.id);
   return { runs, batches: projectBatches, covers };
+}
+
+/** One item of a run: its project, and in a run of one reference over many subjects (all on the same project) its subject. */
+const sameItem = (a: BatchItem, b: BatchItem) => a.projectId === b.projectId && a.subject?.asset === b.subject?.asset;
+
+/** The batch list after a cancel answered with `updated`: each item takes its own answer, and one the answer leaves out stays as it was. */
+export function withCancelled(batches: readonly Batch[], updated: Batch): Batch[] {
+  return batches.map(batch => batch.id === updated.id
+    ? { ...updated, items: batch.items.map(previous => updated.items.find(value => sameItem(value, previous)) || previous) }
+    : batch);
 }

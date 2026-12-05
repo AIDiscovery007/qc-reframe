@@ -177,6 +177,14 @@ export const exampleScenarios = [
     steps: flow === 'conflict' ? '改名被其他窗口的修改拒绝：显示原因并载入已保存的灵感板，再次修改后保存。仅使用合成消息。'
       : '打开运行中的灵感板查看各阶段，改数量后预检并连点确认只启动一次，对比参考与结果，取消剩余与重试失败项，排序、移出与上传参考图，任务中心每次运行一行' + (flow === 'wide' ? '，从项目库多选加入灵感板' : '') + '。仅使用合成消息，不调用真实模型。',
   })),
+  ...['wide', 'narrow'].map(width => ({
+    id: `boards-subjects-${width}`, title: `灵感板 · 一张参考多个主体 · ${width === 'narrow' ? '窄屏' : '宽屏'}`, surface: 'workspace',
+    path: `/workspace.html?state=works&boards=many&boardsRegression=subjects-${width}&boardRunDelay=300&boardSubjectRace=1`,
+    viewport: width === 'narrow' ? { width: 360, height: 740 } : wide, example: 'boards', regression: 'boardsRegression',
+    states: ['busy', 'failed', 'dialog', ...(width === 'narrow' ? ['narrow'] : [])],
+    components: ['BoardsView', 'SelectField', 'motion-dialog'],
+    steps: '一张参考图配五个主体的运行逐个显示阶段与主体；主体排序、移除、上传与重复拒绝，从两个项目多选主体；取消再选参考图；预检并连点只启动一次；对比主体、参考与结果；取消剩余后只重试失败的主体；切回多张参考。仅使用合成消息，不调用真实模型。',
+  })),
   ...['wide', 'narrow'].map(variant => ({
     id: `agent-settings-${variant}`, title: `逆向 Agent 设置 · ${variant === 'narrow' ? '窄屏' : '宽屏'}`,
     surface: 'workspace', path: `/workspace.html?state=library&agentSettingsRegression=${variant}`,

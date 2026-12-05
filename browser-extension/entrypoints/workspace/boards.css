@@ -63,6 +63,10 @@
 .board-member>.board-image{aspect-ratio:1;border-radius:12px}
 .board-member>.board-image>img{object-fit:contain}
 .board-member[data-missing]>.board-image{opacity:.45}
+/* The one reference of 「一张参考 · 多个主体」: a ring, not a focus outline. */
+.board-member[data-chosen]>.board-image{box-shadow:0 0 0 3px var(--yellow)}
+.board-member-actions .text-button[aria-pressed="true"]{font-weight:600}
+.board-section-hint{margin:-2px 0 10px}
 .board-member-title{display:flex;align-items:baseline;gap:6px;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .board-member-title b{flex:none;min-width:20px;height:20px;display:inline-grid;place-items:center;border-radius:6px;background:var(--ink);color:var(--surface);font-size:10px}
 .board-member-actions{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
@@ -73,6 +77,9 @@
 .board-runs .hint{font-size:12px;color:var(--muted);margin:0}
 .board-run-summary{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;font-size:12px;margin-bottom:12px}
 .board-run-summary span{color:var(--muted)}
+.board-run-reference{display:flex;align-items:center;gap:12px;margin-bottom:14px;font-size:12px;color:var(--muted)}
+.board-run-reference>.board-image{flex:none;width:64px;height:64px;border-radius:10px}
+.board-run-reference>.board-image>img{object-fit:contain}
 .board-run-actions{margin-left:auto;display:flex;gap:8px}
 .board-results{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
 .board-result{display:flex;flex-direction:column;gap:6px}
@@ -97,6 +104,7 @@
 .board-compare-pair figure{margin:0;min-height:0;display:flex;flex-direction:column;gap:8px}
 .board-compare-pair .board-image{flex:1;background:none}
 .board-compare-pair .board-image>img{object-fit:contain}
+.board-compare-pair[data-count="3"]{grid-template-columns:repeat(3,1fr)}
 .board-compare-pair figcaption{text-align:center;font-size:12px;color:var(--muted);padding-bottom:12px}
 .board-compare-actions{display:flex;align-items:center;gap:14px;padding:16px 24px}
 .board-compare-actions strong{margin-right:auto;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -108,7 +116,7 @@
   .boards-content{padding:4px 14px 24px}
   .board-subject{grid-template-columns:72px 1fr}
   .board-subject-label{grid-column:1/-1}
-  .board-compare-pair{grid-template-columns:1fr;padding:44px 14px 0;overflow:auto}
+  .board-compare-pair,.board-compare-pair[data-count="3"]{grid-template-columns:1fr;padding:44px 14px 0;overflow:auto}
   .board-cards{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 }
 
@@ -129,5 +137,7 @@
 .board-picker-state{display:flex;align-items:center;gap:4px;min-height:16px;font-size:11px;color:var(--muted)}
 .board-picker-state .ui-icon{width:14px;height:14px}
 .board-picker-more{align-self:center}
+.board-picker-back{display:inline-flex;align-items:center;gap:4px}
+.board-picker-back .ui-icon{width:14px;height:14px}
 .board-project-picker .dialog-actions{justify-content:flex-end}
 @media (max-width:650px){.board-picker-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

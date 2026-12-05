@@ -1,7 +1,7 @@
 import { batchActive } from "./batches.ts";
 import { LEGACY_AGENT } from "./agents.ts";
 import { generationGroupId, groupMembers, groupProgress } from "../lib/generation-groups.ts";
-import { runProgress } from "../lib/boards.ts";
+import { MAX_BATCH_REVERSES, runProgress } from "../lib/boards.ts";
 import { errorMessage } from "./errors.ts";
 import type { BatchStore } from "./batches.ts";
 import type { JobAdmission, JobRecord } from "./job-admission.ts";
@@ -13,8 +13,7 @@ import type { Batch, BatchItem, Generation, GenerationSettings, Job } from "./ty
 type ItemView = Omit<BatchItem, "snapshot">;
 export type BatchScheduler = ReturnType<typeof createBatchScheduler>;
 
-/** Batch items that may reverse at once, each in its own Agent CLI process. Manual reverses neither count nor wait. */
-export const MAX_BATCH_REVERSES = 4;
+export { MAX_BATCH_REVERSES };
 
 /** What a batch item shows once its reverse completed while other items of its batch still reverse. */
 export const HELD_STAGE = "逆向完成，等待本批其余逆向完成后生图…";
@@ -44,6 +43,9 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
   boardName?: (id: string) => string | undefined;
 }) {
   const jobOf = (id: string | undefined) => id === undefined ? undefined : jobs.get(id);
+  // The same item in another copy of its batch: a run of one reference over many subjects has one project for every item,
+  // so an item is its project and the job it was given at acceptance.
+  const sameItem = (a: BatchItem) => (b: BatchItem) => b.projectId === a.projectId && b.jobId === a.jobId;
   // The images an item made: the group of the first image it launched. An item that only generates again never reads
   // its job's automatic generation, which belongs to an earlier run.
   // An item whose reverse completed and whose images wait for the rest of its batch to reverse.
@@ -78,7 +80,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
   const boardLabel = (id: string): { boardName: string; boardDeleted?: true } => { const name = boardName(id); return name === undefined ? { boardName: "已删除的灵感板", boardDeleted: true } : { boardName: name }; };
   const view = (batch: Batch, visible: (projectId: string) => boolean = () => true) => ({ id: batch.id, createdAt: batch.createdAt, language: batch.language,
     ...(batch.aspectRatio ? { aspectRatio: batch.aspectRatio } : {}), ...(batch.imageSize ? { imageSize: batch.imageSize } : {}), ...(batch.sizeRule ? { submittedImageSize: batch.submittedImageSize, sizeRule: batch.sizeRule } : {}), provider: batch.generationModelSettings?.imageProvider || "codex", agent: batch.modelSettings.agent ?? LEGACY_AGENT, model: batch.modelSettings.model,
-    ...(batch.boardId ? { boardId: batch.boardId, ...boardLabel(batch.boardId), mode: batch.mode, count: batch.count, generates: batch.generates !== false, hasSubject: !!batch.subject,
+    ...(batch.boardId ? { boardId: batch.boardId, ...boardLabel(batch.boardId), mode: batch.mode, ...(batch.direction ? { direction: batch.direction } : {}), count: batch.count, generates: batch.generates !== false, hasSubject: !!batch.subject || batch.direction === "subjects",
       ...(batch.variant ? { variant: batch.variant } : {}), ...(batch.sizeMode ? { sizeMode: batch.sizeMode } : {}), ...(batch.retryOf ? { retryOf: batch.retryOf } : {}) } : {}),
     // The hidden-projects switch does not apply to a mood board run.
     items: batchItems(batch).filter(item => batch.boardId || visible(item.projectId)) });
@@ -165,7 +167,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
             if (!candidate.generateOnly && reversing() >= MAX_BATCH_REVERSES) continue;
             const stored = batches.all.find(value => value.id === batch.id);
             const next = stored && structuredClone(stored);
-            const item = next?.items.find(value => value.projectId === candidate.projectId);
+            const item = next?.items.find(sameItem(candidate));
             if (!next || !item) continue;
             item.status = 'running'; item.stage = item.generateOnly ? '正在准备生图…' : batch.boardId ? '正在准备逆向…' : '正在准备完整复刻…';
             await batches.put(next);
