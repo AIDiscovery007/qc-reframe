@@ -288,8 +288,12 @@ export async function createImageSettingsStore({ dataDir, readCatalog }: { dataD
             // A model added by hand stays manual even while the catalog lists it, so a later refresh that drops it cannot erase it.
             const current = findKey(next.configs[id], key.id), listed = new Set(models);
             const manual = new Set(current.models.filter(model => model.source === 'manual').map(model => model.id));
-            current.models = [...models.map(model => ({ id: model, source: manual.has(model) ? 'manual' as const : 'catalog' as const })),
-              ...current.models.filter(model => model.source === 'manual' && !listed.has(model.id))].slice(0, MAX_MODELS);
+            // Over the limit, catalog entries give way from the end; models added by hand never do (add-model keeps them within it).
+            const merged = [...models.map(model => ({ id: model, source: manual.has(model) ? 'manual' as const : 'catalog' as const })),
+              ...current.models.filter(model => model.source === 'manual' && !listed.has(model.id))];
+            let excess = merged.length - MAX_MODELS;
+            for (let index = merged.length - 1; excess > 0 && index >= 0; index--) if (merged[index]?.source === 'catalog') { merged.splice(index, 1); excess--; }
+            current.models = merged;
             current.checkedAt = new Date().toISOString();
           });
         }

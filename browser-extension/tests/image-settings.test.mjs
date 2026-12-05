@@ -135,6 +135,20 @@ test('user keeps a model added by hand after the catalog lists it and then drops
   assert.equal(store.selection().model, 'my-private-image');
 });
 
+test('user keeps models added by hand when a refresh lists as many models as a key may hold', async t => {
+  // Given a selected manual model, When the catalog alone fills the limit, Then catalog entries give way and the manual model stays usable.
+  const options = await setup(t), store = await createImageSettingsStore(options);
+  const id = keyOf(await add(store, 'openai', 'synthetic-gpt-key', { label: 'A' }), 'openai', 'A').id;
+  await store.updateKeys({ action: 'add-model', provider: 'openai', keyId: id, model: 'my-private-image' });
+  await store.save({ provider: 'openai', keyId: id, model: 'my-private-image' });
+  options.catalog.catalogs['synthetic-gpt-key'] = Array.from({ length: 500 }, (_, index) => `catalog-model-${String(index).padStart(3, '0')}`);
+  const models = keyOf(await store.updateKeys({ action: 'refresh', provider: 'openai', keyId: id }), 'openai', 'A').models;
+  assert.equal(models.length, 500);
+  assert.deepEqual(models.at(-1), { id: 'my-private-image', source: 'manual' });
+  assert.equal(store.ready(), true);
+  assert.equal((await createImageSettingsStore({ dataDir: options.dataDir })).ready(), true);
+});
+
 test('user adding models from two windows at once cannot pass the per-key limit', async t => {
   // Given a key one model short of the limit, When two windows each add a different model at once, Then one is refused and the file still loads.
   const full = Array.from({ length: 499 }, (_, index) => `catalog-model-${String(index).padStart(3, '0')}`);
