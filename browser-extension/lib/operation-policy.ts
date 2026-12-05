@@ -104,5 +104,5 @@ export const UI_RESPONSE_TIMEOUT = 35_000;
 export const PORT_KEEP_ALIVE = 20_000;
 export function bridgeTimeout(path: string) {
   return path.startsWith("/sessions") || path.startsWith("/batches") || path.startsWith("/boards") || path.endsWith("/input") || path === "/jobs" || path === "/restart" ? 120_000
-    : path.startsWith("/models") || path.startsWith("/cli") || path === "/agents?detect=1" ? 30_000 : 15_000;
+    : path.startsWith("/models") || path.startsWith("/cli") || path === "/agents?detect=1" || path === "/image-settings/keys" ? 30_000 : 15_000;
 }

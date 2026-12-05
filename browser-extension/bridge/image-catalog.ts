@@ -7,6 +7,8 @@ export type ImageCatalogReader = (options: { provider: ApiProvider; baseUrl: str
 const MAX_CATALOG_BYTES = 4 * 1024 * 1024;
 const MAX_MODELS = 500;
 const MAX_PAGES = 10;
+/** All pages of one catalog read; shorter than the 30 s the extension gives `/image-settings/keys`, so the commit still fits. */
+export const CATALOG_TIMEOUT = 25_000;
 const controls = /[\p{Cc}\u2028\u2029]/u;
 const refused = (message: string) => Object.assign(new Error(message), { status: 400 });
 
@@ -37,7 +39,7 @@ const modelId = (value: unknown) => typeof value === "string" && value.length <=
  * key's group offers (no filtering by name); Gemini `GET /models` keeps those that support `generateContent`. Any failure,
  * or a list with no usable model, refuses the key. Errors carry the HTTP status only, never vendor text or the key.
  */
-export async function readImageCatalog({ provider, baseUrl, apiKey, signal, fetchImpl = fetch, timeoutMs = 30_000 }: {
+export async function readImageCatalog({ provider, baseUrl, apiKey, signal, fetchImpl = fetch, timeoutMs = CATALOG_TIMEOUT }: {
   provider: ApiProvider; baseUrl: string; apiKey: string; signal?: AbortSignal; fetchImpl?: typeof fetch; timeoutMs?: number;
 }): Promise<string[]> {
   let base: string;
