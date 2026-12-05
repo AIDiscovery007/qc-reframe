@@ -23,3 +23,13 @@
 6. user upgrades with a legacy single-key config — Then 出现「默认 Key」及原模型且仍选中，旧生成记录照常显示。
 7. user hits an exhausted key — When 生图返回 401/429，Then 任务失败并说明原因，不调用其他 Key。
 8. user never sees a key again — 设置回包、健康状态、生成记录与错误信息均不含密钥原文。
+
+## 验证记录（2026-12-05）
+
+- 自动化：8 个场景均有先红后绿的 Node 测试（`image-catalog`、`image-settings`、`image-api-bridge`、`image-settings-sync`、`runtime-switch`）；`npm run compile` 0 错误，`npm test` 1350 项通过。新增 UI 场景 `runtime-switch-channel-keys`（三级菜单）与 `image-keys-{wide,narrow}`（Key 管理），只用合成目录。
+- 真实调用（鱼鱼连线 `app.yylx.io`，共 3 张图）：
+  - Gemini 分组 Key 读目录得 7 个 `generateContent` 模型；GPT 分组 Key 读 `/v1/models` 得 6 个 gpt-image 模型。两次读取都没有返回或打印密钥。
+  - GPT 分组 Key 加到 Gemini 渠道：`/v1beta/models` 返回 HTTP 400，未保存。
+  - Gemini Key · `gemini-3.1-flash-image` 文生图 1 张（1024×1024，33 s）；GPT Key · `gpt-image-2` 文生图 1 张（15.8 s），以 Gemini 结果为参考图走 edits 1 张（19.3 s，构图保持、颜色按提示更改）。
+  - 设置文件写为 `version: 2`、权限 `600`。
+- 迁移：以开发版真实 `image-settings.json` 的副本读取，OpenAI 与 Gemini 各得 id 为 `legacy` 的「默认 Key」，原模型为手动且保持选中；保存后写为 version 2，原密钥保留，原文件未改动。
