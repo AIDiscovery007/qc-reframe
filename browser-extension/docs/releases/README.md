@@ -6,10 +6,11 @@
 
 后续待发布改动见 [unreleased](unreleased.md)。
 
-最新版本：[v0.10.0 · 灵感板、一次多张、工具栏直开工作台](v0.10.0.md)。
+最新版本：[v0.11.0 · 一参考多主体、多 Key、批量先逆向后生图](v0.11.0.md)。
 
 | 版本 | 更新内容 | 详情 |
 | --- | --- | --- |
+| 0.11.0 | 灵感板一张参考配多个主体、批量任务先全部逆向再统一生图、按钮旁直接切换逆向配置与生图渠道、OpenAI 兼容与 Gemini 渠道支持多个 Key、生图 API 被拒时显示原因、本机服务改为 TypeScript（需 Node.js 22.18+） | [版本说明](v0.11.0.md) · [下载](https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.11.0) |
 | 0.10.0 | 新增灵感板（整组参考图各自逆向并生图）、工作台一次生成 1–8 张、工具栏图标直接打开工作台并移除轻量面板、批量完整复刻同时逆向 4 项、Agent 被限流时等待恢复而不是超时、图片上限统一为 5 MB | [版本说明](v0.10.0.md) · [下载](https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.10.0) |
 | 0.9.4 | 各入口上传图片的格式与大小提示一致、暂时不能修改图片时替换参考图与互换主体立即提示、快捷面板与工作台的界面状态统一管理 | [版本说明](v0.9.4.md) · [下载](https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.9.4) |
 | 0.9.3 | 多图主体有问题时扩展直接说明具体原因、与本机服务说法一致，重新生图时直接使用已保存的主体图 | [版本说明](v0.9.3.md) · [下载](https://github.com/AIDiscovery007/qc-reframe/releases/tag/v0.9.3) |
