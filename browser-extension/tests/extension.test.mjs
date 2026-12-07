@@ -25,6 +25,10 @@ test("user browsing ordinary pages loads only the image overlay, with no popup o
   const content = await readFile(new URL("content-scripts/content.js", build), "utf8");
   const files = await readdir(build);
   assert.ok(!manifest.permissions.includes("scripting"));
+  // Any new permission is a reviewed product decision: change this list on purpose, never to make the build pass.
+  assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging", "notifications", "offscreen", "storage"]);
+  assert.deepEqual(manifest.host_permissions, ["<all_urls>"]);
+  assert.equal(manifest.optional_permissions, undefined);
   assert.equal(manifest.action.default_popup, undefined);
   assert.deepEqual(manifest.content_scripts.flatMap(rule => rule.js), ["content-scripts/content.js"]);
   assert.ok(!files.includes("page-panel.js") && !files.includes("popup.html"));

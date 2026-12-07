@@ -3,12 +3,11 @@ import { writeFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createModelStore, type ModelStore } from "./models.ts";
+import { createModelStore } from "./models.ts";
 import { createPiCliManager, resolvePiExecutable } from "./pi-cli.ts";
 import { taskResources, taskSystemPrompt } from "./skill-resources.ts";
 import { runAgentProcess, withPrivateFolder, finalText, cliFailure, type AgentChild, type AgentEvent } from "./agent-process.ts";
 import { errorCode } from "./errors.ts";
-import type { CliManager } from "./cli.ts";
 import type { AgentContext, AgentOverride } from "./agent-catalog.ts";
 import type { AgentRunOptions, AgentRunResult, ModelCatalog, ModelSelection } from "./types.ts";
 

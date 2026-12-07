@@ -68,7 +68,7 @@ export default function App() {
     reading, referenceError, restoring, blocked, generationBlocked, subjectUnavailable, cancelling, targetSize, reverseAction } = facts;
   const { busy, error, view, settings, settingsTarget, newProjectOpen, tasksOpen, targetGeneration, targetPrompt, drawers, lang,
     hiddenProjectIds, visibilityNotice, visibilityError, service, channel, serviceBusy, activeCount, dataRevision,
-    savingPrompt, project, continuousJobId, creation } = state;
+    savingPrompt, project, continuousJobId } = state;
   const [sessionPicker, setSessionPicker] = useState<string>();
   const [projectSearchTarget, setProjectSearchTarget] = useState<HTMLDivElement | null>(null);
   const [resultPane, setResultPane] = useState<HTMLElement | null>(null);
