@@ -219,7 +219,7 @@ function requestFields(stage: AdmissionStage, body: Fields): RequestFields {
     hasSubject: sent(body.subjectImage), offersSubject: sent(body.subjectImage) || sent(body.subjects),
     offersSessions: false, offersSingle: sent(body.subjectImage), offersMany: sent(body.subjects), offersEdit: sent(body.edit),
   };
-  throw new Error(`未知受理阶段：${stage}`);
+  throw new Error(`未知受理阶段：${String(stage)}`);
 }
 
 /**

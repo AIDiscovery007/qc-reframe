@@ -248,7 +248,7 @@ export function createBoardSession(io: BoardIO) {
     /** Switch the run direction; a run of many subjects cannot be a 完整复刻, so it moves to 主体重演. */
     setDirection: (direction: BoardDirection) => editSettings(settings => ({ ...settings, direction, ...(direction === "subjects" && settings.mode === "recreate" ? { mode: "reenact" as const } : {}) })),
     /** Choose the reference a run of many subjects uses, or none. */
-    setReference: (projectId?: string) => editSettings(settings => { const { reference: _reference, ...rest } = settings; return projectId ? { ...rest, reference: projectId } : rest; }),
+    setReference: (projectId?: string) => editSettings(settings => { const rest = { ...settings }; delete rest.reference; return projectId ? { ...rest, reference: projectId } : rest; }),
     /**
      * Save a path's instruction: `mode` is the path shown when the user wrote it, taken now, so a path switch queued
      * before this save cannot move it to another path. Saving the text the path would show anyway changes nothing.

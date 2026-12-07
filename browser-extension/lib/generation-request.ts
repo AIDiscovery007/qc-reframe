@@ -60,5 +60,5 @@ export function admitGenerationCount(value: unknown): number {
 /** 自动生图（逆向完成后接着生图）只带生图要求本身，其他形状或字段一律拒绝。 */
 export function admitAutoGeneration(value: unknown): GenerationRequest {
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !FIELDS.includes(key))) throw fail("无效自动生图参数");
-  return admitGenerationRequest(value as Record<string, unknown>);
+  return admitGenerationRequest(value);
 }

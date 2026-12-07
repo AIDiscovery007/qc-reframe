@@ -40,7 +40,7 @@ export function creationContext(state: CreationState, action: CreationAction): C
   switch (action.type) {
     case "views": return { ...state,
       inputRevisions: Object.fromEntries(Object.entries(action.views).map(([id, view]) => [id, view.inputRevision || 0])),
-      versions: Object.assign({}, ...Object.entries(action.views).map(([id, view]) => versionKeys(id, view.versions))),
+      versions: Object.fromEntries(Object.entries(action.views).flatMap(([id, view]) => Object.entries(versionKeys(id, view.versions)))),
     };
     case "revision": return { ...state, inputRevisions: { ...state.inputRevisions, [action.projectId]: action.revision } };
     case "select": return { ...state, versions: { ...state.versions, [action.key]: action.version } };

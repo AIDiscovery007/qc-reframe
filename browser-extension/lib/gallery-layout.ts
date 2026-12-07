@@ -3,7 +3,7 @@ export type GallerySize = { id: string; width: number; height: number };
 export function galleryLayout<T extends GallerySize>(items: T[], width: number, dense: boolean) {
   const gap = dense ? 12 : 18;
   const cols = Math.max(1, Math.floor((width + gap) / (dense ? 180 : 235)));
-  const cell = Math.max(1, (width - gap * (cols - 1)) / cols), heights: number[] = Array(cols).fill(0);
+  const cell = Math.max(1, (width - gap * (cols - 1)) / cols), heights = Array<number>(cols).fill(0);
   const rects = items.map(work => {
     const col = heights.indexOf(Math.min(...heights)), y = heights[col]!;
     const height = cell * work.height / work.width + 52;

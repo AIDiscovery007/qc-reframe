@@ -3,10 +3,16 @@ import { browser } from 'wxt/browser';
 import type { bridge as Bridge } from './bridge';
 import { UPGRADE_BADGE_KEY } from './upgrade-reminder';
 import { markRemindersRead, newReminderState, noticeParams, reconcileReminders, reminderSummary, reminderTone, type ReminderState, type TaskNotice } from './task-reminders';
+// The same check as lib/unknown-value.ts; reminder tests load this module with only its other imports.
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const key = 'taskReminders';
 const alarm = 'reframe-task-reminders';
 const notificationId = 'reframe-tasks';
+const messageTypes: readonly string[] = ['alchemy:reminder-get', 'alchemy:reminder-view', 'alchemy:reminder-read', 'alchemy:reminder-settings', 'alchemy:reminder-test', 'alchemy:reminder-open'];
+const stringList = (value: unknown, maxItems = Infinity, maxLength = Infinity): value is string[] =>
+  Array.isArray(value) && value.length <= maxItems && value.every(item => typeof item === 'string' && item.length <= maxLength);
 
 export function startReminderService(bridge: typeof Bridge) {
   let queue: Promise<unknown> = Promise.resolve();
@@ -57,8 +63,9 @@ export function startReminderService(bridge: typeof Bridge) {
       creatingAudio ||= browser.offscreen.createDocument({ url, reasons: ['AUDIO_PLAYBACK'], justification: '播放用户主动开启的任务完成提示音' });
       try { await creatingAudio; } finally { creatingAudio = undefined; }
     }
-    const reply = await browser.runtime.sendMessage({ type: 'alchemy:reminder-audio', preferences });
-    if (!reply?.ok) throw new Error(reply?.error || '提示音播放失败，请检查声音输出。');
+    const reply: unknown = await browser.runtime.sendMessage({ type: 'alchemy:reminder-audio', preferences });
+    const { ok, error }: Record<string, unknown> = isRecord(reply) ? reply : {};
+    if (!ok) throw new Error(typeof error === 'string' && error ? error : '提示音播放失败，请检查声音输出。');
   };
   const permission = async () => {
     try { return await browser.notifications.getPermissionLevel(); } catch { return 'unavailable'; }
@@ -113,7 +120,7 @@ export function startReminderService(bridge: typeof Bridge) {
       await serial(read);
       do {
         again = false;
-        const { preferences } = await browser.storage.local.get('preferences') as { preferences?: { token?: string } };
+        const { preferences } = await browser.storage.local.get<{ preferences?: { token?: string } }>('preferences');
         if (!preferences?.token) break;
         const revision = projectsRevision;
         const snapshot = await bridge<{ revision: string; tasks?: TaskNotice[] }>(`/task-feed${cursor ? `?revision=${encodeURIComponent(cursor)}` : ''}`, preferences.token);
@@ -130,13 +137,13 @@ export function startReminderService(bridge: typeof Bridge) {
         await browser.storage.local.remove('reminderConnectionError');
       // A due timer fetches a fresh snapshot before delivery. Do not hold a long poll across it.
       } while ((again || active) && !pending);
-    } catch (error) {
+    } catch {
       clearTimeout(flushTimer);
       await browser.storage.local.set({ reminderConnectionError: '本机服务连接中断，恢复后将同步任务结果。' });
     } finally { watching = false; if (again) void wake(); }
   };
-  browser.runtime.onMessage.addListener((message, sender, reply) => {
-    if (sender.id !== browser.runtime.id || !['alchemy:reminder-get', 'alchemy:reminder-view', 'alchemy:reminder-read', 'alchemy:reminder-settings', 'alchemy:reminder-test', 'alchemy:reminder-open'].includes(message?.type)) return;
+  browser.runtime.onMessage.addListener((message: unknown, sender, reply) => {
+    if (sender.id !== browser.runtime.id || !isRecord(message) || typeof message.type !== 'string' || !messageTypes.includes(message.type)) return;
     const extension = sender.url?.startsWith(browser.runtime.getURL('/'));
     const content = sender.tab?.id != null && sender.frameId === 0 && /^https?:/.test(sender.url || '');
     if (!extension && !content) return;
@@ -144,35 +151,38 @@ export function startReminderService(bridge: typeof Bridge) {
       let state = await read();
       if (message.type === 'alchemy:reminder-settings') {
         const value = message.preferences;
-        const tone = reminderTone(value?.tone);
-        if (!value || typeof value.sound !== 'boolean' || !tone || !Number.isInteger(value.volume) || value.volume < 0 || value.volume > 100) throw new Error('无效提醒设置');
-        state.preferences = { sound: value.sound, tone: tone.id, volume: value.volume };
+        const { sound, tone: toneId, volume }: Record<string, unknown> = isRecord(value) ? value : {};
+        const tone = reminderTone(toneId);
+        if (!value || typeof sound !== 'boolean' || !tone || typeof volume !== 'number' || !Number.isInteger(volume) || volume < 0 || volume > 100) throw new Error('无效提醒设置');
+        state.preferences = { sound, tone: tone.id, volume };
         await save(state);
       }
       if (message.type === 'alchemy:reminder-read') {
-        if (!Array.isArray(message.ids) || message.ids.some((id: unknown) => typeof id !== 'string')) throw new Error('无效任务');
+        const ids = message.ids;
+        if (!stringList(ids)) throw new Error('无效任务');
         const allowed = new Set((await shown(state.unread)).map(item => item.id));
-        state = markRemindersRead(state, message.ids.filter((id: string) => allowed.has(id))); await save(state);
+        state = markRemindersRead(state, ids.filter(id => allowed.has(id))); await save(state);
       }
       let toast: TaskNotice[] | undefined;
       if (message.type === 'alchemy:reminder-view') {
-        if (typeof message.viewId !== 'string' || message.viewId.length > 100 || typeof message.visible !== 'boolean' || !Array.isArray(message.seen) || message.seen.length > 100 || message.seen.some((id: unknown) => typeof id !== 'string' || id.length > 100)) throw new Error('无效界面状态');
-        const id = `${sender.tab?.id ?? 'popup'}:${message.viewId}`;
+        const { viewId, visible, seen: seenIds } = message;
+        if (typeof viewId !== 'string' || viewId.length > 100 || typeof visible !== 'boolean' || !stringList(seenIds, 100, 100)) throw new Error('无效界面状态');
+        const id = `${sender.tab?.id ?? 'popup'}:${viewId}`;
         toast = views.get(id)?.toast;
-        views.set(id, { at: Date.now(), visible: message.visible, seen: message.seen, ...(!message.visible && toast ? { toast } : {}) });
+        views.set(id, { at: Date.now(), visible, seen: seenIds, ...(!visible && toast ? { toast } : {}) });
         for (const [key, view] of views) if (Date.now() - view.at > 30_000) views.delete(key);
-        if (message.visible) {
-          const seen = (await shown(state.unread)).filter(item => message.seen.includes(item.id)).map(item => item.id);
+        if (visible) {
+          const seen = (await shown(state.unread)).filter(item => seenIds.includes(item.id)).map(item => item.id);
           if (seen.length) { state = markRemindersRead(state, seen); await save(state); }
         } else toast = undefined;
       }
       if (toast) toast = toast.filter(item => state.unread.some(unread => unread.id === item.id && !unread.hidden));
       if (message.type === 'alchemy:reminder-test') { await audio(state.preferences); await browser.storage.local.remove('reminderAudioError'); }
-      if (message.type === 'alchemy:reminder-open') { if (typeof message.id !== 'string') throw new Error('无效任务'); await open(message.id, sender.tab?.id); }
+      if (message.type === 'alchemy:reminder-open') { const id = message.id; if (typeof id !== 'string') throw new Error('无效任务'); await open(id, sender.tab?.id); }
       const errors = await browser.storage.local.get(['reminderConnectionError', 'reminderAudioError']);
       return { unread: await shown(state.unread), preferences: state.preferences, desktop: await permission(), audioSupported,
         connectionError: errors.reminderConnectionError || '', audioError: errors.reminderAudioError || '', toast };
-    }).then(value => reply({ ok: true, value }), error => reply({ error: error.message }));
+    }).then(value => reply({ ok: true, value }), (error: unknown) => reply({ error: isRecord(error) && typeof error.message === 'string' ? error.message : String(error) }));
     return true;
   });
   browser.notifications?.onClicked.addListener(id => {

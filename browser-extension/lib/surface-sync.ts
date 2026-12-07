@@ -151,9 +151,8 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
     io.history.replaceState(null, "", io.location.pathname + (params.size ? `?${params}` : "") + io.location.hash);
   };
   const initialize = async () => {
-    let views: ProjectViews = {};
     try {
-      views = await request<ProjectViews>({ type: "alchemy:project-views" }) || {};
+      const views = await request<ProjectViews>({ type: "alchemy:project-views" }) || {};
       if (cancelled) return;
       store.update({ projectModes: Object.fromEntries(Object.entries(views).map(([id, view]) => [id, view.mode])) });
       store.dispatch({ type: "views", views });

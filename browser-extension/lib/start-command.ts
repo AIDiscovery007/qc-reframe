@@ -8,7 +8,15 @@ export const startLocationKey = "serviceStartLocation";
 export type StartLocation = { installDir: string; dataDir?: string };
 
 const shellPath = (value: unknown): value is string =>
-  typeof value === "string" && value.startsWith("/") && value.length <= 1024 && !/[\u0000-\u001f\u007f]/.test(value);
+  typeof value === "string" && value.startsWith("/") && value.length <= 1024 && !hasControlCharacter(value);
+// ASCII control characters (U+0000–U+001F and DEL) cannot appear in a path pasted into a shell.
+function hasControlCharacter(value: string) {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /** A POSIX shell command that restarts this installation and channel on the same data, or null when none is known or safe to show. */

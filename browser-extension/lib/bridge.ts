@@ -36,8 +36,10 @@ export async function bridge<T>(
     if (timeout.aborted) throw new Error("本机服务请求超时，读取已停止；请重新打开项目或任务中心确认状态后重试。");
     throw new BridgeTransportError("本机服务未运行，启动后将自动连接。");
   }
-  const value = await response.json();
-  if (!response.ok)
-    throw new BridgeError(value.error || `本机服务返回 ${response.status}`, response.status);
+  const value: unknown = await response.json();
+  if (!response.ok) {
+    const error = typeof value === "object" && value !== null && "error" in value ? value.error : undefined;
+    throw new BridgeError(typeof error === "string" && error ? error : `本机服务返回 ${response.status}`, response.status);
+  }
   return value as T;
 }
