@@ -33,7 +33,7 @@ npm run build                     # 产物 .output/chrome-mv3（prebuild 先生�
 npm run compile                   # tsc --noEmit
 npm test                          # node --test tests/*.test.mjs；须先 build，扩展测试读取当前构建
 node --test tests/task-runtime.test.mjs           # 单个测试文件
-node --test --test-name-pattern "stop remaining" tests/batches.test.mjs   # 按名称过滤
+node --test --test-name-pattern "dev service" tests/dev-channel.test.mjs   # 按名称过滤
 npm run preview                   # 合成数据预览 http://127.0.0.1:43188，不连 bridge、不调用模型
 npm run zip                       # 发布 ZIP，仅含浏览器端
 ```
