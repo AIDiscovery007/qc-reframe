@@ -15,7 +15,7 @@ export type CliFailure = Error & { recovery: "cli" };
 export type AgentChild = ChildProcessWithoutNullStreams;
 /** A parsed stdout line; each adapter reads the fields of its own CLI's event stream. */
 // Event shapes belong to each CLI and its version, so they stay untyped here; adapters check what they use.
-export type AgentEvent = Record<string, any>;
+export type AgentEvent = Record<string, unknown>;
 
 /**
  * One run of a local Agent CLI (Pi, Claude Code) from start until its process has exited, so callers may remove private files
