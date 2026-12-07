@@ -2,7 +2,7 @@ import { LIMITS, MODE_LABELS as modes, VARIANT_LABELS as reenactVariants, moveIm
 import { createPortal } from "react-dom";
 import RecoveryAction from "../popup/RecoveryAction";
 import type { RecoverySource } from "../../lib/recovery";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { Mode, MultiSubject, ReenactVariant } from "../../lib/types";
 import { normalizeImage } from "../../lib/image";
 import { useInputOperation } from "../../lib/use-input-operation";
@@ -33,12 +33,12 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
   const composerSlot = useRef<HTMLDivElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
   const editorExpansion = useEditorExpansion(composer, reduced, contextKey, composerSlot);
-  useEffect(() => { if (open) editorExpansion.change(false, true); }, [open]);
+  const collapseEditor = useEffectEvent(() => editorExpansion.change(false, true));
+  useEffect(() => { if (open) collapseEditor(); }, [open]);
   const [settings, setSettings] = useState(false);
   const { pending: uploading, error: uploadError, setError: setUploadError, run: saveInput } = useInputOperation(contextKey, disabled, onAvailability);
   const upload = useRef<HTMLInputElement>(null);
   const target = useRef("");
-  const previous = useRef(contextKey);
   const trigger = useRef<HTMLButtonElement>(null);
   const generate = useRef<HTMLButtonElement>(null);
   const modeControl = useRef<HTMLDivElement>(null);
@@ -55,12 +55,18 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
   const selectedId = isSubject ? current?.id || "subject" : "reference";
   const imageIndex = imageIds.indexOf(selectedId);
   const locked = disabled || uploading || open;
-  useEffect(() => {
-    if (previous.current !== contextKey) { setOpen(false); setSettings(false); }
+  // Another context closes the prompt and settings; losing the prompt closes it too.
+  const [shown, setShown] = useState({ contextKey, hasPrompt });
+  if (shown.contextKey !== contextKey || shown.hasPrompt !== hasPrompt) {
+    setShown({ contextKey, hasPrompt });
+    if (shown.contextKey !== contextKey) { setOpen(false); setSettings(false); }
     if (!hasPrompt) setOpen(false);
-    previous.current = contextKey;
-  }, [contextKey, hasPrompt]);
-  useEffect(() => { if (revealPrompt && hasPrompt) { setOpen(true); onPromptRevealed?.(); } }, [revealPrompt, contextKey, hasPrompt, onPromptRevealed]);
+  }
+  // A reveal request opens the prompt once for its context; the parent then clears it.
+  const revealKey = revealPrompt && hasPrompt ? `${revealPrompt}:${contextKey}` : "";
+  const [revealed, setRevealed] = useState("");
+  if (revealed !== revealKey) { setRevealed(revealKey); if (revealKey) setOpen(true); }
+  useEffect(() => { if (revealPrompt && hasPrompt) onPromptRevealed?.(); }, [revealPrompt, contextKey, hasPrompt, onPromptRevealed]);
   useEffect(() => {
     if (!settings) return;
     settingsPanel.current?.querySelector('select')?.focus();

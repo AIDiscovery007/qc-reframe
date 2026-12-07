@@ -11,9 +11,8 @@ type PreviewRequest = { host: Element; src: string; alt: string; loadImage?: () 
 
 export function ImagePreviewButton({ src, alt, loadImage, className = "", disabled, onPreview, rotation }: PreviewProps & { onPreview?(): void }) {
   const [preview, setPreview] = useState<PreviewRequest>();
-  useEffect(() => {
-    if (rotation && preview && preview.src !== src) setPreview(undefined);
-  }, [src, preview, !!rotation]);
+  // A rotatable preview closes once its image is replaced, so a rotation never applies to another image.
+  if (rotation && preview && preview.src !== src) setPreview(undefined);
   return <>
     <button type="button" className={`image-preview-trigger ${className}`} aria-label={`放大${alt}`} title={`放大${alt}`} aria-haspopup="dialog" disabled={disabled || !src}
       onClick={event => {
@@ -37,9 +36,13 @@ function PreviewDialog({ preview, rotation, onClose }: { preview: PreviewRequest
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => showMotionDialog(dialog.current!), []);
+  // Each load starts from an empty, unrotated image.
+  const [loading, setLoading] = useState({ preview, attempt });
+  if (loading.preview !== preview || loading.attempt !== attempt) {
+    setLoading({ preview, attempt }); setImage(""); setError(""); setTurned(undefined); setRotationError("");
+  }
   useEffect(() => {
     let closed = false;
-    setImage(""); setError(""); setTurned(undefined); setRotationError("");
     async function load() {
       try {
         const value = preview.loadImage ? await preview.loadImage() : preview.src;

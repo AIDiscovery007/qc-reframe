@@ -12,8 +12,11 @@ const HOUR = 3_600_000;
  */
 export function useUpgradeHint(enabled: boolean) {
   const [status, setStatus] = useState<UpgradeStatus>();
+  // Losing the connection forgets the last answer.
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (wasEnabled !== enabled) { setWasEnabled(enabled); if (!enabled) setStatus(undefined); }
   useEffect(() => {
-    if (!enabled) { setStatus(undefined); return; }
+    if (!enabled) return;
     let cancelled = false;
     const stop = pollWhileVisible(async () => {
       try { const next = await request<UpgradeStatus>({ type: "alchemy:upgrade-status", check: "auto" }); if (!cancelled) setStatus(next); }

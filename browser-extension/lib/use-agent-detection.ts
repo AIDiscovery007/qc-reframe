@@ -11,8 +11,11 @@ const MINUTE = 60_000;
  */
 export function useAgentDetection(enabled: boolean, agent: AgentId) {
   const [missing, setMissing] = useState<MissingAgentCli>();
+  // Turning detection off forgets the last answer.
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (wasEnabled !== enabled) { setWasEnabled(enabled); if (!enabled) setMissing(undefined); }
   useEffect(() => {
-    if (!enabled) { setMissing(undefined); return; }
+    if (!enabled) return;
     let cancelled = false;
     const stop = pollWhileVisible(async () => {
       try { const catalog = await query<AgentCatalog>("/agents?detect=1"); if (!cancelled) setMissing(missingAgentCli(catalog, agent)); }

@@ -15,7 +15,13 @@ export default function useProjectLibrary(paired: boolean, open: boolean, revisi
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  useEffect(() => { setPage(1); }, [showHidden]);
+  // Showing or hiding hidden projects starts again from the first page.
+  const [pagedShowHidden, setPagedShowHidden] = useState(showHidden);
+  if (pagedShowHidden !== showHidden) { setPagedShowHidden(showHidden); setPage(1); }
+  // Every page read while the library is open starts loading and clears the last error.
+  const pageQuery = JSON.stringify([paired, open, page, search, status, revision, retry, showHidden, reload]);
+  const [loadingQuery, setLoadingQuery] = useState<string>();
+  if (loadingQuery !== pageQuery) { setLoadingQuery(pageQuery); if (paired && open) { setLoading(true); setError(""); } }
   useEffect(() => {
     if (!paired) return;
     let cancelled = false;
@@ -28,14 +34,12 @@ export default function useProjectLibrary(paired: boolean, open: boolean, revisi
   useEffect(() => {
     if (!paired || !open) return;
     let cancelled = false;
-    setLoading(true);
-    setError("");
     const timer = setTimeout(() => {
       void readPage(page, 24, search.trim(), status).then(value => {
         if (cancelled) return;
         setData(value);
         setPage(value.page);
-      }, reason => { if (!cancelled) setError(reason.message); }).finally(() => { if (!cancelled) setLoading(false); });
+      }, (reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason)); }).finally(() => { if (!cancelled) setLoading(false); });
     }, search ? 180 : 0);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [paired, open, page, search, status, revision, retry, showHidden, reload]);

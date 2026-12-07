@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import ReactDOM from "react-dom/client";
 import App from "../popup/App";
 import { GenerationEffectContext } from "../popup/GenerationPanel";
@@ -17,4 +18,6 @@ import "./gallery.css";
 import "./boards.css";
 
 document.documentElement.classList.add("workspace-page");
-ReactDOM.createRoot(document.getElementById("root")!).render(<GenerationEffectContext value={GenerationEffect}><LoadingEffectContext value={LoadingEffect}><App /></LoadingEffectContext></GenerationEffectContext>);
+const renderGenerationEffect = (props: ComponentProps<typeof GenerationEffect>) => <GenerationEffect {...props} />;
+const renderLoadingEffect = () => <LoadingEffect />;
+ReactDOM.createRoot(document.getElementById("root")!).render(<GenerationEffectContext value={renderGenerationEffect}><LoadingEffectContext value={renderLoadingEffect}><App /></LoadingEffectContext></GenerationEffectContext>);

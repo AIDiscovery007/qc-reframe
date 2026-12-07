@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { query, request } from "../../lib/client";
 import { cliLabel, compatibilityMessage, type CliStatus } from "../../lib/agent-cli";
 import { pollWhileVisible } from "../../lib/visible-poll";
@@ -27,6 +27,7 @@ export default function AgentCliSettings({ agent, label, serviceBusy, onBusyChan
     const finished = value.operation?.status === "completed" ? value.operation.finishedAt : undefined;
     if (finished && completed.current !== finished) { completed.current = finished; onUpdated(); }
   };
+  const acceptPolled = useEffectEvent(accept);
   useEffect(() => {
     mounted.current = true;
     const poll = async () => {
@@ -34,14 +35,15 @@ export default function AgentCliSettings({ agent, label, serviceBusy, onBusyChan
       const current = revision.current;
       try {
         const value = await query<CliStatus>(`/cli/status${agentQuery(agent)}`);
-        if (mounted.current && current === revision.current) { accept(value); setLoadError(""); }
+        if (mounted.current && current === revision.current) { acceptPolled(value); setLoadError(""); }
       } catch (e) {
         if (mounted.current && current === revision.current) setLoadError((e as Error).message);
       }
       return 1500;
     };
     const stop = pollWhileVisible(poll);
-    return () => { mounted.current = false; revision.current++; stop(); };
+    const revisions = revision;
+    return () => { mounted.current = false; revisions.current++; stop(); };
   }, [agent]);
   useEffect(() => { onBusyChange(!!pending || !!updating); return () => onBusyChange(false); }, [pending, updating, onBusyChange]);
   const act = async (action: "check" | "install" | "update") => {

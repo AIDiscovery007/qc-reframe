@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { browser } from "wxt/browser";
 import GenerationSizeFields from "./GenerationSizeFields";
@@ -53,22 +53,27 @@ import { logo } from "../../lib/brand";
 export default function App() {
   const { reduced } = useMotion();
   const reminderRoot = useRef<HTMLDivElement>(null);
+  // The reminder hook polls through the ref; the toast portal reads the mounted element during render.
+  const [appRoot, setAppRoot] = useState<HTMLDivElement | null>(null);
+  const attachAppRoot = useCallback((node: HTMLDivElement | null) => { reminderRoot.current = node; setAppRoot(node); }, []);
   const reminders = useTaskReminders(reminderRoot);
-  const visibilityFeedback = useRef<HTMLDivElement>(null);
-  const created = useRef<CreationSurface | undefined>(undefined);
-  created.current ??= createCreationSurface({
-    request, query, readState, pollWhileVisible, location, history, window, document, normalizeImage,
-    requestAnimationFrame: callback => requestAnimationFrame(callback), readImage: async url => (await fetch(url)).blob(),
-    extensionVersion: browser.runtime.getManifest().version, visibilityFeedback,
+  // One surface per mount; it focuses the visibility feedback element through the holder it is created with.
+  const [{ surface, visibilityFeedback }] = useState<{ surface: CreationSurface; visibilityFeedback: { current: HTMLDivElement | null } }>(() => {
+    const visibilityFeedback = { current: null };
+    return { visibilityFeedback, surface: createCreationSurface({
+      request, query, readState, pollWhileVisible, location, history, window, document, normalizeImage,
+      requestAnimationFrame: callback => requestAnimationFrame(callback), readImage: async url => (await fetch(url)).blob(),
+      extensionVersion: browser.runtime.getManifest().version, visibilityFeedback,
+    }) };
   });
-  const surface = created.current, { store, inputs } = surface, { update } = store;
+  const { store, inputs } = surface, { update } = store;
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const facts = store.derived(state);
   const { selection, activeProject, mode, preferences, showHidden, context, job, contextKey, running, loadingProject, promptDraft,
     reading, referenceError, restoring, blocked, generationBlocked, subjectUnavailable, cancelling, targetSize, reverseAction } = facts;
   const { busy, error, view, settings, settingsTarget, newProjectOpen, tasksOpen, targetGeneration, targetPrompt, drawers, lang,
     hiddenProjectIds, visibilityNotice, visibilityError, service, channel, serviceBusy, activeCount, dataRevision,
-    savingPrompt, project, continuousJobId, creation } = state;
+    savingPrompt, project, continuousJobId } = state;
   const [sessionPicker, setSessionPicker] = useState<string>();
   const [projectSearchTarget, setProjectSearchTarget] = useState<HTMLDivElement | null>(null);
   const [resultPane, setResultPane] = useState<HTMLElement | null>(null);
@@ -83,9 +88,9 @@ export default function App() {
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 650px)").matches);
   const referenceInput = useRef<HTMLInputElement>(null);
   const [canvasSelections, setCanvasSelections] = useState<Record<string, string>>({});
-  const [copied, setCopied] = useState(false);
+  // A copy confirmation belongs to the prompt it copied: another version, language or draft shows none.
+  const [copiedPrompt, setCopiedPrompt] = useState<{ jobId?: string; lang: string; promptDraft: typeof promptDraft }>();
   const [boardProject, setBoardProject] = useState<string>();
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const historyOpen = view === "history", galleryOpen = view === "gallery", boardsOpen = view === "boards";
   // The gallery and mood boards are pages of their own: no editor, result drawer or canvas actions behind them.
   const pageOpen = galleryOpen || boardsOpen;
@@ -114,17 +119,21 @@ export default function App() {
   const result = job?.result;
   const setLang = (value: "zh" | "en") => update({ lang: value });
 
+  const copied = !!copiedPrompt && copiedPrompt.jobId === job?.id && copiedPrompt.lang === lang && copiedPrompt.promptDraft === promptDraft;
   useEffect(() => {
-    setCopied(false);
-    return () => clearTimeout(copyTimer.current);
-  }, [job?.id, lang, promptDraft]);
-  useEffect(() => surface.start(), []);
-  useEffect(() => surface.ensureProject(), [preferences.paired, selection?.id, !!selection?.image, selection?.projectId]);
-  useEffect(() => surface.pollHealth(selection?.projectId), [preferences.paired, selection?.projectId, state.refreshNonce, showHidden]);
-  useEffect(() => surface.restoreReference(), [job?.id, referenceError]);
-  useEffect(() => surface.hydrateInput(), hydrationDependencies(state, facts));
+    if (!copiedPrompt) return;
+    const timer = setTimeout(() => setCopiedPrompt(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [copiedPrompt]);
+  const selectionHasImage = !!selection?.image;
+  const [hydrationProject, hydrationRevision, hydrationViewsReady, hydrationSelection, hydrationReload] = hydrationDependencies(state, facts);
+  useEffect(() => surface.start(), [surface]);
+  useEffect(() => surface.ensureProject(), [surface, preferences.paired, selection?.id, selectionHasImage, selection?.projectId]);
+  useEffect(() => surface.pollHealth(selection?.projectId), [surface, preferences.paired, selection?.projectId, state.refreshNonce, showHidden]);
+  useEffect(() => surface.restoreReference(), [surface, job?.id, referenceError]);
+  useEffect(() => surface.hydrateInput(), [surface, hydrationProject, hydrationRevision, hydrationViewsReady, hydrationSelection, hydrationReload]);
   const projectView = surface.projectView(state);
-  useEffect(() => surface.saveProjectView(), [state.viewsReady, state.draftReady, selection?.projectId, activeProject?.id, projectView]);
+  useEffect(() => surface.saveProjectView(), [surface, state.viewsReady, state.draftReady, selection?.projectId, activeProject?.id, projectView]);
 
   const showHistory = () => update(current => ({ view: current.view === "history" ? "editor" : "history", error: "" }));
   const openProject = (item: ProjectSummary) => surface.openProject(item.id);
@@ -134,9 +143,7 @@ export default function App() {
       await navigator.clipboard.writeText(
         lang === "zh" ? (promptDraft || result)!.promptZh : (promptDraft || result)!.promptEn,
       );
-      setCopied(true);
-      clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(false), 1800);
+      setCopiedPrompt({ jobId: job?.id, lang, promptDraft });
     } catch {
       update({ error: "复制失败，请选中提示词手动复制" });
     }
@@ -212,14 +219,14 @@ export default function App() {
 
   return (
     <RecoveryContext.Provider value={surface.openRecovery}>
-    <div ref={reminderRoot} className={`app workspace-app${mode === "multi-reenact" ? " multi-mode" : ""}`} data-motion={reduced ? "reduce" : "full"} data-motion-input="keyboard" data-sidebar-collapsed={sidebarCollapsed}
+    <div ref={attachAppRoot} className={`app workspace-app${mode === "multi-reenact" ? " multi-mode" : ""}`} data-motion={reduced ? "reduce" : "full"} data-motion-input="keyboard" data-sidebar-collapsed={sidebarCollapsed}
       onPointerDownCapture={event => { event.currentTarget.dataset.motionInput = "pointer"; }}
       onKeyDownCapture={event => { event.currentTarget.dataset.motionInput = "keyboard"; }}
       onClickCapture={event => { if (!event.detail) event.currentTarget.dataset.motionInput = "keyboard"; }}
       onKeyDown={event => {
         if (event.key === "Escape" && drawerOpen && !event.defaultPrevented && !(event.target as Element).closest('dialog, .canvas-workspace[data-prompt-open="true"]')) { event.stopPropagation(); closeResults(); }
       }}>
-      {reminders.toast.length > 0 && <ReminderToast container={reminderRoot.current?.querySelector("dialog[open]") || reminderRoot.current} notices={reminders.toast} onClose={reminders.dismiss} onOpen={surface.openNotice} />}
+      {reminders.toast.length > 0 && <ReminderToast container={appRoot?.querySelector("dialog[open]") || appRoot} notices={reminders.toast} onClose={reminders.dismiss} onOpen={surface.openNotice} />}
       <aside id="workspace-sidebar" className="sidebar" aria-label="工作台导航">
         <div className="logo-row"><img src={logo} alt="QC-Reframe" /><div><strong>QC-Reframe</strong></div><button className="quiet-button sidebar-toggle" aria-label={sidebarCollapsed ? "展开项目栏" : "收起项目栏"} title={sidebarCollapsed ? "展开项目栏" : "收起项目栏"} aria-expanded={!sidebarCollapsed} aria-controls="workspace-sidebar" onClick={() => setSidebarExpanded(sidebarCollapsed)}><Icon name="sidebar" /></button></div>
         <button className="new-project" aria-label="新建项目" disabled={busy || !connected} onClick={() => update({ error: "", newProjectOpen: true })}><Icon name="plus" /><span>新建项目</span></button>
@@ -239,7 +246,7 @@ export default function App() {
         {!historyOpen && drawer.content && <button ref={narrow ? undefined : resultReturn} className="outline-button result-return" aria-controls="workspace-results" aria-expanded={drawerOpen} aria-label={drawerOpen ? "收起生成结果" : drawer.label} onClick={drawerOpen ? closeResults : openResults}><Icon name="image" />{drawerOpen ? "收起结果" : drawer.label}</button>}
         {!historyOpen && activeProject && <button type="button" className="text-button" disabled={busy || !connected} onClick={() => setBoardProject(activeProject.id)}>加入灵感板</button>}
         {historyOpen ? <HiddenProjectsToggle shown={showHidden} disabled={busy || !connected} onToggle={toggleHiddenProjects} /> : activeProject && <button type="button" className="text-button project-visibility-action" disabled={busy || !connected}
-          onClick={() => void surface.setProjectsHidden([activeProject.id], !activeProject.hidden).catch(error => update({ visibilityError: error.message }))}>{activeProject.hidden ? "恢复项目" : "隐藏项目"}</button>}
+          onClick={() => void surface.setProjectsHidden([activeProject.id], !activeProject.hidden).catch((error: unknown) => update({ visibilityError: error instanceof Error ? error.message : String(error) }))}>{activeProject.hidden ? "恢复项目" : "隐藏项目"}</button>}
       </div></header>}
       {!historyOpen && !pageOpen && drawer.content && <div className="workspace-canvas-tabs" role="group" aria-label="画布视图">
         <button ref={narrow && !drawerOpen ? resultReturn : undefined} aria-pressed={!drawerOpen} onClick={closeResults}>输入画布</button>
@@ -261,7 +268,7 @@ export default function App() {
 
       {(visibilityNotice || (!tasksOpen && visibilityError)) && <ProjectVisibilityToast notice={visibilityNotice} error={tasksOpen ? "" : visibilityError} busy={busy} containerRef={visibilityFeedback}
         onDismiss={() => update({ visibilityNotice: undefined, visibilityError: "" })}
-        onUndo={() => { if (visibilityNotice) void surface.setProjectsHidden(visibilityNotice.ids, !visibilityNotice.hidden, true).catch(error => update({ visibilityError: error.message })); }} />}
+        onUndo={() => { if (visibilityNotice) void surface.setProjectsHidden(visibilityNotice.ids, !visibilityNotice.hidden, true).catch((error: unknown) => update({ visibilityError: error instanceof Error ? error.message : String(error) })); }} />}
       {sessionPicker === contextKey && mode === "session" && <SessionPicker value={selectedSessions} onClose={() => setSessionPicker(undefined)} onConfirm={inputs.chooseSessions} />}
       {boardProject && <AddToBoard projectIds={[boardProject]} onClose={() => setBoardProject(undefined)} onAdded={board => { setBoardProject(undefined); update({ view: "boards", boardTarget: { boardId: board.id }, error: "" }); }} />}
       {newProjectOpen && <NewProject busy={busy} error={error} onClose={() => update({ newProjectOpen: false })} onUpload={() => referenceInput.current?.click()} />}
@@ -292,8 +299,8 @@ export default function App() {
           onReference={(image, onSaved) => inputs.save(mode, { image, onSaved })}
           onRetryReference={referenceError && job ? () => surface.retryReference(job.id) : undefined}
           prompt={result && job && <PromptEditor taskId={job.id} sheet result={result} draft={promptDraft} lang={lang} copied={copied} saving={!!savingPrompt} disabled={!connected} versionSelector={null} onExport={() => downloadPromptMarkdown(job)}
-            onLanguage={setLang} onCopy={copy} onEdit={() => surface.editPrompt(job)}
-            onDraft={draft => surface.draftPrompt(job.id, draft)} onSave={surface.savePrompt} onCancel={() => surface.discardPrompt(job.id)} />}
+            onLanguage={setLang} onCopy={() => void copy()} onEdit={() => surface.editPrompt(job)}
+            onDraft={draft => surface.draftPrompt(job.id, draft)} onSave={() => void surface.savePrompt()} onCancel={() => surface.discardPrompt(job.id)} />}
         /> : <section className="empty"><span className="empty-mark"><Icon name="image" /></span><h1>选择一张参考图</h1></section>}
 
       </main>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { request } from "../../lib/client";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { normalizeImage } from "../../lib/image";
@@ -47,16 +47,17 @@ const itemKey = (item: BatchItem) => `${item.projectId}:${item.subject?.asset ??
 /** An image read when it scrolls into view; `id` names what it shows, so a new render with the same image keeps it. */
 function LazyImage({ id, load, alt, className = "" }: { id: string; load: () => Promise<string>; alt: string; className?: string }) {
   const host = useRef<HTMLSpanElement>(null);
-  const reader = useRef(load);
-  reader.current = load;
+  const readImage = useEffectEvent(() => load());
   const [image, setImage] = useState(""), [error, setError] = useState("");
+  // Another image starts empty and without an error.
+  const [shownId, setShownId] = useState(id);
+  if (shownId !== id) { setShownId(id); setImage(""); setError(""); }
   useEffect(() => {
     let alive = true;
-    setImage(""); setError("");
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       observer.disconnect();
-      reader.current().then(value => { if (alive) setImage(value); }, reason => { if (alive) setError((reason as Error).message); });
+      readImage().then(value => { if (alive) setImage(value); }, reason => { if (alive) setError((reason as Error).message); });
     }, { rootMargin: "200px" });
     if (host.current) observer.observe(host.current);
     return () => { alive = false; observer.disconnect(); };
@@ -76,13 +77,14 @@ export default function BoardsView({ connected, magpie, generationModel, target,
 }) {
   const session = useMemo(() => createBoardSession({ request, pollWhileVisible, randomId: () => crypto.randomUUID() }), []);
   const state = useSyncExternalStore(session.subscribe, session.getState);
-  const cache = useMemo(imageCache, []);
-  useEffect(() => connected ? session.watch() : undefined, [connected]);
+  const cache = useMemo(() => imageCache(), []);
+  useEffect(() => connected ? session.watch() : undefined, [session, connected]);
+  const takeTarget = useEffectEvent(() => onTargetTaken());
   useEffect(() => {
     if (!target) return;
     void session.open(target.boardId, target.runId);
-    onTargetTaken();
-  }, [target]);
+    takeTarget();
+  }, [session, target]);
 
   return <section className="boards-main" aria-label="灵感板">
     {state.openId ? <BoardDetailView session={session} cache={cache} connected={connected} magpie={magpie} generationModel={generationModel} currentProject={currentProject} onOpenWork={onOpenWork} />
@@ -172,7 +174,7 @@ function BoardDetailView({ session, cache, connected, magpie, generationModel, c
   </>;
 }
 
-function RunSettings({ session, detail, cache, connected, magpie, generationModel }: { session: Session; detail: BoardDetail; cache: Cache; connected: boolean; magpie: boolean; generationModel?: string }) {
+function RunSettings({ session, detail, connected, magpie, generationModel }: { session: Session; detail: BoardDetail; cache: Cache; connected: boolean; magpie: boolean; generationModel?: string }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const { settings } = detail, mode = settings.mode, subjectMode = boardSubjectMode(mode), many = boardManySubjects(detail);
   const saved = boardInstruction(detail);
@@ -437,7 +439,8 @@ function useProjectSearch() {
   const search = query.trim();
   useEffect(() => {
     const timer = setTimeout(() => read(search, 1), search ? 180 : 0);
-    return () => { clearTimeout(timer); reads.current++; };
+    const tickets = reads;
+    return () => { clearTimeout(timer); tickets.current++; };
   }, [search]);
   return { query, setQuery, search, shown: list?.query === search ? list : undefined, loading, error, read };
 }

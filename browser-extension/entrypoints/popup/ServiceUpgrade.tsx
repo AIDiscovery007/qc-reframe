@@ -34,8 +34,10 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const report = useRef(onStatus);
-  report.current = onStatus;
-  const accept = (next: UpgradeStatus) => { setStatus(next); setLoadError(""); report.current?.(next); };
+  useEffect(() => { report.current = onStatus; });
+  // When the shown status arrived: its last result counts as recent for a day from then.
+  const [receivedAt, setReceivedAt] = useState(0);
+  const accept = (next: UpgradeStatus) => { setStatus(next); setReceivedAt(Date.now()); setLoadError(""); report.current?.(next); };
   const manual = connected ? manualUpgradeText(serviceVersion) : undefined;
 
   useEffect(() => {
@@ -117,7 +119,7 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
   const canSkip = !!status?.available && status.remind !== undefined && !skipped;
   const notes = status?.available ? latest?.notes ?? [] : [];
   const last = status?.lastResult;
-  const recent = last && Date.now() - Date.parse(last.at) < DAY ? last : undefined;
+  const recent = last && receivedAt - Date.parse(last.at) < DAY ? last : undefined;
   const message = phase === "starting" ? `正在确认 ${target} 并启动升级…`
     : phase === "waiting" ? `正在升级到 ${target}：下载、校验并替换文件，本机服务会短暂停止。关闭设置后升级仍会继续。`
     : phase === "reloading" ? `已升级到 ${target}，正在重新加载扩展…`
@@ -126,7 +128,7 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
     : !status ? loadError || "正在读取版本信息…"
     : hint === "reload" ? `本机服务已是 ${status.current}，扩展仍在运行 ${extensionVersion}。重新加载扩展以完成升级。`
     : status.available && status.reason ? status.reason
-    : status.available && skipped ? `${latest!.title} 已发布。已跳过此版本的提醒，仍可随时升级。`
+    : status.available && skipped ? `${latest.title} 已发布。已跳过此版本的提醒，仍可随时升级。`
     : status.available ? `${latest!.title} 已发布。升级会短暂停止本机服务，保留项目、图片、配对与设置。`
     : status.install === "source" && status.reason ? status.reason
     : status.checkedAt ? `已是最新正式版本。最近检查：${date(status.checkedAt)}。`

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { request } from '../../lib/client';
 import { newReminderState, REMINDER_TONES, reconcileToast, reminderSummary, type ReminderPreferences, type TaskNotice } from '../../lib/task-reminders';
@@ -9,7 +9,8 @@ export type ReminderView = { unread: TaskNotice[]; preferences: ReminderPreferen
 export function useTaskReminders(root: RefObject<HTMLDivElement | null>) {
   const [value, setValue] = useState<ReminderView>({ unread: [], preferences: newReminderState().preferences, desktop: '', audioSupported: true, connectionError: '', audioError: '' });
   const [toast, setToast] = useState<TaskNotice[]>([]);
-  const toastRef = useRef(toast); toastRef.current = toast;
+  const toastRef = useRef(toast);
+  useEffect(() => { toastRef.current = toast; }, [toast]);
   useEffect(() => {
     const viewId = crypto.randomUUID();
     let stopped = false, inFlight = false;
@@ -31,11 +32,12 @@ export function useTaskReminders(root: RefObject<HTMLDivElement | null>) {
       finally { inFlight = false; }
     };
     const timer = setInterval(() => { if (!document.hidden && document.hasFocus() || toastRef.current.length) void refresh(); }, 1000);
-    document.addEventListener('visibilitychange', refresh); window.addEventListener('focus', refresh); window.addEventListener('blur', refresh);
+    const onChange = () => { void refresh(); };
+    document.addEventListener('visibilitychange', onChange); window.addEventListener('focus', onChange); window.addEventListener('blur', onChange);
     void refresh();
     return () => {
       stopped = true; clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh); window.removeEventListener('blur', refresh);
+      document.removeEventListener('visibilitychange', onChange); window.removeEventListener('focus', onChange); window.removeEventListener('blur', onChange);
       void request({ type: 'alchemy:reminder-view', viewId, visible: false, seen: [] }).catch(() => {});
     };
   }, [root]);
@@ -44,7 +46,7 @@ export function useTaskReminders(root: RefObject<HTMLDivElement | null>) {
 
 export function ReminderToast({ notices, onClose, onOpen, container }: { container?: Element | null; notices: TaskNotice[]; onClose(): void; onOpen(notice?: TaskNotice): void }) {
   const element = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose); close.current = onClose;
+  const close = useEffectEvent(() => onClose());
   useEffect(() => {
     const node = element.current!;
     node.showPopover?.();
@@ -53,7 +55,7 @@ export function ReminderToast({ notices, onClose, onOpen, container }: { contain
       const now = performance.now();
       if (!document.hidden && document.hasFocus() && !node.matches(':hover') && !node.contains((node.getRootNode() as Document | ShadowRoot).activeElement)) remaining -= now - previous;
       previous = now;
-      if (remaining <= 0) close.current();
+      if (remaining <= 0) close();
     }, 100);
     return () => { clearInterval(timer); node.hidePopover?.(); };
   }, [notices, container]);
@@ -70,7 +72,7 @@ export function ReminderSettings() {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   useEffect(() => {
     let stopped = false;
-    void request<ReminderView>({ type: 'alchemy:reminder-get' }).then(next => { if (!stopped) setValue(next); }, error => { if (!stopped) setError(error.message); });
+    void request<ReminderView>({ type: 'alchemy:reminder-get' }).then(next => { if (!stopped) setValue(next); }, (error: unknown) => { if (!stopped) setError(error instanceof Error ? error.message : String(error)); });
     return () => { stopped = true; };
   }, []);
   const change = async (preferences: ReminderPreferences) => {

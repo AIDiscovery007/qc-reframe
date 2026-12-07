@@ -23,8 +23,8 @@ export default function AgentSettings({ serviceBusy, manageCli, cliAgent, onSele
   useEffect(() => {
     mounted.current = true;
     let cancelled = false;
-    void query<AgentCatalog>("/agents").then(value => { if (!cancelled) setCatalog(value); }, e => {
-      if (!cancelled) setError(e.message);
+    void query<AgentCatalog>("/agents").then(value => { if (!cancelled) setCatalog(value); }, (e: unknown) => {
+      if (!cancelled) setError(e instanceof Error ? e.message : String(e));
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { mounted.current = false; cancelled = true; };
   }, []);

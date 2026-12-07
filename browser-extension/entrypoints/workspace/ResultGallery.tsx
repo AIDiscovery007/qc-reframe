@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { GalleryWork } from "../../lib/types";
 import { galleryAnchor, galleryLayout } from "../../lib/gallery-layout";
@@ -26,7 +26,7 @@ export default function ResultGallery({ connected, revision, showHidden, hiddenP
   const current = items.find(work => work.id === currentId), currentIndex = items.findIndex(work => work.id === currentId);
   const scroller = useRef<HTMLDivElement>(null), dialog = useRef<HTMLDialogElement>(null), pending = useRef(0);
   const opener = useRef<HTMLElement | null>(null), focusTarget = useRef("");
-  const load = useMemo(thumbnailLoader, []);
+  const load = useMemo(() => thumbnailLoader(), []);
   const [viewport, setViewport] = useState({ top: 0, height: 800, width: 1000 });
   const position = useMemo(() => galleryLayout(items, viewport.width, dense), [items, viewport.width, dense]);
   const previous = useRef<typeof position | null>(null), snapshot = useRef({ top: 0, max: 0 });
@@ -61,15 +61,20 @@ export default function ResultGallery({ connected, revision, showHidden, hiddenP
     remember();
     if (!pending.current) pending.current = requestAnimationFrame(() => { pending.current = 0; measure(); });
   }
+  const loadMore = useEffectEvent(() => { void gallery.more(); });
   useEffect(() => {
-    if (items.length && viewport.top + viewport.height > position.height - 650 && !error && !loading) void gallery.more();
+    if (items.length && viewport.top + viewport.height > position.height - 650 && !error && !loading) loadMore();
   }, [viewport.top, viewport.height, position.height, items.length, data.total, loading, error]);
+  const previewOpen = !!current;
+  // Opening a preview clears the last failure to open a project.
+  const [previewShown, setPreviewShown] = useState(previewOpen);
+  if (previewShown !== previewOpen) { setPreviewShown(previewOpen); if (previewOpen) setOpenError(""); }
   useEffect(() => {
-    if (!current) { previewRevision.current++; return; }
-    setOpenError("");
+    if (!previewOpen) { previewRevision.current++; return; }
     const close = showMotionDialog(dialog.current!);
-    return () => { close(); if (!opener.current?.isConnected) scroller.current?.focus({ preventScroll: true }); };
-  }, [!!current]);
+    const list = scroller.current;
+    return () => { close(); if (!opener.current?.isConnected) list?.focus({ preventScroll: true }); };
+  }, [previewOpen]);
   const visible = position.rects.filter(rect => rect.y + rect.height > viewport.top - 650 && rect.y < viewport.top + viewport.height + 650 || rect.work.id === focusedId);
   useLayoutEffect(() => {
     if (!focusTarget.current) return;
