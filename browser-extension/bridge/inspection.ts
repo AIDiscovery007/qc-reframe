@@ -2,11 +2,12 @@ import { readFile } from "node:fs/promises";
 import sharp, { type Metadata } from "sharp";
 
 /** A tool result in any of the shapes code-mode callers receive (each Agent runtime has its own); checked field by field below. */
-type ShowInspection = (result: any, text: (value: string) => void, image: (value: unknown) => void) => void;
+type ShowInspection = (result: unknown, text: (value: string) => void, image: (value: unknown) => void) => void;
 
 // Included verbatim in the tool instructions so code-mode callers need not guess the return shape.
 // Its parameters take their types from the annotation on the constant, so `toString()` stays plain JavaScript.
 export const showInspection: ShowInspection = function showInspection(result, text, image) {
+  const unknownShape = "Unknown inspection result shape; do not dump image data as text.";
   if (typeof result === "string") {
     const start = result.indexOf("data:image/");
     if (start < 0) { text(result); return; }
@@ -16,18 +17,24 @@ export const showInspection: ShowInspection = function showInspection(result, te
     image(url);
   } else if (Array.isArray(result)) {
     for (const item of result) showInspection(item, text, image);
-  } else if (result?.contentItems || result?.content) {
-    showInspection(result.contentItems || result.content, text, image);
-  } else if (result?.type === "inputImage") {
-    image(result.imageUrl);
-  } else if (result?.type === "input_image") {
-    image(result.image_url);
-  } else if (result?.type === "image") {
+  } else if (typeof result !== "object" || result === null) {
+    throw new Error(unknownShape);
+  } else if ("contentItems" in result && result.contentItems) {
+    showInspection(result.contentItems, text, image);
+  } else if ("content" in result && result.content) {
+    showInspection(result.content, text, image);
+  } else if (!("type" in result)) {
+    throw new Error(unknownShape);
+  } else if (result.type === "inputImage") {
+    image("imageUrl" in result ? result.imageUrl : undefined);
+  } else if (result.type === "input_image") {
+    image("image_url" in result ? result.image_url : undefined);
+  } else if (result.type === "image") {
     image(result);
-  } else if (["inputText", "input_text", "text"].includes(result?.type)) {
-    showInspection(result.text, text, image);
+  } else if (result.type === "inputText" || result.type === "input_text" || result.type === "text") {
+    showInspection("text" in result ? result.text : undefined, text, image);
   } else {
-    throw new Error("Unknown inspection result shape; do not dump image data as text.");
+    throw new Error(unknownShape);
   }
 };
 

@@ -1,3 +1,5 @@
+import { isRecord, parseJson } from '../lib/unknown-value.ts';
+
 export type MagpieModel = { id: string; name: string; inputImages: boolean };
 
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status, magpieSafe: true });
@@ -20,7 +22,7 @@ export async function inspectMagpie({ baseUrl, signal, fetchImpl = fetch, timeou
   signal?.addEventListener('abort', cancel, { once: true });
   const timer = setTimeout(cancel, timeoutMs);
   // The catalog is untrusted JSON: every field read below is checked before use.
-  const read = async (path: string): Promise<any> => {
+  const read = async (path: string): Promise<Record<string, unknown> | undefined> => {
     controller.signal.throwIfAborted();
     const response = await fetchImpl(`${base.slice(0, -3)}${path}`, { method: 'GET', redirect: 'error', signal: controller.signal,
       headers: { ...magpieHeaders, 'X-Magpie-Drawers': '1' } });
@@ -36,8 +38,10 @@ export async function inspectMagpie({ baseUrl, signal, fetchImpl = fetch, timeou
       chunks.push(chunk);
     }
     controller.signal.throwIfAborted();
-    return JSON.parse(Buffer.concat(chunks, length).toString('utf8'));
+    const body = parseJson(Buffer.concat(chunks, length).toString('utf8'));
+    return isRecord(body) ? body : undefined;
   };
+  const isImageList = (value: unknown) => Array.isArray(value) && value.includes('image');
   try {
     if (signal?.aborted) cancel();
     const hello = await read('/api/hello');
@@ -46,9 +50,10 @@ export async function inspectMagpie({ baseUrl, signal, fetchImpl = fetch, timeou
     if (!Array.isArray(directory?.data) || directory.data.length > 10000) throw failure('Magpie 模型目录无效或过大，请检查版本', 502);
     const models = new Map<string, MagpieModel>();
     for (const item of directory.data) {
-      if (item?.kind !== 'image' || !Array.isArray(item.modalities?.output) || !item.modalities.output.includes('image') || !isMagpieModel(item.id)) continue;
-      models.set(item.id, { id: item.id, name: safeText(item.display_name, 200) ? item.display_name : item.id,
-        inputImages: Array.isArray(item.modalities?.input) && item.modalities.input.includes('image') });
+      if (!isRecord(item)) continue;
+      const { id, display_name: displayName } = item, modalities = isRecord(item.modalities) ? item.modalities : undefined;
+      if (item.kind !== 'image' || !isImageList(modalities?.output) || !isMagpieModel(id)) continue;
+      models.set(id, { id, name: safeText(displayName, 200) ? displayName : id, inputImages: isImageList(modalities?.input) });
     }
     return { version: hello.version, models: [...models.values()] };
   } catch (error) {

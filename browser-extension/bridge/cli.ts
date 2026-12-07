@@ -3,6 +3,7 @@ import { access, readFile, realpath, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { errorMessage } from "./errors.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 export type Env = NodeJS.ProcessEnv;
 export type RunOptions = { env?: Env; signal?: AbortSignal; cwd?: string; timeout?: number };
@@ -66,7 +67,12 @@ export function runCliCommand(file: string, args: string[], { env = process.env,
     let stdout = "", failure: Error | undefined;
     const stop = (message: string) => {
       failure ||= new Error(message);
-      try { process.platform === "win32" || proc.pid === undefined ? proc.kill("SIGKILL") : process.kill(-proc.pid, "SIGKILL"); } catch {}
+      try {
+        if (process.platform === "win32" || proc.pid === undefined) proc.kill("SIGKILL");
+        else process.kill(-proc.pid, "SIGKILL");
+      } catch {
+        // The process may already be gone; `failure` is set, so the close handler still rejects with it.
+      }
     };
     const abort = () => stop("操作已停止。");
     const timer = setTimeout(() => stop("命令执行超时，请检查网络与本机安装状态。"), timeout);
@@ -97,7 +103,9 @@ export async function resolveExecutable(binary: string, env: Env = process.env):
       await access(executable, constants.X_OK);
       if (!(await stat(executable)).isFile()) continue;
       return { executable, resolved: await realpath(executable) };
-    } catch {}
+    } catch {
+      // Missing or not executable here: try the next candidate; none found returns null.
+    }
   }
   return null;
 }
@@ -116,8 +124,9 @@ export async function inspectCodex({ env = process.env, run = runCliCommand }: {
   if (standalone) {
     const home = standalone[1] ?? "";
     try {
-      const pkg = JSON.parse(await readFile(join(dirname(dirname(resolved)), "codex-package.json"), "utf8"));
-      if (pkg.layoutVersion === 1 && pkg.variant === "codex" && pkg.entrypoint === "bin/codex" && pkg.version === info.version && standalone[2] === `${pkg.version}-${pkg.target}`) {
+      const pkg = parseJson(await readFile(join(dirname(dirname(resolved)), "codex-package.json"), "utf8"));
+      if (isRecord(pkg) && pkg.layoutVersion === 1 && pkg.variant === "codex" && pkg.entrypoint === "bin/codex" && pkg.version === info.version
+        && standalone[2] === `${String(pkg.version)}-${String(pkg.target)}`) {
         const detected = { ...info, source: "standalone", reason: "当前使用独立安装版，请通过 codex update 更新。" };
         if (executable === resolved || executable.startsWith(`${home}/packages/standalone/releases/`))
           return { ...detected, reason: "当前固定到某个版本文件，请将 CODEX_BIN 改为安装器创建的 codex 入口后更新。" };
@@ -135,7 +144,9 @@ export async function inspectCodex({ env = process.env, run = runCliCommand }: {
     try {
       if (await realpath((await run(manager, ["--prefix"], { env })).trim()) === await realpath(cask))
         return { ...info, source: "homebrew", reason: info.version ? undefined : info.reason, manager, managerEnv: env };
-    } catch {}
+    } catch {
+      // A Homebrew prefix that cannot be proven leaves the custom result, which Reframe never upgrades.
+    }
     return info;
   }
   const prefix = resolved.match(/^(.*)\/lib\/node_modules\/@openai\/codex\//)?.[1];
@@ -143,11 +154,13 @@ export async function inspectCodex({ env = process.env, run = runCliCommand }: {
     const manager = join(prefix, "bin/npm"), node = join(prefix, "bin/node");
     try {
       await access(node, constants.X_OK);
-      const pkg = JSON.parse(await readFile(join(prefix, "lib/node_modules/@openai/codex/package.json"), "utf8"));
+      const pkg = parseJson(await readFile(join(prefix, "lib/node_modules/@openai/codex/package.json"), "utf8"));
       const managerEnv = { ...env, PATH: `${join(prefix, "bin")}${delimiter}${env.PATH || ""}` };
-      if (pkg.name === "@openai/codex" && await realpath(await run(manager, ["prefix", "--global"], { env: managerEnv })) === await realpath(prefix))
+      if (isRecord(pkg) && pkg.name === "@openai/codex" && await realpath(await run(manager, ["prefix", "--global"], { env: managerEnv })) === await realpath(prefix))
         return { ...info, source: "npm", reason: info.version ? undefined : info.reason, manager, managerEnv, prefix };
-    } catch {}
+    } catch {
+      // An npm install that cannot be proven leaves the custom result, which Reframe never upgrades.
+    }
   }
   return info;
 }
@@ -157,7 +170,8 @@ export async function latestRelease(source: string, fetcher: typeof fetch = fetc
     : source === "homebrew" ? "https://formulae.brew.sh/api/cask/codex.json" : "https://registry.npmjs.org/@openai%2fcodex/latest";
   const response = await fetcher(url, { signal: AbortSignal.timeout(12_000), redirect: "error" });
   if (!response.ok) throw new Error("版本服务暂时不可用，请稍后重试。");
-  const body = await response.json();
+  const parsed: unknown = await response.json();
+  const body = isRecord(parsed) ? parsed : {};
   const version = parseVersion(source === "standalone" ? (!body.prerelease && !body.draft ? String(body.tag_name).replace(/^rust-v/, "") : null) : body.version);
   if (!version) throw new Error("版本服务返回了无法识别的版本号。");
   return version;

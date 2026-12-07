@@ -1,6 +1,7 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { withCodex } from "./codex-rpc.ts";
+import { withCodex, fields, text } from "./codex-rpc.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 import { readModelContext } from "./model-context.ts";
 import { runCodex } from "./codex-agent.ts";
 import { withPrivateFolder } from "./agent-process.ts";
@@ -16,6 +17,24 @@ export type ModelStore = Awaited<ReturnType<typeof createModelStore>>;
 const effortOptions = (item: CatalogModel): ReasoningOption[] => item.supportedReasoningEfforts?.length ? item.supportedReasoningEfforts
   : item.reasoningEffort ? [{ reasoningEffort: item.reasoningEffort }] : [];
 
+// Codex lists each effort as `{ reasoningEffort, description? }`; entries of any other shape are not offered.
+const reasoningOptions = (value: unknown): ReasoningOption[] | undefined => Array.isArray(value)
+  ? value.flatMap((option: unknown) => {
+    const { reasoningEffort, description } = fields(option);
+    return typeof reasoningEffort === "string" ? [{ reasoningEffort, ...(typeof description === "string" ? { description } : {}) }] : [];
+  })
+  : undefined;
+
+// The settings file holds a selection this store wrote, or `null` after a reset; any other content counts as no selection.
+function savedSelection(value: unknown): ModelSelection | null | undefined {
+  if (value === null) return null;
+  if (!isRecord(value) || typeof value.model !== "string") return undefined;
+  const { model, reasoningEffort, provider, accountKey, verifiedAt, codexGeneration } = value;
+  return { model, ...(typeof reasoningEffort === "string" ? { reasoningEffort } : {}), ...(typeof provider === "string" ? { provider } : {}),
+    ...(typeof accountKey === "string" ? { accountKey } : {}), ...(typeof verifiedAt === "string" ? { verifiedAt } : {}),
+    ...(typeof codexGeneration === "boolean" ? { codexGeneration } : {}) };
+}
+
 // Resolved outside the bridge folder, as reverse and model checks run, so a project's Codex settings never change the account key.
 export async function readModelCatalog(): Promise<ModelCatalog> {
   return withPrivateFolder("reframe-codex-", cwd => withCodex({ cwd, timeoutMs: 45_000 }, async (request) => {
@@ -24,13 +43,15 @@ export async function readModelCatalog(): Promise<ModelCatalog> {
     const cursors = new Set<string | undefined>();
     let cursor: string | undefined;
     do {
-      const page = await request("model/list", { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) });
-      for (const item of page.data || []) {
-        if (item.hidden || !(item.inputModalities || ["text", "image"]).includes("image") || models.some((m) => m.model === item.model)) continue;
-        models.push({ model: item.model, label: item.displayName || item.model,
-          reasoningEffort: item.defaultReasoningEffort, supportedReasoningEfforts: item.supportedReasoningEfforts, isDefault: item.isDefault });
+      const page = fields(await request("model/list", { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) }));
+      for (const item of Array.isArray(page.data) ? page.data.map(fields) : []) {
+        const { model } = item, modalities = item.inputModalities || ["text", "image"];
+        if (typeof model !== "string" || item.hidden || !(Array.isArray(modalities) && modalities.includes("image")) || models.some((m) => m.model === model)) continue;
+        models.push({ model, label: text(item.displayName) || model,
+          reasoningEffort: text(item.defaultReasoningEffort), supportedReasoningEfforts: reasoningOptions(item.supportedReasoningEfforts),
+          isDefault: typeof item.isDefault === "boolean" ? item.isDefault : undefined });
       }
-      cursor = page.nextCursor;
+      cursor = text(page.nextCursor);
       if (cursor && cursors.has(cursor)) throw new Error("Codex 模型列表分页异常，请更新 CLI 后重试。");
       cursors.add(cursor);
     } while (cursor);
@@ -52,7 +73,7 @@ export async function createModelStore({ dataDir, cwd, readCatalog = readModelCa
   const path = join(dataDir, filename);
   // The saved selection, or null after a reset; the file is private configuration written only here.
   let selected: ModelSelection | null | undefined;
-  try { selected = JSON.parse(await readFile(path, "utf8")); }
+  try { selected = savedSelection(parseJson(await readFile(path, "utf8"))); }
   catch (error) { if (errorCode(error) !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
   let catalog: ModelCatalog | undefined;
   let loading: Promise<ReturnType<typeof view>> | undefined;

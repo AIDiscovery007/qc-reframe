@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createCliManager, runCliCommand, resolveExecutable, quote, type CliProduct, type Env, type Installation, type Located, type RunCli } from './cli.ts';
 import { errorCode } from './errors.ts';
 import type { PiVerification } from './pi-agent.ts';
+import { isRecord, parseJson } from '../lib/unknown-value.ts';
 
 /** A Node runtime with npm that can install Pi into a private release. */
 type PiRuntime = { node: string; npm: string; version: string };
@@ -25,23 +26,29 @@ const versionOf = (text: unknown) => String(text).trim().match(/^(?:pi\s+)?v?(\d
 const supportedNode = (version: unknown) => { const [major = 0, minor = 0] = String(version).replace(/^v/, '').split('.').map(Number); return major > 22 || major === 22 && minor >= 19; };
 const rootPath = (env: Env, dataDir?: string) => join(resolve(dataDir || env.ALCHEMY_DATA_DIR || fileURLToPath(new URL('../.local', import.meta.url))), 'runtime/cli/pi');
 const contained = (root: string, path: string) => { const rel = relative(root, path); return !!rel && !rel.startsWith('..') && !rel.startsWith('/'); };
+// A JSON file whose top level must be an object; any other value has no fields, so every check on it fails.
+const readJsonObject = async (path: string): Promise<Record<string, unknown>> => {
+  const value = parseJson(await readFile(path, 'utf8'));
+  return isRecord(value) ? value : {};
+};
 
 async function packageEntry(prefix: string, expectedVersion?: string | null): Promise<Located & { version: string }> {
   const root = join(prefix, 'node_modules', PACKAGE);
-  const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  if (pkg.name !== PACKAGE || !versionOf(pkg.version) || expectedVersion && pkg.version !== expectedVersion || typeof pkg.bin?.pi !== 'string') throw Error('Pi 包信息不匹配。');
-  const executable = await realpath(resolve(root, pkg.bin.pi));
+  const pkg = await readJsonObject(join(root, 'package.json'));
+  const { version } = pkg, bin = isRecord(pkg.bin) ? pkg.bin.pi : undefined;
+  if (pkg.name !== PACKAGE || typeof version !== 'string' || !versionOf(version) || expectedVersion && version !== expectedVersion || typeof bin !== 'string') throw Error('Pi 包信息不匹配。');
+  const executable = await realpath(resolve(root, bin));
   if (!contained(await realpath(root), executable)) throw Error('Pi 入口超出安装目录。');
   await access(executable, constants.X_OK);
-  return { executable, resolved: executable, version: pkg.version };
+  return { executable, resolved: executable, version };
 }
 
 export async function resolvePiExecutable(env: Env = process.env, dataDir?: string): Promise<(Located & { source?: 'managed'; node?: string }) | null> {
   if (env.PI_BIN) return resolveExecutable(env.PI_BIN, env);
   const root = rootPath(env, dataDir);
   let pointer: Pointer;
-  try { pointer = JSON.parse(await readFile(join(root, 'current.json'), 'utf8')); }
-  catch (error) { if (errorCode(error) === 'ENOENT') return resolveExecutable('pi', env); throw Error('Reframe 管理的 Pi 安装记录损坏，请检查本机安装。'); }
+  try { pointer = await readJsonObject(join(root, 'current.json')); }
+  catch (error) { if (errorCode(error) === 'ENOENT') return resolveExecutable('pi', env); throw Error('Reframe 管理的 Pi 安装记录损坏，请检查本机安装。', { cause: error }); }
   try {
     if (typeof pointer.release !== 'string' || !/^release-[a-zA-Z0-9]+$/.test(pointer.release) || !versionOf(pointer.version)) throw Error();
     const release = await realpath(join(root, pointer.release));
@@ -56,7 +63,9 @@ export async function inspectPi({ env = process.env, dataDir, run = runCliComman
   if (!located) return { installed: false, version: null, executable: null, source: 'missing', reason: env.PI_BIN ? 'PI_BIN 指定的 Pi 不存在，请修正配置后重试。' : '未找到本机 Pi CLI。' };
   const { executable, resolved } = located;
   const info: PiInstallation = { installed: true, version: null, executable, resolved, source: located.source || 'custom', reason: '请通过原安装方式更新 Pi。' };
-  try { info.version = versionOf(await run(located.node || executable, located.node ? [executable, '--version'] : ['--version'], { env })); } catch {}
+  try { info.version = versionOf(await run(located.node || executable, located.node ? [executable, '--version'] : ['--version'], { env })); } catch {
+    // A CLI that cannot run or report its version is reported just below; the failure itself adds nothing for the user.
+  }
   if (!info.version) return { ...info, reason: 'Pi CLI 无法运行或版本无法识别，请检查原安装。' };
   if (located.source === 'managed') return { ...info, reason: undefined, manager: 'managed' };
   if (/\.app[\\/]Contents[\\/]/i.test(resolved)) return { ...info, source: 'app', reason: '请通过桌面 App 更新内置 Pi。' };
@@ -77,12 +86,16 @@ export async function inspectPi({ env = process.env, dataDir, run = runCliComman
       const nativeUpdate = help.includes('--self') && help.includes('--no-approve');
       let npmPrefixVerified = false;
       if (!nativeUpdate) {
-        try { npmPrefixVerified = await realpath(await run(runtime.resolved, [npm.resolved, 'prefix', '--global'], { env: managerEnv })) === await realpath(prefix); } catch {}
+        try { npmPrefixVerified = await realpath(await run(runtime.resolved, [npm.resolved, 'prefix', '--global'], { env: managerEnv })) === await realpath(prefix); } catch {
+          // An npm prefix that cannot be proven stays unverified, which the result reports as a mismatch.
+        }
       }
       return { ...info, source: 'npm', reason: nativeUpdate || npmPrefixVerified ? undefined : '旧版 Pi 的 npm prefix 与原安装不匹配，请通过原安装方式更新。',
         ...(nativeUpdate || npmPrefixVerified ? { manager } : {}), nativeUpdate, npmPrefixVerified,
         managerResolved: npm.resolved, nodeResolved: runtime.resolved, managerEnv, prefix, node };
-    } catch {}
+    } catch {
+      // An npm install that cannot be proven keeps the custom result: Reframe never updates it, so nothing is lost.
+    }
   }
   return info;
 }
@@ -92,13 +105,13 @@ const sameNpmInstallation = (left: PiInstallation, right: PiInstallation) => (['
 export async function latestPiRelease(fetcher: typeof fetch = fetch): Promise<string> {
   const response = await fetcher('https://registry.npmjs.org/@earendil-works%2fpi-coding-agent/latest', { signal: AbortSignal.timeout(12_000), redirect: 'error' });
   if (!response.ok) throw Error('Pi 版本服务暂时不可用。');
-  const body = await response.json();
-  if (body.name !== PACKAGE || !versionOf(body.version)) throw Error('Pi 版本服务返回了无法识别的包或版本。');
+  const body: unknown = await response.json();
+  if (!isRecord(body) || body.name !== PACKAGE || typeof body.version !== 'string' || !versionOf(body.version)) throw Error('Pi 版本服务返回了无法识别的包或版本。');
   return body.version;
 }
 
 async function isNpmPackage(path: string) {
-  try { return path.endsWith('/bin/npm-cli.js') && JSON.parse(await readFile(join(dirname(dirname(path)), 'package.json'), 'utf8')).name === 'npm'; }
+  try { return path.endsWith('/bin/npm-cli.js') && (await readJsonObject(join(dirname(dirname(path)), 'package.json'))).name === 'npm'; }
   catch { return false; }
 }
 
@@ -130,7 +143,7 @@ async function ownedRelease(root: string, pointer: Pointer | undefined): Promise
   const path = join(root, pointer.release), identity = await directoryIdentity(path);
   const marker = join(path, '.reframe-managed.json');
   if (!(await lstat(marker)).isFile()) return;
-  const owner = JSON.parse(await readFile(marker, 'utf8'));
+  const owner = await readJsonObject(marker);
   if (owner.package === PACKAGE && owner.release === pointer.release && owner.identity === identity) return { path, identity };
   return undefined;
 }
@@ -160,7 +173,7 @@ function piProduct({ env, dataDir, inspect, verify }: { env: Env; dataDir?: stri
       let directory: string | undefined, candidateIdentity: string | undefined, activated = false;
       if (target.source === 'managed') {
         try {
-          previousPointer = JSON.parse(await readFile(join(root, 'current.json'), 'utf8'));
+          previousPointer = await readJsonObject(join(root, 'current.json'));
           previous = await ownedRelease(root, previousPointer);
           if (previous && (await packageEntry(previous.path, target.version)).executable !== target.executable) previous = undefined;
         } catch { previous = undefined; } // Legacy or unproven directories stay untouched.
@@ -216,7 +229,7 @@ function piProduct({ env, dataDir, inspect, verify }: { env: Env; dataDir?: stri
       const release = required(directory), entry = required(candidate);
       const stillActive = async () => {
         signal.throwIfAborted();
-        const pointer = JSON.parse(await readFile(join(root, 'current.json'), 'utf8'));
+        const pointer = await readJsonObject(join(root, 'current.json'));
         if (await directoryIdentity(root) !== rootIdentity || await directoryIdentity(release) !== candidateIdentity || pointer.release !== basename(release) || pointer.version !== requested) throw Error('Pi 安装来源已变化。');
       };
       return {
