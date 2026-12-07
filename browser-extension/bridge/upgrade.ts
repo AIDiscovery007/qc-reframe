@@ -24,7 +24,7 @@ const MINUTE = 60_000;
 const MAX_RESPONSE = 1024 * 1024;
 const OUTCOMES = ["upgraded", "rolled_back", "failed"] as const;
 const STAGES = ["download", "verify", "stop", "replace", "setup", "start"] as const;
-// Release pages end with these fixed sections (see Contribution.md); they are not what is new in the release.
+// Release pages end with these fixed sections (tests/repo-rules.test.mjs checks every page from v0.5.0); they are not what is new in the release.
 const FIXED_SECTIONS = new Set(["升级方式与数据", "验证与已知限制"]);
 const NOTES = 6, NOTE_LENGTH = 60;
 // Installer options that only the user may set by hand, and service variables the next service must not inherit.

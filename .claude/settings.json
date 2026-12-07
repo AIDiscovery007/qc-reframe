@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git clean -fdx:*)",
+      "Bash(git clean -xdf:*)",
+      "Bash(git clean -fxd:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push --mirror:*)",
+      "Bash(git push --all:*)"
+    ]
+  }
+}

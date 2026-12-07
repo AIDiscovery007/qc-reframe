@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, chmodSync, s
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classify, checkDocs, localLinks } from './ci.mjs';
+import { classify, checkDocs, checkTitle, isDoc, localLinks } from './ci.mjs';
 
 const script = fileURLToPath(new URL('./ci.mjs', import.meta.url));
 function fixture(t) {
@@ -154,4 +154,25 @@ test('unchanged historical broken links do not block; untracked files cannot sat
   f.write('README.md', '[new](untracked.md)\n'); const head = f.commit();
   f.write('untracked.md');
   assert.throws(() => checkDocs(f.push(head, base), f.cwd), /链接失效/);
+});
+
+test('code changes still get the whitespace and changed-link checks', t => {
+  const f = fixture(t);
+  f.write('source.js', 'code \n');
+  const result = f.push(f.commit());
+  assert.equal(result.mode, 'full');
+  assert.throws(() => checkDocs(result, f.cwd));
+  f.write('source.js', 'code\n'); f.write('README.md', '[missing](missing.md)\n');
+  assert.throws(() => checkDocs(f.push(f.commit()), f.cwd), /链接失效/);
+  assert.throws(() => checkDocs({ mode: 'full', base: '', head: '' }, f.cwd), /缺少可比较的提交/);
+});
+
+test('PR titles become main commit subjects and need a type prefix', () => {
+  for (const title of ['fix: show the reason', 'feat(ui): add', 'docs: release 0.11.0', 'refactor!: drop']) assert.equal(checkTitle(title).status, 'passed');
+  for (const title of ['Merge pull request #21', 'Fix: capital', 'fix:no space', 'update stuff', undefined]) assert.throws(() => checkTitle(title), /PR 标题/);
+});
+
+test('the shipped install guide is code, not a docs-only change', () => {
+  assert.equal(isDoc('browser-extension/docs/INSTALL_WITH_CODEX.md'), false);
+  assert.equal(isDoc('browser-extension/docs/architecture.md'), true);
 });
