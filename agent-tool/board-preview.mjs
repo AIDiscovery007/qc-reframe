@@ -1,5 +1,5 @@
 // Synthetic mood boards for the built workspace preview. Fixed fixtures and timers only: the real run scheduling,
-// generation queue and persistence belong to bridge tests (browser-extension/tests/boards.test.mjs).
+// generation queue and persistence belong to the bridge, not to this preview.
 //   boards=1    two boards over the preview's projects (state=works gives them artwork)
 //   boards=run  also a run in progress on the first board: done, reversing, queued for generation, generating, failed, queued
 //   boards=many the first board runs one reference over five subjects (「一张参考 · 多个主体」), with such a run in progress

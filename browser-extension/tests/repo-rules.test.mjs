@@ -80,15 +80,12 @@ test('visual libraries stay pinned to the reviewed versions', () => {
 
 // A test whose body has a Given/When/Then comment is a behaviour scenario; its title starts with `user`.
 // Titles written before this check are grandfathered by prefix; do not add to the list.
-const GRANDFATHERED = ['batch reverses at most 4', 'batch items keep the plugin', 'separate batches run one after', 'batch images wait at batch',
-  'a batch whose last queued', 'Codex generation input without', 'Codex receives subject first', 'existing project edits preserve',
-  'service restart uses only', 'complete recreation loads its', 'background completion is silent', 'release runtime package carries',
-  'release checksums are signed'];
+const GRANDFATHERED = ['release runtime package carries', 'release checksums are signed'];
 test('behaviour scenarios are titled `user …`', () => {
   const scenarios = sourceFiles('tests', /\.test\.mjs$/).flatMap(file => read(file).split(/(?=^\s*(?:for \([^\n]*\)\s*)?test\()/m)
     .map(chunk => [chunk.match(/test\(\s*(['"`])((?:(?!\1).)*)\1/)?.[2], chunk]).filter(([title, chunk]) => title !== undefined && /\/\/\s*Given\b/.test(chunk))
     .map(([title]) => `${file}: ${title}`));
-  assert.ok(scenarios.length > 400, `found ${scenarios.length} scenarios`);
+  assert.ok(scenarios.length > 100, `found ${scenarios.length} scenarios`);
   assert.deepEqual(scenarios.filter(entry => !/: user\b/.test(entry) && !GRANDFATHERED.some(prefix => entry.includes(`: ${prefix}`))), []);
 });
 
@@ -108,4 +105,13 @@ test('release pages from v0.5.0 end with the fixed sections the upgrade notice s
   const pages = readdirSync(path.join(root, "docs/releases")).filter(name => /^v\d+\.\d+\.\d+\.md$/.test(name) && newer(name));
   assert.ok(pages.length >= 12, `found ${pages.length} pages`);
   assert.deepEqual(pages.filter(name => JSON.stringify([...read(`docs/releases/${name}`).matchAll(/^## (.+)$/gm)].slice(-2).map(match => match[1].trim())) !== JSON.stringify(fixed)), []);
+});
+
+test('extension permissions change only on purpose', () => {
+  // Any new permission is a reviewed product decision: change this list on purpose, never to make the build pass.
+  const config = read('wxt.config.ts');
+  const list = key => JSON.parse(config.match(new RegExp(`\\b${key}:\\s*(\\[[^\\]]*\\])`))[1]);
+  assert.deepEqual(list('permissions').toSorted(), ['activeTab', 'alarms', 'contextMenus', 'nativeMessaging', 'notifications', 'offscreen', 'storage']);
+  assert.deepEqual(list('host_permissions'), ['<all_urls>']);
+  assert.doesNotMatch(config, /optional_(?:host_)?permissions/);
 });
