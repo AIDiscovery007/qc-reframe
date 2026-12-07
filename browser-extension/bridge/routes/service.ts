@@ -7,8 +7,8 @@ import type { App, RouteRequest } from "./context.ts";
 
 /** Service status, sessions, Agent/model/CLI management, image settings and service lifecycle routes. Returns true when the request was handled. */
 export async function serviceRoutes(request: RouteRequest, app: App): Promise<boolean> {
-  const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
-  const { root, version, channel, dataDir, startDataDir, skillPath, instanceId, restartId, allowShutdown, restart, server, state, agents, codexHost, compatibility, requireFeature, cliBusy, gate, imageSettings, pluginInstructions, magpieInspector, sessions, projects, batches, scheduler, runtime, taskFeed, upgrade } = app;
+  const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions } = request;
+  const { root, version, channel, dataDir, startDataDir, skillPath, instanceId, restartId, allowShutdown, restart, server, state, agents, codexHost, compatibility, requireFeature, cliBusy, gate, imageSettings, pluginInstructions, magpieInspector, sessions, projects, scheduler, runtime, taskFeed, upgrade } = app;
   // Stopping and restarting end the same way: answer task-feed reads now instead of after their wait, then stop listening.
   const close = () => { taskFeed.close(); server.close(); server.closeIdleConnections(); };
   if (req.method === "GET" && path === "/health") {

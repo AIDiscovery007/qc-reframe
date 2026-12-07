@@ -9,7 +9,7 @@ import type { App, RouteRequest } from "./context.ts";
 
 /** Reverse task and generation routes; POST /jobs itself stays with the request preamble because it is probed before the mutation lock. Returns true when the request was handled. */
 export async function jobRoutes(request: RouteRequest, app: App): Promise<boolean> {
-  const { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive } = request;
+  const { req, path, json, validateQuery, includeHidden, submission } = request;
   const { jobs, save, projects, runtime, images, thumbnails, startGeneration, generationOutputs, imageAction } = app;
   if (req.method === "GET" && path === "/jobs") {
     validateQuery(["includeHidden"]);

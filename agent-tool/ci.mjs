@@ -7,7 +7,8 @@ import { pathToFileURL } from 'node:url';
 // Documentation: any Markdown outside the extension, plus the extension's own docs.
 // Markdown the product, preview or UI tools read (agent skills, shipped assets,
 // UIUX contracts, gallery fixtures) is code. .gitignore never changes a commit's tracked content.
-const extensionDoc = /^browser-extension\/(?:[^/]+\.md|docs\/(?!uiux\/|gallery\/)[\s\S]+\.md)$/;
+// INSTALL_WITH_CODEX.md is shipped in the runtime package and its anchors are linked from the extension.
+const extensionDoc = /^browser-extension\/(?:[^/]+\.md|docs\/(?!uiux\/|gallery\/|INSTALL_WITH_CODEX\.md$)[\s\S]+\.md)$/;
 export const isDoc = file => file === '.gitignore'
   || (file.endsWith('.md') && (!file.startsWith('browser-extension/') || extensionDoc.test(file)));
 // Bridge and service scripts run only in product tests; the UI preview and gate never load them.
@@ -93,8 +94,9 @@ export function localLinks(markdown, file) {
   return links;
 }
 const exists = (entries, target) => target === '.' || entries.has(target) || [...entries.keys()].some(file => file.startsWith(`${target.replace(/\/$/, '')}/`));
+// Runs in every lane: whitespace errors and links in changed documents block code PRs as well.
 export function checkDocs(result, cwd = process.cwd()) {
-  if (result.mode !== 'docs') throw Error('差异不满足轻量文档检查条件');
+  if (!result.base || !result.head) throw Error('缺少可比较的提交，无法检查空白与文档链接');
   git(cwd, 'diff', '--check', '--no-ext-diff', '--no-textconv', result.base, result.head, '--');
   const before = tree(cwd, result.base), after = tree(cwd, result.head);
   const changed = new Set(result.files);
@@ -110,7 +112,14 @@ export function checkDocs(result, cwd = process.cwd()) {
     }
   }
   if (errors.length) throw Error(`仓库链接失效：\n${errors.join('\n')}`);
-  return { mode: 'docs', status: 'passed', changedFiles: changed.size, linksExamined: checked };
+  return { mode: result.mode, status: 'passed', changedFiles: changed.size, linksExamined: checked };
+}
+
+// Squash merges make the PR title the commit subject on main.
+export const TITLE = /^(?:feat|fix|docs|test|refactor|chore|ci|perf)(?:\([\w./-]+\))?!?: \S/;
+export function checkTitle(title) {
+  if (typeof title !== 'string' || !TITLE.test(title)) throw Error(`PR 标题须以 feat:/fix:/docs:/test:/refactor:/chore:/ci:/perf: 开头：${JSON.stringify(title)}`);
+  return { status: 'passed', title };
 }
 function fromEnvironment() {
   try {
@@ -122,13 +131,15 @@ function fromEnvironment() {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     const [command, ...extra] = process.argv.slice(2);
-    if (!['classify', 'docs'].includes(command) || extra.length) throw Error('用法：node agent-tool/ci.mjs classify|docs（读取 GitHub 事件环境变量）');
-    const result = fromEnvironment();
-    if (command === 'classify') {
+    if (!['classify', 'docs', 'title'].includes(command) || extra.length) throw Error('用法：node agent-tool/ci.mjs classify|docs|title（读取 GitHub 事件环境变量）');
+    if (command === 'title') {
+      console.log(JSON.stringify(checkTitle(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).pull_request?.title)));
+    } else if (command === 'classify') {
+      const result = fromEnvironment();
       if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `mode=${result.mode}\nbase=${result.base}\n`);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `CI route: **${result.mode}**; ${JSON.stringify(result.reason)}; changed paths: ${result.files?.length ?? 'unknown'}\n`);
       console.log(JSON.stringify(result));
-    } else console.log(JSON.stringify(checkDocs(result)));
+    } else console.log(JSON.stringify(checkDocs(fromEnvironment())));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

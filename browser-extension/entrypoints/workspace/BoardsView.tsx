@@ -157,7 +157,7 @@ function BoardDetailView({ session, cache, connected, magpie, generationModel, c
     </div></header>
     <div className="boards-content board-detail">
       {state.actionError && <p className="error" role="alert">{state.actionError}<button className="text-button" onClick={session.dismissError}>知道了</button></p>}
-      <RunSettings session={session} detail={detail} cache={cache} connected={connected} magpie={magpie} generationModel={generationModel} />
+      <RunSettings session={session} detail={detail} connected={connected} magpie={magpie} generationModel={generationModel} />
       {boardManySubjects(detail) && <Subjects session={session} detail={detail} cache={cache} connected={connected} />}
       <References session={session} detail={detail} cache={cache} connected={connected} currentProject={currentProject} />
       <Runs session={session} detail={detail} run={run} cache={cache} connected={connected} onOpenWork={onOpenWork} />
@@ -172,7 +172,7 @@ function BoardDetailView({ session, cache, connected, magpie, generationModel, c
   </>;
 }
 
-function RunSettings({ session, detail, cache, connected, magpie, generationModel }: { session: Session; detail: BoardDetail; cache: Cache; connected: boolean; magpie: boolean; generationModel?: string }) {
+function RunSettings({ session, detail, connected, magpie, generationModel }: { session: Session; detail: BoardDetail; connected: boolean; magpie: boolean; generationModel?: string }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const { settings } = detail, mode = settings.mode, subjectMode = boardSubjectMode(mode), many = boardManySubjects(detail);
   const saved = boardInstruction(detail);

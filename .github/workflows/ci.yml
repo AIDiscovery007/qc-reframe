@@ -20,7 +20,7 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Lanes by changed paths: docs (links only), backend (product tests), full (adds tool tests and UI gate).
+  # Lanes by changed paths: docs (whitespace and links, which every lane also runs), backend (product tests), full (adds tool tests and UI gate).
   ci:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -37,8 +37,11 @@ jobs:
       - name: Classify complete event diff
         id: scope
         run: node agent-tool/ci.mjs classify
-      - name: Check documentation diff and repository links
-        if: steps.scope.outputs.mode == 'docs'
+      - name: Check PR title (it becomes the squash commit subject)
+        if: github.event_name == 'pull_request'
+        run: node agent-tool/ci.mjs title
+      - name: Check whitespace and changed-document links
+        if: steps.scope.outputs.base != ''
         run: node agent-tool/ci.mjs docs
       - name: Enable npm cache
         if: steps.scope.outputs.mode != 'docs'
