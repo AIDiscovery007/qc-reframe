@@ -1,6 +1,7 @@
 import { browser } from "wxt/browser";
 import type { ImageTarget } from "./types";
 import { canvasDataUrl, normalizeImage } from "./image";
+import { imageRect, RECT_KEYS } from "./message-validation";
 
 async function readImage(src: string): Promise<Blob> {
   if (!/^(https?:|data:image\/)/i.test(src))
@@ -39,11 +40,11 @@ export async function captureImage(
   } catch {
     // The page may move while fetching, so use the image's current bounds.
     const r = target.rect
-      ? ((await browser.tabs.sendMessage(tabId, {
+      ? imageRect(await browser.tabs.sendMessage(tabId, {
           type: "alchemy:rect",
           src: target.src,
           captureId: target.captureId,
-        })) as ImageTarget["rect"])
+        }))
       : undefined;
     if (
       !r ||
@@ -70,15 +71,15 @@ export async function captureImage(
     const [stillActive] = await browser.tabs.query({ active: true, windowId });
     if (stillActive?.id !== tabId)
       throw new Error("截图时切换了标签页，请回到图片页面后重试");
-    const current = await browser.tabs.sendMessage(tabId, {
+    const current = imageRect(await browser.tabs.sendMessage(tabId, {
       type: "alchemy:rect",
       src: target.src,
       captureId: target.captureId,
-    });
+    }));
     if (
       !current ||
-      ["x", "y", "width", "height", "viewportWidth", "viewportHeight"].some(
-        (key) => Math.abs(current[key] - r[key as keyof typeof r]) > 1,
+      RECT_KEYS.some(
+        (key) => Math.abs(current[key] - r[key]) > 1,
       )
     ) {
       throw new Error("页面位置发生变化，请保持图片可见后重试");

@@ -58,7 +58,8 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
   // Batches in the order they were accepted; the first one with active items is the only one that runs.
   const ordered = () => [...batches.all].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const runningBatch = () => ordered().find(batch => batch.items.some(batchActive));
-  const itemView = (batch: Batch, { snapshot: _snapshot, ...item }: BatchItem): ItemView => {
+  const itemView = (batch: Batch, { ...item }: BatchItem): ItemView => {
+    delete item.snapshot;
     const job = jobOf(item.jobId);
     if (!job) { delete item.jobId; return item; }
     const images = itemImages(item, job);
@@ -122,7 +123,8 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
     if (closed) return;
     if (pending) { again = true; return; }
     pending = true;
-    setImmediate(async () => {
+    // The pass reports its own failures below.
+    setImmediate(() => void (async () => {
       const release = await acquireMutation();
       try {
         if (closed || stopped()) return;
@@ -188,7 +190,7 @@ export function createBatchScheduler({ batches, jobs, projects, runtime, batchGe
         pending = false; release();
         if (again) { again = false; kick(); }
       }
-    });
+    })());
   };
   /** Cancel one active item now: a queued one, its reverse (and the generation waiting on it), or the images it is making. */
   const cancelItem = async (item: BatchItem) => {

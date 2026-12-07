@@ -4,13 +4,12 @@ import { readFile, stat } from 'node:fs/promises';
 import sharp from 'sharp';
 import { attachmentProblem, orderImages } from '../lib/creation-modes.ts';
 import type { AspectRatio, GeneratedImage, GenerationRequest, ImageFormat, ImageSize } from './types.ts';
+import { isRecord, parseJson } from '../lib/unknown-value.ts';
 
 /** An API generation's channel settings as admitted; checked again here before any request. */
 export type ImageApiSettings = { provider?: unknown; baseUrl?: unknown; apiKey?: unknown; model?: unknown };
 type SafeFailure = Error & { imageApiSafe?: boolean; magpieSafe?: boolean };
 /** The fields of an Images API or Gemini reply this module reads; each is checked before use. */
-type ReplyImage = { b64_json?: unknown; url?: unknown; revised_prompt?: unknown; data?: unknown };
-type GeminiPart = { thought?: unknown; inlineData?: ReplyImage };
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 30 * 1024 * 1024;
@@ -87,6 +86,21 @@ async function responseBytes(response: Response, limit: number, refusal?: { apiK
   return Buffer.concat(chunks, length);
 }
 
+/** The image a provider reply carries: the Images API's first `data` entry, or Gemini's first non-thought inline image. */
+function replyImage(reply: unknown, imagesApi: boolean): Record<string, unknown> | undefined {
+  if (!isRecord(reply)) return undefined;
+  if (imagesApi) {
+    const entries: unknown[] = Array.isArray(reply.data) ? reply.data : [];
+    return isRecord(entries[0]) ? entries[0] : undefined;
+  }
+  const candidates: unknown[] = Array.isArray(reply.candidates) ? reply.candidates : [];
+  const candidate = candidates[0];
+  const content = isRecord(candidate) ? candidate.content : undefined;
+  const parts: unknown[] = isRecord(content) && Array.isArray(content.parts) ? content.parts : [];
+  const part = parts.find(value => isRecord(value) && value.inlineData && !value.thought);
+  return isRecord(part) && isRecord(part.inlineData) ? part.inlineData : undefined;
+}
+
 function base64Image(data: unknown): Buffer {
   if (typeof data !== 'string' || data.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data))
     throw failure('生图 API 返回的图片编码无效或超过 20 MB');
@@ -141,7 +155,7 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     let url: string, body: FormData | string, headers: Record<string, string>;
     if (imagesApi) {
       url = `${base}/images/${images.length ? 'edits' : 'generations'}`;
-      headers = magpie ? { ...magpieHeaders } : { Authorization: `Bearer ${apiKey}` };
+      headers = magpie ? { ...magpieHeaders } : { Authorization: `Bearer ${String(apiKey)}` };
       if (images.length) {
         const form = body = new FormData();
         form.set('model', model); form.set('prompt', text); form.set('n', '1'); if (size) form.set('size', size);
@@ -160,16 +174,16 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     controller.signal.throwIfAborted();
     const response = await fetchImpl(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers, body });
     // Provider JSON: only the fields read below are used, each checked first.
-    let data: { model?: unknown; data?: ReplyImage[]; candidates?: { content?: { parts?: GeminiPart[] } }[] } | null;
-    try { data = JSON.parse((await responseBytes(response, MAX_RESPONSE_BYTES, { apiKey })).toString('utf8')); }
+    let data: unknown;
+    try { data = parseJson((await responseBytes(response, MAX_RESPONSE_BYTES, { apiKey })).toString('utf8')); }
     catch (error) { if ((error as SafeFailure).imageApiSafe) throw error; throw failure('生图 API 返回的响应不是有效 JSON'); }
     controller.signal.throwIfAborted();
-    const item: ReplyImage | undefined = imagesApi ? data?.data?.[0] : data?.candidates?.[0]?.content?.parts?.find(part => part.inlineData && !part.thought)?.inlineData;
+    const item = replyImage(data, imagesApi);
     if (!item) throw failure('生图 API 未返回图片，请检查模型是否支持生图或调整触发安全限制的提示词');
     let bytes: Buffer;
     if (imagesApi && !item.b64_json && item.url) {
       let download: URL;
-      try { download = new URL(String(item.url)); } catch { throw failure('生图 API 返回的图片地址无效'); }
+      try { download = new URL(typeof item.url === 'string' ? item.url : ''); } catch { throw failure('生图 API 返回的图片地址无效'); }
       if (download.protocol !== 'https:' || download.username || download.password) throw failure('生图 API 图片地址须使用无凭据 HTTPS');
       onProgress?.({ stage: '正在下载生成图片…' });
       controller.signal.throwIfAborted();
@@ -177,7 +191,7 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     } else bytes = base64Image(imagesApi ? item.b64_json : item.data);
     const output = await imageResult(bytes);
     controller.signal.throwIfAborted();
-    return { ...output, ...(magpie && typeof data?.model === 'string' ? { gatewayReportedModel: data.model.replace(/[\p{Cc}\u2028\u2029]/gu, '').slice(0, 256) } : {}),
+    return { ...output, ...(magpie && isRecord(data) && typeof data.model === 'string' ? { gatewayReportedModel: data.model.replace(/[\p{Cc}\u2028\u2029]/gu, '').slice(0, 256) } : {}),
       revisedPrompt: typeof item?.revised_prompt === 'string' ? (typeof apiKey === 'string' && apiKey ? item.revised_prompt.replaceAll(apiKey, '[已隐藏]') : item.revised_prompt).slice(0, 100_000) : undefined };
   } catch (error) {
     if (signal?.aborted) throw Object.assign(new Error('生图已取消'), { name: 'AbortError' });

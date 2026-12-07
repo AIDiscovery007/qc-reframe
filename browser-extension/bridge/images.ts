@@ -6,6 +6,7 @@ import { bad, checkImage } from "./http.ts";
 import { errorCode } from "./errors.ts";
 import type { ImageBytes, LoadedImage, LoadedSubject, SavedSubject } from "./types.ts";
 import type { Fields } from "../lib/creation-modes.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 /** An image slot of a stored record: the object, its asset field, and the legacy file prefix it may migrate from. */
 type Slot = [owner: Fields, key: string, prefix?: string];
@@ -42,9 +43,10 @@ function slots(record: Fields | null, file: string): Slot[] {
       for (const subject of list) entries.push([subject, "subjectAsset"]);
     }
     for (const generation of generations) {
-      if (!/^[\w-]+$/.test(String(generation?.id || ""))) throw new Error("生图记录无效");
-      entries.push([generation, "imageAsset", `${generation.id}-generated`],
-        [generation, "subjectAsset", `${generation.id}-subject`]);
+      const generationId = generation?.id;
+      if (typeof generationId !== "string" || !/^[\w-]+$/.test(generationId)) throw new Error("生图记录无效");
+      entries.push([generation, "imageAsset", `${generationId}-generated`],
+        [generation, "subjectAsset", `${generationId}-subject`]);
     }
   }
   return entries;
@@ -56,14 +58,15 @@ export async function createImageStore(dataDir: string, recordsDir = dataDir) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if (!(await lstat(directory)).isDirectory()) throw new Error("图片目录无效");
   const pending = new Map<string, Promise<string>>();
-  const path = (asset: unknown): string => {
+  const checkedAsset = (asset: unknown): string => {
     if (typeof asset !== "string" || !assetPattern.test(asset)) throw new Error("图片引用无效");
-    return join(directory, asset);
+    return asset;
   };
+  const path = (asset: unknown): string => join(directory, checkedAsset(asset));
   const generationPath = ({ id, imageAsset, extension }: { id?: unknown; imageAsset?: unknown; extension?: unknown }): string => {
     if (imageAsset !== undefined) return path(imageAsset);
     if (typeof id !== "string" || !/^[\da-f-]{36}$/.test(id) || !["png", "jpeg", "webp"].includes(String(extension))) throw new Error("生成图片引用无效");
-    return join(dataDir, `${id}-generated.${extension}`);
+    return join(dataDir, `${id}-generated.${String(extension)}`);
   };
   async function read(asset: string): Promise<Buffer> {
     const file = path(asset);
@@ -112,7 +115,8 @@ export async function createImageStore(dataDir: string, recordsDir = dataDir) {
     for (const file of await readdir(recordsDir)) {
       if (!recordFilePattern.test(file)) continue;
       if (!(await lstat(join(recordsDir, file))).isFile()) throw new Error("图片记录文件无效");
-      const record = JSON.parse(await readFile(join(recordsDir, file), "utf8"));
+      const record = parseJson(await readFile(join(recordsDir, file), "utf8"));
+      if (!isRecord(record)) throw new Error("图片记录无效");
       entries.push({ file, record, entries: slots(record, file) });
     }
     return entries;
@@ -161,8 +165,7 @@ export async function createImageStore(dataDir: string, recordsDir = dataDir) {
           const old = prefix ? await legacy(prefix) : undefined;
           const current = owner[key];
           if (current !== undefined) {
-            path(current);
-            const asset = String(current);
+            const asset = checkedAsset(current);
             if (old && (await read(asset)).equals(old.bytes)) obsolete.add(old.file);
           } else if (old) {
             const asset = await put(old);
@@ -188,7 +191,7 @@ export async function createImageStore(dataDir: string, recordsDir = dataDir) {
         for (const { entries } of await records()) {
           for (const [owner, key, prefix] of entries) {
             const current = owner[key];
-            if (current !== undefined) { path(current); used.add(String(current)); }
+            if (current !== undefined) used.add(checkedAsset(current));
             // Failed/partial migrations keep both forms recoverable.
             else if (prefix && await legacy(prefix)) return;
           }

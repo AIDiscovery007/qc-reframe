@@ -353,7 +353,7 @@ export default defineContentScript({
     ctx.addEventListener(document, "pointerdown", (event) => { if (!event.composedPath().includes(host)) closeMenu(false, menuPointer); });
     // Wait for the new focus target; focusout can run before activeElement is updated.
     ctx.addEventListener(document, "focusin", (event) => { if (!event.composedPath().includes(host)) closeMenu(); });
-    openButton.addEventListener("click", async (event) => {
+    openButton.addEventListener("click", (event) => void (async () => {
       if (!event.isTrusted || !menuTarget || selecting) return;
       event.preventDefault(); event.stopPropagation();
       const picked = menuTarget;
@@ -380,7 +380,7 @@ export default defineContentScript({
         selecting = false;
         if (!disposed) position();
       }
-    });
+    })());
     shadow.querySelector(".retry")!.addEventListener("click", (event) => {
       if (retryTarget) void collect(retryTarget, (event as MouseEvent).detail > 0);
     });
@@ -392,7 +392,7 @@ export default defineContentScript({
       if (message.type === "alchemy:rect") {
         const picked = message.captureId ? captures.get(message.captureId) : selected;
         const unchanged = picked?.element.isConnected && picked.src === message.src && sourceFor(picked.element) === message.src;
-        reply(unchanged ? rect(picked!.element) : null);
+        reply(unchanged ? rect(picked.element) : null);
       }
       if (message.type === "alchemy:capture-visibility") {
         const id = message.captureId || "selection";

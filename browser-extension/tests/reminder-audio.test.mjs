@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as unknownValue from '../lib/unknown-value.ts';
 
 const compile = async path => ts.transpileModule(await readFile(new URL(path, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const tones = {};
@@ -26,7 +27,7 @@ function harness() {
   }
   const browser = { runtime: { id: 'test', getURL: path => `chrome-extension://test${path}`, onMessage: { addListener(fn) { listener = fn; } } } };
   runInNewContext(audioCode, { Audio, exports: {}, setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn),
-    require: name => name === 'wxt/browser' ? { browser } : tones });
+    require: name => name === 'wxt/browser' ? { browser } : name === '../../lib/unknown-value.ts' ? unknownValue : tones });
   return { players, timers, setMode(next) { mode = next; }, listener: (...args) => listener(...args),
     send: (tone = 'calm', volume = 30) => new Promise((resolve, reject) => listener({ type: 'alchemy:reminder-audio', preferences: { tone, volume } }, { id: 'test' }, value => value.error ? reject(new Error(value.error)) : resolve(value))),
   };

@@ -1,4 +1,4 @@
-import { withCodex, retryCodexStartup, type CodexMessage, type DynamicTool } from "./codex-rpc.ts";
+import { withCodex, retryCodexStartup, fields, text, list, type CodexMessage, type DynamicTool } from "./codex-rpc.ts";
 import { codexRateLimitError } from "./errors.ts";
 import { createModelStore } from "./models.ts";
 import { createCliManager } from "./cli.ts";
@@ -8,6 +8,7 @@ import { assertModelContext, modelError, generationContextError } from "./model-
 import { taskResources, taskSystemPrompt, referenceToolSpec, readReference, type References } from "./skill-resources.ts";
 import type { AgentContext, AgentOverride, AgentParts } from "./agent-catalog.ts";
 import type { AgentRunOptions, AgentRunResult } from "./types.ts";
+import { isRecord } from "../lib/unknown-value.ts";
 
 type ThreadOptions = AgentRunOptions & { cwd: string; dynamicTools: DynamicTool[] };
 
@@ -27,7 +28,8 @@ const ISOLATION = {
 
 const referenceTool = (references: References): DynamicTool => ({
   spec: { type: "function", ...referenceToolSpec, description: `${referenceToolSpec.description}\nWhen called via functions.exec, pass the returned text to text().` },
-  call: async (args: unknown) => ({ success: true, contentItems: [{ type: "inputText", text: readReference(references, args) }] }),
+  // The executor runs synchronously, so a read failure becomes a rejection exactly as in an async function.
+  call: (args: unknown) => new Promise(resolve => resolve({ success: true, contentItems: [{ type: "inputText", text: readReference(references, args) }] })),
 });
 
 /**
@@ -77,55 +79,60 @@ async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, inst
   const completed = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
   completed.catch(() => {});
   const onNotification = (message: CodexMessage) => {
-    const p = message.params || {};
+    const p = fields(message.params);
     if (threadId && p.threadId && p.threadId !== threadId) return;
     if (threadId) session?.heard();
-    if (message.method === "item/started" && p.item?.type === "dynamicToolCall" && p.item.tool === referenceToolSpec.name)
+    const item = isRecord(p.item) ? p.item : undefined;
+    if (message.method === "item/started" && item?.type === "dynamicToolCall" && item.tool === referenceToolSpec.name)
       onProgress({ stage: "正在读取技能参考资料…" });
     if (message.method === "item/agentMessage/delta")
       onProgress({ stage: generation ? "Codex 正在处理生图任务…" : "正在整理提示词…" });
-    if (p.item?.type === "dynamicToolCall" && p.item.tool === "alchemy_inspect_image") {
+    if (item?.type === "dynamicToolCall" && item.tool === "alchemy_inspect_image") {
       if (message.method === "item/started") {
-        const args = p.item.arguments || {};
-        const label = Number.isInteger(args.image) ? `图 ${args.image}` : "图片";
+        const args = fields(item.arguments);
+        const label = typeof args.image === "number" && Number.isInteger(args.image) ? `图 ${args.image}` : "图片";
+        const scale = typeof args.scale === "number" || typeof args.scale === "string" ? args.scale : 1;
         onProgress({ stage: args.bbox
-          ? `正在检查${label}局部 · 目标放大 ${args.scale ?? 1} 倍…`
+          ? `正在检查${label}局部 · 目标放大 ${scale} 倍…`
           : `正在查看${label}整体…` });
       }
-      if (message.method === "item/completed" && p.item.success === false) {
-        const reason: string | undefined = p.item.contentItems?.find((item: { type?: unknown }) => item.type === "inputText")?.text;
+      if (message.method === "item/completed" && item.success === false) {
+        const content = list(item.contentItems).find(entry => isRecord(entry) && entry.type === "inputText");
+        const reason = text(fields(content).text);
         onProgress({ stage: `图片检查失败${reason ? `：${reason.slice(0, 180)}` : "，正在处理…"}` });
       }
     }
-    if (p.item?.type === "imageGeneration") {
+    if (item?.type === "imageGeneration") {
       if (message.method === "item/started") onProgress({ stage: "正在生成图片…" });
-      if (message.method === "item/completed") images.push(p.item);
+      if (message.method === "item/completed") images.push(item);
     }
     if (
       message.method === "item/completed" &&
-      p.item?.type === "agentMessage" &&
-      p.item.phase !== "commentary"
+      item?.type === "agentMessage" &&
+      item.phase !== "commentary"
     )
-      finalText = p.item.text;
+      finalText = text(item.text) ?? "";
     if (message.method === "turn/completed") {
-      if (p.turn.status === "completed") finish();
+      const turn = fields(p.turn);
+      if (turn.status === "completed") finish();
       else
         fail(
           new Error(
-            p.turn.error?.message ||
-              `Codex 任务${p.turn.status === "interrupted" ? "已中断" : "失败"}`,
+            text(fields(turn.error).message) ||
+              `Codex 任务${turn.status === "interrupted" ? "已中断" : "失败"}`,
           ),
         );
     }
+    const errorText = text(fields(p.error).message);
     if (message.method === "error" && !p.willRetry)
-      fail(new Error(p.error?.message || "Codex 请求失败"));
+      fail(new Error(errorText || "Codex 请求失败"));
     else if (message.method === "error") {
       // A 429 retry waits out the rate limit (minutes): stop now when Codex says so. Codex 0.173 retries a 429 without this
       // notice; the Agent gate then finds the turn silent. Any other retry is a brief reconnect.
       const limited = codexRateLimitError(p.error);
       if (limited) fail(limited);
       else {
-        const attempt = /(\d+)\s*\/\s*(\d+)/.exec(p.error?.message || "");
+        const attempt = /(\d+)\s*\/\s*(\d+)/.exec(errorText || "");
         onProgress({ stage: `Codex 连接中断，正在重连${attempt ? `（${attempt[1]}/${attempt[2]}）` : ""}…` });
       }
     }
@@ -134,10 +141,10 @@ async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, inst
     return await withCodex({ cwd, signal, onNotification, dynamicTools, timeoutMs: probe ? 90_000 : TURN_TIMEOUT_MS }, async (request) => {
       const config = await assertModelContext(request, cwd, modelSettings);
       if (generation) {
-        const capabilities = await request("modelProvider/capabilities/read", {});
+        const capabilities = fields(await request("modelProvider/capabilities/read", {}));
         if (!capabilities.imageGeneration) throw new Error("当前账号或模型提供方未开放内置生图，请检查 Codex 登录与提供方。");
       }
-      const started = await request("thread/start", {
+      const started = fields(await request("thread/start", {
         cwd, sandbox: "read-only", approvalPolicy: "never",
         baseInstructions: instructions,
         model: modelSettings.model,
@@ -145,14 +152,15 @@ async function runTurn({ input, schema, cwd, signal, onProgress = () => {}, inst
         config: { model_reasoning_effort: modelSettings.reasoningEffort, ...ISOLATION,
           features: { ...ISOLATION.features, image_generation: generation },
           // A table per server: names may contain dots, which a dotted override key would split.
-          mcp_servers: Object.fromEntries(Object.keys(config.mcp_servers || {}).map((name: string) => [name, { enabled: false }])) },
+          mcp_servers: Object.fromEntries(Object.keys(fields(config.mcp_servers)).map((name: string) => [name, { enabled: false }])) },
         ...(dynamicTools.length ? { dynamicTools: dynamicTools.map(tool => tool.spec) } : {}),
         ephemeral: probe || process.env.ALCHEMY_PERSIST_CODEX_SESSIONS !== "1",
-      });
+      }));
       if (started.model !== modelSettings.model || started.modelProvider !== modelSettings.provider)
         throw new Error(generation ? "Codex 未采用本次生图的执行模型或提供方，请检查 CLI 配置后重新提交。" : "Codex 未采用所选模型或提供方，请刷新模型列表后重试。");
-      threadId = started.thread.id;
-      onProgress({ threadId, model: started.model, stage: generation ? "Codex 正在准备生图…" : "Codex 正在观察图片…" });
+      threadId = text(fields(started.thread).id);
+      if (!threadId) throw new Error("Codex 未返回会话编号，请重试。");
+      onProgress({ threadId, model: modelSettings.model, stage: generation ? "Codex 正在准备生图…" : "Codex 正在观察图片…" });
       inputSent();
       session?.heard();
       await request("turn/start", {

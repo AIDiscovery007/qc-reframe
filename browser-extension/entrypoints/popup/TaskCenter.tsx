@@ -1,7 +1,7 @@
 import { noticeLabel, type TaskNotice } from "../../lib/task-reminders";
 import { showMotionDialog } from "../../lib/motion-dialog";
 import { pollWhileVisible } from "../../lib/visible-poll";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { query, request } from "../../lib/client";
 import type { Batch, Generation, Job } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
@@ -157,7 +157,7 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
       <button type="button" className="close-btn" aria-label="关闭窗口" onClick={onClose}>×</button></div>
     <div className="task-list">
       {unread.length > 0 && <section aria-label="未查看结果" className="reminder-unread-list">
-        <div className="settings-row"><strong>{unread.length} 项结果未查看</strong><button className="text-button" onClick={() => void request({ type: "alchemy:reminder-read", ids: unread.map(item => item.id) }).catch(error => setActionError(error.message))}>全部标为已读</button></div>
+        <div className="settings-row"><strong>{unread.length} 项结果未查看</strong><button className="text-button" onClick={() => void request({ type: "alchemy:reminder-read", ids: unread.map(item => item.id) }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : String(error)))}>全部标为已读</button></div>
         {unread.map(item => <button key={item.id} className="text-button" onClick={() => onNoticeOpen(item)}><span className="reminder-dot" data-failed={item.status === "failed"} />{modes[item.mode]} · {noticeLabel(item)} · {new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</button>)}
       </section>}
       {!loaded && <p className="hint task-scope" role="status">正在读取任务…</p>}
@@ -185,12 +185,12 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
         <ul>{batch.items.map(item => <li key={item.projectId} className="task-item" data-status={item.status}>
           <div className="task-meta" role="status"><strong>{item.title}</strong><small>{batchStatuses[item.status]}{item.status === "running" ? ` · ${item.stage}` : ""}</small>{item.error && <small className="task-error">{item.error}</small>}</div>
           {(item.status === "queued" || item.status === "running") && <button className="text-link task-cancel" disabled={pending.includes(`${batch.id}:${item.projectId}`)} onClick={() => void cancelBatch(batch, item.projectId)}>取消</button>}
-          {item.jobId && <button className="outline-button" disabled={!!opening} onClick={async () => {
+          {item.jobId && <button className="outline-button" disabled={!!opening} onClick={() => void (async () => {
             setOpening(item.jobId!); setActionError("");
             try { await onOpen(item.jobId!, item.generationId); if (alive.current) onClose(); }
             catch (e) { if (alive.current) setActionError((e as Error).message); }
             finally { if (alive.current) setOpening(""); }
-          }}>查看项目</button>}
+          })()}>查看项目</button>}
         </li>)}</ul>
       </section>)}
       <ul>{tasks.map(({ job, task, generation, group, timestamp }) => <li key={task.id} className="task-item" data-status={task.status}>
@@ -211,11 +211,12 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
 
 function TaskImage({ image, onVisible }: { image?: string; onVisible(): void }) {
   const element = useRef<HTMLSpanElement>(null);
+  const reportVisible = useEffectEvent(() => onVisible());
   useEffect(() => {
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       observer.disconnect();
-      onVisible();
+      reportVisible();
     });
     if (element.current) observer.observe(element.current);
     return () => observer.disconnect();

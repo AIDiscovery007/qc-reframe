@@ -44,8 +44,9 @@ export default function SessionPicker({ value, onConfirm, onClose }: {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [error, setError] = useState("");
-  livePage.current = page;
-  const load = async (cursor?: string, attempt = ++revision.current) => {
+  useEffect(() => { livePage.current = page; }, [page]);
+  // Reads one page for the given query; callers pass the query they show, so the read never sees a later render's.
+  const load = async ({ search, scope, archived }: { search: string; scope: "title" | "content"; archived: boolean }, cursor?: string, attempt = ++revision.current) => {
     reader.current?.abort();
     const controller = new AbortController();
     reader.current = controller;
@@ -75,9 +76,10 @@ export default function SessionPicker({ value, onConfirm, onClose }: {
   }, [draft]);
   useEffect(() => {
     const attempt = ++revision.current;
-    setPage({ data: [], nextCursor: null }); setLoading(true); setError("");
-    const timer = setTimeout(() => void load(undefined, attempt), search ? 250 : 0);
-    return () => { clearTimeout(timer); revision.current++; reader.current?.abort(); };
+    const timer = setTimeout(() => void load({ search, scope, archived }, undefined, attempt), search ? 250 : 0);
+    const revisions = revision, readers = reader;
+    // The list this read produced belongs to its query: the next search, scope or archive choice starts empty and loading.
+    return () => { clearTimeout(timer); revisions.current++; readers.current?.abort(); setPage({ data: [], nextCursor: null }); setLoading(true); setError(""); };
   }, [search, scope, archived, refresh]);
   useEffect(() => {
     if (scope !== "content" || index?.state !== "building" || indexBusy || saving || indexError) return;
@@ -93,12 +95,12 @@ export default function SessionPicker({ value, onConfirm, onClose }: {
           if (next.indexed > 0 && !livePage.current.data.length && Date.now() - lastResultRefresh.current >= 3000) {
             lastResultRefresh.current = Date.now(); setRefresh(previous => previous + 1);
           }
-          timer = setTimeout(poll, 1000);
+          timer = setTimeout(() => void poll(), 1000);
         }
         else setRefresh(previous => previous + 1);
       } catch (reason) { if (!controller.signal.aborted) setIndexError((reason as Error).message); }
     };
-    timer = setTimeout(poll, 1000);
+    timer = setTimeout(() => void poll(), 1000);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [scope, index?.state, indexBusy, saving, indexError]);
   const updateIndex = async (action: "refresh" | "clear") => {
@@ -175,8 +177,8 @@ export default function SessionPicker({ value, onConfirm, onClose }: {
       <div className="session-list">{visible.map(item => <label key={item.id} className="session-row"><input type="checkbox" data-session-id={item.id} checked={false} disabled={saving || draft.length >= 5} onChange={() => choose(item, true)} /><span><strong>{item.title}</strong><small>{item.match === "content" ? "正文匹配 · 完整会话" : "完整会话"}</small>{item.snippet && <small className="session-snippet">{item.snippet}</small>}</span><time>{new Date(item.updatedAt * 1000).toLocaleDateString("zh-CN")}</time></label>)}</div>
       {loading && <p className="session-empty" role="status">正在读取本机会话…</p>}
       {!loading && !error && !visible.length && <p className="session-empty" role="status">{page.data.length ? "当前列表中的会话已全部选中" : scope === "content" && building ? "已收录会话中暂未找到结果，索引仍在更新。" : scope === "content" && index?.state === "empty" ? "建立索引后，正文匹配会出现在这里。" : "没有找到会话"}</p>}
-      {error && !(scope === "content" && !index) && <p className="error" role="alert">{error} <RecoveryAction error={error} /> <button className="text-button" disabled={loading || saving} onClick={() => void load()}>重新读取</button></p>}
-      {!loading && page.nextCursor && <button className="text-button" disabled={saving} onClick={() => void load(page.nextCursor!)}>加载更多</button>}
+      {error && !(scope === "content" && !index) && <p className="error" role="alert">{error} <RecoveryAction error={error} /> <button className="text-button" disabled={loading || saving} onClick={() => void load({ search, scope, archived })}>重新读取</button></p>}
+      {!loading && page.nextCursor && <button className="text-button" disabled={saving} onClick={() => void load({ search, scope, archived }, page.nextCursor!)}>加载更多</button>}
       </section>
       {saveError && <p className="error" role="alert">{saveError} <RecoveryAction error={saveError} /></p>}
     </div>

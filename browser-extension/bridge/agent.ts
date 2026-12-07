@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { admitVariant, LIMITS, orderImages, reverseIntent, subjectShape, type Mode } from "../lib/creation-modes.ts";
 import { sanitizeEditProfile } from "../lib/recreate-edit.ts";
 import { withAgentSession, type AgentGate } from "./agent-gate.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 import type { AgentInputItem, AgentProgress, AgentRun, ModelSelection, ReverseResult, SessionSource } from "./types.ts";
 
 /** The selected conversations a session reverse writes from, frozen at admission (session-content.ts). */
@@ -70,22 +71,28 @@ export const recreateOutputSchema = {
 };
 
 export function parseResult(text: string, mode: unknown): ReverseResult {
-  const value = JSON.parse(text);
-  for (const key of ["title", "promptZh", "promptEn", "negativePrompt"]) {
-    if (typeof value[key] !== "string") throw new Error(`结果缺少 ${key}`);
-  }
-  for (const key of ["observations", "uncertainties"]) {
-    if (
-      !Array.isArray(value[key]) ||
-      value[key].some((x) => typeof x !== "string")
-    )
-      throw new Error(`结果格式错误：${key}`);
-  }
-  if (!value.promptZh.trim() || !value.promptEn.trim())
+  // The Agent's answer is untrusted JSON; a value that is not an object has none of the required fields.
+  const parsed = parseJson(text);
+  const value = isRecord(parsed) ? parsed : {};
+  const textField = (key: string): string => {
+    const field = value[key];
+    if (typeof field !== "string") throw new Error(`结果缺少 ${key}`);
+    return field;
+  };
+  const listField = (key: string): string[] => {
+    const field: unknown = value[key];
+    if (!Array.isArray(field) || field.some((x) => typeof x !== "string")) throw new Error(`结果格式错误：${key}`);
+    return field.filter((x): x is string => typeof x === "string");
+  };
+  const title = textField("title"), promptZh = textField("promptZh"), promptEn = textField("promptEn"), negativePrompt = textField("negativePrompt");
+  const observations = listField("observations"), uncertainties = listField("uncertainties");
+  if (!promptZh.trim() || !promptEn.trim())
     throw new Error("Agent 未返回提示词");
-  if (mode === "session" && /\[SUBJECT\]/i.test(value.promptZh + value.promptEn))
+  if (mode === "session" && /\[SUBJECT\]/i.test(promptZh + promptEn))
     throw new Error("会话提示词仍缺少具体创作内容，请补充创作要求后重新生成");
-  const { editProfile, ...result } = value;
+  const { editProfile, ...rest } = value;
+  // Fields beyond the contract are kept as the Agent returned them, as before.
+  const result: ReverseResult = { ...rest, title, observations, promptZh, promptEn, negativePrompt, uncertainties };
   // A malformed scan only disables 原图编辑 for this version; the prompt itself stays usable.
   const profile = mode === "recreate" ? sanitizeEditProfile(editProfile) : undefined;
   return profile ? { ...result, editProfile: profile } : result;

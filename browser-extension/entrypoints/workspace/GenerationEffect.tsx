@@ -5,22 +5,24 @@ import { useMotion } from "../../lib/use-motion";
 // Mounted per selected generation. Historical results never replay the effect.
 export default function GenerationEffect({ running, image, failed }: { running: boolean; image: string; failed: boolean }) {
   const [finished, setFinished] = useState(!running);
+  // The ready engine: state marks which one is ready, the ref holds the img-fx objects this effect drives and mutates.
   const [engine, setEngine] = useState<LoadingEngine | null>(null);
+  const engines = useRef<LoadingEngine | null>(null);
+  const adoptEngine = useCallback((next: LoadingEngine | null) => { engines.current = next; setEngine(next); }, []);
   const overlay = useRef<HTMLCanvasElement>(null);
   const finish = useCallback(() => setFinished(true), []);
-  const active = !finished && !failed;
   const { reduced } = useMotion();
+  // With reduced motion an available result shows at once.
+  if (reduced && image && !finished) setFinished(true);
+  const active = !finished && !failed;
 
   useEffect(() => {
-    if (reduced && image) setFinished(true);
-  }, [reduced, image]);
-
-  useEffect(() => {
-    if (!active || !engine || !image) return;
-    if (document.hidden) { setFinished(true); return; }
+    const driven = engines.current;
+    if (!active || !engine || !driven || !image) return;
+    const finishInBackground = () => { if (document.hidden) setFinished(true); };
+    if (document.hidden) { finishInBackground(); return; }
     let disposed = false;
     let resize: ResizeObserver | undefined;
-    const finishInBackground = () => { if (document.hidden) setFinished(true); };
     document.addEventListener("visibilitychange", finishInBackground);
     const source = new Image();
     source.src = image;
@@ -30,10 +32,10 @@ export default function GenerationEffect({ running, image, failed }: { running: 
       try {
         await source.decode();
         if (disposed) return;
-        const { width, height } = engine.element.getBoundingClientRect();
-        const preset = engine.api.PRESETS["pixels-organic"].modes.light;
-        engine.api.setInstancePreset(engine.instance, { ...preset, revealConfig: { ...preset.revealConfig, duration: 0.7, pixDuration: 0.7 } });
-        engine.instance.reveal = engine.api.createReveal({ canvas: overlay.current!, cssWidth: width, cssHeight: height, shaderCanvas: engine.instance.canvas });
+        const { width, height } = driven.element.getBoundingClientRect();
+        const preset = driven.api.PRESETS["pixels-organic"].modes.light;
+        driven.api.setInstancePreset(driven.instance, { ...preset, revealConfig: { ...preset.revealConfig, duration: 0.7, pixDuration: 0.7 } });
+        driven.instance.reveal = driven.api.createReveal({ canvas: overlay.current!, cssWidth: width, cssHeight: height, shaderCanvas: driven.instance.canvas });
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(width));
         canvas.height = Math.max(1, Math.round(height));
@@ -53,14 +55,14 @@ export default function GenerationEffect({ running, image, failed }: { running: 
         composed.src = canvas.toDataURL();
         await composed.decode();
         if (disposed) return;
-        engine.api.updateInstanceSize(engine.instance, width, height);
-        engine.element.dataset.phase = "reveal";
+        driven.api.updateInstanceSize(driven.instance, width, height);
+        driven.element.dataset.phase = "reveal";
         resize = new ResizeObserver(() => {
-          const box = engine.element.getBoundingClientRect();
+          const box = driven.element.getBoundingClientRect();
           if (Math.abs(box.width - width) > 1 || Math.abs(box.height - height) > 1) setFinished(true);
         });
-        resize.observe(engine.element);
-        engine.instance.reveal!.startReveal({ image: composed, cssWidth: width, cssHeight: height,
+        resize.observe(driven.element);
+        driven.instance.reveal.startReveal({ image: composed, cssWidth: width, cssHeight: height,
           onRevealComplete: () => { if (!disposed) setFinished(true); } });
       } catch { if (!disposed) setFinished(true); }
     })();
@@ -72,7 +74,7 @@ export default function GenerationEffect({ running, image, failed }: { running: 
     };
   }, [active, engine, image]);
 
-  return active ? <LoadingEffect className="generation-effect" onReady={setEngine} onUnavailable={finish}>
+  return active ? <LoadingEffect className="generation-effect" onReady={adoptEngine} onUnavailable={finish}>
     <canvas ref={overlay} />
   </LoadingEffect> : !failed && (running || !image) ? <LoadingEffect className="generation-effect" active={false} /> : null;
 }

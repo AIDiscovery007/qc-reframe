@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
 import useEditorExpansion from './useEditorExpansion';
 
 type Props = {
@@ -23,7 +23,8 @@ export default function PromptSheet({ contextKey, open, onOpenChange, children, 
   const mounted = useRef(true);
   const focusFrame = useRef(0);
   const latest = useRef({ onOpenChange, returnFocus, reduced });
-  latest.current = { onOpenChange, returnFocus, reduced };
+  // Declared first so the layout effects below already read this render's props.
+  useLayoutEffect(() => { latest.current = { onOpenChange, returnFocus, reduced }; });
 
   function freeze() {
     const el = sheet.current!;
@@ -120,14 +121,18 @@ export default function PromptSheet({ contextKey, open, onOpenChange, children, 
     else move(true, false, true, velocity);
   }
 
+  const follow = useEffectEvent((next: boolean) => { if (next !== opened.current) move(next, keyboard.current); });
+  useLayoutEffect(() => { follow(open); }, [open]);
+  // Cancels a drag and puts the sheet where it belongs at once.
+  const settleNow = useEffectEvent(() => { cancelDrag(true); move(opened.current, true); });
+  const cancelDragNow = useEffectEvent(() => cancelDrag(true));
+  const closeNow = useEffectEvent((immediate?: boolean) => close(immediate));
   useLayoutEffect(() => {
-    if (open !== opened.current) move(open, keyboard.current);
-  }, [open]);
-  useLayoutEffect(() => {
-    if (reduced) { cancelDrag(true); move(opened.current, true); }
+    if (reduced) settleNow();
   }, [reduced]);
   useEffect(() => {
     mounted.current = true;
+    const el = sheet.current;
     let outside: { id: number; x: number; y: number } | undefined;
     const isOutside = (event: Event) => !event.composedPath().includes(sheet.current!);
     const pointer = (event: PointerEvent) => {
@@ -141,18 +146,15 @@ export default function PromptSheet({ contextKey, open, onOpenChange, children, 
       const start = outside;
       outside = undefined;
       if (opened.current && start && isOutside(event) && (!('pointerId' in event) || event.pointerId === start.id)
-        && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) close();
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) closeNow();
     };
     const key = (event: KeyboardEvent) => {
       keyboard.current = true;
       if (event.key !== 'Escape' || !opened.current || event.defaultPrevented) return;
       event.preventDefault();
-      if (drag.current) cancelDrag(true); else close(true);
+      if (drag.current) cancelDragNow(); else closeNow(true);
     };
-    const settle = () => {
-      cancelDrag(true);
-      move(opened.current, true);
-    };
+    const settle = () => settleNow();
     const visibility = () => { if (document.hidden) settle(); };
     window.addEventListener('pointerdown', pointer, true);
     window.addEventListener('click', click, true);
@@ -170,7 +172,7 @@ export default function PromptSheet({ contextKey, open, onOpenChange, children, 
       window.removeEventListener('pointerdown', pointer, true);
       window.removeEventListener('click', click, true);
       window.removeEventListener('pointercancel', clearOutside, true);
-      if (sheet.current?.matches(':popover-open')) sheet.current.hidePopover();
+      if (el?.matches(':popover-open')) el.hidePopover();
       window.removeEventListener('keydown', key);
       window.removeEventListener('blur', settle);
       window.removeEventListener('resize', settle);

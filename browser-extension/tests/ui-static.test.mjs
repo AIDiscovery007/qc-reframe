@@ -46,7 +46,7 @@ test('fallbacks, local tokens, comments, content strings and URLs do not cause f
 .b { margin: var(--optional,); }`,
     'browser-extension/entrypoints/workspace/main.tsx': 'import "../popup/style.css";\nimport "./local.css";',
     'browser-extension/entrypoints/content.ts': 'import css from "./popup/style.css?inline";',
-    'browser-extension/lib/text.ts': 'const example = "import \\\"./oops.css\\\" var(--fake) #ffd440";',
+    'browser-extension/lib/text.ts': 'const example = "import \\"./oops.css\\" var(--fake) #ffd440";',
     'browser-extension/bridge/excluded.ts': 'import "./bad.css";',
   });
   assert.deepEqual((await checkStyles({ root })).findings, []);

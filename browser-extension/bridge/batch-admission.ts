@@ -41,7 +41,7 @@ type PreparedRun = { modelSettings: ModelSelection & { agent: string }; generati
 export type BatchAdmission = ReturnType<typeof createBatchAdmission>;
 
 // A batch record keeps its generation channel without the API key, which stays in memory only (batchGenerationSettings).
-const withoutKey = ({ apiKey: _apiKey, ...settings }: GenerationSettings): GenerationSettings => settings;
+const withoutKey = ({ ...settings }: GenerationSettings): GenerationSettings => { delete settings.apiKey; return settings; };
 
 function validateProjects(body: Fields, allowed: string[]): Selected[] {
   // Each entry is checked below before it is read as a selection.
@@ -221,9 +221,12 @@ export function createBatchAdmission({
     const first = item.generationId && job.generations?.find(value => value.id === item.generationId);
     return first ? groupMembers(job.generations, first).filter(value => value.status === "failed").length : 0;
   };
-  const runItems = (items: Inspected[]): BatchItem[] => items.map(({ eligible, generateOnly, jobId, from: _from, ...item }): BatchItem => eligible
-    ? { ...item, title: item.title, status: "queued", stage: generateOnly ? "等待生图" : "等待逆向", jobId: generateOnly ? jobId : randomUUID(), ...(generateOnly ? { generateOnly: true } : {}) }
-    : { ...item, status: "rejected", stage: "未受理" });
+  const runItems = (items: Inspected[]): BatchItem[] => items.map(({ eligible, generateOnly, jobId, ...item }): BatchItem => {
+    delete item.from;
+    return eligible
+      ? { ...item, title: item.title, status: "queued", stage: generateOnly ? "等待生图" : "等待逆向", jobId: generateOnly ? jobId : randomUUID(), ...(generateOnly ? { generateOnly: true } : {}) }
+      : { ...item, status: "rejected", stage: "未受理" };
+  });
 
   return {
     /** What a run of `board` would do now: per reference whether it can take part, and how many reverses and images in all. */
@@ -234,7 +237,7 @@ export function createBatchAdmission({
       const items = await inspectAll(entries, inspect);
       return { revision: board.revision, mode: run.mode, ...(run.direction ? { direction: run.direction } : {}), model: modelSettings.model,
         ...boardRunCounts(items.filter(item => item.eligible).length, { mode: run.mode, hasSubject: !!run.subject || run.direction === "subjects", count: run.count }),
-        items: items.map(({ snapshot, from: _from, ...item }) => item) };
+        items: items.map(({ ...item }) => { delete item.snapshot; delete item.from; return item; }) };
     },
     /**
      * Accept a run of `board` at the revision the user confirmed. The request names that revision, so a run already
@@ -285,7 +288,7 @@ export function createBatchAdmission({
     async preview(body: Fields, signal: AbortSignal) {
       const selected = validateProjects(body, ["projects"]);
       const { modelSettings, items } = await prepare(body, selected, signal);
-      return { model: modelSettings.model, items: items.map(({ snapshot, ...item }) => item) };
+      return { model: modelSettings.model, items: items.map(({ ...item }) => { delete item.snapshot; return item; }) };
     },
     async admit(body: Fields, signal: AbortSignal): Promise<Batch> {
       const selected = validateProjects(body, ["projects", "requestId", "language", "aspectRatio", "imageSize"]);
@@ -307,7 +310,7 @@ export function createBatchAdmission({
         pluginInstructions: pluginInstructions.snapshot(),
         generationModelSettings: withoutKey(generationModelSettings),
         language, ...(aspectRatio ? { aspectRatio } : {}), ...sizeSnapshot,
-        items: items.map(({ eligible, inputRevision: _inputRevision, ...item }): BatchItem => ({ ...item, status: eligible ? "queued" : "rejected", stage: eligible ? "等待启动" : "未受理", ...(eligible ? { jobId: randomUUID() } : {}) })),
+        items: items.map(({ eligible, ...item }): BatchItem => { delete item.inputRevision; return { ...item, status: eligible ? "queued" : "rejected", stage: eligible ? "等待启动" : "未受理", ...(eligible ? { jobId: randomUUID() } : {}) }; }),
       };
       batchGenerationSettings.set(batch.id, generationModelSettings);
       // Once persistence begins, request cancellation cannot undo durable acceptance.

@@ -375,6 +375,7 @@ npm run dev:build # 开发版扩展的一次性构建，与开发版「重新构
 npm run dev:setup # 开发版服务：端口 43197、仓库 .local/，macOS 注册 com.qc.reframe.dev 启动器
 npm run dev:start # 另有 dev:stop、dev:status
 npm run compile   # TypeScript 检查
+npm run lint      # ESLint：typescript-eslint 类型检查规则 + React hooks 规则，零问题
 npm test          # 先 build；验证 bridge、任务状态与扩展兼容性
 npm run build     # .output/chrome-mv3
 npm run zip       # 扩展 ZIP，不包含本机 bridge / skill

@@ -51,7 +51,12 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     try { localStorage.setItem("reframe:project-view", value); }
     catch { /* Keep switching available when browser storage is unavailable. */ }
   };
-  useEffect(() => { setSelected([]); setNotice(""); setBatchProjects(undefined); setBatchStarted(false); setAddedBoard(undefined); }, [page, search, status, showHidden]);
+  // Another page, search, filter or hidden scope starts without a selection, notice or open batch.
+  const [listing, setListing] = useState({ page, search, status, showHidden });
+  if (listing.page !== page || listing.search !== search || listing.status !== status || listing.showHidden !== showHidden) {
+    setListing({ page, search, status, showHidden });
+    setSelected([]); setNotice(""); setBatchProjects(undefined); setBatchStarted(false); setAddedBoard(undefined);
+  }
   useEffect(() => {
     if (batchProjects || !restoreBatchFocus.current) return;
     restoreBatchFocus.current = false;
@@ -169,7 +174,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
       {error && <p className="error" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button ref={cancel} className="secondary" disabled={busy} onClick={() => setPending([])}>取消</button>
-        <button className="primary danger-fill" disabled={busy} onClick={remove}>{busy ? "正在删除…" : "确认删除"}</button>
+        <button className="primary danger-fill" disabled={busy} onClick={() => void remove()}>{busy ? "正在删除…" : "确认删除"}</button>
       </div>
       </div>
     </dialog>

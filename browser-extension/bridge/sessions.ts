@@ -18,8 +18,9 @@ export type SessionStore = ReturnType<typeof createSessionStore>;
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
+const isSessionId = (id: unknown): id is string => typeof id === "string" && uuid.test(id);
 export function sessionIds(value: unknown, required = false): string[] {
-  if (!Array.isArray(value) || value.length > LIMITS.sessions || value.some(id => typeof id !== "string" || !uuid.test(id)))
+  if (!Array.isArray(value) || value.length > LIMITS.sessions || !value.every(isSessionId))
     throw fail(`请选择最多 ${LIMITS.sessions} 个有效的本机会话`);
   const ids = [...new Set(value.map(id => id.toLowerCase()))];
   if (required && !ids.length) throw fail("请先选择对话会话");
@@ -30,7 +31,7 @@ export function createSessionStore({ cwd, dataDir, run = withCodex }: { cwd?: st
   const operate = <T>(signal: AbortSignal | undefined, action: (request: CodexRequest) => Promise<T>) => run({ cwd, signal, timeoutMs: 120_000, maxResponseBytes: 24 * 1024 * 1024 }, request => {
     let responseBytes = 0;
     return action(async (method: string, params: object) => {
-      const response = await request(method, params);
+      const response: unknown = await request(method, params);
       responseBytes += Buffer.byteLength(JSON.stringify(response));
       if (responseBytes > 24 * 1024 * 1024) throw fail("所选会话读取数据超过 24 MB，未截断正文；请减少选择的会话后重试", 413);
       return response;

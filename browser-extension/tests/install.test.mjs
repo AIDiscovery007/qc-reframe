@@ -650,7 +650,9 @@ test("plugin restart launches a new process on the same port with pairing, proje
       const response = await fetch(`${url}/health`, { headers, signal: AbortSignal.timeout(1000) });
       const health = await response.json();
       if (health.restartId === ticket.restartId) { after = health; break; }
-    } catch {}
+    } catch {
+      // The replacement service is not listening yet; keep polling until the loop gives up.
+    }
   }
   assert.ok(after, 'replacement service must become ready');
   assert.notEqual(after.instanceId, before.instanceId);

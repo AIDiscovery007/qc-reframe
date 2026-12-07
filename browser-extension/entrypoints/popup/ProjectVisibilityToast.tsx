@@ -9,9 +9,9 @@ export default function ProjectVisibilityToast({ notice, error, busy, containerR
   const [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
   const remaining = useRef(0), dismiss = useRef(onDismiss);
-  dismiss.current = onDismiss;
-  useLayoutEffect(() => { containerRef.current?.showPopover?.(); }, []);
-  useLayoutEffect(() => { setFocused(!!containerRef.current?.contains(document.activeElement)); }, [notice, error]);
+  useEffect(() => { dismiss.current = onDismiss; }, [onDismiss]);
+  useLayoutEffect(() => { containerRef.current?.showPopover?.(); }, [containerRef]);
+  useLayoutEffect(() => { setFocused(!!containerRef.current?.contains(document.activeElement)); }, [containerRef, notice, error]);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", update);

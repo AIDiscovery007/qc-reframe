@@ -9,6 +9,7 @@ import { errorCode } from "./errors.ts";
 import type { ImageStore } from "./images.ts";
 import type { SaveJob } from "./task-records.ts";
 import type { Capture, ImageBytes, Job, Mode, Project, ProjectInput } from "./types.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 export type ProjectSummary = {
   id: string; hidden: boolean; title: string; createdAt: string; updatedAt: string; sourceUrl: string; capture: Capture; jobCount: number; busy: boolean;
@@ -111,8 +112,10 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
     const match = /^project-([a-f0-9]{64})\.json$/.exec(file);
     if (!match) continue;
     try {
-      const project = JSON.parse(await readFile(join(dataDir, file), "utf8"));
-      if (project.id === match[1] && typeof project.createdAt === "string" && typeof project.updatedAt === "string") records.set(project.id, { ...project, hidden: project.hidden === true });
+      const project = parseJson(await readFile(join(dataDir, file), "utf8"));
+      // Checked here for what the summary relies on; the rest is this service's own record format.
+      if (isRecord(project) && typeof project.id === "string" && project.id === match[1] && typeof project.createdAt === "string" && typeof project.updatedAt === "string")
+        records.set(project.id, { ...project, hidden: project.hidden === true } as Project);
     } catch { /* A damaged project must not hide its recoverable job records. */ }
   }
 
@@ -140,7 +143,7 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
   for (const job of [...jobs.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     let project = records.get(job.projectId);
     if (isProjectId(job.projectId) && (!project || recoveredProjects.has(job.projectId))) {
-      project = { ...(project || { id: job.projectId as string, hidden: false, createdAt: job.createdAt, sourceUrl: job.sourceUrl || "", capture: job.capture === "screenshot" ? "screenshot" : "original" }), updatedAt: job.createdAt };
+      project = { ...(project || { id: job.projectId, hidden: false, createdAt: job.createdAt, sourceUrl: job.sourceUrl || "", capture: job.capture === "screenshot" ? "screenshot" : "original" }), updatedAt: job.createdAt };
       try {
         const reference = await readReference(job.id);
         project.imageAsset = await images.put(reference);
@@ -156,7 +159,7 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
       // Preserve incomplete legacy records even when their source image was removed.
       const id = isProjectId(job.projectId) && records.has(job.projectId)
         ? job.projectId : projectIdFor(`missing-reference:${job.id}`);
-      project = records.get(id) || { id: id as string, hidden: false, createdAt: job.createdAt, updatedAt: job.createdAt, sourceUrl: job.sourceUrl || "", capture: job.capture === "screenshot" ? "screenshot" : "original" };
+      project = records.get(id) || { id, hidden: false, createdAt: job.createdAt, updatedAt: job.createdAt, sourceUrl: job.sourceUrl || "", capture: job.capture === "screenshot" ? "screenshot" : "original" };
       await save(project);
       records.set(id, project);
     }

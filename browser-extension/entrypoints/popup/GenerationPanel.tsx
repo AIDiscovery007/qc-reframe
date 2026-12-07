@@ -5,7 +5,7 @@ import ImageFileActions from "./ImageFileActions";
 import ImagePreview from "./ImagePreview";
 import LoadingPlaceholder from "./LoadingPlaceholder";
 import { createPortal } from "react-dom";
-import { createContext, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { request } from "../../lib/client";
 import { useGeneration } from "../../lib/use-generation";
 import type { AspectRatio, Generation, Job, MultiSubject } from "../../lib/types";
@@ -20,7 +20,8 @@ import { generationGroupId, generationGroups, groupProgress, isQueued } from "..
 import { MAX_GENERATION_COUNT } from "../../lib/generation-request.ts";
 import RecreateEditDialog, { editDraftFrom, emptyEditDraft, type EditDraft } from "./RecreateEditDialog";
 
-export const GenerationEffectContext = createContext<ComponentType<{ running: boolean; image: string; failed: boolean }> | null>(null);
+/** Renders the workspace's generation effect; shared UI never imports its engine. */
+export const GenerationEffectContext = createContext<((props: { running: boolean; image: string; failed: boolean }) => ReactNode) | null>(null);
 
 export default function GenerationPanel({ modelControl, channelControl, generationModel, pixelSize = false, onAspectRatioChange, onImageSizeChange, targetGeneration, onTargetSelected, job, lang, disabled, disabledReason = "", subjectImage, subjects, onUpdate, actionsTarget, hideActions = false, versionNumber = 1, drawerOpen = true, onRequestState, requestError = "", requestPending = false }: {
   modelControl?: ReactNode; generationModel?: string; pixelSize?: boolean;
@@ -32,7 +33,7 @@ export default function GenerationPanel({ modelControl, channelControl, generati
   hideActions?: boolean; actionsTarget?: HTMLElement | null; versionNumber?: number;
   job: Job; lang: "zh" | "en"; disabled: boolean; disabledReason?: string; subjectImage?: string; subjects?: MultiSubject[]; onUpdate(job: Job, subjectImage?: string, subjects?: MultiSubject[]): void;
 }) {
-  const GenerationEffect = useContext(GenerationEffectContext);
+  const renderGenerationEffect = useContext(GenerationEffectContext);
   const [compare, setCompare] = useState(false);
   const [modal, setModal] = useState<Generation>();
   const infoDialog = useRef<HTMLDialogElement>(null);
@@ -44,7 +45,6 @@ export default function GenerationPanel({ modelControl, channelControl, generati
   const [gridFocus, setGridFocus] = useState("");
   const backButton = useRef<HTMLButtonElement>(null);
   const focusBack = useRef(false);
-  useEffect(() => { if (targetGeneration) { const target = findTarget(targetGeneration); setSelected(targetGeneration); setCell(targetCell(targetGeneration)); setSize(inheritedGenerationSize(pixelSize, target)); setCount(target?.group?.size || 1); setEditMode(editChoice && !!target?.edit); onTargetSelected?.(); } }, [targetGeneration, onTargetSelected]);
   const previous = findTarget(targetGeneration) || job.generations?.at(-1) || job.autoGeneration;
   const [size, setSize] = useState(() => inheritedGenerationSize(pixelSize, previous));
   // The count follows the group being viewed, and is 1 when there is none.
@@ -55,12 +55,21 @@ export default function GenerationPanel({ modelControl, channelControl, generati
   const [editDraft, setEditDraft] = useState<EditDraft>();
   const [editOpen, setEditOpen] = useState(false);
   const [editAttempted, setEditAttempted] = useState(false);
-  useEffect(() => {
-    if (pixelSize) onImageSizeChange?.(size);
-    else onAspectRatioChange?.(size);
-  }, [pixelSize, size]);
+  // A newly targeted generation is shown with its own size, count and mode; the initial state already reflects the first one.
+  const [appliedTarget, setAppliedTarget] = useState(targetGeneration);
+  if (targetGeneration !== appliedTarget) {
+    setAppliedTarget(targetGeneration);
+    if (targetGeneration) { const target = findTarget(targetGeneration); setSelected(targetGeneration); setCell(targetCell(targetGeneration)); setSize(inheritedGenerationSize(pixelSize, target)); setCount(target?.group?.size || 1); setEditMode(editChoice && !!target?.edit); }
+  }
+  useEffect(() => { if (targetGeneration) onTargetSelected?.(); }, [targetGeneration, onTargetSelected]);
+  const reportSize = useEffectEvent((pixels: boolean, value: AspectRatio | undefined) => {
+    if (pixels) onImageSizeChange?.(value);
+    else onAspectRatioChange?.(value);
+  });
+  useEffect(() => { reportSize(pixelSize, size); }, [pixelSize, size]);
+  // Copy feedback belongs to the image and status it was given for.
   const [copied, setCopied] = useState("");
-  const [copyError, setCopyError] = useState("");
+  const [copyError, setCopyError] = useState<{ scope: string; message: string }>();
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const copyRevision = useRef(0);
   const generations = job.generations || [];
@@ -74,7 +83,8 @@ export default function GenerationPanel({ modelControl, channelControl, generati
   const progress = shownGroup && groupProgress(shownGroup.items);
   const generation = grid ? undefined : cellItem || shownGroup?.items[0];
   // Opening an image from the grid moves focus to the way back; a target opened from elsewhere leaves focus alone.
-  useEffect(() => { if (cellItem && focusBack.current) { focusBack.current = false; backButton.current?.focus(); } }, [cellItem?.id]);
+  const cellItemId = cellItem?.id;
+  useEffect(() => { if (cellItemId && focusBack.current) { focusBack.current = false; backButton.current?.focus(); } }, [cellItemId]);
   const openCell = (id: string) => { focusBack.current = true; setCell(id); setGridFocus(""); setCompare(false); };
   const backToGrid = () => { setGridFocus(cell); setCell(""); setCompare(false); };
   const controls = useGeneration({ job, lang, disabled, subjectImage, subjects, generation, compare, requestPending, count,
@@ -88,10 +98,13 @@ export default function GenerationPanel({ modelControl, channelControl, generati
   const assetKey = `${job.id}:${generation?.id}`;
   const image = generation?.status === "completed" && asset?.key === assetKey ? asset.image : "";
   const imagePath = asset?.key === assetKey ? asset.path : undefined;
+  const copyScope = `${assetKey}:${generation?.status}`;
+  const pathCopied = copied === copyScope;
+  const copyFailure = copyError?.scope === copyScope ? copyError.message : "";
   useEffect(() => {
-    setCopied(""); setCopyError("");
-    return () => { copyRevision.current++; clearTimeout(copyTimer.current); };
-  }, [assetKey, generation?.status]);
+    const revision = copyRevision, timer = copyTimer;
+    return () => { revision.current++; clearTimeout(timer.current); };
+  }, [copyScope]);
   useEffect(() => {
     if (!modal) return;
     const element = infoDialog.current!;
@@ -118,17 +131,17 @@ export default function GenerationPanel({ modelControl, channelControl, generati
   };
 
   const copyPath = async () => {
-    setCopyError("");
+    setCopyError(undefined);
     if (!imagePath) return;
-    const revision = copyRevision.current;
+    const revision = copyRevision.current, scope = copyScope;
     try {
       await navigator.clipboard.writeText(imagePath);
       if (revision !== copyRevision.current) return;
-      setCopied(assetKey);
+      setCopied(scope);
       clearTimeout(copyTimer.current);
       copyTimer.current = setTimeout(() => setCopied(""), 1800);
     } catch {
-      if (revision === copyRevision.current) setCopyError("复制失败，可手动复制下方路径。");
+      if (revision === copyRevision.current) setCopyError({ scope, message: "复制失败，可手动复制下方路径。" });
     }
   };
 
@@ -161,7 +174,7 @@ export default function GenerationPanel({ modelControl, channelControl, generati
     })}
   </div> : <figure><ImagePreview src={original.image} alt="本次生成的原始输入" /><figcaption>{job.mode === "recreate" ? generation?.edit ? "原图（已发送生图）" : "逆向参考图（未发送生图）" : job.mode === "session" ? "本次风格参考图" : "本次主体图"}</figcaption></figure>
     : <p role="status">{comparisonError || "正在读取原图…"}</p>;
-  const copyNotice = copyError && <div className="error" role="alert">{copyError}{imagePath && <p className="file-path">{imagePath}</p>}</div>;
+  const copyNotice = copyFailure && <div className="error" role="alert">{copyFailure}{imagePath && <p className="file-path">{imagePath}</p>}</div>;
 
   return <section className="generated-pane" aria-label="图片生成" data-pending={submitting || (grid ? !!progress?.running : generation?.status === "running")}>
     <div className="result-toolbar"><strong>生成结果</strong>{cellItem && <button ref={backButton} type="button" className="text-button result-back" onClick={backToGrid}>返回宫格</button>}<span>{recordLabel}</span></div>
@@ -177,8 +190,8 @@ export default function GenerationPanel({ modelControl, channelControl, generati
       <RecoveryAction error={imageError || error || generation?.error} />
       {/* An image of a group is not retried alone; the group's own grid is one step back. */}
       {cellItem && !recovery ? <button className="outline-button" onClick={backToGrid}>返回宫格</button> : <button className="outline-button" disabled={generateDisabled} onClick={generate}>{recovery ? "重试保存" : "重新生成"}</button>}
-    </div> : !GenerationEffect && generation?.status === "completed" ? <p role="status">正在读取生成图片…</p> : null}{GenerationEffect && drawerOpen && generation && !compare && !submitting && <GenerationEffect key={assetKey} running={generation.status === "running"} image={image}
-      failed={generation.status === "failed" || generation.status === "cancelled" || !!imageError} />}</div>
+    </div> : !renderGenerationEffect && generation?.status === "completed" ? <p role="status">正在读取生成图片…</p> : null}{renderGenerationEffect && drawerOpen && generation && !compare && !submitting && <Fragment key={assetKey}>{renderGenerationEffect({ running: generation.status === "running", image,
+      failed: generation.status === "failed" || generation.status === "cancelled" || !!imageError })}</Fragment>}</div>
     <div className="result-footer">
     <div className="result-history" aria-label="生成记录">{groups.map((group, index) => {
       // One item per group: its cover is the first finished image.
@@ -191,9 +204,9 @@ export default function GenerationPanel({ modelControl, channelControl, generati
     {copyNotice}
     <div className="result-bottom" role="group" aria-label="图片操作">
       <button className="quiet-button result-icon-action" disabled={!image || submitting} aria-label={compare ? "退出对照" : "对照原图"} title={compare ? "退出对照" : "对照原图"} aria-pressed={compare} onClick={() => setCompare(!compare)}><ResultIcon name="compare" /></button>
-      {running && <button className="quiet-button result-icon-action" disabled={busy} onClick={() => act(true)} aria-label={running.group ? `取消剩余 ${remaining} 张` : "取消生图"} title={running.group ? `取消剩余 ${remaining} 张` : "取消生图"}><Icon name="close" /></button>}
-      <ImageFileActions key={assetKey} jobId={job.id} generationId={generation?.id} disabled={!image} compact iconOnly /><button className="outline-button copy-path-button result-icon-action" data-copied={copied === assetKey} disabled={!image} onClick={copyPath} title={copied === assetKey ? "已复制路径" : "复制图片路径"} aria-label={copied === assetKey ? "已复制路径" : "复制图片路径"}><Icon key={String(copied === assetKey)} name={copied === assetKey ? "check" : "copy"} /></button>
-      <button className="outline-button result-icon-action" disabled={!generation} title="生成信息" aria-label="生成信息" onClick={() => generation && setModal(generation)}><ResultIcon name="info" /></button><span className="result-action-status" role="status">{copied === assetKey ? "已复制路径" : ""}</span></div>
+      {running && <button className="quiet-button result-icon-action" disabled={busy} onClick={() => void act(true)} aria-label={running.group ? `取消剩余 ${remaining} 张` : "取消生图"} title={running.group ? `取消剩余 ${remaining} 张` : "取消生图"}><Icon name="close" /></button>}
+      <ImageFileActions key={assetKey} jobId={job.id} generationId={generation?.id} disabled={!image} compact iconOnly /><button className="outline-button copy-path-button result-icon-action" data-copied={pathCopied} disabled={!image} onClick={() => void copyPath()} title={pathCopied ? "已复制路径" : "复制图片路径"} aria-label={pathCopied ? "已复制路径" : "复制图片路径"}><Icon key={String(pathCopied)} name={pathCopied ? "check" : "copy"} /></button>
+      <button className="outline-button result-icon-action" disabled={!generation} title="生成信息" aria-label="生成信息" onClick={() => generation && setModal(generation)}><ResultIcon name="info" /></button><span className="result-action-status" role="status">{pathCopied ? "已复制路径" : ""}</span></div>
     </div>
     </div>
     {modal && <dialog className="result-dialog modal" ref={infoDialog} aria-label="本次生成信息"
@@ -229,8 +242,10 @@ function GenerationThumbnail({ jobId, generation, size, status: groupStatus, ind
   const element = useRef<HTMLDivElement>(null);
   const [thumbnail, setThumbnail] = useState("");
   const [failed, setFailed] = useState(false);
+  // The shown image doubles as this thumbnail, and keeps standing in once another image is shown.
+  if (image && (thumbnail !== image || failed)) { setThumbnail(image); setFailed(false); }
   useEffect(() => {
-    if (image) { setThumbnail(image); setFailed(false); return; }
+    if (image) return;
     // The shown single image is passed in; a grid's cover loads its own thumbnail.
     if (generation.status !== "completed" || thumbnail || active && size === 1) return;
     let cancelled = false;

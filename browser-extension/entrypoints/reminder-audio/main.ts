@@ -1,16 +1,17 @@
 import { browser } from 'wxt/browser';
 import { reminderTone } from '../../lib/task-reminders';
+import { isRecord } from '../../lib/unknown-value.ts';
 
 let playing = false;
-browser.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== browser.runtime.id || message?.type !== 'alchemy:reminder-audio') return;
+browser.runtime.onMessage.addListener((message: unknown, sender, reply) => {
+  if (sender.id !== browser.runtime.id || !isRecord(message) || message.type !== 'alchemy:reminder-audio') return;
   void (async () => {
     let audio: HTMLAudioElement | undefined, timeout: ReturnType<typeof setTimeout> | undefined;
     let ownsPlayback = false;
     try {
-      const { volume } = message.preferences || {};
-      const tone = reminderTone(message.preferences?.tone);
-      if (!tone || !Number.isInteger(volume) || volume < 0 || volume > 100) throw new Error('无效提示音');
+      const { volume, tone: toneId }: Record<string, unknown> = isRecord(message.preferences) ? message.preferences : {};
+      const tone = reminderTone(toneId);
+      if (!tone || typeof volume !== 'number' || !Number.isInteger(volume) || volume < 0 || volume > 100) throw new Error('无效提示音');
       if (!playing && volume > 0) {
         playing = ownsPlayback = true;
         audio = new Audio(browser.runtime.getURL(`/sounds/akx/${tone.file}`));

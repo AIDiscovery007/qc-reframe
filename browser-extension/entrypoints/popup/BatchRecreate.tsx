@@ -7,8 +7,25 @@ import GenerationSizeFields from "./GenerationSizeFields";
 import { inheritedGenerationSize } from "../../lib/generation-size";
 import { requestedImageSize, validImageSizeRequest } from "../../lib/image-size.ts";
 import { validAspectRatio } from "../../lib/generation-request.ts";
+import { isRecord, parseJson } from "../../lib/unknown-value.ts";
 
 type Submission = { generationModel?: string; requestId: string; projects: BatchProject[]; language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: AspectRatio; pixelSize?: boolean };
+
+const sizeShape = (value: unknown): value is AspectRatio | undefined =>
+  value === undefined || isRecord(value) && typeof value.width === "number" && typeof value.height === "number";
+
+/** The request retained in session storage; anything that is not one is ignored. */
+function storedSubmission(text: string | null): Submission | undefined {
+  const value = parseJson(text || "null");
+  if (!isRecord(value)) return undefined;
+  const { requestId, projects, language, generationModel, pixelSize, aspectRatio, imageSize } = value;
+  if (typeof requestId !== "string" || (language !== "zh" && language !== "en") || !Array.isArray(projects)
+    || !projects.every((item: unknown) => isRecord(item) && typeof item.projectId === "string" && typeof item.inputRevision === "number")
+    || !(generationModel === undefined || typeof generationModel === "string") || !(pixelSize === undefined || typeof pixelSize === "boolean")
+    || !sizeShape(aspectRatio) || !sizeShape(imageSize)) return undefined;
+  // Checked field by field above; the retained request is sent back exactly as it was stored.
+  return value as Submission;
+}
 
 export default function BatchRecreate({ generationModel, pixelSize = false, projects, showHidden, hiddenProjectIds, onClose, onStarted }: {
   generationModel?: string; pixelSize?: boolean; projects: ProjectSummary[]; showHidden: boolean; hiddenProjectIds: string[]; onClose(): void; onStarted(batch: Batch): void;
@@ -17,10 +34,10 @@ export default function BatchRecreate({ generationModel, pixelSize = false, proj
   const alive = useRef(false);
   const pending = useRef(false);
   const started = useRef(onStarted);
-  started.current = onStarted;
+  useEffect(() => { started.current = onStarted; });
   const storageKey = `reframe:batch-pending:${projects.map(item => item.id).sort().join(",")}`;
   const [submission, setSubmission] = useState<Submission | undefined>(() => {
-    try { return JSON.parse(sessionStorage.getItem(storageKey) || "null") || undefined; }
+    try { return storedSubmission(sessionStorage.getItem(storageKey)); }
     catch { return undefined; }
   });
   const [language, setLanguage] = useState<"zh" | "en">(submission?.language || "zh");
@@ -38,9 +55,11 @@ export default function BatchRecreate({ generationModel, pixelSize = false, proj
     const close = showMotionDialog(dialog.current!);
     return () => { alive.current = false; close(); };
   }, []);
+  // A new project list or retry starts from an empty preview without an error.
+  const [previewRequest, setPreviewRequest] = useState({ projects, retry });
+  if (previewRequest.projects !== projects || previewRequest.retry !== retry) { setPreviewRequest({ projects, retry }); setPreview(undefined); setError(""); }
   useEffect(() => {
     let cancelled = false;
-    setPreview(undefined); setError("");
     void (async () => {
       try {
         const value = await request<BatchPreview>({ type: "alchemy:batch-preview", projects: projects.map(item => ({ projectId: item.id, inputRevision: item.inputRevision || 0 })) });
@@ -61,7 +80,8 @@ export default function BatchRecreate({ generationModel, pixelSize = false, proj
     // Retain the exact request after an uncertain response, including across a page reload.
     try { sessionStorage.setItem(storageKey, JSON.stringify(body)); } catch { /* The open dialog still retains the request. */ }
     try {
-      const { pixelSize: _pixelSize, generationModel: _generationModel, ...snapshot } = body;
+      const snapshot: Record<string, unknown> = { ...body };
+      delete snapshot.pixelSize; delete snapshot.generationModel;
       const batch = await request<Batch>({ type: "alchemy:batch-start", ...snapshot });
       try { sessionStorage.removeItem(storageKey); } catch { /* A repeated request is still idempotent. */ }
       if (alive.current) started.current(batch);

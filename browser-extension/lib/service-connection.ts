@@ -5,6 +5,10 @@ import type { Preferences } from "./types";
 
 // The background's only route to the local service: pairing, one renewal after a 401,
 // and an on-demand native launcher that only an opening UI may trigger.
+// `open` aborts only with its own Error; a foreign reason still rejects as an Error.
+const abortReason = (signal: AbortSignal): Error =>
+  signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason));
+
 export function createServiceConnection() {
   // Only credentials live in storage; concurrent callers share an in-flight handshake.
   let connecting: Promise<string> | undefined;
@@ -13,7 +17,7 @@ export function createServiceConnection() {
     const previous = preferencesWrite;
     const save = (async () => {
       await previous;
-      const { preferences } = await browser.storage.local.get("preferences") as { preferences?: Preferences };
+      const { preferences } = await browser.storage.local.get<{ preferences?: Preferences }>("preferences");
       await browser.storage.local.set({ preferences: { mode: "style", ...preferences, ...patch } });
     })();
     preferencesWrite = save.catch(() => {});
@@ -21,7 +25,7 @@ export function createServiceConnection() {
   };
   const connectionToken = async (rejectedToken?: string): Promise<string> => {
     if (connecting) return connecting;
-    const { preferences } = await browser.storage.local.get("preferences") as { preferences?: Preferences };
+    const { preferences } = await browser.storage.local.get<{ preferences?: Preferences }>("preferences");
     if (preferences?.token && preferences.token !== rejectedToken) return preferences.token;
     if (connecting) return connecting;
     connecting = (async () => {
@@ -70,7 +74,7 @@ export function createServiceConnection() {
       if (error) reject(error); else resolve();
     };
     const fail = (cause: string) => finish(new Error(`本机自动启动失败：${cause} ${launcherHelp}`));
-    const abort = () => finish(signal.reason);
+    const abort = () => finish(abortReason(signal));
     const message = (value: unknown) => {
       if (!value || typeof value !== "object" || Array.isArray(value)) return fail("启动器返回无效响应。");
       const response = value as Record<string, unknown>;
@@ -101,11 +105,11 @@ export function createServiceConnection() {
     const timer = setTimeout(() => controller.abort(new Error(`本机自动连接超时。${launcherHelp}`)), 28_000);
     let onAbort: () => void;
     const cancelled = new Promise<never>((_, reject) => {
-      onAbort = () => reject(signal.reason);
+      onAbort = () => reject(abortReason(signal));
       signal.addEventListener("abort", onAbort, { once: true });
     });
     const read = async () => {
-      const { preferences } = await browser.storage.local.get("preferences") as { preferences?: Preferences };
+      const { preferences } = await browser.storage.local.get<{ preferences?: Preferences }>("preferences");
       const path = await healthPath();
       signal.throwIfAborted();
       try { return await bridge(path, preferences?.token || "", undefined, signal); }

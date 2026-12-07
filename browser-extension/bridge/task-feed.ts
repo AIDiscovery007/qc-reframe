@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { generationGroups, groupProgress } from '../lib/generation-groups.ts';
-import type { Job, Mode, TaskStatus } from './types.ts';
+import type { Job, TaskStatus } from './types.ts';
 
 /** One reminder-bearing task as the feed publishes it. */
 export type FeedTask = {
-  id: string; jobId?: string; projectId?: string; mode?: Mode | string; generationId?: string; status: TaskStatus | string;
+  // `mode` and `status` are a Mode and a TaskStatus, or a run's own kind and state.
+  id: string; jobId?: string; projectId?: string; mode?: string; generationId?: string; status: string;
   autoGeneration?: boolean; group?: { size: number; completed: number; failed: number }; createdAt?: string; [key: string]: unknown;
 };
 export type FeedRuns = { tasks: FeedTask[]; covered: Set<string> };

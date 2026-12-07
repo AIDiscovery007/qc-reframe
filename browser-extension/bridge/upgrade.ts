@@ -6,11 +6,10 @@ import { newerVersion, parseVersion } from "../lib/release-version.ts";
 import { errorMessage } from "./errors.ts";
 import type { Channel } from "../lib/channel.ts";
 import type { StoragePaths } from "./storage.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 /** A release as the settings page shows it, kept from GitHub's answer. */
 export type ReleaseInfo = { version: string; title: string; url: string; publishedAt: string | null; notes: string[] };
-type Outcome = (typeof OUTCOMES)[number];
-type Stage = (typeof STAGES)[number];
 type UpgradeState = { autoCheck: boolean; checkedAt: string | null; latest: ReleaseInfo | null; checkError: string | null; skippedVersion: string | null };
 type CheckFailure = Error & { untrusted?: boolean; rateLimit?: { minutes: number | null } | null };
 /** Starts the installer detached; `exited` settles when it ends. */
@@ -66,12 +65,15 @@ function releaseInfo(value: unknown): ReleaseInfo {
 }
 const storedRelease = (stored: unknown): ReleaseInfo | null => {
   // A saved release; each field is checked before it is kept.
-  const value = stored as { version?: unknown; url?: unknown; title?: unknown; publishedAt?: unknown; notes?: unknown } | null;
-  if (!value || typeof value !== "object" || typeof value.version !== "string" || !parseVersion(value.version) || value.url !== `${RELEASE_PAGE}v${value.version}`
-    || typeof value.title !== "string" || value.title.length > 200 || (value.publishedAt !== null && !isoTime(value.publishedAt))) return null;
+  const value = isRecord(stored) ? stored : undefined;
+  const publishedAt = value?.publishedAt;
+  if (!value || typeof value.version !== "string" || !parseVersion(value.version) || value.url !== `${RELEASE_PAGE}v${value.version}`
+    || typeof value.title !== "string" || value.title.length > 200 || (publishedAt !== null && (typeof publishedAt !== "string" || !isoTime(publishedAt)))) return null;
   // Saved before release notes existed: no notes until the next check.
-  const notes = Array.isArray(value.notes) && value.notes.length <= NOTES && value.notes.every((note: unknown) => typeof note === "string" && note.length <= NOTE_LENGTH) ? value.notes : [];
-  return { version: value.version, title: value.title, url: `${RELEASE_PAGE}v${value.version}`, publishedAt: value.publishedAt === null ? null : String(value.publishedAt), notes };
+  const listed: unknown[] = Array.isArray(value.notes) ? value.notes : [];
+  const notes = listed.length <= NOTES && listed.every(note => typeof note === "string" && note.length <= NOTE_LENGTH)
+    ? listed.filter((note): note is string => typeof note === "string") : [];
+  return { version: value.version, title: value.title, url: `${RELEASE_PAGE}v${value.version}`, publishedAt, notes };
 };
 
 /**
@@ -139,13 +141,17 @@ export async function createUpgradeService({
   const resultFile = join(paths.runtime, "upgrade-result.json");
   const state: UpgradeState = { autoCheck: true, checkedAt: null, latest: null, checkError: null, skippedVersion: null };
   try {
-    const saved = JSON.parse(await readFile(file, "utf8"));
-    state.autoCheck = saved.autoCheck !== false;
-    state.checkedAt = isoTime(saved.checkedAt);
-    state.latest = storedRelease(saved.latest);
-    state.checkError = typeof saved.checkError === "string" ? saved.checkError.slice(0, 200) : null;
-    state.skippedVersion = parseVersion(saved.skippedVersion) ? saved.skippedVersion : null;
-  } catch {}
+    const saved = parseJson(await readFile(file, "utf8"));
+    if (isRecord(saved)) {
+      state.autoCheck = saved.autoCheck !== false;
+      state.checkedAt = isoTime(saved.checkedAt);
+      state.latest = storedRelease(saved.latest);
+      state.checkError = typeof saved.checkError === "string" ? saved.checkError.slice(0, 200) : null;
+      state.skippedVersion = typeof saved.skippedVersion === "string" && parseVersion(saved.skippedVersion) ? saved.skippedVersion : null;
+    }
+  } catch {
+    // No saved settings yet, or an unreadable file: the defaults apply and the next change rewrites it.
+  }
   let checking: Promise<void> | undefined, running: { version: string } | null = null, writes: Promise<void> = Promise.resolve();
   const persist = () => {
     const text = JSON.stringify(state, null, 2) + "\n";
@@ -183,10 +189,13 @@ export async function createUpgradeService({
 
   const lastResult = async () => {
     try {
-      const value = JSON.parse(await readFile(resultFile, "utf8"));
-      if (!value || !parseVersion(value.version) || !(value.from === null || parseVersion(value.from)) || !OUTCOMES.includes(value.outcome as Outcome)
-        || !(value.stage === null || STAGES.includes(value.stage as Stage)) || !isoTime(value.at)) return null;
-      return { version: value.version, from: value.from, outcome: value.outcome, stage: value.stage, at: value.at };
+      const value = parseJson(await readFile(resultFile, "utf8"));
+      if (!isRecord(value)) return null;
+      const { version, from, at } = value;
+      const outcome = OUTCOMES.find(item => item === value.outcome), stage = value.stage === null ? null : STAGES.find(item => item === value.stage);
+      if (typeof version !== "string" || !parseVersion(version) || !(from === null || typeof from === "string" && parseVersion(from)) || !outcome
+        || stage === undefined || typeof at !== "string" || !isoTime(at)) return null;
+      return { version, from, outcome, stage, at };
     } catch { return null; }
   };
 
@@ -214,15 +223,15 @@ export async function createUpgradeService({
     },
     /** Changes one setting: `autoCheck`, or `skippedVersion` (the current latest release, or null to clear the skip). */
     async settings(input: unknown) {
-      const keys = input && typeof input === "object" ? Object.keys(input) : [];
+      const body = isRecord(input) ? input : {};
+      const keys = Object.keys(body), skipped = body.skippedVersion;
       // Exactly one key, checked with its type below.
-      const body = input as { autoCheck?: unknown; skippedVersion?: unknown };
       if (keys.length !== 1) throw bad("无效的更新设置");
       if (keys[0] === "autoCheck" && typeof body.autoCheck === "boolean") state.autoCheck = body.autoCheck;
-      else if (keys[0] === "skippedVersion" && (body.skippedVersion === null || parseVersion(body.skippedVersion))) {
-        if (body.skippedVersion !== null && body.skippedVersion !== state.latest?.version)
+      else if (keys[0] === "skippedVersion" && (skipped === null || typeof skipped === "string" && parseVersion(skipped))) {
+        if (skipped !== null && skipped !== state.latest?.version)
           throw bad(`只能跳过最新版本 ${state.latest?.version ?? "（尚未检查）"}，请重新检查更新后再试。`, 409);
-        state.skippedVersion = body.skippedVersion === null ? null : String(body.skippedVersion);
+        state.skippedVersion = skipped;
       } else throw bad("无效的更新设置");
       await persist();
       return view();

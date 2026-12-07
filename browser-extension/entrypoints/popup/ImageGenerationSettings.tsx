@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import ApiKeySettings from "./ApiKeySettings";
 import SelectField from "./SelectField";
@@ -13,7 +13,7 @@ export default function ImageGenerationSettings({ onSave, onKeys, settingsRevisi
   const [provider, setProvider] = useState<ImageProvider>("codex");
   // The channel shown now: a key-model save that lands after the user moved to another channel must leave that draft alone.
   const browsing = useRef(provider);
-  browsing.current = provider;
+  useEffect(() => { browsing.current = provider; }, [provider]);
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   const [catalog, setCatalog] = useState<MagpieModels>();
@@ -35,18 +35,21 @@ export default function ImageGenerationSettings({ onSave, onKeys, settingsRevisi
     setBaseUrl(value === "magpie" ? settings?.configs.magpie?.baseUrl || "http://127.0.0.1:3425" : "");
     setModel(value === "magpie" ? settings?.configs.magpie?.model || "" : "");
   };
+  // Saved settings replace the draft unless the user has started editing it.
+  const adoptSaved = useEffectEvent((value: ImageSettings) => { setSaved(value); if (!draftEdited.current) choose(value.provider, value, true); });
   useEffect(() => {
     alive.current = true;
     let cancelled = false;
     void (async () => {
       try {
         const value = await request<ImageSettings>({ type: "alchemy:image-settings" });
-        if (!cancelled) { setSaved(value); if (!draftEdited.current) choose(value.provider, value, true); }
+        if (!cancelled) adoptSaved(value);
       } catch (e) {
         if (!cancelled) setError((e as Error).message);
       }
     })();
-    return () => { cancelled = true; alive.current = false; revision.current++; };
+    const revisions = revision;
+    return () => { cancelled = true; alive.current = false; revisions.current++; };
   }, [settingsRevision]);
   const save = async () => {
     if (!saved || saving.current || provider === "openai" || provider === "gemini" || (provider === "magpie" && (checking || !selectedModelAvailable))) return;
@@ -57,20 +60,31 @@ export default function ImageGenerationSettings({ onSave, onKeys, settingsRevisi
     } catch (e) { if (alive.current) setError((e as Error).message); }
     finally { saving.current = false; if (alive.current) setPending(false); }
   };
+  // A new check target starts reading at once; leaving Magpie (or an invalid address) ends any check in flight,
+  // so a check queued just before a provider switch never leaves saving blocked.
+  const shouldCheck = provider === "magpie" && !!saved && validAddress;
+  const [checkTarget, setCheckTarget] = useState<{ provider: ImageProvider; baseUrl: string; validAddress: boolean; saved: ImageSettings | undefined; refresh: number }>();
+  if (!checkTarget || checkTarget.provider !== provider || checkTarget.baseUrl !== baseUrl || checkTarget.validAddress !== validAddress
+    || checkTarget.saved !== saved || checkTarget.refresh !== refresh) {
+    setCheckTarget({ provider, baseUrl, validAddress, saved, refresh });
+    setChecking(shouldCheck);
+    if (shouldCheck) { setCatalog(undefined); setCatalogError(""); }
+  }
   useEffect(() => {
     if (provider !== "magpie" || !saved || !validAddress) return;
     const current = ++revision.current;
-    setChecking(true); setCatalog(undefined); setCatalogError("");
-    const timer = setTimeout(async () => {
-      try {
-        const value = await request<MagpieModels>({ type: "alchemy:image-models", baseUrl });
-        if (alive.current && current === revision.current) setCatalog(value);
-      } catch (e) { if (alive.current && current === revision.current) setCatalogError((e as Error).message); }
-      finally { if (alive.current && current === revision.current) setChecking(false); }
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const value = await request<MagpieModels>({ type: "alchemy:image-models", baseUrl });
+          if (alive.current && current === revision.current) setCatalog(value);
+        } catch (e) { if (alive.current && current === revision.current) setCatalogError((e as Error).message); }
+        finally { if (alive.current && current === revision.current) setChecking(false); }
+      })();
     }, 200);
-    // The check ends with its effect: a check queued just before a provider switch must not leave saving blocked.
-    return () => { clearTimeout(timer); revision.current++; setChecking(false); };
-  }, [provider, baseUrl, saved, refresh]);
+    const revisions = revision;
+    return () => { clearTimeout(timer); revisions.current++; };
+  }, [provider, baseUrl, validAddress, saved, refresh]);
   const catalogHint = !validAddress ? "请填写有效的 Magpie 本机地址。" : checking ? "正在读取生图模型…" : catalogError
     ? `${catalogError} 请检查地址和 Magpie 服务后刷新重试。` : !catalog ? "准备读取生图模型…"
     : !catalog.models.length ? "已连接，但没有可用的生图模型。请在 Magpie 配置生图来源后刷新。"

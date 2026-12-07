@@ -3,6 +3,7 @@ import { requestedImageSize, validImageSizeRequest } from "./image-size.ts";
 import { validAspectRatio } from "./generation-request.ts";
 import { groupMembers } from "./generation-groups.ts";
 import { editRequested, validEditProfile, type EditRequest } from "./recreate-edit.ts";
+import { isRecord } from "./unknown-value.ts";
 import type { AspectRatio, Generation, ImageSize, Job, MultiSubject } from "./types";
 
 export type GenerationInput = {
@@ -122,7 +123,7 @@ export function createGenerationSession(jobId: string, request: Request) {
       update({ asset: undefined, imageError: "" });
       if (generation?.status === "completed") void request<Omit<Asset, "key">>({ type: "alchemy:generation-image", id: jobId, generationId: generation.id }).then(
         asset => { if (active && revision === imageRead) update({ asset: { ...asset, key: `${jobId}:${generation.id}` } }); },
-        error => { if (active && revision === imageRead) update({ imageError: error.message }); },
+        (error: unknown) => { if (active && revision === imageRead) update({ imageError: isRecord(error) && typeof error.message === "string" ? error.message : String(error) }); },
       );
       return () => { if (revision === imageRead) imageRead++; };
     },
@@ -131,7 +132,7 @@ export function createGenerationSession(jobId: string, request: Request) {
       update({ original: undefined, comparisonError: "" });
       if (generation) void request<Omit<Reference, "key">>({ type: "alchemy:generation-reference", id: jobId, generationId: generation.id }).then(
         original => { if (active && revision === referenceRead) update({ original: { ...original, key: `${jobId}:${generation.id}` } }); },
-        error => { if (active && revision === referenceRead) update({ comparisonError: error.message }); },
+        (error: unknown) => { if (active && revision === referenceRead) update({ comparisonError: isRecord(error) && typeof error.message === "string" ? error.message : String(error) }); },
       );
       return () => { if (revision === referenceRead) referenceRead++; };
     },

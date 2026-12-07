@@ -32,6 +32,7 @@
     "preview": "node ../agent-tool/preview.mjs",
     "test": "node --import ./tests/support/offline.mjs --test tests/*.test.mjs",
     "compile": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
     "postinstall": "wxt prepare",
     "ui:check": "node ../agent-tool/ui.mjs gate --tier quick",
     "ui:verify": "node ../agent-tool/ui.mjs gate --tier browser",
@@ -50,6 +51,7 @@
     "three": "0.186.1"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@jridgewell/trace-mapping": "0.3.31",
     "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "4.3.5",
@@ -57,11 +59,15 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@wxt-dev/module-react": "^1.1.5",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
     "playwright": "1.63.0",
     "postcss": "8.5.29",
     "postcss-value-parser": "4.2.0",
     "tailwindcss": "4.3.5",
     "typescript": "^5.9.3",
+    "typescript-eslint": "8.74.0",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
   }

@@ -143,7 +143,7 @@ test("release runtime package carries the built extension, service and skill wit
   assert.deepEqual(leaked, []);
   // The service runs its TypeScript sources, but of the extension's lib/ it carries only the rules it shares with the extension.
   assert.deepEqual(entries.filter(entry => entry.startsWith("qc-reframe/lib/")).sort(), ["boards", "channel", "creation-modes", "extension-identity",
-    "generation-groups", "generation-request", "ids", "image-size", "recreate-edit", "release-version"].map(name => `qc-reframe/lib/${name}.ts`));
+    "generation-groups", "generation-request", "ids", "image-size", "recreate-edit", "release-version", "unknown-value"].map(name => `qc-reframe/lib/${name}.ts`));
   const unpacked = await mkdtemp(join(tmpdir(), "qc-reframe-unpacked-"));
   try {
     await exec("tar", ["-xzf", archive, "-C", unpacked]);
@@ -369,7 +369,7 @@ test("user's installer messages name their paths and versions in any terminal", 
   // When the installer prints a message, Then every variable that touches non-ASCII text is braced, so the message
   // prints instead of the installer dying on an unbound variable before it records the outcome.
   const script = await readFile(join(root, "scripts/install.sh"), "utf8");
-  const unbraced = script.split("\n").flatMap((line, index) => [...line.matchAll(/\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7f])/g)].map(match => `${index + 1}: ${match[0]}`));
+  const unbraced = script.split("\n").flatMap((line, index) => [...line.matchAll(/\$[A-Za-z_][A-Za-z0-9_]*(?=\P{ASCII})/gu)].map(match => `${index + 1}: ${match[0]}`));
   assert.deepEqual(unbraced, []);
 });
 

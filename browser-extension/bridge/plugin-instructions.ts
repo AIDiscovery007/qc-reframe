@@ -12,7 +12,7 @@ export const BUILTIN_INSTRUCTIONS_PATH = fileURLToPath(new URL("./plugin-instruc
 const FILE = "plugin-instructions.md";
 const invalid = (message: string, status = 400) => Object.assign(new Error(message), { status });
 // Tab and line feed are text; every other control character is rejected.
-const controls = /[\u0000-\u0008\u000b-\u001f\u007f\u2028\u2029]/u;
+const controls = /(?![\t\n\u0080-\u009f])[\p{Cc}\u2028\u2029]/u;
 
 function normalize(value: unknown): string {
   if (typeof value !== "string") throw invalid("插件指令须为文本。");

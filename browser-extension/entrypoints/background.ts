@@ -3,9 +3,9 @@ import { startReminderService } from "../lib/reminder-background";
 import { browser } from "wxt/browser";
 import { createServiceConnection } from "../lib/service-connection";
 import { createHandoffStore } from "../lib/handoff-store";
-import { handoffContext, need, validEditRequest } from "../lib/message-validation";
+import { handoffContext, imageTarget, isRecord, need, validEditRequest } from "../lib/message-validation";
 import { admitInput, admitReference, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.ts";
-import { admitAutoGeneration, admitGenerationCount, admitGenerationRequest, type GenerationRequest } from "../lib/generation-request.ts";
+import { admitAutoGeneration, admitGenerationCount, admitGenerationRequest } from "../lib/generation-request.ts";
 import { isImageAsset, isProjectId, isRequestId, isTaskId } from "../lib/ids.ts";
 import { admitBoardName, admitBoardProjects, admitBoardSettings, admitBoardSubjectList, MAX_BOARD_SUBJECTS } from "../lib/boards.ts";
 import { operationFor, allowsOperation, messageSource, PORT_KEEP_ALIVE, type OperationType } from "../lib/operation-policy";
@@ -17,32 +17,41 @@ import { markReopenAfterReload, reopenAfterReload } from "../lib/service-upgrade
 import { recoveryTargetFrom } from "../lib/recovery";
 import { startUpgradeReminder } from "../lib/upgrade-reminder";
 import type {
-  ImageTarget,
   CollectionResult,
   Job,
   Mode,
-  MultiSubject,
   Preferences,
   Project,
-  SubjectInput,
   Selection,
 } from "../lib/types";
 
 type Tab = { id?: number; windowId?: number; url?: string };
 // `tab` is the sender's tab, if any.
 type OperationContext = { tab?: Tab; signal?: AbortSignal };
+// A UI message as it arrives: an object whose fields each handler still has to check.
+type OperationMessage = Record<string, unknown>;
 // Every catalog operation has exactly one handler; a missing or unknown one fails to compile.
-type OperationHandlers = { [T in OperationType]: (message: any, context: OperationContext) => Promise<unknown> };
+type OperationHandlers = { [T in OperationType]: (message: OperationMessage, context: OperationContext) => Promise<unknown> };
 type BridgeCall = [path: string, body?: unknown];
-type StartMessage = { id: string; mode: Mode; referenceJobId?: string; reenact?: SubjectInput; projectId?: string; instruction?: string;
-  inputRevision?: number; sessionIds?: string[]; referenceIndex?: number; generation?: GenerationRequest };
+
+const isOperationType = (type: unknown): type is OperationType => operationFor(type) !== undefined;
+const oneOf = <T extends string>(value: unknown, options: readonly T[]): value is T =>
+  typeof value === "string" && (options as readonly string[]).includes(value);
+// A subject list admitSubjects has already checked, with only the fields the local service reads.
+const subjectFields = (subjects: unknown) => (Array.isArray(subjects) ? subjects : []).map((subject: unknown) => {
+  const { id, subjectImage, role, detail }: Record<string, unknown> = isRecord(subject) ? subject : {};
+  return { id, subjectImage, role, detail };
+});
+type BatchProject = { projectId: string; inputRevision: number };
+const isBatchProject = (item: unknown): item is BatchProject => isRecord(item) && isProjectId(item.projectId)
+  && typeof item.inputRevision === "number" && Number.isSafeInteger(item.inputRevision) && item.inputRevision >= 0;
 
 export default defineBackground(() => {
   const connection = createServiceConnection();
   const bridge = connection.request;
   const reminders = startReminderService(bridge);
   const upgrades = startUpgradeReminder({ bridge, extensionVersion: () => browser.runtime.getManifest().version, refreshBadge: reminders.refreshBadge,
-    openSettings: async () => { await dispatch({ type: "alchemy:open-workspace", view: "settings", section: "connection" }, {}); } });
+    openSettings: async () => { await dispatch("alchemy:open-workspace", { view: "settings", section: "connection" }, {}); } });
   // Health is the one place the installation and data folders arrive; keep them here for the offline hint.
   const openingHealth = async () => {
     const { health, location } = splitStartLocation(await connection.open(async () => `/health${await showsHiddenProjects() ? "?includeHidden=true" : ""}`));
@@ -57,23 +66,29 @@ export default defineBackground(() => {
   const openProjectWorkspace = async (tabId: number, selection: Selection) => {
     const viewKey = `projectView:${selection.projectId}`;
     const saved = (await browser.storage.local.get(viewKey))[viewKey] as { mode?: Mode } | undefined;
-    await dispatch({ type: "alchemy:open-workspace", context: { selection, mode: saved?.mode || "style" } }, { tab: { id: tabId } });
+    await dispatch("alchemy:open-workspace", { context: { selection, mode: saved?.mode || "style" } }, { tab: { id: tabId } });
   };
   // The toolbar icon brings the workspace forward without moving an open one off its project.
   browser.action.onClicked.addListener(tab => { void openWorkspace(undefined, tab.id).catch(error => console.error("无法打开工作台", error)); });
-  browser.runtime.onInstalled.addListener(async () => {
-    try {
-      await browser.contextMenus.removeAll();
-      browser.contextMenus.create({
-        id: "alchemy-image",
-        title: "在 Reframe 工作台打开",
-        contexts: ["image"],
-      });
-      browser.contextMenus.create({ id: "alchemy-collect", title: "加入 Reframe", contexts: ["image"] });
-    } catch (error) { console.error("无法创建 Reframe 图片菜单", error); }
+  browser.runtime.onInstalled.addListener(() => {
+    void (async () => {
+      try {
+        await browser.contextMenus.removeAll();
+        browser.contextMenus.create({
+          id: "alchemy-image",
+          title: "在 Reframe 工作台打开",
+          contexts: ["image"],
+        });
+        browser.contextMenus.create({ id: "alchemy-collect", title: "加入 Reframe", contexts: ["image"] });
+      } catch (error) { console.error("无法创建 Reframe 图片菜单", error); }
+    })();
   });
-  const storedInput = ({ inputs: _inputs, ...selection }: Selection) => selection;
-  const stored = async () => await browser.storage.local.get(["preferences", "selection"]) as { preferences?: Preferences; selection?: Selection };
+  const storedInput = (selection: Selection): Omit<Selection, "inputs"> => {
+    const stored = { ...selection };
+    delete stored.inputs;
+    return stored;
+  };
+  const stored = async () => await browser.storage.local.get<{ preferences?: Preferences; selection?: Selection }>(["preferences", "selection"]);
   const token = async () => (await stored()).preferences?.token || "";
   const showsHiddenProjects = async () => (await browser.storage.session.get("showHiddenProjects")).showHiddenProjects === true;
   const hiddenQuery = async (): Promise<Record<string, string>> => await showsHiddenProjects() ? { includeHidden: "true" } : {};
@@ -89,15 +104,16 @@ export default defineBackground(() => {
   };
   const waking = async <T>(task: Promise<T>) => { const value = await task; void reminders.wake(); return value; };
   // Most operations check their input, then make one call to the local service.
-  const forward = (call: (message: any) => BridgeCall | Promise<BridgeCall>) =>
-    async (message: any, { signal }: OperationContext) => {
+  const forward = (call: (message: OperationMessage) => BridgeCall | Promise<BridgeCall>) =>
+    async (message: OperationMessage, { signal }: OperationContext) => {
       const [path, body] = await call(message);
       return bridge(path, await token(), body, signal);
     };
   // Captures the image into its project and opens that project in the workspace; a failure rejects for the page to report.
-  const select = async (target: ImageTarget, tab: { id: number; windowId: number; url?: string }) => {
+  const select = async (picked: unknown, tab: { id: number; windowId: number; url?: string }) => {
+    const target = imageTarget(picked);
     const selection = await exclusive(async () => {
-      const { preferences } = await browser.storage.local.get("preferences") as { preferences?: Preferences };
+      const { preferences } = await browser.storage.local.get<{ preferences?: Preferences }>("preferences");
       await browser.tabs.sendMessage(tab.id, { type: "alchemy:hide" }).catch(() => {});
       const captured = await captureImage(target, tab.id, tab.windowId);
       const project = await bridge<Project>("/projects", preferences?.token || "", { ...captured, sourceUrl: tab.url || "" });
@@ -109,9 +125,9 @@ export default defineBackground(() => {
     // Open after capture so the floating UI cannot cover the selected image.
     await openProjectWorkspace(tab.id, selection);
   };
-  const collect = async (target: ImageTarget, tab: { id: number; windowId: number; url?: string }): Promise<CollectionResult> => {
-    if (!target || typeof target.src !== "string") throw new Error("请选择有效图片");
-    const { preferences } = await browser.storage.local.get("preferences") as { preferences?: Preferences };
+  const collect = async (picked: unknown, tab: { id: number; windowId: number; url?: string }): Promise<CollectionResult> => {
+    const target = imageTarget(picked);
+    const { preferences } = await browser.storage.local.get<{ preferences?: Preferences }>("preferences");
     const captured = await captureImage(target, tab.id, tab.windowId);
     const project = await bridge<Project & { created?: boolean }>("/projects", preferences?.token || "", {
       ...captured, sourceUrl: tab.url || "",
@@ -127,19 +143,21 @@ export default defineBackground(() => {
     need(isProjectId(id), "无效项目");
     return bridge<Selection>(`/projects/${id}/reference`, token);
   };
-  const start = async ({ id, mode, referenceJobId, reenact, projectId, instruction, inputRevision, sessionIds, referenceIndex, generation }: StartMessage, signal?: AbortSignal) => {
-    if (generation !== undefined) generation = admitAutoGeneration(generation);
+  const start = async (message: OperationMessage, signal?: AbortSignal) => {
+    const { id, mode, referenceJobId, projectId, instruction, inputRevision, sessionIds, referenceIndex } = message;
+    let { reenact } = message;
+    const generation = message.generation === undefined ? undefined : admitAutoGeneration(message.generation);
     return exclusive(async () => {
-      const stored = (await browser.storage.local.get([
+      const stored = await browser.storage.local.get<{ preferences?: Preferences; selection?: Selection }>([
         "preferences",
         "selection",
-      ])) as { preferences?: Preferences; selection?: Selection };
-      if (reenact && instruction !== undefined) reenact = { ...reenact, basePrompt: instruction };
+      ]);
+      if (typeof reenact === "object" && reenact !== null && instruction !== undefined) reenact = { ...reenact, basePrompt: instruction };
       // Recreation and sessions use only the reference, so subject inputs are dropped rather than refused.
       if (!takesSubject(mode)) reenact = undefined;
       // Admit what the local service will receive, in its own words, so malformed inputs stay on this side.
       admitInput(mode, { instruction, reenact, sessionIds, referenceIndex }, { stage: "reverse" });
-      if (mode === "multi-reenact") reenact = { subjects: reenact!.subjects!.map(({ id, subjectImage, role, detail }) => ({ id, subjectImage, role, detail })), basePrompt: reenact!.basePrompt };
+      if (mode === "multi-reenact" && isRecord(reenact)) reenact = { subjects: subjectFields(reenact.subjects), basePrompt: reenact.basePrompt };
       const current = projectId ? await projectReference(projectId, stored.preferences?.token || "") : undefined;
       if (inputRevision !== undefined && current && inputRevision !== (current.inputRevision || 0))
         throw new Error("项目输入已在其他窗口更新，请刷新后重试");
@@ -175,14 +193,13 @@ export default defineBackground(() => {
     return status;
   };
   const releaseVersion = (value: unknown) => typeof value === "string" && /^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(value);
-  const optionalAgent = (agent: unknown, reason: string) => { need(agent === undefined || isAgentId(agent), reason); return agent as string | undefined; };
-  const batchProjects = (projects: any): { projectId: string; inputRevision: number }[] => {
-    need(Array.isArray(projects) && projects.length && projects.length <= 24
-      && projects.every(item => item && isProjectId(item.projectId) && Number.isSafeInteger(item.inputRevision) && item.inputRevision >= 0)
+  const optionalAgent = (agent: unknown, reason: string) => { need(agent === undefined || isAgentId(agent), reason); return agent; };
+  const batchProjects = (projects: unknown): BatchProject[] => {
+    need(Array.isArray(projects) && projects.length && projects.length <= 24 && projects.every(isBatchProject)
       && new Set(projects.map(item => item.projectId)).size === projects.length, "无效批量项目");
     return projects.map(({ projectId, inputRevision }) => ({ projectId, inputRevision }));
   };
-  const generationPath = (message: any) => {
+  const generationPath = (message: OperationMessage) => {
     need(isTaskId(message.id), "无效任务");
     need(isTaskId(message.generationId), "无效生图记录");
     return `/jobs/${message.id}/generations/${message.generationId}`;
@@ -210,8 +227,9 @@ export default defineBackground(() => {
       return motionPreference === "full" || motionPreference === "reduce" ? motionPreference : "system";
     },
     "alchemy:set-motion-preference": async message => {
-      need(["system", "reduce", "full"].includes(message.preference), "无效动效设置");
-      await browser.storage.local.set({ motionPreference: message.preference });
+      const { preference } = message;
+      need(oneOf(preference, ["system", "reduce", "full"]), "无效动效设置");
+      await browser.storage.local.set({ motionPreference: preference });
       const changed = { type: "alchemy:motion-changed" };
       // Re-read on notification so concurrent changes cannot deliver stale values.
       await Promise.allSettled([
@@ -222,23 +240,25 @@ export default defineBackground(() => {
       ]);
     },
     "alchemy:open-workspace": async (message, { tab }) => {
-      need(message.view === undefined || ["tasks", "settings"].includes(message.view), "无效工作台页面");
+      const { view } = message;
+      need(view === undefined || oneOf(view, ["tasks", "settings"]), "无效工作台页面");
       const linked = message.section !== undefined || message.agent !== undefined;
       const target = linked ? recoveryTargetFrom(message.section, message.agent) : undefined;
-      need(!linked || message.view === "settings" && !!target, "无效设置页面");
+      need(!linked || view === "settings" && !!target, "无效设置页面");
       const { preferences, selection } = await stored();
       const id = crypto.randomUUID();
       // Explicit context wins over the global selection and its mode.
       const viewKey = selection?.projectId ? `projectView:${selection.projectId}` : undefined;
-      const savedView = !message.context && viewKey ? (await browser.storage.local.get(viewKey) as Record<string, { mode?: Mode }>)[viewKey] : undefined;
+      const savedView = !message.context && viewKey ? (await browser.storage.local.get<Record<string, { mode?: Mode } | undefined>>(viewKey))[viewKey] : undefined;
       const context = handoffContext(message.context ?? { mode: viewKey ? savedView?.mode || "style" : preferences?.mode || "style", selection: selection || null });
       await handoffs.store(`workspace:${id}`, { ...context, createdAt: Date.now() });
-      try { await openWorkspace(new URLSearchParams({ handoff: id, ...(message.view ? { view: message.view } : {}), ...(target ? { section: target.section } : {}), ...(target?.agent ? { agent: target.agent } : {}) }), tab?.id); }
+      try { await openWorkspace(new URLSearchParams({ handoff: id, ...(view ? { view } : {}), ...(target ? { section: target.section } : {}), ...(target?.agent ? { agent: target.agent } : {}) }), tab?.id); }
       catch (error) { await handoffs.consume(`workspace:${id}`); throw error; }
     },
     "alchemy:workspace-handoff": async message => {
-      need(typeof message.id === "string" && /^[\da-f-]{36}$/.test(message.id), "无效工作台入口");
-      return handoffs.consume(`workspace:${message.id}`);
+      const { id } = message;
+      need(typeof id === "string" && /^[\da-f-]{36}$/.test(id), "无效工作台入口");
+      return handoffs.consume(`workspace:${id}`);
     },
     "alchemy:state": async message => {
       const { preferences, selection } = await stored();
@@ -260,9 +280,10 @@ export default defineBackground(() => {
       };
     },
     "alchemy:show-hidden-projects": async message => {
-      need(typeof message.show === "boolean", "无效显示设置");
-      await browser.storage.session.set({ showHiddenProjects: message.show });
-      return message.show;
+      const { show } = message;
+      need(typeof show === "boolean", "无效显示设置");
+      await browser.storage.session.set({ showHiddenProjects: show });
+      return show;
     },
     "alchemy:project-views": async () => {
       const stored = await browser.storage.local.get(null);
@@ -271,13 +292,13 @@ export default defineBackground(() => {
     },
     "alchemy:save-project-view": async ({ projectId, view }) => {
       need(isProjectId(projectId)
-        && view && isCreationMode(view.mode) && view.versions && typeof view.versions === "object" && !Array.isArray(view.versions)
+        && isRecord(view) && isCreationMode(view.mode) && isRecord(view.versions)
         && Object.entries(view.versions).every(([mode, id]) => isCreationMode(mode) && typeof id === "string" && (id === "new" || isTaskId(id))), "无效项目选择");
-      need(view.inputRevision === undefined || Number.isSafeInteger(view.inputRevision) && view.inputRevision >= 0, "无效输入版本");
+      need(view.inputRevision === undefined || typeof view.inputRevision === "number" && Number.isSafeInteger(view.inputRevision) && view.inputRevision >= 0, "无效输入版本");
       await browser.storage.local.set({ [`projectView:${projectId}`]: { mode: view.mode, versions: view.versions, inputRevision: view.inputRevision } });
     },
     "alchemy:projects": forward(async ({ page = 1, limit = 24, q = "", status }) => {
-      need(Number.isSafeInteger(page) && page >= 1 && Number.isSafeInteger(limit) && limit >= 1 && limit <= 100
+      need(typeof page === "number" && Number.isSafeInteger(page) && page >= 1 && typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 1 && limit <= 100
         && typeof q === "string" && q.length <= 200 && (status === undefined || status === "unstarted"), "无效项目查询");
       return [`/projects?${new URLSearchParams({ page: String(page), limit: String(limit), q, ...(status ? { status } : {}), ...await hiddenQuery() })}`];
     }),
@@ -290,9 +311,9 @@ export default defineBackground(() => {
       return [`/projects/${id}/thumbnail${reference ? "?reference=1" : ""}`];
     }),
     "alchemy:gallery": forward(async ({ offset = 0, limit = 100, search = "", projectId, ratio = "all", sort = "newest" }) => {
-      need(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit >= 1 && limit <= 100
+      need(typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0 && typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 1 && limit <= 100
         && typeof search === "string" && search.length <= 200 && (projectId === undefined || isProjectId(projectId))
-        && ["all", "portrait", "landscape", "square"].includes(ratio) && ["newest", "oldest"].includes(sort), "无效画廊查询");
+        && oneOf(ratio, ["all", "portrait", "landscape", "square"]) && oneOf(sort, ["newest", "oldest"]), "无效画廊查询");
       return [`/gallery?${new URLSearchParams({ offset: String(offset), limit: String(limit), search, ratio, sort,
         ...(projectId ? { projectId } : {}), ...await hiddenQuery() })}`];
     }),
@@ -306,7 +327,7 @@ export default defineBackground(() => {
       need(Array.isArray(ids) && ids.length && ids.length <= 1000 && ids.every(isProjectId), "请选择有效项目");
       return exclusive(async () => {
         const result = await bridge<{ deletedIds: string[] }>("/projects/delete", await token(), { ids });
-        const latest = await browser.storage.local.get("selection") as { selection?: Selection };
+        const latest = await browser.storage.local.get<{ selection?: Selection }>("selection");
         if (latest.selection?.projectId && result.deletedIds.includes(latest.selection.projectId))
           await browser.storage.local.remove("selection");
         await browser.storage.local.remove(result.deletedIds.map(id => `projectView:${id}`));
@@ -333,7 +354,7 @@ export default defineBackground(() => {
       const token = preferences?.token || "";
       return exclusive(async () => {
         const project = await bridge<Project>("/projects", token, { image: selection.image, sourceUrl: selection.sourceUrl, capture: selection.capture });
-        const latest = await browser.storage.local.get("selection") as { selection?: Selection };
+        const latest = await browser.storage.local.get<{ selection?: Selection }>("selection");
         if (latest.selection?.id !== selection.id) throw new Error("所选图片已变化，请重试");
         try { await requireVisibleProject(project); }
         catch (error) { await browser.storage.local.remove("selection"); throw error; }
@@ -356,18 +377,19 @@ export default defineBackground(() => {
       });
     },
     "alchemy:update-project-input": async (message, { signal }) => {
-      need(isProjectId(message.projectId) && Number.isSafeInteger(message.expectedRevision) && message.expectedRevision >= 0
-        && isCreationMode(message.mode), "无效项目输入");
-      admitInput(message.mode, message, { stage: "input" });
+      const { projectId, expectedRevision, mode } = message;
+      need(isProjectId(projectId) && typeof expectedRevision === "number" && Number.isSafeInteger(expectedRevision) && expectedRevision >= 0
+        && isCreationMode(mode), "无效项目输入");
+      admitInput(mode, message, { stage: "input" });
       return exclusive(async () => {
-        const next = await bridge<Selection>(`/projects/${message.projectId}/input`, await token(), {
-          expectedRevision: message.expectedRevision, referenceJobId: message.referenceJobId, image: message.image, mode: message.mode,
+        const next = await bridge<Selection>(`/projects/${projectId}/input`, await token(), {
+          expectedRevision, referenceJobId: message.referenceJobId, image: message.image, mode,
           referenceIndex: message.referenceIndex, instruction: message.instruction, subjectImage: message.subjectImage, subjects: message.subjects, sessionIds: message.sessionIds,
           variant: message.variant,
         }, signal);
         try {
-          const latest = (await browser.storage.local.get("selection")).selection as Selection | undefined;
-          if (latest && latest.projectId === message.projectId && (latest.inputRevision || 0) <= message.expectedRevision)
+          const latest = (await browser.storage.local.get<{ selection?: Selection }>("selection")).selection;
+          if (latest && latest.projectId === projectId && (latest.inputRevision || 0) <= expectedRevision)
             await browser.storage.local.set({ selection: storedInput(next) });
         } catch { /* The bridge already saved the input; local selection is only a cache. */ }
         return next;
@@ -384,32 +406,34 @@ export default defineBackground(() => {
       need(isTaskId(message.id), "无效任务");
       const edits: Record<string, string> = {};
       for (const key of ["promptZh", "promptEn", "negativePrompt"]) {
-        need(typeof message[key] === "string" && message[key].length <= 20000 && (key === "negativePrompt" || message[key].trim()),
+        const value = message[key];
+        need(typeof value === "string" && value.length <= 20000 && (key === "negativePrompt" || value.trim()),
           "中英文提示词不能为空，每项最多 20000 字符");
-        edits[key] = message[key];
+        edits[key] = value;
       }
       return [`/jobs/${message.id}/prompt`, edits];
     }),
     "alchemy:generate": async message => {
-      need(isTaskId(message.id), "无效任务");
+      const { id, subjectImage, edit: editRequest } = message;
+      need(isTaskId(id), "无效任务");
       const options = admitGenerationRequest(message);
       const count = admitGenerationCount(message.count);
-      if (message.subjectImage !== undefined) {
-        admitSubject(imageBytes(message.subjectImage));
-        need(parseImageDataUrl(message.subjectImage), "请上传有效的主体图");
+      if (subjectImage !== undefined) {
+        admitSubject(imageBytes(subjectImage));
+        need(parseImageDataUrl(subjectImage), "请上传有效的主体图");
       }
       if (message.subjects !== undefined) {
-        need(message.subjectImage === undefined, `请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);
+        need(subjectImage === undefined, `请添加 ${LIMITS.subjects.min}–${LIMITS.subjects.max} 张有效主体图`);
         admitSubjects(message.subjects);
       }
-      need(message.edit === undefined || validEditRequest(message.edit) && message.subjectImage === undefined && message.subjects === undefined,
+      need(editRequest === undefined || validEditRequest(editRequest) && subjectImage === undefined && message.subjects === undefined,
         "无效的原图编辑参数");
-      const subjects = message.subjects?.map(({ id, subjectImage, role, detail }: MultiSubject) => ({ id, subjectImage, role, detail }));
-      const edit = message.edit && { changes: message.edit.changes.map(({ id, value }: { id: string; value: string }) => ({ id, value })), ...(message.edit.note !== undefined ? { note: message.edit.note } : {}) };
-      return waking(bridge(`/jobs/${message.id}/generations`, await token(), { ...options, ...(count > 1 ? { count } : {}), subjectImage: message.subjectImage, subjects, ...(edit ? { edit } : {}) }));
+      const subjects = message.subjects === undefined ? undefined : subjectFields(message.subjects);
+      const edit = editRequest && { changes: editRequest.changes.map(({ id, value }) => ({ id, value })), ...(editRequest.note !== undefined ? { note: editRequest.note } : {}) };
+      return waking(bridge(`/jobs/${id}/generations`, await token(), { ...options, ...(count > 1 ? { count } : {}), subjectImage, subjects, ...(edit ? { edit } : {}) }));
     },
     "alchemy:save-generation": async ({ jobId, generationId }) => {
-      need([jobId, generationId].every(isTaskId), "无效生图记录");
+      need(isTaskId(jobId) && isTaskId(generationId), "无效生图记录");
       return waking(bridge(`/jobs/${jobId}/generations/${generationId}/save`, await token(), {}));
     },
     "alchemy:generation-cancel": forward(message => [`${generationPath(message)}/cancel`, {}]),
@@ -418,8 +442,9 @@ export default defineBackground(() => {
     "alchemy:generation-image": forward(message => [`${generationPath(message)}/image`]),
     "alchemy:generation-file-action": forward(message => {
       const path = generationPath(message);
-      need(["open", "reveal"].includes(message.action), "无效图片操作");
-      return [`${path}/${message.action}`, {}];
+      const { action } = message;
+      need(oneOf(action, ["open", "reveal"]), "无效图片操作");
+      return [`${path}/${action}`, {}];
     }),
     "alchemy:batches": forward(async () => [`/batches${await showsHiddenProjects() ? "?includeHidden=true" : ""}`]),
     "alchemy:batch-preview": forward(({ projects }) => ["/batches/preview", { projects: batchProjects(projects) }]),
@@ -445,7 +470,7 @@ export default defineBackground(() => {
     "alchemy:board-update": forward(({ id, expectedRevision, name, projectIds, settings, subject, subjectList }) => {
       need(isTaskId(id) && Number.isSafeInteger(expectedRevision), "无效灵感板");
       if (subject !== undefined) {
-        need(subject && ["reenact", "style"].includes(subject.mode) && [subject.image, subject.projectId, subject.clear].filter(value => value !== undefined).length === 1
+        need(isRecord(subject) && oneOf(subject.mode, ["reenact", "style"]) && [subject.image, subject.projectId, subject.clear].filter(value => value !== undefined).length === 1
           && (subject.projectId === undefined || isProjectId(subject.projectId)) && (subject.clear === undefined || subject.clear === true), "请提供一张主体图");
         if (subject.image !== undefined) { admitSubject(imageBytes(subject.image)); need(parseImageDataUrl(subject.image), "请上传有效的主体图"); }
       }
@@ -470,7 +495,7 @@ export default defineBackground(() => {
       return bridge(`/boards/${id}/add`, token_, { projectIds: [project.id] }, signal);
     },
     "alchemy:board-subject": forward(({ id, mode }) => {
-      need(isTaskId(id) && ["reenact", "style"].includes(mode), "无效灵感板主体");
+      need(isTaskId(id) && oneOf(mode, ["reenact", "style"]), "无效灵感板主体");
       return [`/boards/${id}/subject?mode=${mode}`];
     }),
     // Subjects join a board's list as uploads or as images a project lends (its reference or a saved subject).
@@ -479,11 +504,11 @@ export default defineBackground(() => {
       return [`/boards/${id}/subjects/add`, { subjects: subjects.map((subject: { image?: unknown; projectId?: unknown; asset?: unknown } | null) => {
         if (subject?.image !== undefined) {
           need(subject.projectId === undefined && subject.asset === undefined && typeof subject.image === "string" && parseImageDataUrl(subject.image), "请上传有效的主体图");
-          admitSubject(imageBytes(subject.image as string));
+          admitSubject(imageBytes(subject.image));
           return { image: subject.image };
         }
         need(isProjectId(subject?.projectId) && isImageAsset(subject?.asset), "请提供一张主体图");
-        return { projectId: subject!.projectId, asset: subject!.asset };
+        return { projectId: subject.projectId, asset: subject.asset };
       }) }];
     }),
     "alchemy:board-subject-image": forward(({ id, asset }) => { need(isTaskId(id) && isImageAsset(asset), "无效灵感板主体"); return [`/boards/${id}/subjects/${asset}/thumbnail`]; }),
@@ -551,14 +576,13 @@ export default defineBackground(() => {
       return ["/plugin-instructions", { text, revision }];
     }),
   };
-  const dispatch = (message: { type: string } & Record<string, any>, context: OperationContext) =>
-    handlers[message.type as OperationType](message, context);
+  const dispatch = (type: OperationType, message: OperationMessage, context: OperationContext) => handlers[type](message, context);
   const contextFor = (sender: { tab?: Tab } | undefined, signal?: AbortSignal): OperationContext => ({ tab: sender?.tab, signal });
   // Errors may come from another realm (a test VM), so read the message rather than checking instanceof.
-  const failure = (error: any) => ({ error: typeof error?.message === "string" ? error.message : String(error) });
+  const failure = (error: unknown) => ({ error: isRecord(error) && typeof error.message === "string" ? error.message : String(error) });
 
   // After a reload that finished an upgrade, return to where the user started it.
-  void reopenAfterReload(browser.storage.local, async () => { await dispatch({ type: "alchemy:open-workspace", view: "settings", section: "connection" }, {}); })
+  void reopenAfterReload(browser.storage.local, async () => { await dispatch("alchemy:open-workspace", { view: "settings", section: "connection" }, {}); })
     .catch(error => console.error("无法重新打开本机连接设置", error));
   browser.runtime.onConnect.addListener(port => {
     if (port.name !== "alchemy:request") return;
@@ -569,24 +593,24 @@ export default defineBackground(() => {
     let started = false;
     let keepAlive: ReturnType<typeof setInterval>;
     port.onDisconnect.addListener(() => { controller.abort(); clearInterval(keepAlive); });
-    port.onMessage.addListener(message => {
+    port.onMessage.addListener((message: unknown) => {
       if (started) return;
       started = true;
-      if (!allowsOperation(operationFor(message?.type), source, "port")) {
+      if (!isRecord(message) || !isOperationType(message.type) || !allowsOperation(operationFor(message.type), source, "port")) {
         port.postMessage({ error: "无效请求" }); return;
       }
       const reply = (value: unknown) => { if (!controller.signal.aborted) port.postMessage(value); };
       // Port traffic keeps the MV3 worker alive only while this bounded read runs.
       keepAlive = setInterval(() => reply({ pending: true }), PORT_KEEP_ALIVE);
-      void dispatch(message, contextFor(sender, controller.signal))
+      void dispatch(message.type, message, contextFor(sender, controller.signal))
         .then(value => reply({ ok: true, value }), error => reply(failure(error)))
         .finally(() => clearInterval(keepAlive));
     });
   });
-  browser.runtime.onMessage.addListener((message, sender, reply) => {
+  browser.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     const source = messageSource(sender, browser.runtime.id, browser.runtime.getURL("/"));
-    if (!allowsOperation(operationFor(message?.type), source)) return;
-    dispatch(message, contextFor(sender)).then(value => reply({ ok: true, value }), error => reply(failure(error)));
+    if (!isRecord(message) || !isOperationType(message.type) || !allowsOperation(operationFor(message.type), source)) return;
+    dispatch(message.type, message, contextFor(sender)).then(value => reply({ ok: true, value }), error => reply(failure(error)));
     return true;
   });
   browser.contextMenus.onClicked.addListener((info, tab) => {

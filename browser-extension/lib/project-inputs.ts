@@ -2,6 +2,7 @@ import { LIMITS, subjectShape, uploadProblem } from "./creation-modes.ts";
 import type { createInputWriter } from "./creation-context.ts";
 import { adaptDefaultInstruction } from "./task-instruction.ts";
 import type { SurfaceFacts, SurfaceState, SurfaceStore } from "./surface-store";
+import { isRecord } from "./unknown-value.ts";
 import type { Mode, MultiSubject, Project, ReenactVariant, Selection } from "./types";
 
 type Request = <T>(message: Record<string, unknown>) => Promise<T>;
@@ -27,7 +28,7 @@ export function hydrateProjectInput(store: SurfaceStore, io: { request: Request 
     if (cancelled || snapshot !== store.selectionRevision.current) return;
     store.dispatch({ type: "adopt", selection: next });
     store.update({ selection: { ...next, inputs: next.inputs || {} } });
-  }).catch(error => { if (!cancelled) store.update({ error: error.message }); });
+  }).catch((error: unknown) => { if (!cancelled) store.update({ error: isRecord(error) && typeof error.message === "string" ? error.message : String(error) }); });
   return () => { cancelled = true; };
 }
 

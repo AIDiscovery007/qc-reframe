@@ -4,6 +4,7 @@ import { AGENTS, type AgentContext, type AgentOverride, type AgentParts } from "
 import { createAgentGate } from "./agent-gate.ts";
 import type { CliManager } from "./cli.ts";
 import { errorCode } from "./errors.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 import type { ModelSelection } from "./types.ts";
 
 export type AgentAdapter = AgentParts & { id: string; label: string };
@@ -47,9 +48,10 @@ export async function createAgentRegistry({ dataDir, adapters, gateOptions = {} 
   const path = join(dataDir, "agent-settings.json");
   let selected = first.id;
   try {
-    const saved = JSON.parse(await readFile(path, "utf8"));
-    if (!byId.has(saved?.selected)) throw new Error("逆向 Agent 配置无效，请检查 agent-settings.json；原文件已保留。");
-    selected = saved.selected;
+    const saved = parseJson(await readFile(path, "utf8"));
+    const savedId = isRecord(saved) ? saved.selected : undefined;
+    if (typeof savedId !== "string" || !byId.has(savedId)) throw new Error("逆向 Agent 配置无效，请检查 agent-settings.json；原文件已保留。");
+    selected = savedId;
   } catch (error) { if (errorCode(error) !== "ENOENT") throw error; }
   const get = (id: unknown = selected): AgentAdapter => {
     const adapter = typeof id === "string" ? byId.get(id) : undefined;
@@ -70,7 +72,7 @@ export async function createAgentRegistry({ dataDir, adapters, gateOptions = {} 
     gate: (id?: unknown) => gates.get(get(id).id),
     /** Inspects every Agent CLI on this machine without update checks; one failure leaves only that Agent unknown. */
     async detect() {
-      await Promise.allSettled(adapters.map(adapter => adapter.cli?.detect?.()));
+      await Promise.allSettled(adapters.flatMap(({ cli }) => cli?.detect ? [cli.detect()] : []));
       return view();
     },
     /** Adapter that owns a frozen snapshot; snapshots without `agent` keep the legacy Codex meaning. */

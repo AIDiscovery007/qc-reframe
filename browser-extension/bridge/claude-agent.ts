@@ -7,12 +7,17 @@ import { createModelStore } from "./models.ts";
 import { createClaudeCliManager, resolveClaudeExecutable } from "./claude-cli.ts";
 import { taskResources, taskSystemPrompt } from "./skill-resources.ts";
 import { toolServer } from "./reframe-tools.ts";
-import { runAgentProcess, withPrivateFolder, finalText, cliFailure, type AgentEvent } from "./agent-process.ts";
+import { runAgentProcess, withPrivateFolder, finalText, cliFailure } from "./agent-process.ts";
 import { errorCode } from "./errors.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 import type { AgentContext, AgentOverride, AgentParts } from "./agent-catalog.ts";
 import type { AgentInputItem, AgentRunOptions, AgentRunResult, ModelCatalog, ModelSelection } from "./types.ts";
 
 type Env = NodeJS.ProcessEnv;
+// One stream-json line from `claude -p`; its fields belong to the CLI version and are narrowed where read.
+type StreamEvent = Record<string, unknown>;
+const fieldsOf = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {};
+const entries = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 type ContentBlock = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
 
 // Claude accepts at most 2000 px per edge when a request carries many images and about 5 MB of base64 per image.
@@ -59,9 +64,9 @@ async function claudeContext(env: Env = process.env, signal?: AbortSignal) {
   const located = await resolveClaudeExecutable(env);
   if (!located) throw missing();
   const { stdout } = await invoke({ executable: located.executable, args: ["auth", "status", "--json"], cwd: tmpdir(), env, signal, timeoutMs: 15_000, input: "" });
-  let status: AgentEvent;
-  try { status = JSON.parse(stdout); } catch { throw cliFailure("Claude Code CLI 无法读取登录状态，请更新 CLI 后重试。"); }
-  if (!status || typeof status !== "object" || status.loggedIn !== true)
+  let status: unknown;
+  try { status = parseJson(stdout); } catch { throw cliFailure("Claude Code CLI 无法读取登录状态，请更新 CLI 后重试。"); }
+  if (!isRecord(status) || status.loggedIn !== true)
     throw Object.assign(new Error("Claude Code 未登录，请在终端运行 claude auth login 后刷新模型列表。"), { recovery: "models" });
   const info = await stat(located.resolved);
   const identity = Object.fromEntries(["authMethod", "apiProvider", "email", "orgId", "subscriptionType", "planTier", "configDirectory"].map(key => [key, status[key] ?? null]));
@@ -132,28 +137,31 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
       ...(probe ? [] : ["--mcp-config", mcpPath, "--allowedTools", TOOLS.join(",")]),
       ...(schema ? ["--json-schema", JSON.stringify(schema)] : [])];
     const allowed = new Set([...(probe ? [] : TOOLS), ...(schema ? ["StructuredOutput"] : [])]);
-    let init: AgentEvent | undefined, result: AgentEvent | undefined, apiError: unknown;
+    let init: StreamEvent | undefined, result: StreamEvent | undefined, apiError: unknown;
     onProgress({ stage: "Claude Code 正在读取图片分析规则…", model: modelSettings.model });
     session?.heard();
     const { stderr } = await invoke({ executable: context.executable, args, cwd: dir, env, signal, timeoutMs: probe ? 90_000 : 600_000,
       input: JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n",
-      onEvent(event) {
+      onEvent(line) {
+        const event: StreamEvent = line;
         session?.heard();
         if (event.type === "system" && event.subtype === "init") {
           init = event;
-          const tools: unknown[] = Array.isArray(event.tools) ? event.tools : [];
+          const tools = entries(event.tools);
           if (tools.some(name => !allowed.has(String(name)))) throw new Error("Claude Code 加载了预期之外的工具，已停止任务；请更新插件或 CLI 后重试。");
-          const reframe = (event.mcp_servers || []).find((item: { name?: unknown } | null) => item?.name === "reframe");
+          const reframe = entries(event.mcp_servers).map(fieldsOf).find(item => item.name === "reframe");
           if (!probe && (reframe?.status !== "connected" || TOOLS.some(name => !tools.includes(name))))
             throw new Error("Claude Code 未加载 Reframe 图像工具，请更新 CLI 后重试。");
         }
         if (event.type === "assistant") {
           if (event.error) apiError ||= event.error;
-          const message = event.message || {};
+          const message = fieldsOf(event.message);
           if (typeof message.model === "string" && message.model !== "<synthetic>" && !sameModel(message.model, model))
             throw changed("Claude Code 实际使用的模型与已选择模型不一致，请刷新模型列表并重新验证。");
-          if (message.model !== "<synthetic>") for (const block of message.content || []) {
-            if (block.type === "tool_use" && block.name === TOOLS[0]) onProgress({ stage: `Claude Code 正在检查图 ${block.input?.image || ""}${block.input?.bbox ? " 的局部细节" : ""}…` });
+          if (message.model !== "<synthetic>") for (const block of entries(message.content).map(fieldsOf)) {
+            const input = fieldsOf(block.input);
+            const image = typeof input.image === "number" || typeof input.image === "string" ? input.image : "";
+            if (block.type === "tool_use" && block.name === TOOLS[0]) onProgress({ stage: `Claude Code 正在检查图 ${image || ""}${input.bbox ? " 的局部细节" : ""}…` });
             else if (block.type === "tool_use" && block.name === TOOLS[1]) onProgress({ stage: "Claude Code 正在读取技能参考资料…" });
             else if (block.type === "text" || block.type === "tool_use") onProgress({ stage: "Claude Code 正在整理提示词…" });
           }
@@ -166,9 +174,10 @@ export async function runClaude({ input = [], schema, signal, onProgress = () =>
     if (result.is_error || result.subtype !== "success") {
       if (apiError === "model_not_found" || result.api_error_status === 404)
         throw Object.assign(new Error("Claude Code 无法使用所选模型，请刷新模型列表并重新验证。"), { modelUnavailable: true, recovery: "models" });
-      if (apiError === "authentication_failed" || [401, 403].includes(result.api_error_status))
+      if (apiError === "authentication_failed" || result.api_error_status === 401 || result.api_error_status === 403)
         throw Object.assign(new Error("Claude Code 登录已失效，请在终端运行 claude auth login 后重新验证。"), { recovery: "models" });
-      const detail = typeof result.result === "string" && result.result ? result.result : Array.isArray(result.errors) ? result.errors.join("；") : result.subtype;
+      const detail = typeof result.result === "string" && result.result ? result.result : Array.isArray(result.errors) ? result.errors.join("；")
+        : typeof result.subtype === "string" ? result.subtype : undefined;
       throw new Error(`Claude Code 未完成任务：${String(detail || "未知错误").slice(0, 1200)}`);
     }
     let text: string;
@@ -196,9 +205,11 @@ export async function readClaudeCatalog(_cwd?: string, { env = process.env, sign
     await invoke({ executable: context.executable, args: [...stream, ...isolation], cwd: dir, env, signal, timeoutMs: 45_000, endInput: false,
       input: JSON.stringify({ type: "control_request", request_id: "reframe-models", request: { subtype: "initialize" } }) + "\n",
       onEvent(event, child) {
-        if (event.type !== "control_response" || event.response?.request_id !== "reframe-models") return;
-        if (event.response.subtype !== "success" || !Array.isArray(event.response.response?.models)) throw new Error("无法读取 Claude Code 模型目录，请更新 CLI 后重试。");
-        models = event.response.response.models;
+        const response = fieldsOf(event.response);
+        if (event.type !== "control_response" || response.request_id !== "reframe-models") return;
+        const listed = fieldsOf(response.response).models;
+        if (response.subtype !== "success" || !Array.isArray(listed)) throw new Error("无法读取 Claude Code 模型目录，请更新 CLI 后重试。");
+        models = entries(listed).map(item => isRecord(item) ? item : null);
         child.stdin.end();
       } });
     if (!models) throw new Error("Claude Code 模型目录响应不完整，请更新 CLI 后重试。");

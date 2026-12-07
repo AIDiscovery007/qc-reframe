@@ -3,6 +3,7 @@ import { join, dirname, resolve } from "node:path";
 import { errorCode } from "./errors.ts";
 import type { InspectionLimits } from "./inspection.ts";
 import type { AgentInputItem } from "./types.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 /** Reference text by the name the Agent asks for, e.g. `references/style.md`. */
 export type References = Record<string, string>;
@@ -10,6 +11,18 @@ export type References = Record<string, string>;
 export type TaskManifest = { images: string[]; references: References; limits?: InspectionLimits };
 
 const LIMIT = 2 * 1024 * 1024;
+
+/** Reads a task manifest written by taskResources; anything else is refused before a tool uses it. */
+export function parseTaskManifest(text: string): TaskManifest {
+  const manifest = parseJson(text);
+  const invalid = () => new Error("Reframe 任务资料无效。");
+  if (!isRecord(manifest)) throw invalid();
+  const { images, references, limits } = manifest;
+  if (!Array.isArray(images) || !images.every((image): image is string => typeof image === "string")) throw invalid();
+  if (!isRecord(references) || !Object.values(references).every(text => typeof text === "string")) throw invalid();
+  if (limits !== undefined && (!isRecord(limits) || (["maxEdge", "maxPixels", "maxBytes"] as const).some(key => limits[key] !== undefined && typeof limits[key] !== "number"))) throw invalid();
+  return { images, references: references as References, ...(limits ? { limits } : {}) };
+}
 
 /**
  * Snapshot of one task's local resources for CLI Agents that cannot read the skill themselves.

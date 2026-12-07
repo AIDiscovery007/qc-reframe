@@ -14,7 +14,7 @@ export function sourceUrlFor(value: unknown): string {
       url.hash = "";
       return url.href;
     }
-  } catch {}
+  } catch { /* Not a URL: there is no source address to keep. */ }
   return "";
 }
 

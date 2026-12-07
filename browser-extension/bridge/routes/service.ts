@@ -22,7 +22,7 @@ export async function serviceRoutes(request: RouteRequest, app: App): Promise<bo
       skill = (await readFile(skillPath, "utf8"))
         .match(/^name:\s*(.+)$/m)?.[1]
         ?.trim();
-    } catch {}
+    } catch { /* An unreadable skill is reported as missing (skill stays undefined). */ }
     if (!passive) {
       void codexHost.cli?.status?.().catch(() => {});
       if (!cliBusy()) void compatibility.getCompatibility().catch(() => {});

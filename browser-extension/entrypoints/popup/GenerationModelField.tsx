@@ -15,10 +15,14 @@ export default function GenerationModelField({ model, settingsRevision, disabled
   const [refresh, setRefresh] = useState(0);
   const saving = useRef(false), revision = useRef(0), alive = useRef(false);
   const errorId = useId();
+  // Each catalog read starts loading again and clears the previous error.
+  const [readKey, setReadKey] = useState({ settingsRevision, model, refresh });
+  if (readKey.settingsRevision !== settingsRevision || readKey.model !== model || readKey.refresh !== refresh) {
+    setReadKey({ settingsRevision, model, refresh }); setLoading(true); setError("");
+  }
   useEffect(() => {
     alive.current = true;
     const current = ++revision.current;
-    setLoading(true); setError("");
     void (async () => {
       try {
         const settings = await request<ImageSettings>({ type: "alchemy:image-settings" });
@@ -30,7 +34,8 @@ export default function GenerationModelField({ model, settingsRevision, disabled
       } catch (e) { if (alive.current && current === revision.current) setError((e as Error).message); }
       finally { if (alive.current && current === revision.current) setLoading(false); }
     })();
-    return () => { alive.current = false; revision.current++; };
+    const revisions = revision;
+    return () => { alive.current = false; revisions.current++; };
   }, [settingsRevision, model, refresh]);
   const choose = async (next: string) => {
     if (disabled || loading || saving.current || error || next === model || !catalog?.models.some(item => item.id === next)) return;

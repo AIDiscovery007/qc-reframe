@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveCodexExecutable, runCliCommand, type Located } from "./cli.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 const labels = { models: "模型连接", reverse: "图片逆向", generation: "图片生成", sessions: "会话读取" };
 export type Feature = keyof typeof labels;
@@ -36,7 +37,7 @@ export function inspectProtocol(schema: unknown): Features {
   const resolve = (node: unknown, seen = new Set<string>()): SchemaNode | undefined => {
     if (!node || typeof node !== "object") return undefined;
     const ref = (node as SchemaNode).$ref;
-    if (!ref) return node as SchemaNode;
+    if (!ref) return node;
     if (!ref.startsWith("#/") || seen.has(ref)) return undefined;
     seen.add(ref);
     return resolve(ref.slice(2).split("/").reduce((value: unknown, key) => (value as Record<string, unknown> | undefined)?.[key.replaceAll("~1", "/").replaceAll("~0", "~")], schema), seen);
@@ -105,7 +106,7 @@ async function executableIdentity(): Promise<(Located & { key: string }) | null>
   if (!located) return null;
   const info = await stat(located.resolved);
   const packageRoot = located.resolved.match(/^(.*[\\/]node_modules[\\/]@openai[\\/]codex)[\\/]/)?.[1];
-  const version = packageRoot ? await readFile(join(packageRoot, "package.json"), "utf8").then(text => JSON.parse(text).version).catch(() => null) : null;
+  const version = packageRoot ? await readFile(join(packageRoot, "package.json"), "utf8").then(text => { const manifest = parseJson(text); return isRecord(manifest) ? manifest.version : undefined; }).catch(() => null) : null;
   return { ...located, key: JSON.stringify([located.executable, located.resolved, info.ino, info.size, info.mtimeMs, info.ctimeMs, version]) };
 }
 

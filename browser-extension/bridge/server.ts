@@ -45,12 +45,12 @@ import { projectRoutes } from "./routes/projects.ts";
 import { jobRoutes } from "./routes/jobs.ts";
 import { boardRoutes } from "./routes/boards.ts";
 import { bad, readBody } from "./http.ts";
-import { errorCode, errorMessage, type ServiceError } from "./errors.ts";
+import { asError, errorCode, errorMessage, type ServiceError } from "./errors.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 import type { Channel } from "../lib/channel.ts";
 import type { Fields } from "../lib/creation-modes.ts";
 import type { AgentOverride } from "./agent-catalog.ts";
 import type { BatchStore } from "./batches.ts";
-import type { BoardStore } from "./boards.ts";
 import type { CompatibilityChecker, Feature } from "./compatibility.ts";
 import type { GenerationOptions, GenerationRecord } from "./generation-admission.ts";
 import type { GenerationPriority } from "./generation-queue.ts";
@@ -72,7 +72,9 @@ export type BridgeOptions = {
 };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+const packageJson = parseJson(await readFile(join(root, "package.json"), "utf8"));
+if (!isRecord(packageJson) || typeof packageJson.version !== "string") throw new Error("package.json 缺少版本号，请重新获取完整仓库。");
+const version = packageJson.version;
 const defaultCompatibility = createCompatibilityChecker();
 
 export async function createBridge({
@@ -139,14 +141,15 @@ export async function createBridge({
     await writeFile(tokenPath, token, { mode: 0o600 });
   }
   const taskFeed = createTaskFeed();
-  // Assigned once their stores open below; the callbacks that read them run only after that.
-  let projects: ProjectStore, batches: BatchStore, boards: BoardStore;
+  // Stores that open below, for callbacks created before them; until a store opens those callbacks see none.
+  const opened: { projects?: ProjectStore; batches?: BatchStore } = {};
   const records = await createTaskRecords({ dataDir: paths.records, onCommit: (job, committed) => {
-    projects?.updateJob(job);
+    opened.projects?.updateJob(job);
     taskFeed.update(committed);
   } });
   const { jobs, save } = records;
-  projects = await createProjectStore({ dataDir: paths.records, legacyDir: dataDir, jobs, images, saveJob: save, batchBusy: id => !!batches?.hasProject(id), onBatchCleanup: async () => { await batches.reload(); await boards.reload(); }, readReference: id => images.load(jobs.get(id) ?? { id }) });
+  const projects = await createProjectStore({ dataDir: paths.records, legacyDir: dataDir, jobs, images, saveJob: save, batchBusy: id => !!opened.batches?.hasProject(id), onBatchCleanup: async () => { await batches.reload(); await boards.reload(); }, readReference: id => images.load(jobs.get(id) ?? { id }) });
+  opened.projects = projects;
   for (const job of jobs.values()) taskFeed.update(job);
   const gallery = createGalleryStore({ projects, images });
   const runtime = createTaskRuntime<GenerationSettings & { agent?: string }>({ save, onProgress: job => projects.updateJob(job),
@@ -338,12 +341,13 @@ export async function createBridge({
   const state: ServiceState = { shuttingDown: false, deletionFailed: false, cliStarting: false };
   const cliBusy = () => state.cliStarting || agents.cliBusy;
   // Tasks, batches, session reads and model verifications: work a CLI change, stop, restart, upgrade or Agent switch must not cut short.
-  const working = () => runtime.busy || !!batches?.active.length || agents.busy || sessionStore.busy;
+  const working = () => runtime.busy || !!opened.batches?.active.length || agents.busy || sessionStore.busy;
   const gate = createServiceGate({ cliChanging: cliBusy, verifying: () => agents.busy, working });
   const upgrade = await createUpgradeService({ root, current: version, channel, paths, allowShutdown, blocked: () => gate.blocked("upgrade"),
     port: () => port(), ...upgradeOptions });
-  batches = await createBatchStore(join(paths.records, 'batches.json'), ids => { taskFeed.touch(); projects.touch(ids); });
-  boards = await createBoardStore(join(paths.records, 'boards.json'));
+  const batches = await createBatchStore(join(paths.records, 'batches.json'), ids => { taskFeed.touch(); projects.touch(ids); });
+  opened.batches = batches;
+  const boards = await createBoardStore(join(paths.records, 'boards.json'));
   const generation = createGenerationPreparation({ imageSettings, generationContext, gate, magpieInspector, requireFeature });
   const generationAdmission = createGenerationAdmission({ images, runtime, generation, gate });
   const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions: sessionStore, gate, skillPath, batchGenerationSettings });
@@ -373,7 +377,8 @@ export async function createBridge({
   const port = () => { const address = server.address(); return address && typeof address === "object" ? address.port : 0; };
   // Everything the route modules may use (routes/context.ts); the request handler reads it only once the server exists.
   const app: App = { server: undefined as unknown as App["server"], port, agents, allowShutdown, channel: channel.name, batchAdmission, batchGenerationSettings, batches, boards, scheduler, cliBusy, codexHost, gate, compatibility, dataDir, gallery, generationOutputs, imageAction, imageCollection, imageSettings, images, instanceId, pluginInstructions, jobs, magpieInspector, projects, publicBatch, requireFeature, restart, restartId, root, runtime, startDataDir, save, sessions: sessionStore, skillPath, startGeneration, state, taskFeed, thumbnails, upgrade, version };
-  const server = createServer(async (req, res) => {
+  // The handler answers its own failures (the catch below) and always releases what it took.
+  const server = createServer((req, res) => void (async () => {
     const submission = new AbortController();
     const abortSubmission = () => submission.abort(bad("请求已取消", 499));
     res.once("close", abortSubmission);
@@ -458,7 +463,7 @@ export async function createBridge({
           if (res.destroyed || req.aborted) abort();
           controller.signal.throwIfAborted();
           await Promise.race([Promise.all([requireFeature(feature), ...(submittedJob?.generation !== undefined && imageSettings.view().provider === "codex" ? [requireFeature("generation")] : [])]), new Promise<never>((_, reject) => {
-            controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
+            controller.signal.addEventListener("abort", () => reject(asError(controller.signal.reason)), { once: true });
           })]);
         } finally {
           res.removeListener("close", abort);
@@ -486,7 +491,7 @@ export async function createBridge({
         try {
           assertSessionRequestActive();
           if (check) await Promise.race([requireFeature("sessions"), new Promise<never>((_, reject) => {
-            abortCompatibility = () => reject(controller.signal.reason);
+            abortCompatibility = () => reject(asError(controller.signal.reason));
             controller.signal.addEventListener("abort", abortCompatibility, { once: true });
           })]);
           assertSessionRequestActive();
@@ -505,11 +510,16 @@ export async function createBridge({
       };
       const unlocked = async <T>(action: () => Promise<T>): Promise<T> => {
         releaseMutation?.(); releaseMutation = undefined;
-        try { return await action(); }
-        finally {
+        // Retakes the lock whether the action succeeded or failed; a stopping service replaces either outcome.
+        const relock = async () => {
           releaseMutation = await acquireMutation();
           if (state.shuttingDown) throw bad("服务正在停止，请重新启动后再试。", 503);
-        }
+        };
+        let result: T;
+        try { result = await action(); }
+        catch (error) { await relock(); throw error; }
+        await relock();
+        return result;
       };
       const request: RouteRequest = { req, res, path, query, json, validateQuery, includeHidden, submission, readSessions, assertSessionRequestActive, unlocked };
       if (await serviceRoutes(request, app) || await projectRoutes(request, app) || await boardRoutes(request, app) || await jobRoutes(request, app)) return;
@@ -532,7 +542,7 @@ export async function createBridge({
       releaseMutation?.();
       scheduler.kick();
     }
-  });
+  })());
   app.server = server;
   server.on("close", () => {
     void sessionStore.close?.();

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readFile, stat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
-import type { CodexRequest } from "./codex-rpc.ts";
+import { fields, text, type CodexRequest } from "./codex-rpc.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 import { errorCode, errorStatus, type ServiceError } from "./errors.ts";
 import type { ModelSelection } from "./types.ts";
 
@@ -12,25 +13,29 @@ export type CodexContext = { accountKey: string; provider: string; accountLabel:
 export type ModelError = ServiceError & { modelUnavailable?: boolean; modelContextChanged?: boolean };
 
 async function readContext(request: CodexRequest, cwd?: string) {
-  const { account, requiresOpenaiAuth } = await request("account/read", { refreshToken: false });
+  const { account, requiresOpenaiAuth } = fields(await request("account/read", { refreshToken: false }));
   if (!account && requiresOpenaiAuth) throw Object.assign(new Error("请先在本机 Codex CLI 登录，然后刷新模型列表。"), { recovery: "models" });
-  const { config } = await request("config/read", { cwd, includeLayers: false });
-  const provider = config.model_provider || "openai";
+  const { config } = fields(await request("config/read", { cwd, includeLayers: false }));
+  if (!isRecord(config)) throw new Error("Codex 未返回有效的 CLI 配置，请检查 Codex CLI 后重试。");
+  const provider = text(config.model_provider) || "openai";
   const home = process.env.CODEX_HOME || join(homedir(), ".codex");
   // File metadata also invalidates a selection when the same email switches workspace.
   const authStamp = await stat(join(home, "auth.json")).then((s) => s.mtimeMs, () => null);
   const binary = process.env.CODEX_BIN || "codex";
   let executable = binary;
   for (const candidate of binary.includes("/") || binary.includes("\\") ? [binary] : (process.env.PATH || "").split(delimiter).map((dir) => join(dir, binary))) {
-    try { executable = await realpath(candidate); break; } catch {}
+    try { executable = await realpath(candidate); break; } catch {
+      // Not on this PATH entry: try the next one; an unresolved binary keeps its plain name in the account key.
+    }
   }
   const executableStamp = await stat(executable).then(s => [s.ino, s.size, s.mtimeMs, s.ctimeMs], () => null);
   const packageRoot = executable.match(/^(.*[\\/]node_modules[\\/]@openai[\\/]codex)[\\/]/)?.[1];
-  const packageVersion: unknown = packageRoot ? await readFile(join(packageRoot, "package.json"), "utf8").then(text => JSON.parse(text).version).catch(() => null) : null;
+  const packageVersion: unknown = packageRoot ? await readFile(join(packageRoot, "package.json"), "utf8").then(json => fields(parseJson(json)).version).catch(() => null) : null;
   const accountKey = createHash("sha256").update(JSON.stringify({ account, provider,
-    providerConfig: config.model_providers?.[provider], authStamp, home, executable, executableStamp, packageVersion })).digest("hex");
-  const context: CodexContext = { accountKey, provider, accountLabel: account?.type === "chatgpt"
-    ? `ChatGPT · ${account.planType}` : account?.type || provider };
+    providerConfig: fields(config.model_providers)[provider], authStamp, home, executable, executableStamp, packageVersion })).digest("hex");
+  const { type: accountType, planType } = fields(account);
+  const context: CodexContext = { accountKey, provider, accountLabel: accountType === "chatgpt"
+    ? `ChatGPT · ${String(planType)}` : text(accountType) || provider };
   return { config, context };
 }
 
@@ -49,20 +54,20 @@ export function generationContextError(thrown: unknown): ServiceError {
 export async function readGenerationContext(request: CodexRequest, cwd?: string): Promise<ModelSelection & { model: string; provider: string; accountKey: string; codexGeneration: true }> {
   try {
     const { config, context } = await readContext(request, cwd);
-    let model: unknown = config.model, reasoningEffort: string | undefined = config.model_reasoning_effort ?? undefined;
+    let model: unknown = config.model, reasoningEffort: string | undefined = text(config.model_reasoning_effort);
     if (model == null) {
-      const defaults = new Map<string, { model: string; defaultReasoningEffort?: string }>(), cursors = new Set<string>();
+      const defaults = new Map<unknown, Record<string, unknown>>(), cursors = new Set<string>();
       let cursor: string | undefined;
       do {
-        const page = await request("model/list", { limit: 100, includeHidden: true, ...(cursor ? { cursor } : {}) });
-        for (const item of page.data || []) if (item.isDefault) defaults.set(item.model, item);
-        cursor = page.nextCursor;
+        const page = fields(await request("model/list", { limit: 100, includeHidden: true, ...(cursor ? { cursor } : {}) }));
+        for (const item of Array.isArray(page.data) ? page.data.map(fields) : []) if (item.isDefault) defaults.set(item.model, item);
+        cursor = text(page.nextCursor);
         if (cursor && cursors.has(cursor)) throw new Error("CLI 模型目录分页异常，请检查 Codex CLI 后重试。");
         if (cursor) cursors.add(cursor);
       } while (cursor);
       if (defaults.size !== 1) throw new Error("无法确定唯一的 CLI 默认执行模型，请在 Codex CLI 配置中明确指定模型后重试。");
       const [item] = defaults.values();
-      model = item?.model; reasoningEffort ??= item?.defaultReasoningEffort;
+      model = item?.model; reasoningEffort ??= text(item?.defaultReasoningEffort);
     }
     if (typeof model !== "string" || !model.trim()) throw new Error("CLI 配置的执行模型无效，请检查 Codex 配置后重试。");
     return { model, reasoningEffort, provider: context.provider, accountKey: context.accountKey, codexGeneration: true };

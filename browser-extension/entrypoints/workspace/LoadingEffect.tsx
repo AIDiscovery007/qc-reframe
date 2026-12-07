@@ -12,9 +12,13 @@ export default function LoadingEffect({ active = true, className = "", onReady, 
   const shader = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
   const { reduced } = useMotion();
+  // Every new engine starts static until it is ready.
+  const [setup, setSetup] = useState({ active, reduced, onReady, onUnavailable });
+  if (setup.active !== active || setup.reduced !== reduced || setup.onReady !== onReady || setup.onUnavailable !== onUnavailable) {
+    setSetup({ active, reduced, onReady, onUnavailable }); setReady(false);
+  }
 
   useEffect(() => {
-    setReady(false);
     if (!active || reduced) return;
     const element = host.current!;
     let disposed = false;

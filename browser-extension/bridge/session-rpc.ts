@@ -1,8 +1,10 @@
 import { codexRpcError } from "./errors.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
-const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+const packageJson = parseJson(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+const version = isRecord(packageJson) ? packageJson.version : undefined;
 const methods = new Set(["thread/list", "thread/read", "thread/turns/list"]);
 const failure = (message: string, code: string) => Object.assign(new Error(message), { code });
 
@@ -91,10 +93,13 @@ export function createSessionReader({ cwd, spawnProcess = spawn, requestTimeoutM
         if (end === chunk.length) break;
         const line = current.buffer; current.buffer = Buffer.alloc(0);
         if (!line.length) continue;
-        let message: { id?: unknown; method?: unknown; error?: unknown; result?: unknown };
-        try { message = JSON.parse(line.toString("utf8")); }
+        let parsed: unknown;
+        try { parsed = parseJson(line.toString("utf8")); }
         catch { fail(failure("Codex 会话响应格式无效", "INVALID_RESPONSE")); return; }
-        if (!message || typeof message !== "object") { fail(failure("Codex 会话响应格式无效", "INVALID_RESPONSE")); return; }
+        if (!parsed || typeof parsed !== "object") { fail(failure("Codex 会话响应格式无效", "INVALID_RESPONSE")); return; }
+        // A JSON array answers no request.
+        if (!isRecord(parsed)) continue;
+        const message = parsed;
         if (message.method) {
           if (message.id !== undefined) {
             send(current, { id: message.id, error: { code: -32601, message: "Read-only session connection does not accept interactive requests." } });

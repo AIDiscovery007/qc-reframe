@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createCliManager, resolveExecutable, runCliCommand, quote, type CliProduct, type Env, type Installation, type RunCli } from "./cli.ts";
+import { isRecord } from "../lib/unknown-value.ts";
 
 const parseVersion = (text: unknown) => String(text).trim().match(/^(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s+\(Claude Code\))?$/)?.[1] || null;
 const unmanaged = "此安装来源无法安全自动升级，请通过原安装方式更新。";
@@ -21,7 +22,8 @@ export async function inspectClaude({ env = process.env, run = runCliCommand }: 
     reason: env.CLAUDE_BIN ? "CLAUDE_BIN 指定的 Claude Code 不存在，请修正配置后重试。" : "未找到本机 Claude Code CLI，请按官方说明安装后重新检测。" };
   const { executable, resolved } = located;
   const info: Installation = { installed: true, version: null, executable, source: "custom", reason: unmanaged };
-  try { info.version = parseVersion(await run(executable, ["--version"], { env: { ...env, DISABLE_AUTOUPDATER: "1" } })); } catch {}
+  try { info.version = parseVersion(await run(executable, ["--version"], { env: { ...env, DISABLE_AUTOUPDATER: "1" } })); }
+  catch { /* A CLI that cannot report its version keeps version null, which the next line reports. */ }
   if (!info.version) info.reason = "Claude Code CLI 无法运行或版本无法识别，请通过原安装方式检查。";
   if (/\.app[\\/]Contents[\\/]/i.test(resolved)) return { ...info, source: "app", reason: "当前使用桌面 App 内置 Claude Code，请通过该 App 更新。" };
   if (/[\\/]lib[\\/]node_modules[\\/]@anthropic-ai[\\/]claude-code[\\/]/.test(resolved))
@@ -35,7 +37,7 @@ export async function inspectClaude({ env = process.env, run = runCliCommand }: 
   try {
     if (/Usage:\s+claude update\b/.test(await run(executable, ["update", "--help"], { env })))
       return { ...detected, reason: undefined, manager: executable, managerEnv: env };
-  } catch {}
+  } catch { /* Without a working `claude update` the install is shown with its manual update path. */ }
   return detected;
 }
 
@@ -43,7 +45,8 @@ export async function inspectClaude({ env = process.env, run = runCliCommand }: 
 export async function latestClaudeRelease(_source?: string, fetcher: typeof fetch = fetch): Promise<string> {
   const response = await fetcher("https://registry.npmjs.org/-/package/@anthropic-ai%2fclaude-code/dist-tags", { signal: AbortSignal.timeout(12_000), redirect: "error" });
   if (!response.ok) throw new Error("版本服务暂时不可用，请稍后重试。");
-  const version = parseVersion((await response.json())?.stable);
+  const tags: unknown = await response.json();
+  const version = parseVersion(isRecord(tags) ? tags.stable : undefined);
   if (!version) throw new Error("版本服务返回了无法识别的版本号。");
   return version;
 }

@@ -88,7 +88,7 @@ export async function waitForUpgrade(ticket: UpgradeTicket, read: () => Promise<
   while (now() < deadline) {
     signal.throwIfAborted();
     let status: UpgradeStatus | undefined;
-    try { status = await read(); } catch {}
+    try { status = await read(); } catch { /* The service is unreachable while files are replaced: keep waiting until the deadline. */ }
     signal.throwIfAborted();
     if (status) {
       if (status.current === ticket.version) return { outcome: "upgraded", status, result: status.lastResult };

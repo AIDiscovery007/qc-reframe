@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * One input edit at a time for the shown context. `save` receives `current`, which fails once the user leaves the
@@ -11,12 +11,16 @@ export function useInputOperation(contextKey: string, disabled: boolean, onAvail
   const pendingInput = useRef(false);
   const revision = useRef(0);
   const scope = useRef(contextKey);
-  scope.current = contextKey;
+  useLayoutEffect(() => { scope.current = contextKey; }, [contextKey]);
+  // A new context starts idle and without an error.
+  const [shownContext, setShownContext] = useState(contextKey);
+  if (shownContext !== contextKey) { setShownContext(contextKey); setPending(false); setError(""); }
 
+  const availabilityCallback = useEffectEvent(() => onAvailability);
   useEffect(() => {
-    setPending(false); setError("");
     // Capture this context's availability callback; a later render may belong to another project.
-    return () => { revision.current++; pendingInput.current = false; onAvailability(true); };
+    const report = availabilityCallback(), revisions = revision, pendingLock = pendingInput;
+    return () => { revisions.current++; pendingLock.current = false; report(true); };
   }, [contextKey]);
 
   const run = async (save: (current: () => boolean, adopted: () => void) => void | Promise<void>, {

@@ -119,7 +119,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
       const latestSubjects = job.generations?.findLast((item) => item.subjects);
       if (job.mode === "multi-reenact") {
         const subjects = latestSubjects?.subjects || job.reenact?.subjects;
-        const view = { ...job.reenact, subjects: (subjects || []).map(({ subjectAsset: _asset, ...item }) => ({ ...item, subjectImage: "" })) };
+        const view = { ...job.reenact, subjects: (subjects || []).map(({ id, role, detail }) => ({ id, role, detail, subjectImage: "" })) };
         reenact = view;
         try { view.subjects = await images.storedSubjects(subjects); }
         catch (error) {
