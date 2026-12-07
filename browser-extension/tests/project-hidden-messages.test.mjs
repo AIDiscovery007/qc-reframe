@@ -274,7 +274,9 @@ test("gallery hook default filters reach the bridge without an empty project ID"
   } : { request: async message => { const reply = await bg.send(message); if (reply.error) throw new Error(reply.error); return reply.value; } } });
   exports.default({ search: "", projectId: "", ratio: "all", sort: "newest" }, true, "r1", false);
   effects.forEach(fn => fn());
-  await Promise.all(timers.map(fn => fn()));
+  timers.forEach(fn => fn());
+  // The timer only starts the read; let its awaited request reach the background.
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(bg.calls.length, 1);
   const url = new URL(bg.calls[0].path, "http://local");
   assert.equal(url.pathname, "/gallery");

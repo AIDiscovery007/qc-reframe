@@ -31,7 +31,8 @@ export default function useGallery(filter: GalleryFilter, connected: boolean, re
     pending.current = connected;
     if (!connected) return;
     const shown = { search, projectId, ratio, sort };
-    const timer = setTimeout(async () => {
+    // `load` settles its own errors and loading state, so the timer only starts it.
+    const load = async () => {
       try {
         const count = Math.max(96, latest.current.items.length);
         const first = await readGallery(shown, 0);
@@ -48,7 +49,8 @@ export default function useGallery(filter: GalleryFilter, connected: boolean, re
         setResult(old => old.key === key && JSON.stringify(old.data) === JSON.stringify(next) ? old : { key, showHidden, data: next });
       } catch (reason) { if (ticket === epoch.current) setError((reason as Error).message); }
       finally { if (ticket === epoch.current) { pending.current = false; setLoading(false); } }
-    }, search ? 180 : 0);
+    };
+    const timer = setTimeout(() => { void load(); }, search ? 180 : 0);
     const epochs = epoch;
     return () => { epochs.current++; clearTimeout(timer); };
   }, [key, search, projectId, ratio, sort, showHidden, connected, revision, retry]);

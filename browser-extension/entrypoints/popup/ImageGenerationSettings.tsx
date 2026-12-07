@@ -60,10 +60,19 @@ export default function ImageGenerationSettings({ onSave, onKeys, settingsRevisi
     } catch (e) { if (alive.current) setError((e as Error).message); }
     finally { saving.current = false; if (alive.current) setPending(false); }
   };
+  // A new check target starts reading at once; leaving Magpie (or an invalid address) ends any check in flight,
+  // so a check queued just before a provider switch never leaves saving blocked.
+  const shouldCheck = provider === "magpie" && !!saved && validAddress;
+  const [checkTarget, setCheckTarget] = useState<{ provider: ImageProvider; baseUrl: string; validAddress: boolean; saved: ImageSettings | undefined; refresh: number }>();
+  if (!checkTarget || checkTarget.provider !== provider || checkTarget.baseUrl !== baseUrl || checkTarget.validAddress !== validAddress
+    || checkTarget.saved !== saved || checkTarget.refresh !== refresh) {
+    setCheckTarget({ provider, baseUrl, validAddress, saved, refresh });
+    setChecking(shouldCheck);
+    if (shouldCheck) { setCatalog(undefined); setCatalogError(""); }
+  }
   useEffect(() => {
     if (provider !== "magpie" || !saved || !validAddress) return;
     const current = ++revision.current;
-    setChecking(true); setCatalog(undefined); setCatalogError("");
     const timer = setTimeout(() => {
       void (async () => {
         try {
@@ -73,9 +82,8 @@ export default function ImageGenerationSettings({ onSave, onKeys, settingsRevisi
         finally { if (alive.current && current === revision.current) setChecking(false); }
       })();
     }, 200);
-    // The check ends with its effect: a check queued just before a provider switch must not leave saving blocked.
     const revisions = revision;
-    return () => { clearTimeout(timer); revisions.current++; setChecking(false); };
+    return () => { clearTimeout(timer); revisions.current++; };
   }, [provider, baseUrl, validAddress, saved, refresh]);
   const catalogHint = !validAddress ? "请填写有效的 Magpie 本机地址。" : checking ? "正在读取生图模型…" : catalogError
     ? `${catalogError} 请检查地址和 Magpie 服务后刷新重试。` : !catalog ? "准备读取生图模型…"
