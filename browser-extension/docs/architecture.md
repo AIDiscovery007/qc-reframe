@@ -95,7 +95,7 @@ export async function createAgent({ cwd, dataDir, configDir, compatibility, rese
 // models：createModelStore 实例（目录、验证、选择、busy、close）；cli 可选，提供 install 时界面显示安装入口
 ```
 
-`override` 是 `createBridge({ agentOverrides: { [id]: { models?, cli? } } })` 传入的替身，测试以此替换模型存储或 CLI 管理，生产为空。CLI 缺失、无法启动或输出无法识别等需要处理 CLI 的失败由 `agent-process.ts` 的 `cliFailure` 标记 `recovery: "cli"`，任务记录与界面据此打开该 Agent 的 CLI 管理，不依赖文案。`tests/agent-contract.test.mjs` 对目录中每个 Agent 检查这份合同（目录唯一、设置键被保存与转交、按目录装配、CLI 缺失时指向 CLI 管理），新增 Agent 自动纳入。
+`override` 是 `createBridge({ agentOverrides: { [id]: { models?, cli? } } })` 传入的替身，测试以此替换模型存储或 CLI 管理，生产为空。CLI 缺失、无法启动或输出无法识别等需要处理 CLI 的失败由 `agent-process.ts` 的 `cliFailure` 标记 `recovery: "cli"`，任务记录与界面据此打开该 Agent 的 CLI 管理，不依赖文案。新增 Agent 须满足这份合同（目录唯一、设置键被保存与转交、按目录装配、CLI 缺失时指向 CLI 管理）。
 
 `bridge/agent.ts` 只构造 Alchemy 输入、图片顺序和输出合同，再调用冻结 adapter 的 `run`，不认识具体 Agent。图片取证工具按本次输入的图片提供，都复用 `inspection.ts`：Codex 为 dynamic tool；CLI Agent 共用 `reframe-tools.ts`，它按私有任务清单（`skill-resources.ts` 的 `taskResources`，含图片、技能资料与该 Agent 的图片上限 `limits`）定义两个工具，支持 MCP 的 Agent 以 `node reframe-tools.ts <清单>` 作为 stdio MCP 服务启动（Claude Code），有自己工具接口的 Agent 注册同一组 `tools` 并转发到 `call`（Pi 扩展）。新增支持 MCP 的 Agent 直接复用该服务，不另写工具。`reverseInstructions()` 把受理时冻结的插件指令接在 Reframe 逆向规则之后、放进 `<plugin-instructions>` 边界并声明其优先级低于本次任务指令；三个 adapter 都以这段 `instructions` 构造系统提示，因此插件指令覆盖全部 Agent 与路径，不进入用户输入项。`plugin-instructions.ts` 读取随插件分发的 `plugin-instructions.md` 与私有覆盖 `config/plugin-instructions.md`，`GET/POST /plugin-instructions` 仅供扩展使用，保存在服务 mutation lock 内按 revision 拒绝旧版本并原子替换。`codex-agent.ts` 是 Codex adapter（app-server JSON-RPC，也供模型验证与 Codex 内置生图复用）；Codex 启动时查询账号工作区线路超时、输入尚未发给模型时，由 `codex-rpc.ts` 的 `retryCodexStartup` 换新进程重试一次，逆向、模型验证、内置生图与受理时读取生图设置共用，`turn/start` 发出后的失败不重试；Codex 单次运行上限 15 分钟（模型验证 90 秒），长于 Codex 0.173 静默等待 429 的约 10 分钟；`models.ts` 为每个 adapter 独立保存模型选择，切换不改动全局 CLI 设置或凭据。扩展端 `lib/agents.ts` 只校验 ID 格式并构造 `?agent=` 查询，支持哪些 Agent 由 bridge 注册表决定；界面名称来自目录，不再硬编码 Codex/Pi。设置未完成（未选模型或 Codex 缺失）时，`lib/use-agent-detection.ts` 请求检测；`missingAgentCli`/`setupNotice` 只在所选 Agent 的 CLI 被检测为缺失时列出已安装的其他 Agent，由用户在卡片上切换，不自动改变选择。
 
@@ -187,38 +187,38 @@ HTTP server 保留鉴权、JSON 解析、响应映射及既有 mutation lock；�
 
 ## 测试与修改路径
 
-先在插件目录执行 `npm run build`、`npm run compile`、`npm test`。扩展消息测试依赖当前构建，不能跳过 build 使用旧 bundle。
+先在插件目录执行 `npm run build`、`npm run compile`、`npm test`。测试读取当前构建，不能跳过 build 使用旧 bundle。
 
 | 改动 | 主要验证 interface |
 | --- | --- |
-| 输入优先级、历史与未提交指令 | `project-selection.test.mjs`、`reference-upload.test.mjs` 的实际 creation module；`creation-context.browser.js` 验证 App 接线 |
-| 交接/提醒读取与五模式逆向资格 | `creation-entry.test.mjs` 验证阶段、失败、revision 与 dispose；`workspace-prompt-action.test.mjs`、`reverse-cancel.test.mjs` 验证逆向资格、提交与取消锁；浏览器 `creation-context`、`end-to-end-context` 验证实际装配 |
-| 界面状态、推导与用户动作 | `creation-surface.test.mjs` 直接调用 `createCreationSurface`：删除项目、提示词保存锁、`scope()` 归属、能否开始的各项条件、初始化前的提醒、旧选择补建项目、项目选择保存、恢复链接与生图主体回写 |
-| 输入改动与逆向提交 | `input-actions.test.mjs` 直接调用 `projectInputActions` 与 `submitReverse`，经真实 input writer 验证请求、提交与迟到的失败 |
-| 服务健康、渠道设置、项目输入与可见性 | `service-health.test.mjs`、`image-settings-sync.test.mjs`、`project-selection.test.mjs`、`project-visibility-ui.test.mjs`；提示词导出图序见 `prompt-export.test.mjs` |
-| 生图行为 | `generation-session.test.mjs`，工作台 `generation-actions.browser.js` |
-| 完整复刻原图编辑与参考比例 | `recreate-edit.test.mjs`（共享规则、Agent 解析、消息形状、会话资格）；`bridge.test.mjs`、`image-api-bridge.test.mjs`、`image-api.test.mjs` 验证受理、附图与比例；`recreate-edit.browser.js` 验证弹窗与模式切换 |
+| 输入优先级、历史与未提交指令 | `creation-context.browser.js` 验证 App 接线 |
+| 交接/提醒读取与五模式逆向资格 | `creation-entry.test.mjs` 验证阶段、失败、revision 与 dispose；浏览器 `creation-context`、`end-to-end-context` 验证实际装配与逆向资格 |
+| 界面状态、推导与用户动作 | 浏览器场景经实际 `createCreationSurface` 装配验证 |
+| 输入改动与逆向提交 | 浏览器场景经真实 input writer 验证 |
+| 服务健康、渠道设置、项目输入与可见性 | `image-settings-sync.test.mjs`；提示词导出图序见 `prompt-export.test.mjs` |
+| 生图行为 | 工作台 `generation-actions.browser.js` |
+| 完整复刻原图编辑与参考比例 | `recreate-edit.browser.js` 验证弹窗与模式切换 |
 | 执行、取消、保存失败与重启 | `task-runtime.test.mjs`、`task-records.test.mjs`，现有 server/storage 集成测试 |
-| 多张并行生图（生图组） | `generation-groups.test.mjs` 经真实 HTTP 与临时磁盘验证整组受理、逐张完成、取消剩余、超出 8 个调用时排队与等待中取消、保存失败；`generation-queue.test.mjs` 验证上限、两级优先、同级顺序与等待中取消；`generation-grid.test.mjs` 验证宫格行列、预期比例与组进度；`task-feed.test.mjs`、`task-reminders.test.mjs` 验证一组一行与一次提醒；浏览器 `generation-groups` 场景验证逐张出图、单张视图往返与取消 |
-| 任务受理（手动与批次条目） | `job-admission.test.mjs` 直接调用 `fromRequest`/`fromBatchItem`，使用真实项目、图片与设置 store；`bridge.test.mjs`、`batches.test.mjs` 验证 HTTP 接线与启动 |
-| 生图受理（手动与自动生图） | `generation-admission.test.mjs` 直接调用 `admit`，使用真实图片与设置 store，断言已保存主体按引用附加、受理不写盘、各项拒绝的提示与顺序；`bridge.test.mjs`、`image-api-bridge.test.mjs` 验证 HTTP 接线与执行 |
-| Agent 闸门 | `agent-gate.test.mjs` 验证每个 Agent 同时最多 4 个、启动间隔、手动先于批次、等待中取消、静默停滞时暂停新会话及恢复或结束后放行；`codex-retry.test.mjs` 以静默的假 Codex 验证停滞阶段、等待原因与恢复后完成；`claude-agent.test.mjs`、`pi-agent.test.mjs` 验证每个事件都报告给闸门；`batches.test.mjs` 验证 server 按 Agent 与优先级传入闸门、Codex 同时最多画 4 张且手动图片先于等待中的批次图片 |
-| 批次预检、受理、同键恢复与响应丢失 | `batch-admission.test.mjs`、`batches.test.mjs` 的真实 HTTP 与临时磁盘集成测试 |
-| 灵感板与运行 | `boards.test.mjs` 经真实 HTTP 与临时磁盘验证建板、revision 冲突、三条路径的主体与指令规则、预检计数、运行不改当前版本、取消剩余、只生图的重试、删项目移出与删灵感板保留项目、任务 feed 一次；`board-session.test.mjs` 直接驱动 `createBoardSession`（串行写入、冲突重读、迟到响应、连点只运行一次、运行方式与参考图、主体列表的排序移除与加入）；「一张参考 · 多个主体」的运行、能否运行、主体列表规则、按主体重试、回收保护与旧灵感板也在 `boards.test.mjs`；浏览器 `boards.browser.js`（`boards-wide`、`boards-narrow`、`boards-conflict`、`boards-subjects-wide`、`boards-subjects-narrow`） |
-| 创作路径的输入、上限、图序与旧记录解释 | `creation-modes.test.mjs` 按表逐条断言提示与边界；`project-inputs.test.mjs`、`bridge.test.mjs` 每类规则在各路由保留一个 HTTP 接线用例 |
-| 生图要求、图片大小与编号 | `generation-request.test.mjs`、`ids.test.mjs`、`creation-modes.test.mjs` 断言规则、提示与边界；`project-hidden-messages.test.mjs` 验证后台在访问 bridge 前给出同样的提示，`bridge.test.mjs` 保留 HTTP 接线 |
-| CAS、空输入、旧记录 | `project-inputs.test.mjs` 与项目恢复测试 |
-| 发送方及慢请求、操作表（改图并发、无效任务编号、缺失路由原样报错） | `operation-policy.test.mjs` 与构建后的 `extension.test.mjs` |
-| 插件指令内置/覆盖/清空、冻结与注入边界 | `plugin-instructions.test.mjs`（store 与 `runAgent`）；`bridge.test.mjs`、`batches.test.mjs` 验证任务与批次冻结；`plugin-instructions.browser.js` 验证设置界面 |
-| 逆向 Agent 登记、选择与旧快照 | `agents.test.mjs` 的注册表 interface；`extension.test.mjs` 验证扩展只校验 ID 格式 |
-| 网页浮层与工作台入口 | `content-collection.test.mjs`（两个菜单入口、打开失败提示、收集反馈）；`extension.test.mjs`（网页只加载浮层及其样式、无 popup、交接只存项目与模式且一次性消费） |
+| 多张并行生图（生图组） | `generation-queue.test.mjs` 验证上限、两级优先、同级顺序与等待中取消；`generation-grid.test.mjs` 验证宫格行列、预期比例与组进度；浏览器 `generation-groups` 场景验证逐张出图、单张视图往返与取消 |
+| 任务受理（手动与批次条目） | `job-admission.test.mjs` 直接调用 `fromRequest`/`fromBatchItem`，使用真实项目、图片与设置 store |
+| 生图受理（手动与自动生图） | `generation-admission.test.mjs` 直接调用 `admit`，使用真实图片与设置 store，断言已保存主体按引用附加、受理不写盘、各项拒绝的提示与顺序 |
+| Agent 闸门 | `agent-gate.test.mjs` 验证每个 Agent 同时最多 4 个、启动间隔、手动先于批次、等待中取消、静默停滞时暂停新会话及恢复或结束后放行 |
+| 批次预检、受理、同键恢复与响应丢失 | `batch-admission.test.mjs` |
+| 灵感板与运行 | 浏览器灵感板场景 |
+| 创作路径的输入、上限、图序与旧记录解释 | 浏览器场景与 `job-admission.test.mjs` 的受理反例 |
+| 生图要求、图片大小与编号 | `generation-request.test.mjs`、`ids.test.mjs` 断言规则、提示与边界 |
+| CAS、空输入、旧记录 | 项目恢复测试 |
+| 发送方及慢请求、操作表（改图并发、无效任务编号、缺失路由原样报错） | `operation-policy.test.mjs` |
+| 插件指令内置/覆盖/清空、冻结与注入边界 | `plugin-instructions.browser.js` 验证设置界面 |
+| 逆向 Agent 登记、选择与旧快照 | 浏览器 Agent 设置场景 |
+| 网页浮层与工作台入口 | `content-collection.test.mjs`（两个菜单入口、打开失败提示、收集反馈） |
 | 示例与生产一致性 | `preview-contract.test.mjs`：运行实际 preview 脚本并与生产检索契约对照 |
-| 通道身份、数据目录占用与 `dev:*` 拒绝 | `dev-channel.test.mjs`（临时目录与 `ALCHEMY_APP_SUPPORT_DIR`） |
+| 通道身份、数据目录占用与 `dev:*` 拒绝 | `dev-channel.test.mjs`（临时目录与 `ALCHEMY_APP_SUPPORT_DIR`，dev 服务的启动、状态与停止） |
 | 服务占用 gate（哪些操作不能同时进行及原因） | `service-gate.test.mjs`（直接驱动占用状态：读取、开始任务、改 CLI 或模型、切换 Agent、重启、停止、升级）；`job-admission.test.mjs` 验证开始逆向时的报错 |
 | 服务启动、复用、替换与停止 | `service-control.test.mjs`（注入 `fetch`：端口归属、数据目录占用、复用或替换、停止等待与忙时拒绝）；`install.test.mjs` 以真实进程验证启动、停止与重启 |
-| 升级检查、受理与安装器回滚 | `upgrade.test.mjs`（模拟 GitHub 与固定安装器参数）、`runtime-package.test.mjs`（本机假 Release 的升级、签名与回滚） |
-| 扩展跟随升级与重新加载 | `service-upgrade.test.mjs` 直接导入 `lib/service-upgrade.ts`；`extension.test.mjs` 验证消息与 reload 后重新打开；`service-upgrade.browser.js` 验证卡片、主动检查与跳过 |
-| 新版本提醒与图标 | `upgrade-reminder.test.mjs`（VM 与假 `browser`：闹钟、每版本一次通知、通知按钮、跳过失败、离线、权限拒绝）；`reminder-background.test.mjs` 验证图标优先级 |
+| 升级检查、受理与安装器回滚 | `runtime-package.test.mjs`（本机假 Release 的升级、签名与回滚） |
+| 扩展跟随升级与重新加载 | `service-upgrade.browser.js` 验证卡片、主动检查与跳过 |
+| 新版本提醒与图标 | `upgrade-reminder.test.mjs`（VM 与假 `browser`：闹钟、每版本一次通知、通知按钮、跳过失败、离线、权限拒绝） |
 
 测试优先通过真实 interface 注入 request、execute 或文件系统故障，验证可观察行为。App 的同步与编排规则已移入上述 module，测试直接导入；只读取 App 源码检查组件回调接线（`callbackProps`），不再提取闭包执行。新增规则放进对应 module，不为测试重新暴露 App 私有闭包。预览也不泛化成适配器框架；出现第二个真实实现和实际分歧后再深化 seam。
 

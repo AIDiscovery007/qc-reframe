@@ -128,8 +128,8 @@
 
 ## 验证计划
 
-- 服务：在 [upgrade.test.mjs](../../tests/upgrade.test.mjs) 用本机假 GitHub 覆盖每小时节流、更新要点的提取与清洗、跳过的校验与持久化、`remind` 的各个条件。
-- 扩展规则：在 [service-upgrade.test.mjs](../../tests/service-upgrade.test.mjs) 覆盖提醒判断与旧服务兼容。
+- 服务：在 `upgrade.test.mjs`（已按 CI 贡献率清理） 用本机假 GitHub 覆盖每小时节流、更新要点的提取与清洗、跳过的校验与持久化、`remind` 的各个条件。
+- 扩展规则：在 `service-upgrade.test.mjs`（已按 CI 贡献率清理） 覆盖提醒判断与旧服务兼容。
 - 后台：用 VM 与假 `browser` 覆盖闹钟不重建、每版本只通知一次、通知按钮、跳过失败、服务不可达、权限拒绝和角标优先级。
 - 界面：preview 场景覆盖主动检查、更新要点、跳过与已是最新；真实系统通知与图标角标须在 Chrome 实机查看。
 - 最后运行完整回归，不调用真实模型。

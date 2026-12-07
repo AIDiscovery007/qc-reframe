@@ -48,9 +48,9 @@ node agent-tool/ui.mjs gate --tier browser --no-build   # 全部登记场景＋�
 
 逆向 Agent 设置：`node agent-tool/ui.mjs verify --scenarios agent-settings-wide agent-settings-narrow`。覆盖 Codex/Pi 卡片、独立模型目录、保存失败与重开，使用合成消息，不调用真实 CLI 或模型。
 
-生图 API 设置：`node agent-tool/ui.mjs verify --scenarios image-settings-wide image-settings-narrow image-keys-wide image-keys-narrow runtime-switch-channel-keys`。复用生产设置组件，覆盖 Magpie 进入/重开自动加载、空目录/失败邻近提示、失效模型保留并禁止保存、地址/渠道/卸载迟到目录与保存失败；`image-keys-*` 覆盖 API 渠道的多 Key：被拒 Key 不保存、添加后只显示末四位、刷新目录、手动模型增删、按 Key 选模型保存、重命名与删除已选 Key 和窄屏；`runtime-switch-channel-keys` 覆盖 渠道 → Key → 模型 三级菜单；仅合成消息，不访问真实凭据、供应商或项目。桥接与协议反例：`node --test browser-extension/tests/image-api-bridge.test.mjs browser-extension/tests/image-api.test.mjs browser-extension/tests/image-settings.test.mjs browser-extension/tests/magpie.test.mjs`，使用临时配置、合成图片与 stub，不调用真实模型。
+生图 API 设置：`node agent-tool/ui.mjs verify --scenarios image-settings-wide image-settings-narrow image-keys-wide image-keys-narrow runtime-switch-channel-keys`。复用生产设置组件，覆盖 Magpie 进入/重开自动加载、空目录/失败邻近提示、失效模型保留并禁止保存、地址/渠道/卸载迟到目录与保存失败；`image-keys-*` 覆盖 API 渠道的多 Key：被拒 Key 不保存、添加后只显示末四位、刷新目录、手动模型增删、按 Key 选模型保存、重命名与删除已选 Key 和窄屏；`runtime-switch-channel-keys` 覆盖 渠道 → Key → 模型 三级菜单；仅合成消息，不访问真实凭据、供应商或项目。桥接与协议反例：`node --test browser-extension/tests/magpie.test.mjs`，使用临时配置、合成图片与 stub，不调用真实模型。
 
-插件指令：`node agent-tool/ui.mjs verify --scenarios plugin-instructions-failure plugin-instructions-narrow`。覆盖内置指令载入、编辑后保存、保存失败保留草稿、重开持久、填入内置后恢复与窄屏无横向溢出；只用合成消息，不调用真实模型。Node 反例：`node --test browser-extension/tests/plugin-instructions.test.mjs`。
+插件指令：`node agent-tool/ui.mjs verify --scenarios plugin-instructions-failure plugin-instructions-narrow`。覆盖内置指令载入、编辑后保存、保存失败保留草稿、重开持久、填入内置后恢复与窄屏无横向溢出；只用合成消息，不调用真实模型。
 
 渠道保存即时同步：`image-settings-sync-{codex-to-magpie,magpie-to-codex}-{manual,continuous,batch}` 与 `image-settings-sync-{stale-health,rapid-switch,reopen-draft,snapshot}` 共 10 个场景，沿用 `node agent-tool/ui.mjs verify --scenarios ID …`。覆盖保存及健康刷新期间禁提交、保存后立即使用新渠道尺寸、迟到响应隔离、重开后新草稿保留及已受理快照；只用合成消息，不调用真实模型。Node 时序反例：`node --test browser-extension/tests/image-settings-sync.test.mjs`。
 
@@ -58,15 +58,15 @@ node agent-tool/ui.mjs gate --tier browser --no-build   # 全部登记场景＋�
 
 Magpie 工作流：`node agent-tool/ui.mjs verify --scenarios magpie-workflows-manual magpie-workflows-custom magpie-workflows-custom-invalid magpie-workflows-continuous magpie-workflows-batch magpie-workflows-history magpie-workflows-save-retry magpie-workflows-save-asset magpie-workflows-gemini-ratios magpie-workflows-unknown-auto magpie-workflows-model-switch magpie-workflows-batch-snapshot`。使用生产组件与合成消息，覆盖有序附图入口、默认/预设/自定义像素、非法数值自动默认与超限尺寸自动调整、连续/批量快照、旧比例隔离、请求与实际尺寸展示，以及保存失败后的同结果重试（零生成请求）。模型规则与最近距离见[尺寸契约研究](../browser-extension/docs/research/2026-10-10-magpie-image-contract.md#2026-10-10-尺寸归一化补充)，不代表中转来源实测支持。覆盖窄屏与宽屏，custom-invalid 保留原始输入截图并核验已受理的默认提交尺寸。不访问真实模型、凭据或项目，不接受视觉基线。
 
-尺寸纯规则与三值快照：`node --test browser-extension/tests/magpie-size.test.mjs browser-extension/tests/image-size.test.mjs browser-extension/tests/generation-size.test.mjs browser-extension/tests/generation-session.test.mjs browser-extension/tests/image-api-bridge.test.mjs`。覆盖步长/边长/面积/比例边界、幂等、极值、未知别名默认、Gemini 比例、三入口冻结与历史兼容；使用内存和隔离临时目录，不访问真实账户/模型/用户数据。
+尺寸纯规则与三值快照：`node --test browser-extension/tests/magpie-size.test.mjs browser-extension/tests/image-size.test.mjs`。覆盖步长/边长/面积/比例边界、幂等、极值、未知别名默认、Gemini 比例、三入口冻结与历史兼容；使用内存和隔离临时目录，不访问真实账户/模型/用户数据。
 
-输出保存恢复反例：`node --test browser-extension/tests/generation-output.test.mjs browser-extension/tests/image-api-bridge.test.mjs browser-extension/tests/task-runtime.test.mjs browser-extension/tests/task-records.test.mjs browser-extension/tests/bridge.test.mjs`。临时数据目录、合成图片与 stub 下故障注入图片落盘/任务记录失败、取消期间迟到输出、重复保存失败和服务重启；核验终态及失败补写连续失败后重启仍保留图片、保存重试零模型二次调用，恢复关联损坏保留原件及取消/删除不复活。仅内存保留的未落盘图片不能跨服务重启恢复。
+输出保存恢复反例：`node --test browser-extension/tests/task-runtime.test.mjs browser-extension/tests/task-records.test.mjs`。临时数据目录、合成图片与 stub 下故障注入图片落盘/任务记录失败、取消期间迟到输出、重复保存失败和服务重启；核验终态及失败补写连续失败后重启仍保留图片、保存重试零模型二次调用，恢复关联损坏保留原件及取消/删除不复活。仅内存保留的未落盘图片不能跨服务重启恢复。
 
 先运行 `npm --prefix browser-extension run build`，再运行 `npm --prefix browser-extension run preview`。原来的 `cd browser-extension && npm run preview` 入口保留。仅监听 `127.0.0.1`，按 Ctrl+C 停止自己的预览进程。预览把 `browser-extension/lib/creation-modes.ts` 整份嵌入页面脚本，保存项目输入时与本机服务按同一路径规则受理并保存规范化字段；该文件因此不得导入其他文件，否则预览启动即报错。
 
 - `PREVIEW_PORT`：默认 `43188`，整数 0–65535；0 自动分配空闲端口，实际地址见 stdout。占用端口报错，不关闭已有服务。
 - `PREVIEW_INPUT_IMAGE` / `PREVIEW_RESULT_IMAGE`：可选本地比对图片，默认使用仓库公开海报素材；自定义相对路径按调用目录解释，也可使用绝对路径。
-- 图片预览遮挡检查：`node agent-tool/ui.mjs verify --scenario example-image-viewer-portrait`（975×1034），另有 `example-image-viewer`（宽屏）、`example-image-viewer-narrow`（320×740）、`example-image-viewer-short`（320×360）、`example-image-viewer-result-short`（先640×740打开再缩小至640×360，恢复原尺寸检查焦点返回，只读结果），均在工作台。使用生产组件与合成数据，检查独立控制行、适配/缩放/平移/旋转及键盘返回；报告 `evidence.imageViewer` 含过程截图。运行后关闭临时页面，不应用旋转、不写真实项目；需要已有有效产物时使用 `--no-build`。`node --test agent-tool/ui/image-viewer.test.mjs` 验证旧浮层遮挡和裁剪失效负例，不触发构建；closed ShadowRoot 的共享 CSS fixture 只证明合成布局，不能代替真实扩展验收。
+- 图片预览遮挡检查：`node agent-tool/ui.mjs verify --scenario example-image-viewer-portrait`（975×1034），另有 `example-image-viewer`（宽屏）、`example-image-viewer-narrow`（320×740）、`example-image-viewer-short`（320×360）、`example-image-viewer-result-short`（先640×740打开再缩小至640×360，恢复原尺寸检查焦点返回，只读结果），均在工作台。使用生产组件与合成数据，检查独立控制行、适配/缩放/平移/旋转及键盘返回；报告 `evidence.imageViewer` 含过程截图。运行后关闭临时页面，不应用旋转、不写真实项目；需要已有有效产物时使用 `--no-build`。closed ShadowRoot 的共享 CSS fixture 只证明合成布局，不能代替真实扩展验收。
 - 图片顺序行为场景：`ui.mjs verify --scenario image-order-paired`（双图改序/模式隔离/重开/请求）、`image-order-multi`（参考图中间/末尾与主体跨图移动）、`image-order-legacy`（旧历史编号与当前输入隔离）、`image-order-failed`（保存失败回滚）、`image-label-workspace`（五条路径的参考图称呼，主体重演与多图重演称参考模板）；`image-order-keyboard-new/history/failure/late` 为四个独立的工作台场景，使用真实 Enter 触发改序，验证选中与焦点、失败和迟到响应；焦点移出使用工具 focus，项目切换经任务链接的公开导航完成，成功后观察一次 Tab，不代表完整键盘导航审计。各命令前加 `node agent-tool/`；可在有效构建指纹后加 `--no-build`。合成预览复用生产图片编号校验函数，但不证明真实 bridge 的任务冻结、失效保护或模型附件顺序；这些由隔离后端测试验证。
 - 默认任务指令图号：`ui.mjs verify --scenario image-instruction-default-paired` 验证改序、模式隔离、重开与提交；`image-instruction-legacy-paired` 验证精确旧默认迁移；`image-instruction-default-multi` 验证参考模板居中及主体增删编号。双图场景同时验证自定义文本原样保存和提交，三个场景均检查历史任务未改写；仅使用合成预览，不证明真实后端持久化或模型遵从。
 - 连续生图：`node agent-tool/ui.mjs verify --scenario end-to-end-workspace`；另有 `end-to-end-cancel`、`end-to-end-phase-cancel`、`end-to-end-context`、`end-to-end-reverse-failed`、`end-to-end-generation-failed`。验证一次提交、独立逆向、同提示词重复生图、语言比例、阶段取消、跨上下文及失败恢复；预览新增 `endToEndRegression`、`reverse=failed`、`reverseDelay` 等仅用于合成场景，不调用真实模型或写入真实项目。API持久化及服务重启另由后端隔离测试覆盖。真实键盘场景为 `end-to-end-keyboard-workspace-{cancel|failure|tab|tab-failure|project|project-failure}`，使用 Playwright Enter/Tab 验证提交、取消、失败及迟到响应焦点，复用统一 runner；项目切换用公开消息或工作台导航 hash 触发，不代表点击提交期间被禁用的项目按钮，仍仅操作合成预览。
@@ -101,7 +101,7 @@ Magpie 工作流：`node agent-tool/ui.mjs verify --scenarios magpie-workflows-m
 
 报告保留在 OS 临时目录 `reframe-ui-*`，包含 JSON 测量、Markdown 摘要、所有场景截图和失败/inspect trace；路径在 stdout。诊断限制16个目标、每个至多5层自身/祖先样式。可用扩展目录中的 `npx playwright show-trace /absolute/path/scene.trace.zip` 查看。报告不会写入版本库；不再需要时可删除这次输出目录。正常退出及 SIGINT/SIGTERM 清理本次进程，系统强制杀死可能留下临时文件或进程。
 
-聚焦验证：`node --test browser-extension/tests/ui-static.test.mjs browser-extension/tests/ui-tool.test.mjs`；真实 Chromium 采样器正反例：`node --test agent-tool/ui/probe.test.mjs`。后者需已安装浏览器，独立于默认产品测试。组件样例、有限视觉比较、隔离真实扩展与分层门禁见下文；各自证据不可替代。
+聚焦验证：`node --test browser-extension/tests/ui-static.test.mjs`；真实 Chromium 采样器正反例：`node --test agent-tool/ui/probe.test.mjs`。后者需已安装浏览器，独立于默认产品测试。组件样例、有限视觉比较、隔离真实扩展与分层门禁见下文；各自证据不可替代。
 
 完整 UI 工具测试：`node --test --test-concurrency=1 agent-tool/ui/*.test.mjs`。其中门禁取消持久化测试在独立子进程中只保留三个核心视觉场景，以验证信号、失败报告和资源清理；它不替代 `gate --tier browser` 的全场景验收。
 
