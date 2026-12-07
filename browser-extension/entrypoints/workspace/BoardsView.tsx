@@ -69,9 +69,11 @@ function LazyImage({ id, load, alt, className = "" }: { id: string; load: () => 
  * 灵感板 page: the list of boards, and one board's references, run settings and runs. The board session owns every
  * request and its state; this page keeps only what is being typed and which dialog is open.
  */
-export default function BoardsView({ connected, magpie, generationModel, target, onTargetTaken, currentProject, onOpenWork }: {
+export default function BoardsView({ connected, magpie, generationModel, target, onTargetTaken, onOpenChange, currentProject, onOpenWork }: {
   connected: boolean; magpie: boolean; generationModel?: string;
   target?: { boardId: string; runId?: string }; onTargetTaken(): void;
+  /** Reports the board shown, or none on the list, so the surface can keep it across a reload. */
+  onOpenChange(boardId?: string): void;
   currentProject?: { id: string; title: string };
   onOpenWork(work: Work): Promise<void>;
 }) {
@@ -80,6 +82,8 @@ export default function BoardsView({ connected, magpie, generationModel, target,
   const cache = useMemo(() => imageCache(), []);
   useEffect(() => connected ? session.watch() : undefined, [session, connected]);
   const takeTarget = useEffectEvent(() => onTargetTaken());
+  const reportOpen = useEffectEvent((boardId?: string) => onOpenChange(boardId));
+  useEffect(() => { reportOpen(state.openId); }, [state.openId]);
   useEffect(() => {
     if (!target) return;
     void session.open(target.boardId, target.runId);

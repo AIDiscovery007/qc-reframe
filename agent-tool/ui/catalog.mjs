@@ -65,6 +65,7 @@ export const scenarios = [
     path: `/workspace.html?state=alignment&mode=recreate&generationReadinessRegression=${state}&generationDelay=60000`,
     viewport: wide, regression: 'generationReadinessRegression', rules: [],
   })),
+  { id: 'page-reload', surface: 'workspace', path: '/workspace.html?state=alignment&pageReloadRegression=1', viewport: wide, regression: 'pageReloadRegression', rules: [] },
   { id: 'result-restore', surface: 'workspace', path: '/workspace.html?state=alignment&resultRestoreRegression=1&generationImageDelay=1500', viewport: wide, regression: 'resultRestoreRegression', rules: [] },
   { id: 'generation-actions', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200', viewport: wide, regression: 'generationActionsRegression', rules: [] },
   ...['submit', 'failed', 'legacy'].map(flow => ({

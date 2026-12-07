@@ -59,6 +59,8 @@ export type SurfaceState = {
   tasksOpen: boolean;
   /** A mood board (and run) to open, from a reminder or the task center; the boards page takes it and clears it. */
   boardTarget?: { boardId: string; runId?: string };
+  /** The mood board the boards page shows, if one is open. */
+  boardOpen?: string;
   targetGeneration?: { jobId: string; id: string };
   targetPrompt?: { jobId: string; request: number };
   /** Bumped by every explicit open, so reopening the same revision still rehydrates. */
