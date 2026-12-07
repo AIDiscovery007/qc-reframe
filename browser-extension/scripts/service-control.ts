@@ -54,7 +54,7 @@ export function createServiceControl({ dataDir, port, channel, version, fetch = 
       signal?.throwIfAborted();
       if (causeCode(error) === "ECONNREFUSED") return null;
       if (exiting && DROPPED.has(causeCode(error))) return EXITING;
-      throw new Error(`无法确认 ${url} 的状态，未启动或停止任何现有服务。`);
+      throw new Error(`无法确认 ${url} 的状态，未启动或停止任何现有服务。`, { cause: error });
     }
     if (!response.ok) throw new Error(`端口 ${port} 已被其他服务或另一份 QC-Reframe 安装占用，未改动现有服务。`);
     const value = await response.json() as ServiceHealth;

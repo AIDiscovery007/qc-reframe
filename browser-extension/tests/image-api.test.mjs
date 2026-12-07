@@ -127,7 +127,7 @@ test('user: Given a relay refuses the model with a JSON reason, When generation 
   for (const [provider, body] of [['gemini', { error: { code: 503, message: `${reason}\u0000 key=private-key`, status: 'INTERNAL' } }], ['openai', { error: { message: `${reason} key=private-key`, type: 'upstream_error' } }]]) {
     await assert.rejects(runImageApi(options({ settings: { ...settings, provider }, fetchImpl: async () => new Response(JSON.stringify(body), { status: 503, headers: { 'Content-Type': 'application/json' } }) })), error => {
       assert.match(error.message, /HTTP 503/); assert.ok(error.message.includes(`服务返回：${reason}`), error.message);
-      assert.doesNotMatch(error.message, /private-key|\u0000/); assert.match(error.message, /\[已隐藏\]/); return true;
+      assert.doesNotMatch(error.message, /private-key/); assert.ok(!error.message.includes('\u0000'), error.message); assert.match(error.message, /\[已隐藏\]/); return true;
     });
   }
 });

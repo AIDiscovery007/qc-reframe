@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { createBridge } from "../bridge/server.ts";
 import { decodeImage } from "../bridge/http.ts";
-import { createProjectStore, projectIdFor } from "../bridge/projects.ts";
+import { createProjectStore } from "../bridge/projects.ts";
 
 import { createImageStore } from "../bridge/images.ts";
 import { mkdir } from "node:fs/promises";

@@ -6,6 +6,7 @@ import { connectionOrigins } from "../bridge/connection.ts";
 import { channels, type Channel } from "../lib/channel.ts";
 import { errorCode, errorMessage } from "../bridge/errors.ts";
 import { launcherKeys } from "./service-control.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
 
@@ -54,7 +55,7 @@ async function abandonedRegistration(manifest: Registration | undefined, { hostN
 async function ownedRegistration(path: string, executable: string, { hostName }: Channel) {
   const text = await existingFile(path);
   if (text === undefined) return false;
-  try { const manifest = JSON.parse(text); return manifest?.name === hostName && manifest.type === "stdio" && manifest.path === executable; }
+  try { const manifest = parseJson(text); return isRecord(manifest) && manifest.name === hostName && manifest.type === "stdio" && manifest.path === executable; }
   catch { return false; }
 }
 
@@ -71,7 +72,7 @@ export async function registerLauncher({ root, dataDir, port, env, uninstall, br
   const launcher = await existingFile(executable);
   if (current !== undefined) {
     let manifest: Registration | undefined;
-    try { manifest = JSON.parse(current); } catch { /* Invalid registrations belong to someone else. */ }
+    try { const parsed = parseJson(current); if (isRecord(parsed)) manifest = parsed; } catch { /* Invalid registrations belong to someone else. */ }
     const owned = manifest?.name === hostName && manifest.type === "stdio" && manifest.path === executable && launcher?.startsWith(`#!/bin/sh\n${owner}`);
     // Uninstall removes only this installation's own registration; an abandoned foreign one stays.
     if (!owned && (uninstall || !await abandonedRegistration(manifest, channel)))
@@ -86,9 +87,9 @@ export async function registerLauncher({ root, dataDir, port, env, uninstall, br
     if (launcher !== undefined && !others.includes(true)) await unlink(executable);
     return;
   }
-  const manifest = JSON.parse(await readFile(join(root, channel.outputDir, "manifest.json"), "utf8"));
-  const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-  if (manifest.version !== version) throw new Error(`扩展构建与当前版本不同，请先运行 ${channel.commands.setup}。`);
+  const manifest = parseJson(await readFile(join(root, channel.outputDir, "manifest.json"), "utf8"));
+  const packageJson = parseJson(await readFile(join(root, "package.json"), "utf8"));
+  if (!isRecord(manifest) || manifest.version !== (isRecord(packageJson) ? packageJson.version : undefined)) throw new Error(`扩展构建与当前版本不同，请先运行 ${channel.commands.setup}。`);
   const origins = [...connectionOrigins(env.ALCHEMY_EXTENSION_ID, channel)].map(origin => `${origin}/`);
   const fixed = { ...Object.fromEntries(launcherKeys.filter(key => typeof env[key] === "string").map(key => [key, env[key]])), ALCHEMY_DATA_DIR: dataDir, ALCHEMY_PORT: String(port),
     // Only the dev launcher names its channel; the release launcher keeps its earlier form.
@@ -113,7 +114,7 @@ function readRequest(signal: AbortSignal) {
       process.stdin.off("error", fail);
       process.stdin.pause();
       signal.removeEventListener("abort", abort);
-      if (error || !value) reject(error); else resolve(value);
+      if (error || !value) reject(error instanceof Error ? error : new Error(errorMessage(error))); else resolve(value);
     };
     const fail = (error: unknown) => finish(error);
     const end = () => fail(new Error("启动器请求不完整，未启动服务。"));
@@ -126,10 +127,10 @@ function readRequest(signal: AbortSignal) {
       if (!size || size > 1024 || buffer.length > size + 4) return fail(new Error("启动器帧长度无效，未启动服务。"));
       if (buffer.length < size + 4) return;
       try {
-        const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(4)));
-        if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 1 || value.action !== "ensure-start")
+        const value = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(4)));
+        if (!isRecord(value) || Object.keys(value).length !== 1 || value.action !== "ensure-start")
           throw new Error("启动器只接受 ensure-start 请求，未启动服务。");
-        finish(undefined, value);
+        finish(undefined, { action: value.action });
       } catch (error) { fail(new Error(`启动器请求无效：${error instanceof SyntaxError || error instanceof TypeError ? "需要有效 UTF-8 JSON。" : errorMessage(error)}`)); }
     };
     process.stdin.on("data", data);

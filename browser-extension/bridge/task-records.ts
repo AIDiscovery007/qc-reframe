@@ -2,6 +2,7 @@ import { readFile, readdir, writeFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Job } from "./types.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 export type SaveJob = (job: Job, options?: { touch?: boolean }) => Promise<void>;
 export type TaskRecords = Awaited<ReturnType<typeof createTaskRecords>>;
@@ -26,18 +27,21 @@ export async function createTaskRecords({ dataDir, onCommit }: { dataDir: string
       } finally { await rm(temporary, { force: true }).catch(() => {}); }
       jobs.set(job.id, job);
       if (uncommitted.get(job.id) === revision) uncommitted.delete(job.id);
-      onCommit(job, JSON.parse(snapshot));
+      // The committed copy is this job as just written: its own serialization read back.
+      onCommit(job, parseJson(snapshot) as Job);
     });
     tail = operation;
     return operation;
   };
   for (const file of await readdir(dataDir)) {
     if (!/^[\da-f-]{36}\.json$/.test(file)) continue;
-    let job: Job | null;
-    try { job = JSON.parse(await readFile(join(dataDir, file), "utf8")); }
+    let stored: unknown;
+    try { stored = parseJson(await readFile(join(dataDir, file), "utf8")); }
     catch { continue; } // A damaged record must not hide unrelated recoverable tasks.
-    if (!job || `${job.id}.json` !== file || typeof job.createdAt !== "string") continue;
-    if (job.generations !== undefined && (!Array.isArray(job.generations) || job.generations.some((item: unknown) => !item || typeof item !== "object"))) continue;
+    if (!isRecord(stored) || typeof stored.id !== "string" || `${stored.id}.json` !== file || typeof stored.createdAt !== "string") continue;
+    if (stored.generations !== undefined && (!Array.isArray(stored.generations) || stored.generations.some((item: unknown) => !item || typeof item !== "object"))) continue;
+    // Checked above for what recovery relies on; the rest is this service's own record format.
+    const job = stored as Job;
     let interrupted = false;
     if (job.status === "running") {
       Object.assign(job, { status: "failed", stage: "逆向中断", error: "本机服务已重启，请重新逆向" });

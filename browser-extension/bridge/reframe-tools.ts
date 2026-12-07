@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import type { Readable, Writable } from "node:stream";
 import { errorMessage } from "./errors.ts";
 import { createImageInspection } from "./inspection.ts";
-import { referenceToolSpec, readReference, type TaskManifest } from "./skill-resources.ts";
+import { referenceToolSpec, readReference, parseTaskManifest, type TaskManifest } from "./skill-resources.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 /** An MCP tool result item; Pi's tool API takes the same shapes. */
 export type ToolContent = { type: "text"; text: string } | { type: "image"; mimeType: string; data: string };
@@ -46,11 +47,15 @@ export function serve({ tools, call }: ReframeTools, input: Readable = process.s
   const running = new Map<unknown, AbortController>();
   const send = (message: object) => output.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
   const lines = createInterface({ input, crlfDelay: Infinity });
-  lines.on("line", async line => {
+  // Each line answers its own failures with a JSON-RPC error or tool error.
+  lines.on("line", line => void (async () => {
     if (!line.trim()) return;
-    let message: { id?: unknown; method?: unknown; params?: { requestId?: unknown; protocolVersion?: unknown; name?: unknown; arguments?: unknown } };
-    try { message = JSON.parse(line); } catch { return send({ id: null, error: { code: -32700, message: "Parse error" } }); }
-    const { id, method, params } = message;
+    let message: unknown;
+    try { message = parseJson(line); } catch { return send({ id: null, error: { code: -32700, message: "Parse error" } }); }
+    // A line that is not a request object names no id to answer.
+    if (!isRecord(message)) return;
+    const { id, method } = message;
+    const params = isRecord(message.params) ? message.params : undefined;
     if (method === "notifications/cancelled") { running.get(params?.requestId)?.abort(); return; }
     if (id === undefined || id === null) return;
     if (method === "initialize") return send({ id, result: { protocolVersion: typeof params?.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
@@ -63,15 +68,14 @@ export function serve({ tools, call }: ReframeTools, input: Readable = process.s
     try { send({ id, result: { content: await call(params?.name, params?.arguments ?? {}, { signal: controller.signal }) } }); }
     catch (error) { if (!controller.signal.aborted) send({ id, result: { content: [{ type: "text", text: errorMessage(error) || "工具执行失败。" }], isError: true } }); }
     finally { running.delete(id); }
-  });
+  })());
   return lines;
 }
 
 const main = (() => { try { return realpathSync(process.argv[1] ?? "") === realpathSync(toolServer); } catch { return false; } })();
 if (main) {
   try {
-    const manifest: TaskManifest = JSON.parse(await readFile(process.argv[2] ?? "", "utf8"));
-    serve(createReframeTools(manifest));
+    serve(createReframeTools(parseTaskManifest(await readFile(process.argv[2] ?? "", "utf8"))));
   } catch {
     process.stderr.write("无法读取 Reframe 任务资料。\n");
     process.exit(1);

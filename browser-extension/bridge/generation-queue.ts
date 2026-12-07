@@ -1,3 +1,5 @@
+import { asError } from "./errors.ts";
+
 /** Image generation calls the service runs at once, across every project, manual or batch. */
 export const MAX_GENERATION_CALLS = 8;
 export type GenerationPriority = "interactive" | "batch";
@@ -33,7 +35,7 @@ export function createGenerationQueue(limit = MAX_GENERATION_CALLS) {
       const list = Object.hasOwn(waiting, priority) ? waiting[priority as GenerationPriority] : undefined;
       if (!list) throw new Error(`未知的生图优先级：${priority}`);
       return new Promise((resolve, reject) => {
-        if (signal?.aborted) return reject(signal.reason);
+        if (signal?.aborted) return reject(asError(signal.reason));
         let released = false;
         const release = () => {
           if (released) return;
@@ -44,7 +46,7 @@ export function createGenerationQueue(limit = MAX_GENERATION_CALLS) {
         const abort = () => {
           const index = list.indexOf(start);
           if (index >= 0) list.splice(index, 1);
-          reject(signal?.reason);
+          reject(asError(signal?.reason));
         };
         function start() {
           signal?.removeEventListener("abort", abort);

@@ -13,6 +13,7 @@ import { channels, serviceChannel } from "../lib/channel.ts";
 import { createServiceControl, runtimeKeys } from "./service-control.ts";
 import { registerInstalledLaunchers, registerLauncher, serveNative } from "./native-host.ts";
 import { errorCode, errorMessage } from "../bridge/errors.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -28,7 +29,9 @@ const dataDir = resolve(process.env.ALCHEMY_DATA_DIR || join(root, ".local"));
 const paths = storagePaths(dataDir);
 const configFile = paths.settings;
 const port = Number(process.env.ALCHEMY_PORT || channel.port);
-const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+const packageJson = parseJson(await readFile(join(root, "package.json"), "utf8"));
+if (!isRecord(packageJson) || typeof packageJson.version !== "string") throw new Error("package.json 缺少版本号，请重新获取完整仓库。");
+const version = packageJson.version;
 const { url, token, probe, assertDataDirFree, runningService, stop: stopService } = createServiceControl({ dataDir, port, channel, version });
 const sleep = (ms: number, signal?: AbortSignal) => delay(ms, undefined, { signal });
 // Must stay below bridge/restart.ts's wait for a rebuilding manager.
@@ -39,7 +42,11 @@ const cliCommand = (path: string) => process.platform === "win32" ? `& '${path.r
 async function environment() {
   let saved: Record<string, unknown> = {};
   const stored = await readStoredConfig(dataDir, "runtime.json");
-  if (stored !== undefined) saved = JSON.parse(stored);
+  if (stored !== undefined) {
+    const parsed = parseJson(stored);
+    if (!isRecord(parsed)) throw new Error(`${configFile} 格式无效，请修正或删除后重试。`);
+    saved = parsed;
+  }
   const env = { ...process.env };
   for (const key of runtimeKeys) { const value = saved[key]; if (!env[key] && typeof value === "string") env[key] = value; }
   env.ALCHEMY_SKILL_PATH ||= join(root, ".agents/skills/alchemy/SKILL.md");
@@ -86,7 +93,7 @@ async function doctor(env: Env, maintenance = false) {
 }
 
 function connectionInfo() {
-  console.log(`\n服务：${channel.shortName} ${url}\n扩展目录：${join(root, channel.outputDir)}\n数据目录：${dataDir}\n连接：从上述目录加载的扩展会自动连接，无需填写配对码。\n首次加载说明：${join(root, "docs/INSTALL_WITH_CODEX.md")}\n检查：${commands.status}　停止：${commands.stop}`);
+  console.log(`\n服务：${channel.shortName} ${url}\n扩展目录：${join(root, channel.outputDir)}\n数据目录：${dataDir}\n连接：从上述目录加载的扩展会自动连接，无需填写配对码。\n首次加载说明：${join(root, "docs/INSTALL_WITH_CODEX.md")}\n检查：${commands.status}\u3000停止：${commands.stop}`);
 }
 
 async function start(env: Env, { signal, automatic = false }: { signal?: AbortSignal; automatic?: boolean } = {}) {
@@ -109,7 +116,7 @@ async function start(env: Env, { signal, automatic = false }: { signal?: AbortSi
       if (!automatic) console.log(`停止旧版本服务 ${existing?.version}，启动 ${version}…`);
       // The service refuses to stop while tasks run, so an upgrade never interrupts work.
       try { await stopService(signal); }
-      catch (error) { throw new Error(`旧版本服务 ${existing?.version} 未停止，未启动 ${version}：${errorMessage(error)}`); }
+      catch (error) { throw new Error(`旧版本服务 ${existing?.version} 未停止，未启动 ${version}：${errorMessage(error)}`, { cause: error }); }
     }
     await launch(env, { signal, quiet: automatic });
   } finally { await release(); }
@@ -118,8 +125,8 @@ async function start(env: Env, { signal, automatic = false }: { signal?: AbortSi
 // Hold the startup lock from preflight through handoff; neither path reacquires it.
 async function prepareStart(env: Env, checkCli = true, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const manifest = JSON.parse(await readFile(join(root, channel.outputDir, "manifest.json"), "utf8"));
-  if (manifest.version !== version) throw new Error(`扩展构建与当前版本不同，请先运行 ${commands.setup}。`);
+  const manifest = parseJson(await readFile(join(root, channel.outputDir, "manifest.json"), "utf8"));
+  if (!isRecord(manifest) || manifest.version !== version) throw new Error(`扩展构建与当前版本不同，请先运行 ${commands.setup}。`);
   if (checkCli) await doctor(env, true);
   else await checkSkill(env);
   await ensureStorage(dataDir);
@@ -129,7 +136,7 @@ async function prepareStart(env: Env, checkCli = true, signal?: AbortSignal) {
     try { await mkdir(lock); break; }
     catch (error) {
       if (errorCode(error) !== "EEXIST") throw error;
-      if (!signal) throw new Error(`另一个启动操作尚未结束。如上次启动被中断，确认没有启动操作后移除 ${lock} 空目录再重试。`);
+      if (!signal) throw new Error(`另一个启动操作尚未结束。如上次启动被中断，确认没有启动操作后移除 ${lock} 空目录再重试。`, { cause: error });
       // Only automatic startup waits, always within its host-wide deadline.
       await sleep(100, signal);
     }
@@ -147,7 +154,7 @@ async function prepareStart(env: Env, checkCli = true, signal?: AbortSignal) {
 async function buildExtension(env: Env, signal?: AbortSignal) {
   for (const args of [[join(root, "scripts/icons.ts")], [join(root, "node_modules/wxt/bin/wxt.mjs"), "build", "--mode", "development"]]) {
     const child = spawn(process.execPath, args, { cwd: root, env, stdio: ["ignore", "inherit", "inherit"], windowsHide: true, signal });
-    const [code] = await once(child, "exit");
+    const [code] = (await once(child, "exit")) as [number | null];
     if (code !== 0) throw new Error(`构建扩展失败，请按上方输出修复后重试；依赖有变化时先运行 ${commands.setup}。`);
   }
 }
@@ -221,7 +228,8 @@ async function main() {
       cancelled.signal.throwIfAborted();
       const confirmed = once(process, "message", { signal: AbortSignal.any([cancelled.signal, AbortSignal.timeout(5000)]) });
       process.send?.("ready");
-      const [message] = await confirmed;
+      const replies: unknown[] = await confirmed;
+      const message = replies[0];
       if (message !== "restart") throw new Error("重启未确认。");
       process.removeListener("disconnect", cancel);
       process.disconnect();
@@ -292,7 +300,7 @@ async function main() {
     await assertDataDirFree();
     const child = spawn(process.execPath, ["--preserve-symlinks-main", join(root, "bridge/server.ts")], { cwd: root, env: { ...env, ALCHEMY_CHANNEL: channel.name }, stdio: "inherit" });
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => child.kill(signal));
-    const [code] = await once(child, "exit");
+    const [code] = (await once(child, "exit")) as [number | null];
     process.exitCode = code || 0;
     return;
   }

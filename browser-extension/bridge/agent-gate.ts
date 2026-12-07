@@ -1,4 +1,5 @@
 import type { AgentProgress } from "./types.ts";
+import { asError } from "./errors.ts";
 
 /**
  * Model sessions one Agent runs at once: its reverses and, for Codex, its built-in generations, manual or batch. Every
@@ -13,8 +14,7 @@ export const AGENT_START_SPACING_MS = 2_000;
  * Codex waiting out a 429 says nothing for about 10 minutes.
  */
 export const AGENT_SILENCE_MS = 120_000;
-const PRIORITIES = ["interactive", "batch"] as const;
-export type AgentPriority = (typeof PRIORITIES)[number];
+export type AgentPriority = "interactive" | "batch";
 export type WaitReason = "full" | "stalled";
 /** A granted place: `heard()` on every sign of life, `release()` once when the session ends. */
 export type GateSession = { heard(): void; release(): void };
@@ -67,7 +67,7 @@ export function createAgentGate({ label, limit = MAX_AGENT_SESSIONS, spacingMs =
       if (!queue) throw new Error(`未知的 Agent 优先级：${priority}`);
       const list = queue;
       return new Promise((resolve, reject) => {
-        if (signal?.aborted) return reject(signal.reason);
+        if (signal?.aborted) return reject(asError(signal.reason));
         let reported: WaitReason | undefined;
         const entry: Entry = {
           report(reason) { if (reason !== reported) { reported = reason; onWait(reason); } },
@@ -97,7 +97,7 @@ export function createAgentGate({ label, limit = MAX_AGENT_SESSIONS, spacingMs =
         function abort() {
           const index = list.indexOf(entry);
           if (index >= 0) list.splice(index, 1);
-          reject(signal?.reason);
+          reject(asError(signal?.reason));
         }
         signal?.addEventListener("abort", abort, { once: true });
         list.push(entry);

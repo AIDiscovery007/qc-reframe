@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
 import { errorCode, errorStatus } from "./errors.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 // Rows come from this module's own schema (below), so each query result is read as its row type.
 type SourceRow = { id: string; title: string; updatedAt: number; archived: number; characters: number };
@@ -85,7 +86,7 @@ export function createSessionSearchIndex({ directory, limits = {} }: { directory
     const insertChunk = db.prepare("INSERT INTO chunks(paragraphId,position,normalized) VALUES (?,?,?)");
     const insertTerms = db.prepare("INSERT INTO terms(token,chunkId) VALUES (?,?)");
     const remove = (ids: unknown) => {
-      if (!Array.isArray(ids) || ids.length > bounds.maxSessions || ids.some(id => !validId(id))) throw fail("无效的会话索引编号");
+      if (!Array.isArray(ids) || ids.length > bounds.maxSessions || !ids.every(validId)) throw fail("无效的会话索引编号");
       atomic(() => { const statement = db.prepare("DELETE FROM sources WHERE id=?"); let changes = 0; for (const id of new Set(ids)) changes += Number(statement.run(id).changes); return changes > 0; });
     };
     return {
@@ -100,7 +101,7 @@ export function createSessionSearchIndex({ directory, limits = {} }: { directory
         const paragraphs = [{ kind: "title", text: title }];
         let characters = Math.max(title.length, normalize(title).length);
         for (const message of messages) {
-          const text = typeof message === "string" ? message : message?.text;
+          const text = typeof message === "string" ? message : isRecord(message) ? message.text : undefined;
           if (typeof text !== "string") throw fail("会话索引只接受已筛选的文字正文");
           characters += Math.max(text.length, normalize(text).length);
           if (characters > bounds.maxSessionCharacters) throw fail("单个会话超过本机检索索引容量，未截断正文", 413, "CONTENT_LIMIT");
@@ -138,9 +139,9 @@ export function createSessionSearchIndex({ directory, limits = {} }: { directory
         const fingerprint = createHash("sha256").update(JSON.stringify([normalized, archived])).digest("hex");
         let offset = 0;
         if (typeof cursor === "string" && cursor) {
-          let page;
-          try { page = JSON.parse(Buffer.from(cursor, "base64url").toString()); } catch { throw fail("无效的会话搜索游标"); }
-          if (!page || !Number.isSafeInteger(page.offset) || page.offset < 0 || page.offset > bounds.maxSessions || page.fingerprint !== fingerprint) throw fail("无效的会话搜索游标");
+          let page: unknown;
+          try { page = parseJson(Buffer.from(cursor, "base64url").toString()); } catch { throw fail("无效的会话搜索游标"); }
+          if (!isRecord(page) || typeof page.offset !== "number" || !Number.isSafeInteger(page.offset) || page.offset < 0 || page.offset > bounds.maxSessions || page.fingerprint !== fingerprint) throw fail("无效的会话搜索游标");
           if (page.epoch !== state.epoch || page.revision !== state.revision) throw fail("会话索引已更新，请重新搜索", 409);
           offset = page.offset;
         }

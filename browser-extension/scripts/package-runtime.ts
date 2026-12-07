@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXTENSION_PUBLIC_KEY } from "../lib/extension-identity.ts";
 import { errorMessage } from "../bridge/errors.ts";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const runtimeArchive = "qc-reframe-runtime.tar.gz";
@@ -41,10 +42,12 @@ export async function sharedLibFiles(top: string): Promise<string[]> {
 }
 
 export async function packageRuntime(outputDir = join(root, ".output")) {
-  const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-  const manifest = JSON.parse(await readFile(join(root, ".output/chrome-mv3/manifest.json"), "utf8"));
-  if (manifest.version !== version) throw new Error(`扩展构建版本 ${manifest.version} 与 package.json ${version} 不同，请先运行 npm run build。`);
-  if (manifest.key !== EXTENSION_PUBLIC_KEY) throw new Error("扩展构建缺少固定 key，请先运行 npm run build。");
+  const packageJson = parseJson(await readFile(join(root, "package.json"), "utf8"));
+  const manifest = parseJson(await readFile(join(root, ".output/chrome-mv3/manifest.json"), "utf8"));
+  const version = isRecord(packageJson) ? packageJson.version : undefined;
+  const manifestVersion = isRecord(manifest) ? manifest.version : undefined;
+  if (manifestVersion !== version) throw new Error(`扩展构建版本 ${String(manifestVersion)} 与 package.json ${String(version)} 不同，请先运行 npm run build。`);
+  if (!isRecord(manifest) || manifest.key !== EXTENSION_PUBLIC_KEY) throw new Error("扩展构建缺少固定 key，请先运行 npm run build。");
   const stage = await mkdtemp(join(tmpdir(), "qc-reframe-runtime-"));
   try {
     const top = join(stage, "qc-reframe");

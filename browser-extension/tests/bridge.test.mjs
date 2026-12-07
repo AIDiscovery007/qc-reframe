@@ -449,7 +449,9 @@ test("sends actual image bytes to agent, persists result, strips URL query", asy
         "completed"
       )
         return;
-    } catch {}
+    } catch {
+      // The record may be missing or half-written while the job runs; poll again.
+    }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   assert.fail("Result was not persisted");

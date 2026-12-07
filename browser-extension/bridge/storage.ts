@@ -40,7 +40,7 @@ export async function moveLegacyFile(source: string, destination: string): Promi
   catch (error) {
     if (errorCode(error) !== "EEXIST") throw error;
     if (!(await lstat(destination)).isFile() || !(await readFile(source)).equals(await readFile(destination)))
-      throw new Error("新旧数据目录存在不同内容的同名文件，已保留双方数据，请先解决冲突。");
+      throw new Error("新旧数据目录存在不同内容的同名文件，已保留双方数据，请先解决冲突。", { cause: error });
   }
   await rm(source);
 }

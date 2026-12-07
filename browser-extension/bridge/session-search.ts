@@ -5,9 +5,10 @@ import { readSessionContent, sessionSummary, type SessionThread } from "./sessio
 import { errorCode } from "./errors.ts";
 import type { SessionIndexClient } from "./session-index-client.ts";
 import type { SessionSource } from "./types.ts";
+import { isRecord } from "../lib/unknown-value.ts";
 
 /** What session reading needs from a Codex connection; session-rpc.ts is the production reader. Results are Codex protocol data, as with CodexRequest. */
-export type SessionReaderLike = { request(method: string, params: object, signal?: AbortSignal): Promise<any>; close(): void; reset?: () => void; busy: boolean };
+export type SessionReaderLike = { request(method: string, params: object, signal?: AbortSignal): Promise<unknown>; close(): void; reset?: () => void; busy: boolean };
 type IndexIssue = { code: string; count: number };
 /** The content index's progress as the settings page shows it. */
 export type IndexState = {
@@ -23,6 +24,15 @@ const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const issueCodes: Record<string, string> = { CONTENT_LIMIT: "content_limit", RESPONSE_TOO_LARGE: "response_limit", PAGE_LIMIT: "page_limit", INDEX_CAPACITY: "index_capacity", SESSION_CHANGED: "changed", TIMEOUT: "timeout" };
 const emptyState = (): IndexState => ({ state: "empty", indexed: 0, processed: 0, total: 0, failed: 0, issues: [], updatedAt: null });
 const listParams = { limit: 30, sortKey: "updated_at", modelProviders: [], sourceKinds: ["cli", "vscode", "appServer", "exec", "unknown"] };
+const incompatibleList = () => fail("Codex 会话列表格式不兼容，请更新 CLI", 503);
+/** A listed thread Reframe offers: a persisted main session (no ephemeral, sub-agent or forked-child thread) with a valid id. */
+function listedSession(thread: unknown): SessionThread | undefined {
+  if (!isRecord(thread)) return undefined;
+  const { id, name, preview, updatedAt, source } = thread;
+  if (typeof id !== "string" || !uuid.test(id) || thread.ephemeral || thread.parentThreadId || (isRecord(source) && source.subAgent)) return undefined;
+  if (typeof updatedAt !== "number") throw incompatibleList();
+  return { id, name: typeof name === "string" ? name : null, preview: typeof preview === "string" ? preview : null, updatedAt };
+}
 
 export function createSessionSearch({ cwd, directory, reader = createSessionReader({ cwd }), now = Date.now, cacheMs = 15_000, refreshMs = 300_000, maxSessions = 5000, syncTimeoutMs = 600_000 }: {
   cwd?: string; directory: string; reader?: SessionReaderLike; now?: () => number; cacheMs?: number; refreshMs?: number; maxSessions?: number; syncTimeoutMs?: number;
@@ -49,8 +59,9 @@ export function createSessionSearch({ cwd, directory, reader = createSessionRead
   const status = () => structuredClone(state);
   const readList = async (options: object, signal?: AbortSignal): Promise<ListPage> => {
     const result = await reader.request("thread/list", { ...listParams, archived: false, ...options }, signal);
-    if (!Array.isArray(result.data) || !(result.nextCursor == null || typeof result.nextCursor === "string")) throw fail("Codex 会话列表格式不兼容，请更新 CLI", 503);
-    return { data: result.data.filter((thread: SessionThread & { ephemeral?: unknown; parentThreadId?: unknown; source?: { subAgent?: unknown } | string }) => uuid.test(thread.id) && !thread.ephemeral && !thread.parentThreadId && !(typeof thread.source === "object" && thread.source?.subAgent)).map(sessionSummary), nextCursor: result.nextCursor || null };
+    const data = isRecord(result) ? result.data : undefined, nextCursor = isRecord(result) ? result.nextCursor : undefined;
+    if (!Array.isArray(data) || !(nextCursor == null || typeof nextCursor === "string")) throw incompatibleList();
+    return { data: data.flatMap(thread => { const session = listedSession(thread); return session ? [sessionSummary(session)] : []; }), nextCursor: nextCursor || null };
   };
   const refresh = async (): Promise<IndexState> => {
     const index = await db();

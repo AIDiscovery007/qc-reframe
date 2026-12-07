@@ -18,7 +18,8 @@ async function installation(t) {
     start: "node -e \"console.log(JSON.stringify([process.cwd(), process.env.ALCHEMY_DATA_DIR ?? null]))\"",
   } }));
   // The user pastes the command into a fresh shell without ALCHEMY_DATA_DIR; --silent keeps npm's banner out of the output.
-  const { ALCHEMY_DATA_DIR, ...fresh } = process.env;
+  const fresh = { ...process.env };
+  delete fresh.ALCHEMY_DATA_DIR;
   const run = command => JSON.parse(execFileSync("/bin/sh", ["-c", command.replace("npm start", "npm start --silent")],
     { encoding: "utf8", env: fresh }).trim().split("\n").at(-1));
   return { parent, dir, run };

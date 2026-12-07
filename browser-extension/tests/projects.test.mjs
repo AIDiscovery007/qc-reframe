@@ -331,7 +331,7 @@ test("duplicate registration and restart retain a template with no extraction jo
 });
 
 test("same template across URLs groups mode histories while each latest mode owns its outputs", async (t) => {
-  const { request, restart, dir } = await setup(t);
+  const { request, restart } = await setup(t);
   const create = async (mode, extra = {}) => {
     const response = await request("/jobs", post({ image, mode, sourceUrl: `https://example.com/${mode}`, ...(mode !== "recreate" ? { reenact: { subjectImage: otherImage, basePrompt: "保留主体" } } : {}), ...extra }));
     assert.equal(response.status, 202);
@@ -413,8 +413,13 @@ test("startup migrates every legacy job including more than 30 projects and miss
   for (const original of originals) {
     const persisted = JSON.parse(await readFile(join(dir, "records", `${original.id}.json`), "utf8"));
     assert.match(persisted.projectId, /^[a-f0-9]{64}$/);
-    const { projectId, imageAsset, ...unchanged } = persisted;
-    if (unchanged.generations) unchanged.generations = unchanged.generations.map(({ imageAsset, subjectAsset, ...generation }) => generation);
+    const unchanged = { ...persisted };
+    delete unchanged.projectId; delete unchanged.imageAsset;
+    if (unchanged.generations) unchanged.generations = unchanged.generations.map((generation) => {
+      const prior = { ...generation };
+      delete prior.imageAsset; delete prior.subjectAsset;
+      return prior;
+    });
     assert.deepEqual(unchanged, original, "migration must preserve all prior job data");
   }
   const migrated = JSON.parse(await readFile(join(dir, "records", `${originals[0].id}.json`)));
@@ -791,7 +796,11 @@ test("user opening a project that still holds records of a rolled-back creation 
   const projectFile = join(records, `project-${reenact.projectId}.json`);
   const project = JSON.parse(await readFile(projectFile, "utf8"));
   const leftover = { ...structuredClone(reenact), id: "00000000-0000-4000-8000-000000000001", mode: "figure", createdAt: "2099-01-01T00:00:00.000Z", referenceIndex: 1, figureAsset: reenact.generations[0].subjectAsset,
-    generations: reenact.generations.map(({ subjectAsset, ...generation }) => ({ ...generation, id: "00000000-0000-4000-8000-000000000002", referenceIndex: 1, createdAt: "2099-01-01T00:00:01.000Z" })) };
+    generations: reenact.generations.map((generation) => {
+      const legacy = { ...generation, id: "00000000-0000-4000-8000-000000000002", referenceIndex: 1, createdAt: "2099-01-01T00:00:01.000Z" };
+      delete legacy.subjectAsset;
+      return legacy;
+    }) };
   delete leftover.subjectAsset; delete leftover.reenact;
   await writeFile(join(records, `${leftover.id}.json`), JSON.stringify(leftover));
   await writeFile(projectFile, JSON.stringify({ ...project, inputs: { ...project.inputs, figure: { referenceIndex: 1, instruction: "以图 1 提供身材", figureAsset: leftover.figureAsset } },

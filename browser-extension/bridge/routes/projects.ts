@@ -78,7 +78,7 @@ export async function projectRoutes(request: RouteRequest, app: App): Promise<bo
   }
   if (req.method === "POST" && path === "/projects/visibility") {
     const { ids, hidden } = await readBody(req);
-    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || ids.some((id) => !isProjectId(id)) || typeof hidden !== "boolean")
+    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every(isProjectId) || typeof hidden !== "boolean")
       throw bad("请选择有效项目和隐藏状态");
     const unique = [...new Set(ids)];
     if (unique.some((id) => !projects.summary(id))) throw bad("项目不存在，请刷新后重试", 404);
@@ -89,7 +89,7 @@ export async function projectRoutes(request: RouteRequest, app: App): Promise<bo
   }
   if (req.method === "POST" && path === "/projects/delete") {
     const { ids } = await readBody(req);
-    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || ids.some((id) => !isProjectId(id)))
+    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every(isProjectId))
       throw bad("请选择有效项目");
     const unique = [...new Set(ids)];
     const history = unique.flatMap((id) => projects.get(id)?.jobs || []);

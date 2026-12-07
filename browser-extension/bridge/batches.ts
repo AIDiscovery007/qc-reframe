@@ -2,16 +2,21 @@ import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { errorCode } from './errors.ts';
 import type { Batch, BatchItem } from './types.ts';
+import { isRecord, parseJson } from '../lib/unknown-value.ts';
 
 export type BatchStore = Awaited<ReturnType<typeof createBatchStore>>;
 
 export const batchActive = (item: Pick<BatchItem, 'status'>): boolean => item.status === 'queued' || item.status === 'running';
 
+// The fields every reader relies on; the rest is this service's own record format.
+const isBatch = (value: unknown): value is Batch => isRecord(value) && typeof value.id === 'string' && typeof value.requestId === 'string'
+  && typeof value.requestHash === 'string' && /^[a-f0-9]{64}$/.test(value.requestHash) && Array.isArray(value.items);
+
 async function readBatches(path: string): Promise<Batch[]> {
   let batches: unknown = [];
-  try { batches = JSON.parse(await readFile(path, 'utf8')); }
+  try { batches = parseJson(await readFile(path, 'utf8')); }
   catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
-  if (!Array.isArray(batches) || batches.some((batch: Batch) => typeof batch.id !== 'string' || typeof batch.requestId !== 'string' || !/^[a-f0-9]{64}$/.test(batch.requestHash || '') || !Array.isArray(batch.items))) throw new Error('批量任务记录损坏，请保留数据并检查');
+  if (!Array.isArray(batches) || !batches.every(isBatch)) throw new Error('批量任务记录损坏，请保留数据并检查');
   return batches;
 }
 

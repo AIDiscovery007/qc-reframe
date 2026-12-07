@@ -2,6 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isRecord, parseJson } from "../lib/unknown-value.ts";
+import { asError } from "./errors.ts";
 
 const MAX_OUTPUT = 128 * 1024 * 1024;
 const STDERR_TAIL = 16_384;
@@ -48,8 +50,9 @@ export async function runAgentProcess({ command, args, cwd, env, input, endInput
     // Returns the error that should stop the CLI, if any.
     const deliver = (text: string): unknown => {
       if (!text.trim()) return undefined;
-      let event: AgentEvent;
-      try { event = JSON.parse(text); } catch { return cliFailure(`${label} 输出格式无法识别，请更新 CLI 后重试。`); }
+      let event: unknown;
+      try { event = parseJson(text); } catch { return cliFailure(`${label} 输出格式无法识别，请更新 CLI 后重试。`); }
+      if (!isRecord(event)) return cliFailure(`${label} 输出格式无法识别，请更新 CLI 后重试。`);
       try { onEvent?.(event, child); } catch (error) { return error; }
       return undefined;
     };
@@ -78,7 +81,7 @@ export async function runAgentProcess({ command, args, cwd, env, input, endInput
       clearTimeout(timer); clearTimeout(killTimer);
       signal?.removeEventListener("abort", abort);
       if (!failure && onEvent) failure = deliver(buffer);
-      if (failure) reject(failure);
+      if (failure) reject(asError(failure));
       else resolvePromise({ code, stdout, stderr: stderr.trim() });
     });
     if (endInput) child.stdin.end(input); else child.stdin.write(input);

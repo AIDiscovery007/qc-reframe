@@ -21,10 +21,11 @@ export async function prepareRestart({ root, dataDir, port, instanceId, restartI
       env: { ...process.env, ALCHEMY_DATA_DIR: dataDir, ALCHEMY_PORT: String(port), ALCHEMY_RESTART_ID: restartId,
         ALCHEMY_SKILL_PATH: skillPath, ALCHEMY_CHANNEL: channel.name },
     });
-    const [message] = await Promise.race([
+    const replies: unknown[] = await Promise.race([
       once(child, 'message', { signal: AbortSignal.timeout(channel.rebuildOnRestart ? REBUILD_HANDSHAKE : HANDSHAKE) }),
       once(child, 'exit').then(() => { throw new Error('重启管理进程未能启动'); }),
     ]);
+    const message = replies[0];
     if (message === 'build-failed') throw Object.assign(new Error(
       `构建扩展失败，原服务仍在运行。请查看本机服务日志修复后重试；依赖有变化时先运行 ${channel.commands.setup}。`), { code: 'EXTENSION_BUILD' });
     if (message !== 'ready') throw new Error('重启管理进程未就绪');

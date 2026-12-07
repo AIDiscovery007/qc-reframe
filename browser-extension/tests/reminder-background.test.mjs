@@ -29,7 +29,7 @@ async function harness({ upgradeBadge, denied = false, stored, audioFails = fals
     notifications: { getPermissionLevel: async () => denied ? 'denied' : 'granted', create: async (id, value) => notices.push({ id, ...value }), clear: async () => {}, onClicked: { addListener(fn) { clicked = fn; } } },
     tabs: {
       query: async filter => restrictedUrls
-        ? filter.url ? [] : existingTabs.map(({ url, ...tab }) => tab)
+        ? filter.url ? [] : existingTabs.map(tab => { const withoutUrl = { ...tab }; delete withoutUrl.url; return withoutUrl; })
         : existingTabs,
       create: async value => { tabs.push(value); existingTabs.push({ ...value, id: 100 + tabs.length, windowId: 1, active: true }); },
       update: async (id, value) => { if (updateFails) throw new Error('cannot activate'); updates.push({ id, ...value }); Object.assign(existingTabs.find(tab => tab.id === id), value); },

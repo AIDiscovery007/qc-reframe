@@ -142,7 +142,7 @@ const run = async () => {
     await refreshHealth(); await readyModel(gpt);
     await switchModel(gemini);
     const saved = (await send({ type: 'alchemy:query', path: '/jobs' })).value.flatMap(job => job.generations || []).find(item => item.id === snapshot.id);
-    const inputSnapshot = ({ status, stage, ...input }) => input;
+    const inputSnapshot = (generation) => { const input = { ...generation }; delete input.status; delete input.stage; return input; };
     assert(saved.status === 'cancelled' && JSON.stringify(inputSnapshot(saved)) === JSON.stringify(inputSnapshot(snapshot)), '取消和后续切换只能改变任务状态，不能串改原模型及尺寸快照');
     assert(JSON.stringify(pending.record.message) === JSON.stringify(request) && submissions().length === 1, '原始请求应保持不变且切换不得产生第二条生图'); return;
   }

@@ -171,7 +171,9 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
     async batchGeneration(batch: Batch, reference: Pick<LoadedImage, "path">, signal?: AbortSignal): Promise<AutoGenerationRecord> {
       const frozen = batchGenerationSettings.get(batch.id) || batch.generationModelSettings;
       if (!frozen) throw bad("批次生图凭据快照已失效，请重新提交", 409);
-      let { modelSettings, sizeSnapshot } = generation.restoreBatch(batch, frozen);
+      const restored = generation.restoreBatch(batch, frozen);
+      const { modelSettings } = restored;
+      let { sizeSnapshot } = restored;
       const options: GenerationRequest = { language: batch.language, ...(batch.aspectRatio ? { aspectRatio: batch.aspectRatio } : {}), ...(batch.imageSize ? { imageSize: batch.imageSize } : {}) };
       if (batch.sizeMode === "reference" && modelSettings.imageProvider === "magpie") {
         const ratio = await referenceRatio(reference.path);
