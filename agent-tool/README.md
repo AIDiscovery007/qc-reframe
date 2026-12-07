@@ -37,6 +37,7 @@
 ```bash
 node agent-tool/ui.mjs prepare                       # 构建一次，写入 UI 工具使用的构建指纹
 npm --prefix browser-extension run compile           # 类型检查
+npm --prefix browser-extension run lint              # ESLint；存量问题冻结在 eslint-suppressions.json
 npm --prefix browser-extension test                  # 全部产品测试
 node --test --test-concurrency=1 agent-tool/*.test.mjs agent-tool/ui/*.test.mjs   # 工具自测，共用验证锁须串行
 node agent-tool/ui.mjs gate --tier browser --no-build   # 全部登记场景＋隔离真实扩展；有已审阅基线时用 full

@@ -31,6 +31,7 @@ npm run dev:build                 # 开发版扩展一次性构建（图标 + WX
 npm run dev:setup | dev:start | dev:stop | dev:status   # 开发版服务：端口 43197、仓库 .local/、com.qc.reframe.dev 启动器
 npm run build                     # 产物 .output/chrome-mv3（prebuild 先生成图标）
 npm run compile                   # tsc --noEmit
+npm run lint                      # ESLint（typescript-eslint 类型检查规则 + react-hooks）；修掉存量问题后 npm run lint:prune
 npm test                          # node --test tests/*.test.mjs；须先 build，扩展测试读取当前构建
 node --test tests/task-runtime.test.mjs           # 单个测试文件
 node --test --test-name-pattern "stop remaining" tests/batches.test.mjs   # 按名称过滤
