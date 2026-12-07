@@ -75,4 +75,4 @@ curl -fsSL https://github.com/AIDiscovery007/qc-reframe/releases/latest/download
 
 ## 更多
 
-[安装与排错](browser-extension/docs/INSTALL_WITH_CODEX.md) · [功能导览](browser-extension/docs/FEATURES.md) · [使用手册](browser-extension/README.md) · [效果画廊](browser-extension/docs/gallery/README.md) · [更新日志](browser-extension/docs/releases/README.md) · [贡献指南](Contribution.md)
+[安装与排错](browser-extension/docs/INSTALL_WITH_CODEX.md) · [使用手册](browser-extension/README.md) · [效果画廊](browser-extension/docs/gallery/README.md) · [更新日志](browser-extension/docs/releases/README.md) · [贡献指南](AGENTS.md)

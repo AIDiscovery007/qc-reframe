@@ -4,7 +4,7 @@
 
 本版让灵感板可以用一张参考图配多个主体，批量任务先全部逆向再统一生图，在按钮旁直接切换逆向配置与生图渠道，OpenAI 兼容与 Gemini 渠道支持多个 Key，生图 API 被拒时显示服务给出的原因；本机服务改为直接运行 TypeScript，需要 Node.js 22.18+。自 v0.8.0 起，一键安装可在插件「设置中心 › 本机连接」直接升级，失败时自动恢复旧版本；源码仓库可以另外运行开发版，与发行版互不干扰。macOS/Linux 一条命令安装；扩展 ID 固定，从任意目录加载都能自动连接本机服务；macOS 的 Chrome 与 Codex 打开 Reframe 即按需启动服务。变化与验证范围见 [v0.11.0 版本说明](releases/v0.11.0.md)。项目首页提供适用于任意 Agent 的[英文](../../README.md)与[中文](../../README.zh-CN.md)安装提示词。
 
-[← 首页](../../README.zh-CN.md) · [功能导览](FEATURES.md) · [使用手册](../README.md)
+[← 首页](../../README.zh-CN.md) · [使用手册](../README.md)
 
 ## 让 Codex 帮你安装
 

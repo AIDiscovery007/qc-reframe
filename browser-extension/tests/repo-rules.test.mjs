@@ -78,7 +78,7 @@ test('visual libraries stay pinned to the reviewed versions', () => {
   for (const name of ['img-fx', 'liquid-gooey']) assert.match(dependencies[name], /^\d+\.\d+\.\d+$/, name);
 });
 
-// A test whose body has a Given/When/Then comment is a behaviour scenario; its title starts with `user` (Contribution.md).
+// A test whose body has a Given/When/Then comment is a behaviour scenario; its title starts with `user`.
 // Titles written before this check are grandfathered by prefix; do not add to the list.
 const GRANDFATHERED = ['batch reverses at most 4', 'batch items keep the plugin', 'separate batches run one after', 'batch images wait at batch',
   'a batch whose last queued', 'Codex generation input without', 'Codex receives subject first', 'existing project edits preserve',
@@ -99,4 +99,13 @@ test('the shipped install guide names the package version and keeps the anchor t
   const anchor = decodeURIComponent(read('lib/service-upgrade.ts').match(/INSTALL_WITH_CODEX\.md#([^"]+)"/)[1]);
   const slugs = [...guide.matchAll(/^#{1,6}\s+(.+)$/gm)].map(match => match[1].trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-'));
   assert.ok(slugs.includes(anchor), `missing heading for #${anchor}`);
+});
+
+test('release pages from v0.5.0 end with the fixed sections the upgrade notice skips', () => {
+  const fixed = [...read('bridge/upgrade.ts').match(/FIXED_SECTIONS = new Set\(\[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(fixed, ['升级方式与数据', '验证与已知限制']);
+  const newer = (name) => { const [major, minor] = name.slice(1).split('.').map(Number); return major > 0 || minor >= 5; };
+  const pages = readdirSync(path.join(root, "docs/releases")).filter(name => /^v\d+\.\d+\.\d+\.md$/.test(name) && newer(name));
+  assert.ok(pages.length >= 12, `found ${pages.length} pages`);
+  assert.deepEqual(pages.filter(name => JSON.stringify([...read(`docs/releases/${name}`).matchAll(/^## (.+)$/gm)].slice(-2).map(match => match[1].trim())) !== JSON.stringify(fixed)), []);
 });

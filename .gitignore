@@ -4,27 +4,15 @@
 !/.gitignore
 !/README.md
 !/README.zh-CN.md
-!/Contribution.md
 !/AGENTS.md
-!/GLOSSARY.md
+!/CLAUDE.md
 !/browser-extension/
 !/agent-tool/
 
-# Track repository skills only; local Claude settings stay ignored.
+# Track the shared Claude settings only; local settings stay ignored.
 !/.claude/
 /.claude/*
-!/.claude/skills/
 !/.claude/settings.json
-
-# Track only the four engineering standards.
-!/docs/
-/docs/*
-!/docs/standards/
-/docs/standards/*
-!/docs/standards/code.md
-!/docs/standards/frontend.md
-!/docs/standards/backend.md
-!/docs/standards/review.md
 
 # Explicit verification workflows only.
 !/.github/

@@ -79,4 +79,4 @@ The app's labels are in Chinese, so each step shows the Chinese text in brackets
 
 The detailed docs are in Chinese.
 
-[Install and troubleshooting](browser-extension/docs/INSTALL_WITH_CODEX.md) · [Features](browser-extension/docs/FEATURES.md) · [User guide](browser-extension/README.md) · [Gallery](browser-extension/docs/gallery/README.md) · [Release notes](browser-extension/docs/releases/README.md) · [Contributing](Contribution.md)
+[Install and troubleshooting](browser-extension/docs/INSTALL_WITH_CODEX.md) · [User guide](browser-extension/README.md) · [Gallery](browser-extension/docs/gallery/README.md) · [Release notes](browser-extension/docs/releases/README.md) · [Contributing](AGENTS.md)
