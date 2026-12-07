@@ -22,7 +22,8 @@ export const initialServiceStatus: ServiceStatus = {
  * project revision moves. A health read under a superseded image-settings token is discarded whole;
  * activity and project updates are fenced by `projectRevision`, so an older poll never overwrites a
  * local mutation that started after it. A service older than the extension is not supported: only its version is
- * read, so the surface can ask for the upgrade instead of failing on fields that service never sends. Returns the
+ * read, so the surface can ask for the upgrade instead of failing on fields that service never sends. Every round that
+ * finishes, failed or not, records `healthPolled` for this project, which the first restore waits for. Returns the
  * effect cleanup.
  */
 export function pollServiceHealth(store: SurfaceStore, io: {
@@ -71,6 +72,8 @@ export function pollServiceHealth(store: SurfaceStore, io: {
     } catch (e) {
       if (!cancelled && revision === store.projectRevision.current && io.generation.current(token))
         setStatus({ connected: false, connectionText: (e as Error).message });
+    } finally {
+      if (!cancelled) store.update({ healthPolled: projectId || "" });
     }
     return delay;
   });

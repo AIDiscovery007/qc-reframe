@@ -48,22 +48,24 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       store.update(({ preferences: current }) => ({ preferences: { ...value.preferences,
         mode: firstRefresh && !ownContext ? value.preferences.mode : current.mode,
         showHiddenProjects: visibility === store.visibilityRevision.current ? value.preferences.showHiddenProjects : current.showHiddenProjects,
-      }, draftReady: true }));
+      } }));
       initialized = true;
-      if (ownContext || !firstRefresh) return 1500;
-      if (store.deletingProjects.current || snapshotRevision !== selectionRevision.current) return 1500;
-      if (!value.selection) {
-        previous = undefined;
-        store.update({ selection: undefined, project: undefined });
-      } else {
-        const next = { ...value.selection,
-          image: value.selection.image || (previous?.id === value.selection.id ? previous.image : undefined),
-        };
-        if (previous?.id !== next.id) store.update(firstRefresh ? { error: "" } : { view: "editor", error: "" });
-        previous = next;
-        store.update(({ selection: current }) => ({ selection: current?.projectId === next.projectId && current?.inputs && (next.inputRevision || 0) > (current.inputRevision || 0)
-          ? current : current?.id === next.id ? { ...next, inputs: current.inputs } : next }));
+      if (firstRefresh && !ownContext && !store.deletingProjects.current && snapshotRevision === selectionRevision.current) {
+        if (!value.selection) {
+          previous = undefined;
+          store.update({ selection: undefined, project: undefined });
+        } else {
+          const next = { ...value.selection,
+            image: value.selection.image || (previous?.id === value.selection.id ? previous.image : undefined),
+          };
+          if (previous?.id !== next.id) store.update({ error: "" });
+          previous = next;
+          store.update(({ selection: current }) => ({ selection: current?.projectId === next.projectId && current?.inputs && (next.inputRevision || 0) > (current.inputRevision || 0)
+            ? current : current?.id === next.id ? { ...next, inputs: current.inputs } : next }));
+        }
       }
+      // Only after the selection is applied: drafts belong to it, and the first restore must not settle on the empty surface in between.
+      store.update({ draftReady: true });
     } catch (e) { if (!cancelled) store.update({ error: (e as Error).message }); }
     return 1500;
   };

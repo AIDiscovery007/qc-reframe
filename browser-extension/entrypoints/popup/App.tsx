@@ -73,7 +73,7 @@ export default function App() {
     reading, referenceError, restoring, blocked, generationBlocked, subjectUnavailable, cancelling, targetSize, reverseAction } = facts;
   const { busy, error, view, settings, settingsTarget, newProjectOpen, tasksOpen, targetGeneration, targetPrompt, drawers, lang,
     hiddenProjectIds, visibilityNotice, visibilityError, service, channel, serviceBusy, activeCount, dataRevision,
-    savingPrompt, project, continuousJobId } = state;
+    savingPrompt, project, continuousJobId, restored } = state;
   const [sessionPicker, setSessionPicker] = useState<string>();
   const [projectSearchTarget, setProjectSearchTarget] = useState<HTMLDivElement | null>(null);
   const [resultPane, setResultPane] = useState<HTMLElement | null>(null);
@@ -94,6 +94,8 @@ export default function App() {
   const historyOpen = view === "history", galleryOpen = view === "gallery", boardsOpen = view === "boards";
   // The gallery and mood boards are pages of their own: no editor, result drawer or canvas actions behind them.
   const pageOpen = galleryOpen || boardsOpen;
+  // Until a refresh has restored the project, the editor stays blank instead of passing through empty and loading layouts.
+  const editorRestoring = !historyOpen && !pageOpen && !restored;
   const library = useProjectLibrary(preferences.paired, historyOpen, dataRevision, showHidden, state.libraryReload);
   const visibleProject = (item: ProjectSummary) => showHidden || (!item.hidden && !hiddenProjectIds.includes(item.id));
   const recentProjects = library.recent.items.filter(visibleProject);
@@ -241,14 +243,16 @@ export default function App() {
           : connected && cliStatus?.updateAvailable && <button className="text-button" onClick={() => surface.openRecovery({ section: "cli", agent: LEGACY_AGENT })}>{cliStatus.comparisonReference ? "版本参考" : "可更新"}</button>}</div></div>
       </aside>
       <div className="workspace-main">
-      {!pageOpen && <header className="workspace-head"><div><h1>{historyOpen ? "全部项目" : activeProject?.title || "新项目"}</h1></div><div className="head-actions">
+      {!pageOpen && <header className="workspace-head"><div><h1>{historyOpen ? "全部项目" : editorRestoring ? "" : activeProject?.title || "新项目"}</h1></div><div className="head-actions">
+        {!editorRestoring && <>
         {historyOpen && <div ref={setProjectSearchTarget} />}
         {!historyOpen && drawer.content && <button ref={narrow ? undefined : resultReturn} className="outline-button result-return" aria-controls="workspace-results" aria-expanded={drawerOpen} aria-label={drawerOpen ? "收起生成结果" : drawer.label} onClick={drawerOpen ? closeResults : openResults}><Icon name="image" />{drawerOpen ? "收起结果" : drawer.label}</button>}
         {!historyOpen && activeProject && <button type="button" className="text-button" disabled={busy || !connected} onClick={() => setBoardProject(activeProject.id)}>加入灵感板</button>}
         {historyOpen ? <HiddenProjectsToggle shown={showHidden} disabled={busy || !connected} onToggle={toggleHiddenProjects} /> : activeProject && <button type="button" className="text-button project-visibility-action" disabled={busy || !connected}
           onClick={() => void surface.setProjectsHidden([activeProject.id], !activeProject.hidden).catch((error: unknown) => update({ visibilityError: error instanceof Error ? error.message : String(error) }))}>{activeProject.hidden ? "恢复项目" : "隐藏项目"}</button>}
+        </>}
       </div></header>}
-      {!historyOpen && !pageOpen && drawer.content && <div className="workspace-canvas-tabs" role="group" aria-label="画布视图">
+      {!historyOpen && !pageOpen && restored && drawer.content && <div className="workspace-canvas-tabs" role="group" aria-label="画布视图">
         <button ref={narrow && !drawerOpen ? resultReturn : undefined} aria-pressed={!drawerOpen} onClick={closeResults}>输入画布</button>
         <button ref={narrow && drawerOpen ? resultReturn : undefined} aria-pressed={drawerOpen} onClick={openResults}>生成结果</button>
       </div>}
@@ -257,7 +261,7 @@ export default function App() {
           {error} <RecoveryAction error={error} />
         </div>
       )}
-      {!settings && (!connected || connectionText === "未找到图片逆向技能") && (
+      {!settings && connectionText !== initialServiceStatus.connectionText && (!connected || connectionText === "未找到图片逆向技能") && (
         <div className="error" role="alert">{connectionText} <RecoveryAction error={connectionText} /></div>
       )}
       {!settings && !connected && connectionText !== initialServiceStatus.connectionText && <StartCommand />}
@@ -279,7 +283,10 @@ export default function App() {
         currentProject={activeProject ? { id: activeProject.id, title: activeProject.title } : undefined} onOpenWork={surface.openWork} />
       : galleryOpen ? <ResultGallery connected={connected} revision={dataRevision} showHidden={showHidden} hiddenProjectIds={hiddenProjectIds}
         visibilityToggle={<HiddenProjectsToggle shown={showHidden} disabled={busy || !connected} onToggle={toggleHiddenProjects} />}
-        onOpen={surface.openWork} /> : <div className="workspace-body" data-results-open={drawerOpen} data-history={historyOpen}>
+        onOpen={surface.openWork} />
+      // Its own key, so the restored body mounts fresh with the drawer already in place rather than animating it open.
+      : editorRestoring ? <div key="restoring" className="workspace-body" aria-busy="true" />
+      : <div className="workspace-body" data-results-open={drawerOpen} data-history={historyOpen}>
       <div ref={editor} className="workspace-editor" inert={narrow && drawerOpen}>
       {generationSettingsError && <p className="error" role="alert">{generationSettingsError}</p>}
       {magpieHint && <p className="hint" role="status">{magpieHint}</p>}
@@ -308,7 +315,7 @@ export default function App() {
       </div>
       {!historyOpen && <div className="result-drawer-slot"><aside id="workspace-results" className="workspace-results" ref={setResultPane} aria-label="生成结果抽屉" aria-hidden={!drawerOpen} inert={!drawerOpen} /></div>}
       </div>}
-      {!historyOpen && !pageOpen && selection && <div className="canvas-primary-actions" role="group" aria-label="生成操作">
+      {!historyOpen && !pageOpen && restored && selection && <div className="canvas-primary-actions" role="group" aria-label="生成操作">
         <div className="canvas-reverse-actions" ref={setReverseActions} />
         <div className="canvas-generation-actions" ref={setGenerationActions} role="group" aria-label="图片生成操作">
           {!result && <><GenerationSizeFields modelControl={generationModelControl} generationModel={generationModel} key={`${contextKey}:${magpie}`} pixelSize={magpie} label="目标尺寸" value={targetSize} onChange={size => update({ chainSize: { key: contextKey, pixelSize: magpie, size } })} disabled={blocked || !!running} />{channelControl}<button className="primary generate-button" disabled><Icon name="image" />生成图片</button></>}
