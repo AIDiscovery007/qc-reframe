@@ -1,8 +1,6 @@
 import { browser } from 'wxt/browser';
 import { reminderTone } from '../../lib/task-reminders';
-// The same check as lib/unknown-value.ts; the audio test loads this page with only its other imports.
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+import { isRecord } from '../../lib/unknown-value.ts';
 
 let playing = false;
 browser.runtime.onMessage.addListener((message: unknown, sender, reply) => {

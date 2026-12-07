@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { isDeepStrictEqual } from "node:util";
 import ts from "typescript";
 import * as operationPolicy from "../lib/operation-policy.ts";
+import * as unknownValue from "../lib/unknown-value.ts";
 
 const build = new URL("../.output/chrome-mv3/", import.meta.url);
 
@@ -1573,7 +1574,7 @@ function portClient(bg, clock, sender = { id: 'test', url: 'chrome-extension://t
     },
   };
   const exports = {};
-  runInNewContext(clientCode, { exports, require: name => name === "./operation-policy" ? operationPolicy : ({ browser: { runtime } }), DOMException, ...clock });
+  runInNewContext(clientCode, { exports, require: name => name === "./operation-policy" ? operationPolicy : name === "./unknown-value.ts" ? unknownValue : ({ browser: { runtime } }), DOMException, ...clock });
   return { request: exports.request, ports };
 }
 const flushRequest = () => new Promise(resolve => setImmediate(resolve));

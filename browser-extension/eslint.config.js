@@ -1,6 +1,4 @@
-// Lint gate: type-aware typescript-eslint rules plus React's official hooks rules.
-// Existing violations are frozen in eslint-suppressions.json; new code must pass.
-// After fixing old violations, run `npm run lint:prune` so the baseline only shrinks.
+// Lint gate: type-aware typescript-eslint rules plus React's official hooks rules. The codebase is clean: fix code, not the gate.
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import reactHooks from "eslint-plugin-react-hooks";

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { webcrypto } from 'node:crypto';
+import * as unknownValue from '../lib/unknown-value.ts';
 
 const compile = async path => ts.transpileModule(await readFile(new URL(path, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const stateCode = await compile('../lib/task-reminders.ts'), serviceCode = await compile('../lib/reminder-background.ts'), navigationCode = await compile('../lib/workspace-navigation.ts');
@@ -42,7 +43,7 @@ async function harness({ upgradeBadge, denied = false, stored, audioFails = fals
   const exports = {};
   runInNewContext(serviceCode, { exports, Date: Clock, URLSearchParams, console, crypto: webcrypto,
     setTimeout: (fn, delay) => { const id = ++serial; timers.set(id, { fn, at: now + delay }); return id; }, clearTimeout: id => timers.delete(id),
-    require: name => name === 'wxt/browser' ? { browser } : name === './task-reminders' ? stateExports : name === './workspace-navigation' ? navigation : name === './upgrade-reminder' ? { UPGRADE_BADGE_KEY: 'upgradeBadge' } : undefined,
+    require: name => name === 'wxt/browser' ? { browser } : name === './task-reminders' ? stateExports : name === './workspace-navigation' ? navigation : name === './upgrade-reminder' ? { UPGRADE_BADGE_KEY: 'upgradeBadge' } : name === './unknown-value.ts' ? unknownValue : undefined,
   });
   const service = exports.startReminderService(async path => feed ? feed(path) : ({ revision: String(now), tasks })); await tick();
   const message = (type, props = {}, tab = 1) => new Promise((resolve, reject) => listener({ type: `alchemy:reminder-${type}`, ...props }, { id: 'test', url: 'chrome-extension://test/workspace.html', tab: { id: tab } }, reply => reply.error ? reject(new Error(reply.error)) : resolve(reply.value)));

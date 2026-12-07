@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as generationRequest from "../lib/generation-request.ts";
 import * as ids from "../lib/ids.ts";
+import * as unknownValue from "../lib/unknown-value.ts";
 import * as operationPolicy from "../lib/operation-policy.ts";
 import { buildChannel } from "../lib/channel.ts";
 import * as serviceUpgrade from "../lib/service-upgrade.ts";
@@ -64,7 +65,7 @@ function background(local = { preferences: { token: "private-token" } }) {
   runInNewContext(compiled, {
     exports: {}, defineBackground: fn => fn(), crypto, URLSearchParams, TextEncoder, console,
     AbortController, AbortSignal, setTimeout, clearTimeout,
-    require: name => (name in ownedModules ? instantiate(ownedModules[name], { "wxt/browser": { browser }, "./bridge": { ...bridgeModule, bridge }, "./extension-channel": channelModule, "./creation-modes.ts": creationModes, "./ids.ts": ids }) : undefined) ?? ({
+    require: name => (name in ownedModules ? instantiate(ownedModules[name], { "wxt/browser": { browser }, "./bridge": { ...bridgeModule, bridge }, "./extension-channel": channelModule, "./creation-modes.ts": creationModes, "./ids.ts": ids, "./unknown-value.ts": unknownValue }) : undefined) ?? ({
       "../lib/reminder-background": { startReminderService: () => ({ wake: async () => {}, projectsChanged: async () => {} }) },
       "../lib/upgrade-reminder": { startUpgradeReminder: () => ({ seen: async () => {} }) },
       "wxt/browser": { browser }, "../lib/bridge": { ...bridgeModule, bridge },

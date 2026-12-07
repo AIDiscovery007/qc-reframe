@@ -1,9 +1,7 @@
 import { browser } from "wxt/browser";
 import type { Mode, Selection } from "./types";
 import { operationFor, UI_RESPONSE_TIMEOUT } from "./operation-policy";
-// The same check as lib/unknown-value.ts; message tests load this module with only its other imports.
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { isRecord } from "./unknown-value.ts";
 
 export type UiState = {
   preferences: { paired: boolean; mode: Mode; showHiddenProjects?: boolean };

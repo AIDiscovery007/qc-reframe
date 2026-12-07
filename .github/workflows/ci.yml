@@ -60,7 +60,7 @@ jobs:
         run: |
           node agent-tool/ui.mjs prepare
           npm --prefix browser-extension run compile
-      - name: Lint (new violations fail; existing ones frozen in eslint-suppressions.json)
+      - name: Lint
         if: steps.scope.outputs.mode != 'docs'
         working-directory: browser-extension
         run: npm run lint

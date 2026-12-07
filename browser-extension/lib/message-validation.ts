@@ -2,6 +2,9 @@ import { isCreationMode } from "./creation-modes.ts";
 import { isProjectId } from "./ids.ts";
 import { EDIT_LIMITS, type EditRequest } from "./recreate-edit.ts";
 import type { ImageTarget } from "./types";
+import { isRecord } from "./unknown-value.ts";
+
+export { isRecord };
 
 // Pure format checks for UI messages; the background rejects malformed input before it touches storage or the bridge.
 // What each creation path accepts is ruled by lib/creation-modes.ts.
@@ -10,10 +13,6 @@ import type { ImageTarget } from "./types";
 export function need(ok: unknown, reason: string): asserts ok {
   if (!ok) throw new Error(reason);
 }
-// The same check as lib/unknown-value.ts. Message tests run this module with only the imports above, so it keeps its own copy
-// and the background reads messages through it.
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 type ImageRect = NonNullable<ImageTarget["rect"]>;
 export const RECT_KEYS = ["x", "y", "width", "height", "viewportWidth", "viewportHeight"] as const;

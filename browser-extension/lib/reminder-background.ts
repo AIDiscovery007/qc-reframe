@@ -3,9 +3,7 @@ import { browser } from 'wxt/browser';
 import type { bridge as Bridge } from './bridge';
 import { UPGRADE_BADGE_KEY } from './upgrade-reminder';
 import { markRemindersRead, newReminderState, noticeParams, reconcileReminders, reminderSummary, reminderTone, type ReminderState, type TaskNotice } from './task-reminders';
-// The same check as lib/unknown-value.ts; reminder tests load this module with only its other imports.
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+import { isRecord } from './unknown-value.ts';
 
 const key = 'taskReminders';
 const alarm = 'reframe-task-reminders';
