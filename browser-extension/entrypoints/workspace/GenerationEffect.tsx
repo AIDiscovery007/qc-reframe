@@ -76,5 +76,5 @@ export default function GenerationEffect({ running, image, failed }: { running: 
 
   return active ? <LoadingEffect className="generation-effect" onReady={adoptEngine} onUnavailable={finish}>
     <canvas ref={overlay} />
-  </LoadingEffect> : !failed && (running || !image) ? <LoadingEffect className="generation-effect" active={false} /> : null;
+  </LoadingEffect> : !failed && running ? <LoadingEffect className="generation-effect" active={false} /> : null;
 }
