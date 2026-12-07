@@ -43,6 +43,13 @@ export type SurfaceState = {
   lang: "zh" | "en";
   /** The first state read has finished; the mode picker, inputs and project views wait for it. */
   draftReady: boolean;
+  /** The project (`""` for none) whose health poll has finished a round, with the project read that round makes. */
+  healthPolled?: string;
+  /**
+   * The surface's first restore has settled (see `restoreSettled`). Set once and never cleared: later navigation shows
+   * its own loading states, while a refresh does not paint the empty and loading states it passes through.
+   */
+  restored: boolean;
   error: string;
   busy: boolean;
   view: SurfaceView;
@@ -52,6 +59,8 @@ export type SurfaceState = {
   tasksOpen: boolean;
   /** A mood board (and run) to open, from a reminder or the task center; the boards page takes it and clears it. */
   boardTarget?: { boardId: string; runId?: string };
+  /** The mood board the boards page shows, if one is open. */
+  boardOpen?: string;
   targetGeneration?: { jobId: string; id: string };
   targetPrompt?: { jobId: string; request: number };
   /** Bumped by every explicit open, so reopening the same revision still rehydrates. */
@@ -78,7 +87,7 @@ export type SurfaceState = {
 export const initialSurfaceState: SurfaceState = {
   preferences: { paired: false, mode: "style" }, projectModes: {}, viewsReady: false, creation: emptyCreationState,
   references: {}, referenceErrors: {}, subjectUnavailable: {}, promptDrafts: {}, savingPrompt: "", lang: "zh", draftReady: false,
-  error: "", busy: false, view: "editor", settings: false, newProjectOpen: false, tasksOpen: false, inputReload: 0,
+  restored: false, error: "", busy: false, view: "editor", settings: false, newProjectOpen: false, tasksOpen: false, inputReload: 0,
   drawers: {}, continuousJobId: "", cancellingJobs: [], hiddenProjectIds: [], visibilityError: "", service: initialServiceStatus,
   channel: initialGenerationChannel, serviceBusy: false, activeCount: 0, dataRevision: "", refreshNonce: 0, libraryReload: 0,
 };
@@ -122,6 +131,15 @@ export function deriveSurface(state: SurfaceState) {
   };
 }
 export type SurfaceFacts = ReturnType<typeof deriveSurface>;
+
+/**
+ * Whether what a refresh restores has arrived: the stored selection and drafts, a health round (with its project read)
+ * for the project that selection shows, and the shown version's frozen reference. Each settles on failure too, so a
+ * missing service or an unreadable reference ends the wait and shows its error.
+ */
+export function restoreSettled(state: SurfaceState, facts: SurfaceFacts) {
+  return state.draftReady && state.healthPolled === (facts.selection?.projectId || "") && !facts.restoring;
+}
 type Change = Partial<SurfaceState> | ((state: SurfaceState) => Partial<SurfaceState>);
 type Ref<T> = { current: T };
 
@@ -144,6 +162,7 @@ export function createSurfaceStore(initial: Partial<SurfaceState> = {}) {
     const patch = typeof change === "function" ? change(state) : change;
     if ((Object.keys(patch) as (keyof SurfaceState)[]).every(key => Object.is(state[key], patch[key]))) return;
     state = { ...state, ...patch };
+    if (!state.restored && restoreSettled(state, derived())) state = { ...state, restored: true };
     const key = derived().contextKey;
     if (key !== context.key) context = { key };
     for (const listener of [...listeners]) listener();

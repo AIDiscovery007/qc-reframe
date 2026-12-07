@@ -1,10 +1,10 @@
 import { createEntryReader } from "./creation-entry.ts";
 import { creationKey, versionKey } from "./creation-context.ts";
-import { isTaskId } from "./ids.ts";
+import { isProjectId, isTaskId } from "./ids.ts";
 import type { UiState } from "./client";
 import { recoveryTargetFrom } from "./recovery.ts";
 import { noticeParams, type TaskNotice } from "./task-reminders.ts";
-import type { SurfaceStore } from "./surface-store";
+import type { SurfaceState, SurfaceStore } from "./surface-store";
 import type { GalleryWork, Mode, Selection } from "./types";
 
 type ProjectViews = Record<string, { mode: Mode; versions: Record<string, string>; inputRevision?: number }>;
@@ -22,18 +22,31 @@ export type SurfaceSyncIo = {
 };
 export type SurfaceSync = ReturnType<typeof createSurfaceSync>;
 
+const PLACE_KEYS = ["page", "project", "board"];
+const PAGES = new Set(["history", "gallery", "boards"]);
+
+/** The tab's place as its address keeps it: the page, the project behind it and, on the boards page, the open board. */
+export function placeParams(state: Pick<SurfaceState, "view" | "selection" | "boardOpen">) {
+  const params = new URLSearchParams();
+  if (state.view !== "editor") params.set("page", state.view);
+  if (state.selection?.projectId) params.set("project", state.selection.projectId);
+  if (state.view === "boards" && state.boardOpen) params.set("board", state.boardOpen);
+  return params;
+}
+
 /**
  * Keeps the workspace in step with the background and owns every navigation that changes its open project:
  * restores project views, consumes handoff and reminder entries, opens projects and gallery works, and
  * polls the background state. Every navigation bumps selectionRevision so older responses and polls are
  * discarded. A workspace opened without an entry shows the global selection, the last image opened from
- * a web page; once it navigates on its own it no longer follows it.
+ * a web page; once it navigates on its own it no longer follows it. The tab keeps its place in its address
+ * (`placeParams`), so a reload returns to that page and project instead of the global selection.
  */
 export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
   const { request, query } = io, { selectionRevision } = store;
   let cancelled = false;
   let ready = false;
-  let stopPolling = () => {};
+  let stopPolling = () => {}, stopPlace = () => {};
   let previous: Selection | undefined;
   let initialized = false;
   let ownContext = false;
@@ -48,22 +61,24 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       store.update(({ preferences: current }) => ({ preferences: { ...value.preferences,
         mode: firstRefresh && !ownContext ? value.preferences.mode : current.mode,
         showHiddenProjects: visibility === store.visibilityRevision.current ? value.preferences.showHiddenProjects : current.showHiddenProjects,
-      }, draftReady: true }));
+      } }));
       initialized = true;
-      if (ownContext || !firstRefresh) return 1500;
-      if (store.deletingProjects.current || snapshotRevision !== selectionRevision.current) return 1500;
-      if (!value.selection) {
-        previous = undefined;
-        store.update({ selection: undefined, project: undefined });
-      } else {
-        const next = { ...value.selection,
-          image: value.selection.image || (previous?.id === value.selection.id ? previous.image : undefined),
-        };
-        if (previous?.id !== next.id) store.update(firstRefresh ? { error: "" } : { view: "editor", error: "" });
-        previous = next;
-        store.update(({ selection: current }) => ({ selection: current?.projectId === next.projectId && current?.inputs && (next.inputRevision || 0) > (current.inputRevision || 0)
-          ? current : current?.id === next.id ? { ...next, inputs: current.inputs } : next }));
+      if (firstRefresh && !ownContext && !store.deletingProjects.current && snapshotRevision === selectionRevision.current) {
+        if (!value.selection) {
+          previous = undefined;
+          store.update({ selection: undefined, project: undefined });
+        } else {
+          const next = { ...value.selection,
+            image: value.selection.image || (previous?.id === value.selection.id ? previous.image : undefined),
+          };
+          if (previous?.id !== next.id) store.update({ error: "" });
+          previous = next;
+          store.update(({ selection: current }) => ({ selection: current?.projectId === next.projectId && current?.inputs && (next.inputRevision || 0) > (current.inputRevision || 0)
+            ? current : current?.id === next.id ? { ...next, inputs: current.inputs } : next }));
+        }
       }
+      // Only after the selection is applied: drafts belong to it, and the first restore must not settle on the empty surface in between.
+      store.update({ draftReady: true });
     } catch (e) { if (!cancelled) store.update({ error: (e as Error).message }); }
     return 1500;
   };
@@ -150,7 +165,25 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
     for (const key of keys) params.delete(key);
     io.history.replaceState(null, "", io.location.pathname + (params.size ? `?${params}` : "") + io.location.hash);
   };
+  /** Mirrors the tab's place into its address, leaving every other parameter and the fragment as they are. */
+  const writePlace = () => {
+    const params = new URLSearchParams(io.location.search);
+    for (const key of PLACE_KEYS) params.delete(key);
+    for (const [key, value] of placeParams(store.getState())) params.set(key, value);
+    const search = params.size ? `?${params}` : "";
+    if (search !== io.location.search) io.history.replaceState(null, "", io.location.pathname + search + io.location.hash);
+  };
+  /** A reload reopens the tab's own project; one that can no longer be opened is reported, never swapped for another. */
+  const restoreProject = async (id: string) => {
+    ownContext = true;
+    try { await openSelection(id, next => adopt(next)); }
+    catch (error) { store.update({ error: `无法恢复刷新前的项目：${(error as Error).message}` }); }
+  };
   const initialize = async () => {
+    const place = new URLSearchParams(io.location.search);
+    const page = place.get("page");
+    // Synchronously, so a reload paints its page and not the editor first.
+    if (page && PAGES.has(page)) store.update({ view: page as SurfaceState["view"] });
     try {
       const views = await request<ProjectViews>({ type: "alchemy:project-views" }) || {};
       if (cancelled) return;
@@ -167,8 +200,12 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       await navigateHandoff(params);
       consumeSearch(params, ["handoff", "view"]);
     }
+    const project = params.get("project");
+    if (!ownContext && isProjectId(project)) await restoreProject(project);
     if (cancelled) return;
     ready = true;
+    stopPlace = store.subscribe(writePlace);
+    writePlace();
     stopPolling = io.pollWhileVisible(refresh);
     io.window.addEventListener("hashchange", onHashChange);
     onHashChange();
@@ -181,7 +218,7 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
     start() { void initialize(); },
     dispose() {
       cancelled = true; ready = false;
-      entryReader.dispose(); stopPolling();
+      entryReader.dispose(); stopPolling(); stopPlace();
       io.window.removeEventListener("hashchange", onHashChange);
     },
     /** Opens a toast/unread entry inside this surface; never opens a tab or changes the host URL. */

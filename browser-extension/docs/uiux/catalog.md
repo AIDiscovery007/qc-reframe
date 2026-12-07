@@ -83,6 +83,8 @@
 | generation-readiness-workspace-magpie | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=magpie&generationDelay=60000 | generationReadinessRegression |
 | generation-readiness-workspace-ready | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=ready&generationDelay=60000 | generationReadinessRegression |
 | generation-readiness-workspace-blocked | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=blocked&generationDelay=60000 | generationReadinessRegression |
+| page-reload | workspace 1440×1000 | /workspace.html?state=alignment&pageReloadRegression=1 | pageReloadRegression |
+| result-restore | workspace 1440×1000 | /workspace.html?state=alignment&resultRestoreRegression=1&generationImageDelay=1500 | resultRestoreRegression |
 | generation-actions | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200 | generationActionsRegression |
 | recreate-edit-submit | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=submit&generationDelay=1000&generationStartDelay=200 | recreateEditRegression |
 | recreate-edit-failed | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=failed&generationDelay=1000&generationStartDelay=200&generationStart=failed | recreateEditRegression |
