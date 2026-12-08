@@ -1,0 +1,205 @@
+/* The editor board (EditorBoard): inputs → prompt → generation groups lie flat on a #f5f5f5 dot grid that pans and zooms.
+   Work has no border or shadow; only floating things (toolbar, panels, object bars) are white with the faint stacked shadow.
+   Selection is a 2px blue ring. The toolbar's width never depends on what is selected or opened. */
+.workspace-app .workspace-body:has(> .editor-board) { padding: 0; }
+.editor-board { --float: 0 0 0 .5px var(--line-strong), var(--shadow-float); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: clip; background: var(--panel); container: board / inline-size; }
+.editor-surface { position: absolute; inset: 0; background-image: radial-gradient(var(--fill-selected) 1px, transparent 1px); background-size: 20px 20px; touch-action: none; }
+.editor-board[data-hand="true"] .editor-surface { cursor: grab; }
+.editor-board[data-dragging="true"] { cursor: grabbing; user-select: none; }
+.editor-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* A newly opened project or version appears once it has settled (EditorBoard); it fades in, it never fades out. Only its
+   opacity hides it meanwhile: a focused control in it (a just-saved input) keeps its focus. */
+.editor-world[data-shown="false"] { opacity: 0; pointer-events: none; }
+.editor-world[data-shown="true"] { opacity: 1; transition: opacity 140ms var(--ease); }
+.editor-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.editor-edges path { fill: none; stroke: var(--ink-faint); stroke-width: 1.5; }
+.editor-edges circle { fill: var(--ground); stroke: var(--ink-faint); stroke-width: 1.5; }
+
+/* No flow: every node sits at its own place on the board (EditorBoard, placeNodes), so the wrappers that group them in the
+   markup draw no box, and one node changing size never moves another. */
+.editor-flow, .editor-flow :is(.canvas-workspace, .editor-lead, .editor-column, .generated-pane) { display: contents; }
+
+/* A node: a label above it to drag by; the label gives way to the node's object bar. Without a set width it takes its content's. */
+.editor-node { position: absolute; }
+:where(.editor-node) { width: max-content; }
+.editor-node[data-dragging="true"] { z-index: 3; }
+.editor-node[data-selected="true"] { z-index: 2; }
+.editor-node-label { position: absolute; bottom: calc(100% + 6px); left: 0; display: flex; align-items: center; gap: 6px; max-width: 100%; color: var(--ink-soft); font-size: 12px; line-height: 18px; white-space: nowrap; cursor: grab; user-select: none; transition: opacity 120ms var(--ease); }
+.editor-node:has(.editor-objectbar[data-shown="true"]) > .editor-node-label { opacity: 0; pointer-events: none; }
+
+/* Images keep their proportions at a fixed height; several sit in a quiet frame so they read as one input or one version. */
+.editor-tile { --tile: 320px; position: relative; height: var(--tile); }
+.editor-group { display: grid; grid-template-columns: repeat(var(--cols, 2), max-content); gap: 10px; padding: 10px; border-radius: 14px; background: var(--fill); }
+.editor-group .editor-tile { --tile: 200px; }
+.editor-group[data-cols="1"] { --cols: 1; }
+.editor-group[data-cols="3"] { --cols: 3; }
+.editor-group[data-cols="4"] { --cols: 4; }
+.editor-tile > .image-preview { width: max-content; height: 100%; }
+.editor-tile .image-preview-select { display: block; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.editor-tile .image-preview img { width: auto; height: 100%; max-width: 640px; user-select: none; -webkit-user-drag: none; }
+.editor-tile > .loading-placeholder, .editor-add { height: 100%; aspect-ratio: 3 / 4; }
+.workspace-app .editor-add { display: grid; place-content: center; justify-items: center; gap: 4px; padding: 0 12px; border: 1px dashed var(--line-strong); border-radius: 8px; background: none; color: var(--ink-soft); font-size: 12px; line-height: 18px; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.workspace-app .editor-add:hover:not(:disabled) { background: var(--fill-hover); color: var(--ink); }
+.editor-add.session-entry > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-tag { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: var(--ground); color: var(--ink); font-size: 11px; line-height: 16px; pointer-events: none; }
+.editor-tile[data-selected="true"] > :is(.image-preview, .generation-cell, .editor-add, .loading-placeholder) { box-shadow: 0 0 0 2px var(--highlight); }
+.editor-tile :is(.image-preview-select, .generation-cell, .editor-add):focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
+
+/* Object bar: a small white pill just above the selected thing. */
+.editor-objectbar { position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 10px; background: var(--ground); box-shadow: var(--float); white-space: nowrap; transition: opacity 120ms var(--ease), visibility 0s; }
+.editor-objectbar[data-shown="false"] { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 120ms var(--ease), visibility 0s 120ms; }
+.editor-objectbar .result-action-status:empty { display: none; }
+.editor-objectbar .image-preview-trigger { position: static; width: 28px; height: 28px; min-height: 0; padding: 6px; box-shadow: none; }
+.editor-caption { position: absolute; top: calc(100% + 6px); left: 0; color: var(--ink-soft); font-size: 12px; line-height: 18px; white-space: nowrap; }
+/* 对照原图 (ImageCompare): the reference over the result, in the result's own frame; left of the line the reference, right of
+   it the result. The line is the slider's thumb, full height, with a round grip in the middle. */
+.image-compare { position: absolute; inset: 0; z-index: 2; container-type: inline-size; overflow: hidden; background: var(--fill); cursor: ew-resize; touch-action: none; }
+.image-compare-control, .image-compare-track { position: absolute; inset: 0; }
+.image-compare img { position: absolute; top: 0; left: 0; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.image-compare img[data-side="result"] { width: 100%; }
+.image-compare-reference { position: absolute; inset: 0 auto 0 0; width: var(--split); overflow: hidden; }
+.image-compare-reference img { width: 100cqw; max-width: none; }
+.image-compare .editor-tag { top: 6px; bottom: auto; }
+.image-compare .editor-tag[data-side="result"] { left: auto; right: 6px; }
+.image-compare-line { width: 2px; height: 100%; background: var(--ground); box-shadow: 0 0 0 .5px var(--line-strong); }
+.image-compare-line::after { content: ""; position: absolute; top: 50%; left: 50%; width: 22px; height: 22px; translate: -50% -50%; border-radius: 50%; background: var(--ground); box-shadow: var(--float); }
+.image-compare-line:has(:focus-visible)::after { outline: 2px solid var(--highlight); outline-offset: 2px; }
+.image-compare-note { position: absolute; inset: auto 6px 6px; z-index: 2; margin: 0; padding: 4px 8px; border-radius: 8px; background: var(--ground); color: var(--ink-soft); font-size: 12px; line-height: 18px; box-shadow: var(--float); }
+.editor-submitting { width: 240px; height: 320px; }
+.editor-submitting .generation-submitting { width: 100%; height: 100%; }
+
+/* Multi-subject settings open from the object bar, above it. */
+.canvas-subject-settings { position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; width: 280px; display: grid; gap: 10px; padding: 12px; border-radius: 12px; background: var(--ground); box-shadow: var(--shadow-pop); white-space: normal; font-size: 13px; }
+.canvas-subject-head { display: flex; align-items: center; justify-content: space-between; }
+.canvas-subject-settings .select-field { display: flex; align-items: center; justify-content: space-between; margin: 0; }
+.canvas-subject-settings .select-control { width: 140px; flex: none; }
+
+/* Task instruction: a white note under the inputs. */
+.canvas-composer { width: 320px; display: grid; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); }
+.canvas-composer[data-selected="true"] { box-shadow: 0 0 0 2px var(--highlight); }
+.workspace-app .canvas-composer .task-instruction { margin: 0; }
+.workspace-app .canvas-composer .task-instruction textarea { display: block; width: 100%; min-height: 66px; max-height: 160px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; resize: none; font-size: 13px; line-height: 20px; field-sizing: content; }
+.canvas-composer-bar > span { display: block; max-height: 54px; overflow: auto; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
+.canvas-composer-bar > .canvas-error { color: var(--danger-ink); }
+/* A resized note gives all its room to the instruction: the text fills it and scrolls inside. */
+.canvas-composer[data-sized="true"] { grid-template-rows: minmax(0, 1fr) auto; }
+.canvas-composer[data-sized="true"] .task-instruction { min-height: 0; }
+.workspace-app .canvas-composer[data-sized="true"] .task-instruction textarea { height: 100%; max-height: none; field-sizing: fixed; }
+.canvas-stale-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--warning); }
+.canvas-workspace button:not([data-slot]):disabled { opacity: .32; cursor: default; }
+
+/* Prompt node: bounded 240–560 × 120–520; its text scrolls inside it, a corner grip resizes it. */
+.editor-prompt { display: flex; }
+.editor-prompt-card { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 14px; border-radius: 12px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); font-size: 13px; line-height: 20px; }
+.editor-prompt[data-selected="true"] > .editor-prompt-card { box-shadow: 0 0 0 2px var(--highlight); }
+.workspace-app .editor-prompt-card .prompt-box { background: transparent; border-radius: 0; }
+.workspace-app .editor-prompt-card .prompt-tools { position: sticky; top: -12px; z-index: 1; margin: -12px -14px 0; padding: 6px 6px 4px 10px; background: var(--ground); }
+.workspace-app .editor-prompt-card .prompt-text { max-height: none; overflow: visible; padding: 4px 0 8px; font-size: 13px; line-height: 20px; }
+.workspace-app .editor-prompt-card .negative { padding: 4px 0 8px; }
+.workspace-app .editor-prompt-card .prompt-draft { min-height: 200px; padding: 8px 10px; border-radius: 8px; background: var(--fill); font-size: 13px; line-height: 20px; resize: none; }
+.workspace-app .editor-prompt-card .prompt-save { position: sticky; bottom: -12px; padding: 8px 0; background: var(--ground); }
+.editor-prompt-empty { margin: 0; color: var(--ink-soft); }
+.editor-shimmer { display: block; height: 96px; margin-bottom: 10px; border-radius: 8px; background: linear-gradient(100deg, var(--fill) 30%, var(--fill-selected) 50%, var(--fill) 70%) 0 0 / 300% 100%; animation: editor-shimmer 1.6s var(--ease) infinite; }
+@keyframes editor-shimmer { to { background-position: -150% 0; } }
+.editor-resize { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 120ms var(--ease);
+  background: linear-gradient(135deg, transparent 52%, var(--ink-faint) 52%, var(--ink-faint) 58%, transparent 58%, transparent 70%, var(--ink-faint) 70%, var(--ink-faint) 76%, transparent 76%); }
+:is(.editor-prompt, .canvas-composer):is(:hover, [data-selected="true"], [data-resizing="true"]) .editor-resize { opacity: 1; }
+:is(.editor-prompt, .canvas-composer)[data-resizing="true"] { user-select: none; }
+.canvas-versions { width: 112px; cursor: default; }
+.canvas-versions .select-field > span:first-child { display: none; }
+.workspace-app .canvas-versions select { height: 24px; min-height: 0; padding-left: 6px; border: 0; background: transparent; font-size: 12px; color: var(--ink-soft); }
+
+/* Zoom island, bottom left. */
+.editor-zoom { position: absolute; left: 16px; bottom: 16px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: var(--ground); box-shadow: var(--float); color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+.editor-zoom span { min-width: 40px; text-align: center; }
+.workspace-app .editor-zoom button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-soft); transition: background-color 150ms var(--ease); }
+.workspace-app .editor-zoom button:hover { background: var(--fill-hover); color: var(--ink); }
+
+/* Notices float just above the toolbar. */
+.editor-notices { position: absolute; left: 50%; bottom: 68px; translate: -50% 0; z-index: 4; display: grid; gap: 6px; width: min(520px, calc(100% - 32px)); pointer-events: none; }
+.editor-notices:empty { display: none; }
+.workspace-app .editor-notices > * { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--ground); box-shadow: var(--float); font-size: 12px; line-height: 18px; pointer-events: auto; }
+.editor-notices > .error { color: var(--danger-ink); }
+
+/* Toolbar: one white pill 16px off the bottom, centred without a transform so it can anchor the panel. */
+.editor-toolbar { anchor-name: --editor-toolbar; position: absolute; left: 0; right: 0; bottom: 16px; z-index: 5; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: var(--ground); box-shadow: var(--float); white-space: nowrap; }
+.editor-tools { display: contents; }
+.editor-sep { width: 1px; height: 20px; flex: none; margin: 0 4px; background: var(--line-strong); }
+.workspace-app .editor-tool { width: 32px; height: 32px; flex: none; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink); transition: background-color 150ms var(--ease); }
+.workspace-app .editor-tool:hover:not(:disabled) { background: var(--fill-hover); }
+.workspace-app .editor-tool[aria-pressed="true"] { background: var(--invert); color: var(--on-invert); }
+.workspace-app .editor-chip { width: 248px; height: 32px; flex: none; justify-content: flex-start; gap: 6px; padding: 0 8px 0 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 13px; line-height: 20px; transition: background-color 150ms var(--ease); }
+.workspace-app .editor-chip:hover, .editor-board:has(.editor-settings:popover-open) .editor-chip { background: var(--fill-hover); }
+.editor-chip > .ui-icon { color: var(--ink-soft); }
+.editor-chip-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.editor-caret-icon { display: grid; color: var(--ink-soft); transition: rotate 200ms var(--ease); }
+.editor-board:has(.editor-settings:popover-open) .editor-chip .editor-caret-icon, .canvas-primary-actions:has(.editor-more:popover-open) .editor-more-trigger svg { rotate: 180deg; }
+.workspace-app :is(.editor-tool, .editor-chip, .editor-more-trigger):focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
+
+/* Primary: one solid action and a caret holding the others; the caret leaves when there is nothing behind it. */
+.canvas-primary-actions { display: flex; align-items: center; gap: 2px; }
+.editor-primary { display: contents; }
+.editor-primary > button { font-variant-numeric: tabular-nums; }
+.workspace-app .editor-more-trigger { anchor-name: --editor-more; width: 24px; height: 32px; flex: none; padding: 0; border: 0; border-radius: 8px; background: var(--invert); color: var(--on-invert); transition: background-color 150ms var(--ease); }
+.workspace-app .editor-more-trigger:hover { background: var(--invert-hover); }
+.workspace-app .editor-more-trigger svg { width: 14px; height: 14px; transition: rotate 200ms var(--ease); }
+.canvas-primary-actions:not(:has(.editor-more > *)) .editor-more-trigger { display: none; }
+.editor-more[popover] { position: fixed; position-anchor: --editor-more; inset: auto; right: anchor(right); bottom: anchor(top); min-width: 168px; margin: 0 0 12px; padding: 4px; border: 0; border-radius: 12px; background: var(--ground); color: var(--ink); box-shadow: var(--float);
+  opacity: 0; translate: 0 4px; transition: opacity 150ms var(--ease), translate 150ms var(--ease), overlay 150ms allow-discrete, display 150ms allow-discrete; }
+.editor-more[popover]:popover-open { display: grid; gap: 2px; opacity: 1; translate: 0 0; }
+.editor-more > button { width: 100%; }
+
+/* Settings: a native popover in the top layer, exactly the toolbar's width, 8px above it; the toolbar itself never changes. */
+.editor-settings[popover] { position: fixed; position-anchor: --editor-toolbar; inset: auto; left: anchor(left); bottom: anchor(top); width: anchor-size(width); margin: 0 0 8px; padding: 0; overflow: visible; border: 0; border-radius: 12px; background: var(--ground); color: var(--ink); box-shadow: var(--float); font-size: 13px; line-height: 20px;
+  opacity: 0; translate: 0 6px; transition: opacity 180ms var(--ease), translate 180ms var(--ease), overlay 180ms allow-discrete, display 180ms allow-discrete; }
+.editor-settings[popover]:popover-open { display: block; opacity: 1; translate: 0 0; }
+/* The fields scroll in their own body; menus sit in an empty layer beside it, so opening one never resizes or scrolls the panel. */
+.editor-settings-body { display: grid; gap: 10px; max-height: calc(100dvh - 140px); overflow: auto; padding: 12px; border-radius: inherit; }
+.editor-menu-layer { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; }
+.editor-menu-layer [data-slot="menu-positioner"] { width: max-content; }
+@starting-style { .editor-settings[popover]:popover-open, .editor-more[popover]:popover-open { opacity: 0; translate: 0 6px; } }
+.editor-field { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: start; gap: 8px; }
+.editor-field > span { padding-top: 6px; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
+.editor-field > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.editor-field > div:empty::before { content: "—"; padding-top: 6px; color: var(--ink-faint); }
+.editor-field .select-field { margin: 0; flex: 0 1 auto; min-width: 96px; }
+/* Custom width and height take a row of their own, so they never run past a narrow panel. */
+.editor-field .custom-ratio { flex: 1 1 100%; }
+.editor-field .select-field > span:first-child { display: none; }
+.workspace-app .editor-field .select-control select { height: 30px; min-height: 0; padding-left: 10px; border-color: transparent; background: var(--fill); font-size: 13px; }
+.editor-field .generation-ratio { margin: 0; min-width: 0; flex: 1 1 100%; }
+.editor-field .generation-ratio-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.editor-field .custom-ratio { display: flex; align-items: center; gap: 4px; }
+.editor-field .custom-ratio label { font-size: 11px; line-height: 16px; gap: 2px; }
+.editor-field .custom-ratio input { width: 76px; height: 30px; padding: 0 6px; border-color: transparent; background: var(--fill); }
+.editor-field .custom-ratio > span { color: var(--ink-soft); }
+.editor-field :is(.hint, .error, .runtime-switch-error) { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 18px; }
+.editor-field .error, .runtime-switch-error { color: var(--danger-ink); }
+
+/* Reverse configuration and image channel switchers (coss menus) in the panel's model row. */
+.workspace-app .runtime-switch { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 240px; height: 30px; min-height: 0; padding: 0 10px; border: 0; border-radius: 8px; background: var(--fill); color: var(--ink); font-size: 13px; font-weight: 400; transition: background-color 150ms var(--ease); }
+.workspace-app .runtime-switch > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-app .runtime-switch > .ui-icon { width: 14px; height: 14px; flex: none; color: var(--ink-soft); }
+.workspace-app .runtime-switch:hover:not(:disabled), .workspace-app .runtime-switch[data-popup-open] { background: var(--fill-selected); }
+.workspace-app .runtime-switch:disabled { opacity: .5; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+ .editor-shimmer { animation: none; }
+ .editor-settings[popover], .editor-more[popover], .editor-objectbar, .editor-caret-icon, .editor-world { transition: none; }
+}
+.workspace-app[data-motion="reduce"] :is(.editor-settings[popover], .editor-more[popover], .editor-objectbar, .editor-world) { transition: none; }
+
+/* Narrower boards: the zoom island leaves the toolbar's row; then the chip keeps only its icon. */
+@container board (max-width: 880px) { .editor-zoom { top: 12px; bottom: auto; } }
+@container board (max-width: 640px) {
+ .workspace-app .editor-chip { width: auto; }
+ .editor-chip-text { display: none; }
+}
+/* Phone-width boards: dragging empty board already pans, so the select/pan pair gives its room to the actions. */
+@container board (max-width: 400px) {
+ .editor-toolbar > .editor-tool { display: none; }
+ .editor-toolbar { gap: 0; padding: 3px; }
+ .editor-sep { margin: 0 2px; }
+ .editor-primary > button { padding-inline: 8px; }
+ .editor-settings[popover] { width: calc(100vw - 24px); left: 12px; }
+}

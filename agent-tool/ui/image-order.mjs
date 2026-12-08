@@ -33,10 +33,8 @@ export async function checkImageOrderKeyboard(page, scenario) {
     // Exercise that public navigation path without bypassing disabled controls.
     await page.evaluate(() => { location.hash = 'workspace=' + new URLSearchParams({ task: '44444444-4444-4444-8444-444444444444', request: crypto.randomUUID() }); });
     await page.getByRole('heading', { name: '另一个空白项目', exact: true }).waitFor();
-    // The task link opens that version's prompt; return to the input as a user would.
+    // The task link opens that version on the board, where the reference stays in reach.
     await page.waitForFunction(() => document.querySelector('[aria-label="提示词版本"]')?.value === '44444444-4444-4444-8444-444444444444' && !location.hash);
-    const collapse = page.getByRole('button', { name: '收起提示词面板', exact: true });
-    if (await collapse.isVisible()) { await collapse.focus(); await page.keyboard.press('Enter'); }
     const reference = page.getByRole('button', { name: '查看参考图', exact: true });
     await reference.focus(); await page.keyboard.press('Enter');
     record('project switch really precedes the delayed response', 0, await page.evaluate(() => window.imageOrderSaves.completed));
@@ -47,11 +45,11 @@ export async function checkImageOrderKeyboard(page, scenario) {
   // Let React commit the async response and run its focus effects before observing.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const actual = await page.evaluate(() => ({
-    selected: document.querySelector('.canvas-filmstrip [aria-pressed="true"]')?.getAttribute('aria-label'),
+    selected: document.querySelector('[data-board-node="input"] [aria-pressed="true"]')?.getAttribute('aria-label'),
     focused: document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName,
     version: document.querySelector('[aria-label="提示词版本"]')?.value,
     title: document.querySelector('.workspace-head h1')?.textContent,
-    images: [...document.querySelectorAll('.canvas-filmstrip button[aria-description]')].map(button => button.getAttribute('aria-label')),
+    images: [...document.querySelectorAll('[data-board-node="input"] button[aria-description]')].map(button => button.getAttribute('aria-label')),
     completed: window.imageOrderSaves.completed,
   }));
   if (which === 'late') {

@@ -93,7 +93,7 @@ async function sentinel(page) {
     const button = document.getElementById('sentinel'), style = getComputedStyle(button);
     return { color: style.color, background: style.backgroundColor, fontSize: style.fontSize, radius: style.borderRadius,
       width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height,
-      styleSheets: document.styleSheets.length, leakedToken: getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim() };
+      styleSheets: document.styleSheets.length, leakedToken: getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() };
   });
 }
 
@@ -200,7 +200,7 @@ async function runExtension({ progress = () => {}, extensionPath = defaultExtens
     const workspace = await context.newPage();
     await workspace.goto(`chrome-extension://${extensionId}/workspace.html`);
     await workspace.locator('.app').waitFor({ state: 'visible' });
-    const workspaceState = await workspace.evaluate(() => ({ token: getComputedStyle(document.querySelector('.app')).getPropertyValue('--yellow').trim(), sheets: document.styleSheets.length, alert: !!document.querySelector('.app [role="alert"]')?.textContent }));
+    const workspaceState = await workspace.evaluate(() => ({ token: getComputedStyle(document.querySelector('.app')).getPropertyValue('--brand').trim(), sheets: document.styleSheets.length, alert: !!document.querySelector('.app [role="alert"]')?.textContent }));
     check(current, 'Production workspace loads styles and shows the disconnected service', workspaceState, 'Brand token, stylesheet and a visible service alert', !!workspaceState.token && workspaceState.sheets > 0 && workspaceState.alert);
     check(current, 'The toolbar button has no popup to open', { action: !!manifest.action, popup: manifest.action.default_popup ?? null }, 'Toolbar action without default_popup', !!manifest.action && !manifest.action.default_popup);
     await screenshot(workspace, 'workspace');
@@ -224,7 +224,7 @@ async function runExtension({ progress = () => {}, extensionPath = defaultExtens
     const hostState = await host.locator(hostSelector).evaluate(element => ({ closed: element.shadowRoot === null, motion: element.dataset.motion, position: getComputedStyle(element).position }));
     check(current, 'Manifest content script injects a closed host', hostState, { closed: true, motion: 'reduce', position: 'fixed' }, hostState.closed && hostState.motion === 'reduce' && hostState.position === 'fixed');
     const before = await sentinel(host);
-    check(current, 'Strong host styles and document stylesheets are isolated', before, 'One host stylesheet, no leaked --yellow, expected sentinel styles',
+    check(current, 'Strong host styles and document stylesheets are isolated', before, 'One host stylesheet, no leaked --brand, expected sentinel styles',
       before.styleSheets === 1 && !before.leakedToken && before.background === 'rgb(237, 51, 159)' && before.color === 'rgb(7, 13, 29)' && before.fontSize === '23px' && before.radius === '0px' && before.width === 240 && before.height === 54);
     await screenshot(host, 'host');
     progress('真实扩展：service worker、工作台与 closed Shadow host 已加载，验证真实点击及 Escape 焦点恢复。');

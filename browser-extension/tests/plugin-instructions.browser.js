@@ -6,7 +6,7 @@ const wait = async predicate => {
 const assert = (value, message) => { if (!value) throw new Error(message); };
 const section = () => document.querySelector('.plugin-instructions');
 const editor = () => section()?.querySelector('textarea');
-const save = () => section().querySelector('.primary');
+const save = () => section().querySelector('.primary-action');
 const button = label => [...section().querySelectorAll('button')].find(item => item.textContent === label);
 const fill = value => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor(), value); editor().dispatchEvent(new Event('input', { bubbles: true })); };
 const open = async () => {

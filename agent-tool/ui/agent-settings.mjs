@@ -34,12 +34,12 @@ export async function checkAgentSettings(page, scenario, capture) {
     await page.waitForFunction(() => document.querySelector('input[value="pi"][name="reverse-agent"]')?.checked && document.querySelector('.model-settings select')?.value === 'preview/pi-model');
     record(await radio.evaluate(node => document.activeElement === node), 'Agent keyboard selection', 'Space saves Pi and preserves radio focus', await radio.isChecked());
     record(await radio.evaluate(node => getComputedStyle(node.closest('label')).boxShadow !== 'none'), 'Agent focus', 'visible inset focus on card', await radio.evaluate(node => getComputedStyle(node.closest('label')).boxShadow));
-    await page.waitForFunction(() => document.querySelector('.model-settings .primary')?.getAttribute('aria-disabled') === 'false');
-    const primary = page.locator('.model-settings .primary');
+    await page.waitForFunction(() => document.querySelector('.model-settings .primary-action')?.getAttribute('aria-disabled') === 'false');
+    const primary = page.locator('.model-settings .primary-action');
     await primary.focus(); await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.querySelector('.model-settings .primary')?.textContent.includes('正在验证'));
+    await page.waitForFunction(() => document.querySelector('.model-settings .primary-action')?.textContent.includes('正在验证'));
     record(await primary.evaluate(node => document.activeElement === node && node.getAttribute('aria-disabled') === 'true'), 'verification focus', 'busy primary keeps keyboard focus and blocks duplicates', await primary.innerText());
-    await page.waitForFunction(() => document.querySelector('.model-settings .primary')?.getAttribute('aria-disabled') === 'false');
+    await page.waitForFunction(() => document.querySelector('.model-settings .primary-action')?.getAttribute('aria-disabled') === 'false');
     record((await primary.innerText()).includes('已验证'), 'verified configuration', 'successful Pi configuration shows a checkmark and 已验证', await primary.innerText());
     await page.evaluate(() => chrome.runtime.sendMessage({ type: 'alchemy:open-workspace', view: 'settings', section: 'cli', agent: 'codex', context: { mode: 'recreate' } }));
     const management = page.locator('.agent-management-target');
@@ -47,7 +47,7 @@ export async function checkAgentSettings(page, scenario, capture) {
     record(await management.evaluate(node => document.activeElement === node && node.tabIndex === -1 && node.getAttribute('role') === 'group'), 'management recovery focus', 'Codex CLI recovery focuses named current management group', await management.getAttribute('aria-label'));
     record(await radio.isChecked() && (await page.locator('.agent-cli-settings h3').innerText()) === 'Pi CLI' && (await management.innerText()).includes('请先选择上方的 Codex 卡片'), 'management follows Agent', 'Codex recovery preserves selected Pi and points to Codex card', await page.locator('.agent-management-target').innerText());
     await page.keyboard.press('Tab');
-    record(await page.locator('.agent-cli-settings .primary').evaluate(node => document.activeElement === node), 'management tab order', 'Tab reaches current Agent install action', await page.locator('.agent-cli-settings .primary').innerText());
+    record(await page.locator('.agent-cli-settings .primary-action').evaluate(node => document.activeElement === node), 'management tab order', 'Tab reaches current Agent install action', await page.locator('.agent-cli-settings .primary-action').innerText());
     await page.locator('input[name="reverse-agent"][value="codex"]').focus(); await page.keyboard.press('Space');
     await page.waitForFunction(() => document.querySelector('.agent-cli-settings h3')?.textContent === 'Codex CLI');
     record((await management.getAttribute('aria-label')) === 'Codex CLI 管理' && await management.locator('h3').count() === 1, 'management heading', 'card selection updates single CLI heading and accessible group name', await management.locator('h3').innerText());
@@ -63,7 +63,7 @@ export async function checkAgentSettings(page, scenario, capture) {
     record(await panel.getByRole('alert').isVisible(), 'CLI failure', 'visible failure and enabled retry', await panel.getByRole('alert').innerText());
     record(await panel.getByRole('button', { name: '重新检测并检查更新' }).isEnabled(), 'CLI retry', 'enabled', 'enabled');
   } else if (state === 'custom') {
-    record(await panel.locator('.primary').count() === 0 && (await panel.innerText()).includes('原安装方式'), 'unmanaged CLI', 'original-channel instructions, no automatic update', await panel.innerText());
+    record(await panel.locator('.primary-action').count() === 0 && (await panel.innerText()).includes('原安装方式'), 'unmanaged CLI', 'original-channel instructions, no automatic update', await panel.innerText());
   }
   await capture('management');
   if (state === 'narrow') {

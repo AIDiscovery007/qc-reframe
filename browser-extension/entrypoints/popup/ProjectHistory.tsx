@@ -1,12 +1,14 @@
 import { showMotionDialog } from "../../lib/motion-dialog";
 import { createPortal } from "react-dom";
-import { logo } from "../../lib/brand";
 import { useEffect, useRef, useState } from "react";
 import type { Batch, ProjectSummary } from "../../lib/types";
 import BatchRecreate from "./BatchRecreate";
 import AddToBoard from "../workspace/AddToBoard";
 import ProjectItem from "./ProjectItem";
 import Icon from "./Icon";
+import { Button } from "./ui/button";
+import { Toggle } from "./ui/toggle";
+import { segment } from "./segmented";
 
 export default function ProjectHistory({ generationModel, projects, busy, onOpen, onDelete, searchTarget, page, total, pageSize, search, status, loading, loadError, onPage, onSearch, onStatus, onRetry, showHidden, hiddenProjectIds, onSetHidden, batchDisabled = false, pixelSize = false, onTasks, onOpenBoard }: {
   generationModel?: string; batchDisabled?: boolean; pixelSize?: boolean; onTasks?(): void;
@@ -111,9 +113,9 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     onOpen={() => onOpen(project)} onSetHidden={() => void setHidden(!project.hidden, [project])} onDelete={() => confirm([project])} />);
   const searchInput = <input className="workspace-project-search" aria-label="搜索项目" type="search" value={search} maxLength={200} placeholder={status ? "搜索待逆向项目" : "搜索全部项目"} disabled={busy}
         onChange={(event) => { onSearch(event.target.value); setSelected([]); }} />;
-  const statusFilter = <div className="project-status-filter" role="group" aria-label="项目状态筛选">
-      <button type="button" aria-pressed={!status} disabled={busy} onClick={() => onStatus(undefined)}>全部</button>
-      <button type="button" aria-pressed={status === "unstarted"} disabled={busy} onClick={() => onStatus("unstarted")}>待逆向</button>
+  const statusFilter = <div className="project-status-filter segmented" role="group" aria-label="项目状态筛选">
+      <Toggle size="sm" className={segment} pressed={!status} disabled={busy} onClick={() => onStatus(undefined)}>全部</Toggle>
+      <Toggle size="sm" className={segment} pressed={status === "unstarted"} disabled={busy} onClick={() => onStatus("unstarted")}>待逆向</Toggle>
     </div>;
   return <section className="history workspace-project-library">
     <h2 ref={heading} className="workspace-library-heading" tabIndex={-1}>项目记录</h2>
@@ -121,39 +123,39 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     <div className="workspace-library-toolbar">
       {statusFilter}
       <div className="workspace-library-actions">{searchTarget ? createPortal(searchInput, searchTarget) : searchInput}
-      <div className="workspace-project-view" role="group" aria-label="项目显示方式">
-        <button type="button" aria-label="卡片视图" aria-pressed={view === "grid"} onClick={() => changeView("grid")}><Icon name="grid" />卡片</button>
-        <button type="button" aria-label="列表视图" aria-pressed={view === "list"} onClick={() => changeView("list")}><Icon name="list" />列表</button>
+      <div className="workspace-project-view segmented" role="group" aria-label="项目显示方式">
+        <Toggle size="sm" className={segment} aria-label="卡片视图" pressed={view === "grid"} onClick={() => changeView("grid")}><Icon name="grid" />卡片</Toggle>
+        <Toggle size="sm" className={segment} aria-label="列表视图" pressed={view === "list"} onClick={() => changeView("list")}><Icon name="list" />列表</Toggle>
       </div>
-      {!!projects.length && <button className="text-button" disabled={busy} aria-pressed={managing} onClick={() => { setManaging(!managing); setSelected([]); }}>{managing ? "完成管理" : "批量管理"}</button>}</div>
+      {!!projects.length && <Button variant="ghost" size="xs" disabled={busy} aria-pressed={managing} onClick={() => { setManaging(!managing); setSelected([]); }}>{managing ? "完成管理" : "批量管理"}</Button>}</div>
     </div>
     {!!projects.length && selectable && <div className="history-toolbar">
       <label><input ref={selectAll} className="project-checkbox" type="checkbox" checked={!!eligible.length && checked.length === eligible.length}
         disabled={unavailable || !eligible.length} onChange={(event) => setSelected(event.target.checked ? eligible.map((project) => project.id) : [])} />选择本页</label>
       <div className="history-management-actions">
-      <button className="primary" disabled={unavailable || batchDisabled || !checked.length} onClick={() => setBatchProjects([...checked])}>批量完整复刻</button>
-      <button className="text-button" disabled={unavailable || !checked.length} onClick={() => { setNotice(""); setAddedBoard(undefined); setBoardProjects(checked.map(project => project.id)); }}>加入灵感板</button>
-      <button className="text-button" aria-busy={visibilityAction === true || undefined} disabled={unavailable || !checked.some(project => !project.hidden)} onClick={() => void setHidden(true)}>隐藏所选</button>
-      {showHidden && <button className="text-button" aria-busy={visibilityAction === false || undefined} disabled={unavailable || !checked.some(project => project.hidden)} onClick={() => void setHidden(false)}>恢复所选</button>}
-      <button className="text-button danger" disabled={unavailable || !checked.length || checked.some(project => project.busy)} onClick={() => confirm(checked)}>
+      <Button className="primary-action" disabled={unavailable || batchDisabled || !checked.length} onClick={() => setBatchProjects([...checked])}>批量完整复刻</Button>
+      <Button variant="ghost" size="xs" disabled={unavailable || !checked.length} onClick={() => { setNotice(""); setAddedBoard(undefined); setBoardProjects(checked.map(project => project.id)); }}>加入灵感板</Button>
+      <Button variant="ghost" size="xs" aria-busy={visibilityAction === true || undefined} disabled={unavailable || !checked.some(project => !project.hidden)} onClick={() => void setHidden(true)}>隐藏所选</Button>
+      {showHidden && <Button variant="ghost" size="xs" aria-busy={visibilityAction === false || undefined} disabled={unavailable || !checked.some(project => project.hidden)} onClick={() => void setHidden(false)}>恢复所选</Button>}
+      <Button variant="ghost" size="xs" className="text-destructive-foreground" disabled={unavailable || !checked.length || checked.some(project => project.busy)} onClick={() => confirm(checked)}>
         <Icon name="trash" />删除所选<span className="history-selection-count">({checked.length})</span>
-      </button>
+      </Button>
       </div>
     </div>}
     </div>
     <div className="workspace-library-content" tabIndex={0} role="region" aria-label="项目内容">
     <p className="history-notice" role="status">{notice}</p>
-    {batchStarted && onTasks && <button ref={taskButton} className="text-button" onClick={onTasks}>查看任务</button>}
-    {addedBoard && onOpenBoard && <button className="text-button" onClick={() => onOpenBoard(addedBoard)}>打开灵感板</button>}
+    {batchStarted && onTasks && <Button variant="ghost" size="xs" ref={taskButton} onClick={onTasks}>查看任务</Button>}
+    {addedBoard && onOpenBoard && <Button variant="ghost" size="xs" onClick={() => onOpenBoard(addedBoard)}>打开灵感板</Button>}
     {error && !pending.length && <p className="error" role="alert">{error}</p>}
     {!loading && !loadError && !projects.length && !search.trim() && <p className="muted">{status ? "暂无待逆向项目。" : "暂无可见项目。"}</p>}
-    {!loading && !loadError && !visible.length && !!search.trim() && <p className="muted">{status ? "没有找到匹配的待逆向项目。" : "没有找到匹配的项目。"}</p>}
+    {!loading && !loadError && !visible.length && !!search.trim() && <p className="muted">{status ? "没有匹配的待逆向项目。" : "没有匹配的项目。"}</p>}
     <div className="project-page-status" role="status" aria-live="polite">{loading ? `正在读取第 ${page} 页…` : loadError ? "项目读取失败" : total ? `共 ${total} 个${status ? "待逆向" : ""}项目` : ""}</div>
-    {loadError && <div className="error" role="alert">{loadError}<button className="text-button" onClick={onRetry}>重试</button></div>}
+    {loadError && <div className="error" role="alert">{loadError}<Button variant="ghost" size="xs" onClick={onRetry}>重试</Button></div>}
     {(pages > 1 || page > 1) && <nav className="project-pagination" aria-label="项目分页">
-      <button className="secondary" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}>上一页</button>
+      <Button variant="outline" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
       <span aria-live="polite">{page} / {pages}</span>
-      <button className="secondary" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}>下一页</button>
+      <Button variant="outline" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}>下一页</Button>
     </nav>}
     <div className={listView ? "workspace-project-list" : "workspace-project-grid"} role="list" aria-label="项目" aria-busy={loading} data-loading={loading}>{items}</div>
     </div>
@@ -165,16 +167,16 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     <dialog ref={dialog} className="result-dialog modal dialog-small" aria-labelledby="delete-title" aria-describedby="delete-description"
       onCancel={(event) => { event.stopPropagation(); event.preventDefault(); if (!busy) setPending([]); }}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
-      <div className="modal-head"><img src={logo} alt="" />
+      <div className="modal-head">
       <h2 id="delete-title">{pending.length === 1 ? "删除这个项目？" : `删除 ${pending.length} 个项目？`}</h2>
-      <button className="close-btn" disabled={busy} aria-label="关闭窗口" onClick={() => setPending([])}>×</button></div>
+      <Button variant="ghost" size="icon-sm" disabled={busy} aria-label="关闭窗口" onClick={() => setPending([])}><Icon name="close" /></Button></div>
       <div className="dialog-content">
       {pending.length === 1 && <strong className="delete-project-name">{pending[0]?.title}</strong>}
-      <p id="delete-description">将删除项目内的提示词、生成记录及插件保存的图片，无法撤销。</p>
+      <p id="delete-description">将删除提示词、生成记录和图片，无法撤销。</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <button ref={cancel} className="secondary" disabled={busy} onClick={() => setPending([])}>取消</button>
-        <button className="primary danger-fill" disabled={busy} onClick={() => void remove()}>{busy ? "正在删除…" : "确认删除"}</button>
+        <Button variant="outline" ref={cancel} disabled={busy} onClick={() => setPending([])}>取消</Button>
+        <Button variant="destructive" className="danger-fill" disabled={busy} onClick={() => void remove()}>{busy ? "正在删除…" : "确认删除"}</Button>
       </div>
       </div>
     </dialog>

@@ -1,7 +1,7 @@
 import { readFile, lstat } from "node:fs/promises";
 import sharp from "sharp";
 import { bad, readBody } from "../http.ts";
-import { readSnapshot, takesSubject } from "../../lib/creation-modes.ts";
+import { readSnapshot } from "../../lib/creation-modes.ts";
 import { groupMembers } from "../../lib/generation-groups.ts";
 import { errorCode, errorMessage, errorStatus } from "../errors.ts";
 import type { Job } from "../types.ts";
@@ -38,7 +38,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
     json(200, job);
     return true;
   }
-  const generationMatch = /^\/jobs\/([\da-f-]{36})\/generations(?:\/([\da-f-]{36})\/(image|reference|thumbnail|cancel|open|reveal|save))?$/.exec(path);
+  const generationMatch = /^\/jobs\/([\da-f-]{36})\/generations(?:\/([\da-f-]{36})\/(image|thumbnail|cancel|open|reveal|save))?$/.exec(path);
   if (generationMatch) {
     const [, jobId = "", generationId, action] = generationMatch;
     const job = jobs.get(jobId);
@@ -53,16 +53,6 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
         try {
           json(200, { ...await thumbnails.readGeneration(generation), source: { kind: "generation", jobId: job.id, generationId: generation.id } });
         } catch (error) { if (errorCode(error) === "ENOENT") throw bad("生成图片已不存在，请重新生成", 404); throw error; }
-        return true;
-      }
-      if (req.method === "GET" && action === "reference") {
-        if (job.mode === "multi-reenact") {
-          json(200, { image: await images.stored(job), subjects: await images.storedSubjects(generation.subjects), referenceIndex: readSnapshot(generation).referenceIndex });
-          return true;
-        }
-        const subject = takesSubject(job.mode);
-        if (subject && !generation.subjectAsset && !generation.subjectExtension) throw bad("此生图记录没有保存主体图快照", 404);
-        json(200, { image: await images.stored(subject ? generation : job, subject), referenceIndex: readSnapshot(generation).referenceIndex });
         return true;
       }
       const fileAction = req.method === "POST" && ["open", "reveal"].includes(action);

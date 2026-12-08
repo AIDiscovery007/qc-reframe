@@ -14,110 +14,88 @@ async function pageFor(t, markup, width = 1440) {
   await page.setContent(markup);
   return page;
 }
-const canvas = `<style>
+const board = `<style>
   * { box-sizing:border-box } body { margin:0 } [hidden] { display:none!important }
-  .workspace-body { display:flex;width:900px;height:500px;position:relative }
-  .workspace-editor,.workspace-results { width:450px;height:500px }
-  .canvas-input,.generated-pane { display:grid;grid-template-rows:26px 326px 56px 68px;gap:8px;height:500px }
-  .canvas-stage { display:contents } .result-footer { grid-row:3/5;display:grid;grid-template-rows:56px 68px;gap:8px }
-  @media(max-width:650px) {
-    .workspace-body { width:100% } .workspace-editor,.workspace-results { width:100% }
-    .workspace-body[data-results-open="true"] .workspace-editor,.workspace-body[data-results-open="false"] .workspace-results { display:none }
-  }
-</style><div class="app workspace-app"><div class="workspace-body" data-results-open="true" data-history="false">
-  <div class="workspace-editor"><main><section class="canvas-workspace"><div class="canvas-input"><div class="canvas-stage">
-    <div class="canvas-label">Input</div><div class="canvas-large"></div><div class="canvas-filmstrip"></div>
-  </div><div class="canvas-controls"></div></div></section></main></div>
-  <aside class="workspace-results"><section class="generated-pane"><div class="result-toolbar">Result</div><div class="preview-canvas"></div>
-    <div class="result-footer"><div class="result-history"></div><div class="result-controls"></div></div>
-  </section></aside>
-</div></div>`;
+  .workspace-body { display:flex;width:900px;height:500px }
+  .editor-board { position:relative;flex:1;min-width:0;overflow:clip }
+  .editor-surface { position:absolute;inset:0 } .editor-world { position:absolute;left:0;top:0 }
+  .editor-flow { display:flex;align-items:center;gap:60px;padding:40px }
+  .editor-node { width:160px;height:200px }
+  .editor-zoom { position:absolute;left:16px;bottom:16px;width:120px;height:36px }
+  .editor-toolbar { position:absolute;left:0;right:0;bottom:16px;width:400px;height:40px;margin:0 auto }
+</style><div class="app workspace-app"><div class="workspace-body"><section class="editor-board">
+  <div class="editor-surface"><div class="editor-world"><svg class="editor-edges"><path d="M 0 0"/><path d="M 0 0"/></svg>
+    <div class="editor-flow"><div class="editor-node" data-board-node="input"></div><div class="editor-node" data-board-node="prompt"></div><div class="editor-node" data-board-node="output:a"></div></div>
+  </div></div>
+  <div class="editor-zoom"></div><div class="editor-toolbar" role="toolbar"></div>
+</section></div></div>`;
 const picture = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="gold"/></svg>');
 const preview = `<style>
   * { box-sizing:border-box } body { margin:0 } [hidden] { display:none!important }
-  .canvas-large { height:180px }
+  .editor-tile { height:180px }
   .image-preview { display:block;position:relative;width:200px;height:180px }
   .image-preview img { display:block;width:200px;height:180px;object-fit:contain }
   .image-preview-trigger { position:absolute;width:34px;height:34px;right:4px;bottom:44px;padding:0;border:0 }
-</style><div class="app workspace-app"><section class="canvas-workspace"><div class="canvas-large"><span class="image-preview">
+</style><div class="app workspace-app"><section class="canvas-workspace"><div class="editor-tile"><span class="image-preview">
   <img src="${picture}"><span class="image-preview-anchor"><button class="image-preview-trigger"></button></span>
 </span></div></section></div>`;
 const evaluate = (page, surface, rules) => page.evaluate(probeLayout, { surface, rules });
 
-test('aligned wide tracks pass; an 8px one-sided padding change fails with bounded diagnostics', async t => {
-  const page = await pageFor(t, canvas);
-  assert.equal(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length, 0);
-  await page.addStyleTag({ content: '.canvas-input { padding-left:8px }' });
-  const result = await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS']);
-  assert.equal(failed(result).length, 3);
-  assert.ok(result.diagnostics.every(item => item.ancestors.length <= 5 && item.sourceCandidates.length));
-  assert.ok(result.diagnostics.some(item => item.ancestors.some(ancestor => ancestor.computedStyle.padding === '0px 0px 0px 8px')));
+const rule = ['UI-LAYOUT-CANVAS'];
+
+test('user: Given a fitted board, Then it fills the body, the toolbar is centred 16px off its bottom and every node sits above it', async t => {
+  const page = await pageFor(t, board);
+  const result = await evaluate(page, 'workspace', rule);
+  assert.equal(failed(result).length, 0);
+  // When the toolbar drifts 8px, Then only the toolbar check fails, with bounded diagnostics.
+  await page.addStyleTag({ content: '.editor-toolbar { translate:8px 0 }' });
+  const drift = await evaluate(page, 'workspace', rule);
+  assert.deepEqual(failed(drift).map(check => check.target), ['.editor-toolbar']);
+  assert.ok(drift.diagnostics.every(item => item.ancestors.length <= 5 && item.sourceCandidates.length));
+  assert.ok(drift.diagnostics.some(item => item.ancestors[0].computedStyle.transform !== undefined));
 });
 
-test('fully hidden/clip ancestor clipping fails required tracks; reachable scroll content stays valid', async t => {
-  const page = await pageFor(t, canvas);
-  for (const overflow of ['hidden', 'clip']) {
-    await page.locator('.app').evaluate((node, value) => { node.style.cssText = `height:0;overflow:${value}`; }, overflow);
-    assert.equal(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length, 3, overflow);
-  }
-  await page.locator('.app').evaluate(node => { node.style.cssText = 'width:0;overflow:clip'; });
-  assert.equal(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length, 3);
-  for (const overflow of ['auto', 'scroll']) {
-    await page.locator('.app').evaluate((node, value) => { node.style.cssText = `height:100px;overflow:${value}`; }, overflow);
-    assert.equal(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length, 0, overflow);
-  }
-  await page.locator('.app').evaluate(node => { node.style.cssText = 'height:100px;overflow:hidden'; });
-  await page.locator('.workspace-body').evaluate(node => { node.style.cssText = 'height:100px;overflow:auto'; });
-  assert.equal(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length, 0, 'scrollport inside a clipping ancestor');
+test('user: Given nodes pushed under the toolbar or out of the board, Then each such node fails', async t => {
+  const page = await pageFor(t, board);
+  await page.addStyleTag({ content: '.editor-flow { padding-top:300px }' });
+  assert.deepEqual(failed(await evaluate(page, 'workspace', rule)).map(check => check.target).sort(), ['[data-board-node="input"]', '[data-board-node="output:a"]', '[data-board-node="prompt"]']);
+  await page.addStyleTag({ content: '.editor-flow { padding-top:40px;padding-left:800px }' });
+  assert.ok(failed(await evaluate(page, 'workspace', rule)).some(check => check.target === '[data-board-node="output:a"]'));
 });
 
-test('right-side drift and successful inspect retain both sides within diagnostic bounds', async t => {
-  const page = await pageFor(t, canvas);
-  const inspected = await page.evaluate(probeLayout, { surface: 'workspace', rules: ['UI-LAYOUT-CANVAS'], inspect: true });
-  assert.equal(failed(inspected).length, 0);
-  assert.equal(inspected.diagnostics.length, 6);
-  assert.ok(inspected.diagnostics.some(item => item.measuredTarget === 'div.canvas-label'));
-  assert.ok(inspected.diagnostics.some(item => item.measuredTarget === 'div.result-toolbar'));
-  await page.addStyleTag({ content: '.generated-pane { padding-left:8px }' });
-  const result = await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS']);
-  assert.equal(failed(result).length, 3);
-  assert.equal(result.diagnostics.length, 6);
-  assert.ok(result.diagnostics.every(item => item.ancestors.length <= 5));
-  for (const check of failed(result)) {
-    const pair = result.diagnostics.filter(item => item.target === check.target);
-    assert.equal(pair.length, 2);
-    assert.ok(pair[0].measuredTarget.includes('canvas-'));
-    assert.ok(pair[1].ancestors.some(item => item.target === 'section.generated-pane' && item.computedStyle.padding === '0px 0px 0px 8px'));
-  }
-});
-
-test('track drift and missing expected targets are failures, not skipped successes', async t => {
-  const page = await pageFor(t, canvas);
-  await page.addStyleTag({ content: '.result-toolbar { transform:translateY(8px) }' });
-  assert.equal(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length, 1);
-  await page.locator('.canvas-filmstrip').evaluate(node => node.remove());
-  assert.ok(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).some(check => check.target === '.canvas-filmstrip'));
+test('user: Given a missing toolbar, a missing flow line or the wrong page, Then they are failures, not skipped successes', async t => {
+  const page = await pageFor(t, board);
+  await page.locator('.editor-edges path').first().evaluate(node => node.remove());
+  assert.deepEqual(failed(await evaluate(page, 'workspace', rule)).map(check => check.target), ['.editor-edges']);
+  await page.locator('.editor-toolbar').evaluate(node => node.remove());
+  assert.ok(failed(await evaluate(page, 'workspace', rule)).some(check => check.target === '.editor-toolbar'));
   await page.setContent('<div>wrong page</div>');
   assert.ok(failed(await evaluate(page, 'workspace')).length >= 2);
 });
 
-test('narrow layouts validate active full-width tracks and inactive inert on both sides', async t => {
-  const page = await pageFor(t, canvas, 600);
-  await page.locator('.workspace-editor').evaluate(node => { node.inert = true; });
-  assert.equal(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length, 0);
-  await page.locator('.workspace-editor').evaluate(node => { node.inert = false; });
-  assert.ok(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).some(check => check.target === 'narrow drawer sides'));
-  await page.locator('.workspace-body').evaluate(node => { node.dataset.resultsOpen = 'false'; });
-  await page.locator('.workspace-results').evaluate(node => { node.inert = true; });
-  assert.equal(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length, 0);
-  await page.addStyleTag({ content: '.workspace-editor { min-width:700px }' });
-  assert.ok(failed(await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).length > 0);
+test('user: Given a clipped or collapsed ancestor, Then the hidden board fails', async t => {
+  const page = await pageFor(t, board);
+  for (const style of ['height:0;overflow:hidden', 'height:0;overflow:clip', 'width:0;overflow:clip']) {
+    await page.locator('.app').evaluate((node, value) => { node.style.cssText = value; }, style);
+    assert.ok(failed(await evaluate(page, 'workspace', rule)).some(check => check.target === '.editor-board'), style);
+  }
 });
 
-test('legitimate closed, library and empty states are explicitly skipped', async t => {
-  const page = await pageFor(t, canvas);
-  await page.locator('.workspace-body').evaluate(node => { node.dataset.resultsOpen = 'false'; });
-  assert.equal((await evaluate(page, 'workspace', ['UI-LAYOUT-CANVAS'])).checks[0].status, 'skipped');
+test('user: Given a narrow board, When the toolbar overflows it or meets the zoom island, Then it fails', async t => {
+  const page = await pageFor(t, board, 600);
+  await page.addStyleTag({ content: '.workspace-body { width:520px } .editor-flow { gap:10px;padding:20px } .editor-node { width:140px } .editor-zoom { top:12px;bottom:auto }' });
+  assert.equal(failed(await evaluate(page, 'workspace', rule)).length, 0);
+  await page.addStyleTag({ content: '.editor-zoom { top:auto;bottom:16px } .editor-toolbar { width:480px }' });
+  assert.deepEqual(failed(await evaluate(page, 'workspace', rule)).map(check => check.target), ['.editor-zoom']);
+  await page.addStyleTag({ content: '.editor-toolbar { width:560px }' });
+  assert.ok(failed(await evaluate(page, 'workspace', rule)).some(check => check.target === '.editor-toolbar'));
+});
+
+test('user: Given inspect, Then passing checks keep their diagnostics; library and empty states are explicitly skipped', async t => {
+  const page = await pageFor(t, board);
+  const inspected = await page.evaluate(probeLayout, { surface: 'workspace', rules: rule, inspect: true });
+  assert.equal(failed(inspected).length, 0);
+  assert.ok(inspected.diagnostics.some(item => item.target === '.editor-toolbar'));
   await page.setContent('<div class="app workspace-app"><div class="workspace-body" data-history="true"></div></div>');
   assert.ok((await evaluate(page, 'workspace')).checks.every(check => check.status === 'skipped'));
   await page.setContent('<div class="app workspace-app"><main><section class="empty"></section></main></div>');
@@ -161,10 +139,19 @@ test('landscape, portrait and square contain images anchor to actual image edges
   }
 });
 
+test("user: Given a zoomed board, Then the preview button still sits 4px inside the drawn image corner in the image's own pixels", async t => {
+  const page = await pageFor(t, preview);
+  await page.waitForFunction(() => document.querySelector('img').complete && document.querySelector('img').naturalWidth > 0);
+  await page.addStyleTag({ content: '.canvas-workspace { transform:scale(.5);transform-origin:0 0 }' });
+  assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 0);
+  await page.addStyleTag({ content: '.image-preview-trigger { translate:-8px 0 }' });
+  assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 1);
+});
+
 test('a missing preview fails; an explicit upload empty state is valid', async t => {
   const page = await pageFor(t, preview);
-  await page.locator('.canvas-large').evaluate(node => { node.innerHTML = '<button class="canvas-upload">Upload</button>'; });
+  await page.locator('.editor-tile').evaluate(node => { node.innerHTML = '<button class="editor-add">Upload</button>'; });
   assert.equal(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).length, 0);
-  await page.locator('.canvas-large').evaluate(node => node.remove());
+  await page.locator('.editor-tile').evaluate(node => node.remove());
   assert.ok(failed(await evaluate(page, 'workspace', ['UI-IMAGE-PREVIEW'])).some(check => check.ruleId === 'UI-IMAGE-PREVIEW'));
 });

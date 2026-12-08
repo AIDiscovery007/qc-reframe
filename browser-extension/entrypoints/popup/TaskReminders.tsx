@@ -4,6 +4,8 @@ import { request } from '../../lib/client';
 import { newReminderState, REMINDER_TONES, reconcileToast, reminderSummary, type ReminderPreferences, type TaskNotice } from '../../lib/task-reminders';
 import { isReminderVisible } from '../../lib/reminder-visibility';
 import SelectField from './SelectField';
+import Icon from "./Icon";
+import { Button } from "./ui/button";
 
 export type ReminderView = { unread: TaskNotice[]; preferences: ReminderPreferences; desktop: string; audioSupported: boolean; connectionError: string; audioError: string; toast?: TaskNotice[] };
 export function useTaskReminders(root: RefObject<HTMLDivElement | null>) {
@@ -61,8 +63,8 @@ export function ReminderToast({ notices, onClose, onOpen, container }: { contain
   }, [notices, container]);
   const content = <div ref={element} popover="manual" className="reminder-toast">
     <span role="status" aria-live="polite">{reminderSummary(notices)}</span>
-    <button className="text-button" onClick={() => { onOpen(notices.length === 1 ? notices[0] : undefined); onClose(); }}>查看</button>
-    <button className="quiet-button" aria-label="关闭任务提醒" onClick={onClose}>×</button>
+    <Button variant="ghost" size="xs" onClick={() => { onOpen(notices.length === 1 ? notices[0] : undefined); onClose(); }}>查看</Button>
+    <Button variant="ghost" size="icon-sm" aria-label="关闭任务提醒" onClick={onClose}><Icon name="close" /></Button>
   </div>;
   return container ? createPortal(content, container) : content;
 }
@@ -88,17 +90,17 @@ export function ReminderSettings() {
     finally { setBusy(false); }
   };
   return <section aria-labelledby="reminder-title"><h3 id="reminder-title">任务提醒</h3>
-    <p className="fine">完成后保留未读标记；离开 Reframe 时，发送一次静默桌面提醒。</p>
+    <p className="fine">离开 Reframe 时发送一次静默提醒。</p>
     {value && <>
       <div className="settings-row"><span>界面与未读标记</span><span className="settings-label">默认开启</span></div>
       <div className="settings-row"><span>桌面提醒</span><span className="settings-label">{value.desktop === 'granted' ? '已允许' : value.desktop === 'denied' ? '系统已关闭' : '此浏览器暂不支持'}</span></div>
-      {value.desktop !== 'granted' && <p className="fine">界面提醒仍然可用。可在浏览器与系统通知设置中检查 Reframe 的权限。</p>}
+      {value.desktop !== 'granted' && <p className="fine">桌面通知未授权，请检查系统权限。</p>}
       <label className="settings-row reminder-switch"><span>完成提示音</span><input type="checkbox" role="switch" checked={value.preferences.sound} disabled={busy || !value.audioSupported} onChange={event => void change({ ...value.preferences, sound: event.target.checked })} /></label>
       {value.preferences.sound && <div className="reminder-sound-controls">
         <SelectField label="提示音" value={value.preferences.tone} disabled={busy} onChange={event => void change({ ...value.preferences, tone: event.target.value as ReminderPreferences['tone'] })}>{REMINDER_TONES.map(tone => <option key={tone.id} value={tone.id}>{tone.label}</option>)}</SelectField>
         <SelectField label="音量" value={String(value.preferences.volume)} disabled={busy} onChange={event => void change({ ...value.preferences, volume: Number(event.target.value) })}><option value="15">轻 · 15%</option><option value="30">适中 · 30%</option><option value="60">清晰 · 60%</option><option value="100">最大 · 100%</option></SelectField>
-        <button className="outline-button" disabled={busy} onClick={() => void test()}>试听</button>
-        <p className="fine">查看当前结果时不响；多个任务接连完成只提示一次。</p>
+        <Button variant="outline" disabled={busy} onClick={() => void test()}>试听</Button>
+        <p className="fine">查看结果时不响；连续完成只响一次。</p>
       </div>}
       {!value.audioSupported && <p className="fine">此浏览器暂不支持后台提示音。</p>}
       {(value.connectionError || value.audioError) && <p className="settings-info" role="status">{value.connectionError || value.audioError}</p>}

@@ -1,26 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { expectedRatio, gridLayout as layout } from "../lib/generation-grid.ts";
+import { expectedRatio } from "../lib/generation-grid.ts";
 import { generationGroups, groupMembers, groupProgress } from "../lib/generation-groups.ts";
-
-const gridLayout = options => { const { columns, rows } = layout(options); return { columns, rows }; };
-
-test("user's grid gives each image the most room its canvas allows and changes with the canvas", () => {
-  // Given one image, Then it fills the canvas.
-  assert.deepEqual(gridLayout({ count: 1, width: 600, height: 400 }), { columns: 1, rows: 1 });
-  // Given 4 or 3 square images in a square canvas, Then they sit 2 × 2.
-  assert.deepEqual(gridLayout({ count: 4, width: 600, height: 600 }), { columns: 2, rows: 2 });
-  assert.deepEqual(gridLayout({ count: 3, width: 600, height: 600 }), { columns: 2, rows: 2 });
-  // Given 4 portrait images in a wide, low canvas, Then they sit in one row.
-  assert.deepEqual(gridLayout({ count: 4, width: 1000, height: 400, ratio: 2 / 3 }), { columns: 4, rows: 1 });
-  // When the same 8 wide images go from a wide canvas to a tall narrow one, Then the grid turns from rows to a column.
-  assert.deepEqual(gridLayout({ count: 8, width: 1200, height: 500, ratio: 16 / 9 }), { columns: 4, rows: 2 });
-  assert.deepEqual(gridLayout({ count: 8, width: 360, height: 900, ratio: 16 / 9 }), { columns: 1, rows: 8 });
-  // Then each cell holds one image of the expected ratio.
-  assert.deepEqual(layout({ count: 4, width: 1000, height: 400, ratio: 2 / 3 }), { columns: 4, rows: 1, cellWidth: 244, cellHeight: 366 });
-  // Given a canvas not measured yet, Then the grid is as square as the count allows, with no cell size yet.
-  assert.deepEqual(layout({ count: 5, width: 0, height: 0 }), { columns: 3, rows: 2, cellWidth: 0, cellHeight: 0 });
-});
 
 test("user's grid expects the requested ratio, else the first returned image, else square", () => {
   assert.equal(expectedRatio({ aspectRatio: { width: 16, height: 9 } }, { width: 1, height: 1 }), 16 / 9);

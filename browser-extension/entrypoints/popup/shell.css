@@ -18,26 +18,29 @@
 .pick-collect[aria-busy="true"] { cursor: progress; }
 @keyframes collect-breathe { 50% { opacity: .3; } }
 .notice[data-state="saving"] strong::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: currentColor; animation: collect-breathe 1100ms ease-in-out infinite; }
-.notice { position: fixed; inset: auto auto 20px 20px; margin: 0; box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: min(380px, calc(100vw - 40px)); padding: 12px 14px; border: 0; border-radius: 12px; pointer-events: auto; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-floating); font: 13px/1.6 var(--font); }
+.notice { position: fixed; inset: auto auto 20px 20px; margin: 0; box-sizing: border-box; display: flex; align-items: center; gap: 12px; max-width: min(380px, calc(100vw - 40px)); padding: 10px 8px 10px 16px; border: 0; border-radius: 12px; pointer-events: auto; background: var(--ground); color: var(--ink); box-shadow: var(--shadow-pop); font: 400 13px/20px var(--font); -webkit-font-smoothing: antialiased; }
 .notice[hidden] { display: none; }
 .notice-copy { min-width: 0; overflow-wrap: anywhere; }
 .notice-copy strong, .notice-copy > span { display: block; }
-.notice-copy > span { margin-top: 2px; font-size: 12px; color: var(--muted); }
-.notice-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
-.notice button { flex: none; padding: 6px 10px; border: 1px solid transparent; border-radius: 6px; background: var(--yellow); color: var(--ink); cursor: pointer; font: inherit; white-space: nowrap; }
-.notice .dismiss { width: 28px; height: 28px; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; font: 20px/1 system-ui; }
+.notice-copy strong { font-weight: 500; }
+.notice-copy > span { font-size: 12px; line-height: 18px; color: var(--ink-soft); }
+.notice-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.notice button { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--invert); color: var(--on-invert); cursor: pointer; font: 500 12px/18px var(--font); white-space: nowrap; transition: background-color 150ms var(--ease); }
+.notice button:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
+.notice .dismiss { width: 28px; padding: 0; background: transparent; color: var(--ink-soft); font: 18px/1 system-ui; }
 @media (hover: hover) and (pointer: fine) {
  .pick-action:hover { background: #ffffff40; }
  .pick-action:active:not(:focus-visible) { background: #ffffff70; }
- .notice .dismiss:hover { background: var(--yellow); }
+ .notice button:hover { background: var(--invert-hover); }
+ .notice .dismiss:hover { background: var(--fill-hover); color: var(--ink); }
 }
 /* The same stored preference controls CSS and scripted collection motion. */
 :host([data-motion="reduce"]) :is(.pick-toggle, .pick-action) { transition: none; }
 :host([data-motion="reduce"]) .notice[data-state="saving"] strong::before,
 :host([data-motion="reduce"]) .pick-collect[data-state="saving"] .pick-wait { animation: none; }
 /* Animate the glyphs, leaving the liquid surface and hit targets in place. */
-:host([data-motion="full"]) :is(.pick-toggle img, .pick-action svg) { transition: transform 120ms var(--ease-out); }
+:host([data-motion="full"]) :is(.pick-toggle img, .pick-action svg) { transition: transform 120ms var(--ease); }
 :host([data-motion="full"]) .pick-toggle:active:not(:focus-visible) img,
 :host([data-motion="full"]) .pick-action:active:not(:focus-visible):not([aria-disabled="true"]) svg { transform: scale(.9); }
-:host([data-motion="full"]) .notice button:not(:focus-visible) { transition: transform 120ms var(--ease-out); }
+:host([data-motion="full"]) .notice button:not(:focus-visible) { transition: transform 120ms var(--ease); }
 :host([data-motion="full"]) .notice button:active:not(:focus-visible) { transform: scale(.94); }

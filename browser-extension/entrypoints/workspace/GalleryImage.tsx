@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import type { GalleryWork } from "../../lib/types";
+import { Button } from "../popup/ui/button";
 
 // Each gallery owns a bounded thumbnail cache; originals live only in the open preview.
 export function thumbnailLoader() {
@@ -56,6 +57,6 @@ export default function GalleryImage({ work, load, full = false, priority = fals
   }, [jobId, generationId, full, priority, load, retry]);
   return <span className="gallery-picture" ref={host}>
     {image && !error ? <img data-gallery-original={full || undefined} data-reminder-task={full ? work.generationId : undefined} src={image} width={work.width} height={work.height} alt={`${work.title} · 生成结果`} loading={full || priority ? "eager" : "lazy"} decoding="async" fetchPriority={priority ? "high" : undefined} onError={() => setError("图片无法显示")} />
-      : <span className="gallery-image-status" role={error ? "status" : undefined}>{error || "读取中…"}{full && error && <button onClick={() => setRetry(value => value + 1)}>重新读取</button>}</span>}
+      : <span className="gallery-image-status" role={error ? "status" : undefined}>{error || "读取中…"}{full && error && <Button variant="outline" size="sm" onClick={() => setRetry(value => value + 1)}>重新读取</Button>}</span>}
   </span>;
 }

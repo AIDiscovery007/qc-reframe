@@ -1,12 +1,12 @@
 // Production App and the vendored coss menus over the preview's synthetic Agents, models and image settings; never
 // calls a real CLI or model. Flows (runtimeSwitchRegression=…):
-// reverse: user switches the reverse Agent, model and effort from the nested menu beside 逆向并生图
+// reverse: user switches the reverse Agent, model and effort from the nested menu in the 生成参数 panel
 //   Given Codex · preview-vision · medium current and Pi with a verified model
 //   When the user picks Pi's checked model, Then only the Agent changes (no verification) and the label follows;
 //   When the user then picks Codex · Vision Model · high, Then it is verified first (trigger busy), Codex is selected and the label shows high.
 // reverse-failure: user picks a model that fails verification
 //   Then the failure is shown beside the switcher, no Agent is selected and the label keeps the original configuration.
-// channel: user switches the image channel from the menu beside 生成图片
+// channel: user switches the image channel from the menu in the 生成参数 panel
 //   Given Codex built-in current and only Magpie configured, Then unconfigured channels are disabled;
 //   When the user picks Magpie, Then only the provider is saved and the label and Magpie model field follow; 「生图渠道设置…」 opens that page.
 // channel-failure: the save fails, Then the error is shown and the channel label is unchanged.
@@ -15,6 +15,8 @@
 //   When the user opens OpenAI 兼容 → 备用 Key → gpt-image-2.6, Then provider, key and model are saved together and the label names all three;
 //   And Gemini without keys offers 添加 API Key…, and every nested popup stays inside the viewport.
 // narrow: at 360px the triggers and nested menus stay inside the viewport without horizontal overflow.
+// Every flow: opening a menu and its nested menus over the panel never changes the panel's size or makes it scroll,
+//   and every menu is edged with the hairline token (--line), never the text colour.
 const flow = new URLSearchParams(location.search).get('runtimeSwitchRegression');
 const requests = [], send = chrome.runtime.sendMessage;
 chrome.runtime.sendMessage = message => { requests.push(structuredClone(message)); return send(message); };
@@ -24,25 +26,40 @@ const waitFor = async (predicate, message, timeout = 8000) => {
   while (!predicate()) { if (Date.now() > deadline) throw new Error(message); await sleep(20); }
 };
 const assert = (value, message) => { if (!value) throw new Error(message); };
-const reverse = () => document.querySelector('.canvas-reverse-actions .runtime-switch');
-const channel = () => document.querySelector('.canvas-generation-actions .runtime-switch');
+// Both switches sit in the 模型 row of the board's settings popover; each shows its error right after itself.
+const settings = () => document.getElementById('editor-settings');
+const reverse = () => settings()?.querySelector('.runtime-switch:is([aria-label^="逆向配置"], [aria-label^="正在验证"])');
+const channel = () => settings()?.querySelector('.runtime-switch:is([aria-label^="生图渠道"], [aria-label="正在切换生图渠道"])');
+const errorAfter = trigger => {
+  for (let node = trigger?.nextElementSibling; node && !node.matches('.runtime-switch'); node = node.nextElementSibling) if (node.matches('.runtime-switch-error')) return node;
+};
 const text = node => node?.querySelector('span')?.textContent;
 const item = (name, role = '[role^=menuitem]') => [...document.querySelectorAll(role)].find(node => node.textContent.trim().startsWith(name));
 const openItem = async name => { await waitFor(() => item(name), `菜单项「${name}」未出现`); item(name).click(); await sleep(150); };
 const sent = type => requests.filter(message => message.type === type);
+const panelBox = () => { const panel = settings(), box = panel.getBoundingClientRect(); return JSON.stringify([box.x, box.y, box.width, box.height, panel.scrollWidth, panel.scrollHeight]); };
+const panelSteady = (before, message) => assert(panelBox() === before, `${message}：面板 ${before} → ${panelBox()}`);
+const lineColour = () => { const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--line)'; const colour = getComputedStyle(probe).color; probe.remove(); return colour; };
+const hairlined = () => [...document.querySelectorAll('[data-slot=menu-popup],[data-slot=menu-sub-content]')].every(node => getComputedStyle(node).borderTopColor === lineColour());
 const inViewport = () => [...document.querySelectorAll('[data-slot=menu-popup],[data-slot=menu-sub-content]')].every(node => {
   const box = node.getBoundingClientRect();
   return box.left >= 0 && box.top >= 0 && box.right <= innerWidth + 0.5 && box.bottom <= innerHeight + 0.5;
 });
 try {
   await waitFor(() => text(reverse()) === 'Codex · preview-vision · medium' && text(channel()) === 'Codex 内置', '切换器未显示当前配置');
+  settings().showPopover();
+  await waitFor(() => settings().matches(':popover-open') && reverse().checkVisibility(), '生成参数面板应打开');
   if (flow === 'reverse') {
     reverse().click(); await openItem('Pi');
     await waitFor(() => item('Pi Model', '[role=menuitemradio]')?.getAttribute('aria-checked') === 'true', 'Pi 已验证的模型应已勾选');
     item('Pi Model', '[role=menuitemradio]').click();
     await waitFor(() => text(reverse()) === 'Pi · preview/pi-model', `切换 Agent 后标签应更新，实际「${text(reverse())}」`);
     assert(!sent('alchemy:model-verify').length && sent('alchemy:agent-select').at(-1)?.agent === 'pi', '已验证配置只切换 Agent，不重新验证');
+    const resting = panelBox();
     reverse().click(); await openItem('Codex'); await openItem('Vision Model');
+    await waitFor(() => item('high'), '强度菜单应打开');
+    panelSteady(resting, '三级菜单打开时生成参数面板不能变化');
+    assert(hairlined(), `菜单边框应为细线色 ${lineColour()}，实际 ${[...document.querySelectorAll('[data-slot=menu-popup]')].map(node => getComputedStyle(node).borderTopColor)}`);
     await openItem('high');
     await waitFor(() => reverse().disabled && text(reverse()).startsWith('正在验证'), '验证期间应显示忙碌并禁用');
     await waitFor(() => text(reverse()) === 'Codex · preview-vision · high', `验证后应切到 Codex · high，实际「${text(reverse())}」`);
@@ -51,12 +68,14 @@ try {
     assert(sent('alchemy:agent-select').at(-1)?.agent === 'codex', '验证成功后才选择 Agent');
   } else if (flow === 'reverse-failure') {
     reverse().click(); await openItem('Codex'); await openItem('Unavailable Model'); await openItem('high');
-    await waitFor(() => document.querySelector('.canvas-reverse-actions .runtime-switch-error')?.textContent.includes('该模型当前无法调用'), '验证失败应就近提示');
+    await waitFor(() => errorAfter(reverse())?.textContent.includes('该模型当前无法调用'), '验证失败应就近提示');
     assert(text(reverse()) === 'Codex · preview-vision · medium', '失败后保留原配置');
     assert(!sent('alchemy:agent-select').length, '失败后不能选择 Agent');
   } else if (flow === 'channel' || flow === 'channel-failure') {
+    const resting = panelBox();
     channel().click();
     await waitFor(() => item('Magpie', '[role=menuitemradio]'), '渠道菜单未加载');
+    panelSteady(resting, '渠道菜单打开时生成参数面板不能变化');
     assert(item('OpenAI')?.textContent.includes('未配置') && item('Gemini')?.textContent.includes('未配置'), '未添加 Key 的渠道应标明未配置');
     assert(item('Codex 内置', '[role=menuitemradio]').getAttribute('aria-checked') === 'true', '当前渠道应勾选');
     item('Magpie', '[role=menuitemradio]').click();
@@ -67,7 +86,7 @@ try {
       channel().click(); await openItem('生图渠道设置');
       await waitFor(() => document.querySelector('.settings-center-nav [aria-current="page"]')?.textContent === '生图渠道', '应打开生图渠道设置');
     } else {
-      await waitFor(() => document.querySelector('.canvas-generation-actions .runtime-switch-error')?.textContent.includes('保存失败'), '保存失败应就近提示');
+      await waitFor(() => errorAfter(channel())?.textContent.includes('保存失败'), '保存失败应就近提示');
       assert(text(channel()) === 'Codex 内置', '失败后保留原渠道');
     }
   } else if (flow === 'channel-keys') {

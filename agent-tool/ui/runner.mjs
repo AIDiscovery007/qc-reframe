@@ -17,7 +17,7 @@ const buildDirectory = resolve(extension, '.output/chrome-mv3');
 export const faults = {
   'settings-overflow': { scenario: 'agent-settings-layout-narrow', css: '.agent-settings .settings-model-fields { width:900px!important; }' },
   'settings-focus': { scenario: 'agent-settings-layout-wide', css: '.settings-agent-card:has(:focus-visible) { box-shadow:none!important; }' },
-  'canvas-padding': { scenario: 'workspace-wide', css: '.canvas-input { padding-left:8px!important; }' },
+  'toolbar-offset': { scenario: 'workspace-wide', css: '.editor-toolbar { translate:8px 0!important; }' },
   'image-offset': { scenario: 'workspace-wide', css: '.image-preview-trigger { transform:translateX(-8px)!important; }' },
 };
 
@@ -86,7 +86,7 @@ async function checkBatchToolbar(page, directory, item) {
             geometry: [...rect(node), ...rect(document.querySelector('.workspace-library-content')), ...controls.flatMap(rect)],
             singleLine: texts.every(Boolean),
             contained: controls.every(element => { const r = element.getBoundingClientRect(), bar = node.getBoundingClientRect(); return r.left >= bar.left - 1 && r.right <= bar.right + 1 && element.scrollWidth <= element.clientWidth + 1; }),
-            transparent: [...node.querySelectorAll('.text-button')].every(element => getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)'),
+            transparent: [...node.querySelectorAll('.history-management-actions button:not(.primary-action)')].every(element => getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)'),
             noOverflow: document.documentElement.scrollWidth <= innerWidth,
             checked: document.querySelectorAll('[aria-label^="选择项目："]:checked').length,
           };
@@ -112,7 +112,8 @@ async function checkBatchToolbar(page, directory, item) {
   // A second visible project enables the hide action without changing any real data.
   await boxes.nth(1).check();
   await page.keyboard.press('Tab'); await hide.focus();
-  record('文字动作保留键盘焦点提示', await hide.evaluate(node => node.matches(':focus-visible') && getComputedStyle(node).outlineStyle !== 'none'));
+  // coss buttons draw focus as a ring (box-shadow) instead of an outline; either is a visible indicator.
+  record('文字动作保留键盘焦点提示', await hide.evaluate(node => node.matches(':focus-visible') && (getComputedStyle(node).outlineStyle !== 'none' || getComputedStyle(node).boxShadow !== 'none')));
   item.toolbarSamples = samples;
   return checks;
 }
@@ -167,25 +168,27 @@ async function ready(page, scenario) {
   await page.waitForSelector('.canvas-workspace');
   await page.evaluate(() => document.fonts.ready);
   if (scenario.regression) return;
+  // Settings live in the toolbar's popover: open it through the chip, choose, close with Escape.
+  await page.locator('.editor-chip').click();
   await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption('recreate');
+  await page.keyboard.press('Escape');
   await page.waitForFunction(() => [...document.querySelectorAll('.image-preview img')].some(img => img.complete && img.naturalWidth > 0));
-  // Start from a declared result state, using the real UI action if initially collapsed.
-  const button = page.locator('.result-return');
-  if (await button.getAttribute('aria-expanded') === 'false') await button.click();
-  await page.waitForSelector('.workspace-results .generated-pane');
+  // Start from a declared result state: the fixture's generations sit on the board.
+  await page.waitForSelector('.generated-pane [data-board-node^="output:"]');
   if (scenario.prepare === 'prompt') {
-    await page.locator('.canvas-workspace textarea').first().fill('长任务指令用于检查换行和空间分配。'.repeat(100));
-    await page.getByRole('button', { name: '展开提示词', exact: true }).click();
-    await page.waitForSelector('.canvas-workspace[data-prompt-open="true"]');
+    await page.locator('.canvas-composer textarea').fill('长任务指令用于检查换行和空间分配。'.repeat(100));
+    await page.locator('[data-board-node="prompt"]').getByRole('button', { name: '编辑提示词', exact: true }).click();
+    await page.waitForSelector('[data-board-node="prompt"][data-editing="true"]');
   }
   if (scenario.prepare === 'image-failed') {
-    await page.locator('.canvas-large img').evaluate(image => { image.src = 'data:image/png;base64,broken'; });
-    await page.waitForFunction(() => { const image = document.querySelector('.canvas-large img'); return image?.complete && !image.naturalWidth; });
+    const image = '[data-board-node="input"] .image-preview img';
+    await page.locator(image).first().evaluate(element => { element.src = 'data:image/png;base64,broken'; });
+    await page.waitForFunction(selector => { const element = document.querySelector(selector); return element?.complete && !element.naturalWidth; }, image);
   }
   await page.waitForFunction(() => [...document.querySelectorAll('.image-preview img')].every(img => img.complete));
   // Require geometry to settle; no fixed screenshot delay or image polling side effects.
   await page.evaluate(async () => {
-    const selectors = '.canvas-large,.preview-canvas,.canvas-filmstrip';
+    const selectors = '[data-board-node],.editor-toolbar';
     let previous = '', stable = 0;
     for (let frame = 0; frame < 120 && stable < 3; frame++) {
       await new Promise(requestAnimationFrame);

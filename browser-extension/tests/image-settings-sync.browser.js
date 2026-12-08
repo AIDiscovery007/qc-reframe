@@ -33,8 +33,8 @@ const hold = (matches, before = false) => {
 const health = message => message.type === 'alchemy:query' && message.path === '/health';
 const submitted = () => records.filter(({ message }) => message.type === 'alchemy:generate' || message.type === 'alchemy:batch-start' || message.type === 'alchemy:start' && message.generation);
 const section = () => find('.image-generation-settings');
-const generate = () => find('.canvas-generation-actions .generate-button');
-const sizes = () => find('.canvas-generation-actions .generation-ratio select');
+const generate = () => find('.editor-primary .generate-button');
+const sizes = () => find('#editor-settings .generation-ratio select');
 const isBatch = scenario.endsWith('-batch');
 const target = scenario.startsWith('magpie-to-') ? 'codex' : 'magpie';
 const option = provider => provider === 'magpie' ? '1536:1024' : '3:2';
@@ -78,7 +78,7 @@ const choose = async provider => {
   }
   // An API channel saves a key's model, so without keys it shows the add-key form instead of an enabled save.
   if (provider === 'openai' || provider === 'gemini') await wait(() => section().querySelector('.api-key-add input:not([disabled])'), 'API 渠道应显示添加 Key 表单');
-  else await wait(() => !section().querySelector('.primary').disabled, '渠道应允许保存');
+  else await wait(() => !section().querySelector('.primary-action').disabled, '渠道应允许保存');
 };
 const closeSettings = async () => { find('[aria-label="关闭设置"]').click(); await wait(() => !section(), '设置应关闭'); };
 const assertBlocked = async () => {
@@ -95,7 +95,7 @@ const assertBlocked = async () => {
 const save = async (provider, inspectPending = true) => {
   await choose(provider);
   const pending = hold(message => message.type === 'alchemy:image-settings-save', true);
-  section().querySelector('.primary').click();
+  section().querySelector('.primary-action').click();
   await wait(() => pending.claimed, '保存请求应发出');
   if (inspectPending) await assertBlocked();
   const refresh = hold(health);
@@ -103,7 +103,7 @@ const save = async (provider, inspectPending = true) => {
   await wait(() => refresh.record?.response, '保存后应立即刷新健康状态，不等定时轮询', 3000);
   if (inspectPending) await assertBlocked();
   refresh.release();
-  await wait(() => section()?.textContent.includes(`当前使用：${provider === 'magpie' ? 'Magpie' : 'Codex'}`) && !section().querySelector('.primary').disabled, '应完成设置与健康状态同步');
+  await wait(() => section()?.textContent.includes(`当前使用：${provider === 'magpie' ? 'Magpie' : 'Codex'}`) && !section().querySelector('.primary-action').disabled, '应完成设置与健康状态同步');
   await settled();
 };
 const submit = async provider => {
@@ -158,7 +158,7 @@ const run = async () => {
   if (scenario === 'reopen-draft') {
     // Given an unfinished Magpie save, When the user reopens settings and edits Gemini, Then later sync must preserve the entire draft.
     await choose('magpie'); const firstSave = hold(message => message.type === 'alchemy:image-settings-save', true);
-    section().querySelector('.primary').click(); await wait(() => firstSave.claimed, '首个保存应在落盘前挂起');
+    section().querySelector('.primary-action').click(); await wait(() => firstSave.claimed, '首个保存应在落盘前挂起');
     await closeSettings(); await openSettings(false);
     await wait(() => section().textContent.includes('当前使用：Codex') && !section().querySelector('select').disabled, '重开应读到原渠道并允许编辑新草稿');
     await choose('gemini');
@@ -188,7 +188,7 @@ const run = async () => {
   if (scenario === 'rapid-switch') {
     // Given a save not yet written, When settings are reopened, Then its eventual saved provider must reach the new panel.
     await choose('magpie'); const firstSave = hold(message => message.type === 'alchemy:image-settings-save', true);
-    section().querySelector('.primary').click(); await wait(() => firstSave.claimed, '首个保存应在落盘前挂起');
+    section().querySelector('.primary-action').click(); await wait(() => firstSave.claimed, '首个保存应在落盘前挂起');
     await closeSettings(); await openSettings(false);
     await wait(() => section().textContent.includes('当前使用：Codex'), '重开应先读取尚未更改的 Codex');
     assert(section().querySelector('select').value === 'codex', '首个保存尚未落盘时不能伪装已使用 Magpie');

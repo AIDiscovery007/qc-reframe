@@ -32,6 +32,7 @@ function picker(props = {}) {
       : name.endsWith('/client') ? { request: (message, signal) => new Promise((resolve, reject) => requests.push({ message, signal, resolve, reject })) }
       : name.endsWith('/motion-dialog') ? { showMotionDialog: () => () => {} } : name.endsWith('/brand') ? { logo: '' }
       : name.endsWith('/SelectField') ? select
+      : name.endsWith('/ui/button') ? { Button: props => jsx('button', props) }
       : name.endsWith('/TaskOrchestration') ? { default: props => jsx('section', { ...props, children: [props.title, props.detail, props.children, props.actions] }) } : { default: () => null },
   });
   const render = () => { index = 0; tree = exports.default({ value: [], onConfirm: async () => {}, onClose() {}, ...props }); effects.splice(0).forEach(fn => fn()); return tree; };

@@ -52,6 +52,8 @@ export type SurfaceState = {
   restored: boolean;
   error: string;
   busy: boolean;
+  /** The busy wait is a project opening, not a submission: nothing may say 正在提交 for it. */
+  opening: boolean;
   view: SurfaceView;
   settings: boolean;
   settingsTarget?: SettingsTarget;
@@ -87,7 +89,7 @@ export type SurfaceState = {
 export const initialSurfaceState: SurfaceState = {
   preferences: { paired: false, mode: "style" }, projectModes: {}, viewsReady: false, creation: emptyCreationState,
   references: {}, referenceErrors: {}, subjectUnavailable: {}, promptDrafts: {}, savingPrompt: "", lang: "zh", draftReady: false,
-  restored: false, error: "", busy: false, view: "editor", settings: false, newProjectOpen: false, tasksOpen: false, inputReload: 0,
+  restored: false, error: "", busy: false, opening: false, view: "editor", settings: false, newProjectOpen: false, tasksOpen: false, inputReload: 0,
   drawers: {}, continuousJobId: "", cancellingJobs: [], hiddenProjectIds: [], visibilityError: "", service: initialServiceStatus,
   channel: initialGenerationChannel, serviceBusy: false, activeCount: 0, dataRevision: "", refreshNonce: 0, libraryReload: 0,
 };

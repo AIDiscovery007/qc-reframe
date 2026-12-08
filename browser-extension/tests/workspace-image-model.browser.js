@@ -37,10 +37,11 @@ const hold = (matches, response, before = false) => {
   let release; const promise = new Promise(resolve => { release = resolve; });
   const gate = { matches, response, before, promise, release }; gates.push(gate); return gate;
 };
-const fields = () => find('.canvas-generation-actions .generation-ratio');
-const model = () => find('.canvas-generation-actions [aria-label="生图模型"]');
-const modelField = () => find('.canvas-generation-actions .generation-model-field');
-const generate = () => find('.canvas-generation-actions .generate-button');
+const fields = () => find('#editor-settings .generation-ratio');
+const model = () => find('#editor-settings [aria-label="生图模型"]');
+const modelField = () => find('#editor-settings .generation-model-field');
+const generate = () => find('.editor-primary .generate-button');
+const reverseAction = () => [...document.querySelectorAll('.canvas-generate')].find(button => !/逆向并生图|取消流程/.test(button.textContent));
 const submissions = () => records.filter(({ message }) => message.type === 'alchemy:generate' || message.type === 'alchemy:batch-start' || message.type === 'alchemy:start' && message.generation);
 const saves = () => records.filter(({ message }) => message.type === 'alchemy:image-settings-save');
 const gpt = 'fixture/gpt-image-2', gemini = 'fixture/gemini-3-pro-image';
@@ -78,7 +79,8 @@ const refreshHealth = async () => {
 };
 const run = async () => {
   // Given a ready Magpie workspace, Then its native model selector follows target size and submission-preview copy is absent.
-  await wait(() => fields() && generate() && (scenario === 'empty' || !generate().disabled), '工作台应完成初始化');
+  // Without a prompt there is nothing to generate from: the main action is 逆向并生图 and no generate button is offered.
+  await wait(() => fields() && (scenario === 'empty' ? !generate() && find('.editor-primary .canvas-generate')?.textContent === '逆向并生图' : generate() && !generate().disabled), '工作台应完成初始化');
   await wait(() => model(), '目标尺寸旁应提供目录驱动的生图模型选择器');
   assert(model().tagName === 'SELECT', '生图模型应使用原生 select');
   assert(fields().querySelector('select').compareDocumentPosition(model()) & Node.DOCUMENT_POSITION_FOLLOWING, '生图模型应在目标尺寸之后');
@@ -96,7 +98,7 @@ const run = async () => {
     // Given an old held catalog, When settings save a new model and load a newer catalog, Then releasing the old catalog cannot replace it.
     await wait(() => oldDirectory.record?.response, '旧目录请求应处于在途');
     await openSettings(); fill(find('.image-generation-settings [aria-label="生图模型"]'), gemini); await settled();
-    find('.image-generation-settings .primary').click();
+    find('.image-generation-settings .primary-action').click();
     await wait(() => fields().dataset.sizeProfile === 'gemini', '设置中心保存应刷新工作台模型');
     await closeSettings(); await readyModel(gemini);
     oldDirectory.release(); await wait(() => oldDirectory.record.delivered, '旧目录应已送达'); await settled();
@@ -149,14 +151,14 @@ const run = async () => {
   if (scenario === 'reverse-busy') {
     // Given an idle workspace, When reverse submission is held then accepted, Then the model remains locked through handoff and execution until cancellation.
     const pending = hold(message => message.type === 'alchemy:start', undefined, true);
-    const reverse = find('.canvas-generate');
+    const reverse = reverseAction();
     assert(reverse && !reverse.disabled, '逆向入口应可用'); reverse.click();
     await wait(() => pending.claimed, '逆向应进入受理前交接');
     await assertBusy('逆向受理前');
     pending.release(); await wait(() => pending.record.delivered && pending.record.response.ok, '逆向应受理');
-    await wait(() => find('.canvas-generate')?.textContent === '取消提示词', '逆向运行应提供取消入口');
+    await wait(() => reverseAction()?.textContent === '取消提示词', '逆向运行应提供取消入口');
     await assertBusy('逆向运行');
-    find('.canvas-generate').click();
+    reverseAction().click();
     await wait(() => records.some(record => record.message.type === 'alchemy:cancel' && record.delivered), '逆向取消应确认');
     await refreshHealth(); await readyModel(gpt);
     assert(!saves().length && records.filter(record => record.message.type === 'alchemy:start').length === 1, '逆向忙碌尝试不能保存模型或重复提交'); return;
@@ -188,6 +190,7 @@ const run = async () => {
   await settled(); assert(saves().length === 2, '两次模型选择只保存两次'); noGeneration();
   if (scenario === 'narrow') {
     // Then the two neighboring native controls remain usable within the narrow viewport, whether inline or wrapped.
+    document.getElementById('editor-settings').showPopover();
     model().scrollIntoView({ block: 'center' }); await settled();
     for (const control of [fields().querySelector('select'), model(), ...fields().querySelectorAll('input')]) {
       const rect = control.getBoundingClientRect();

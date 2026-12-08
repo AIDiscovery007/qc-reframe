@@ -8,6 +8,8 @@ import { inheritedGenerationSize } from "../../lib/generation-size";
 import { requestedImageSize, validImageSizeRequest } from "../../lib/image-size.ts";
 import { validAspectRatio } from "../../lib/generation-request.ts";
 import { isRecord, parseJson } from "../../lib/unknown-value.ts";
+import Icon from "./Icon";
+import { Button } from "./ui/button";
 
 type Submission = { generationModel?: string; requestId: string; projects: BatchProject[]; language: "zh" | "en"; aspectRatio?: AspectRatio; imageSize?: AspectRatio; pixelSize?: boolean };
 
@@ -91,7 +93,7 @@ export default function BatchRecreate({ generationModel, pixelSize = false, proj
   return <dialog ref={dialog} className="result-dialog modal dialog-small batch-recreate" aria-labelledby="batch-recreate-title"
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!pending.current) onClose(); }}
     onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
-    <div className="modal-head"><h2 id="batch-recreate-title">批量完整复刻</h2><button className="close-btn" aria-label="关闭窗口" disabled={busy} onClick={onClose}>×</button></div>
+    <div className="modal-head"><h2 id="batch-recreate-title">批量完整复刻</h2><Button variant="ghost" size="icon-sm" aria-label="关闭窗口" disabled={busy} onClick={onClose}><Icon name="close" /></Button></div>
     <div className="dialog-content">
       <p>每个项目使用已保存的参考图和完整复刻指令，生成新提示词后自动生图。</p>
       {preview && <p className="hint">模型：{preview.model} · 最多同时逆向 8 个项目</p>}
@@ -101,13 +103,13 @@ export default function BatchRecreate({ generationModel, pixelSize = false, proj
         </SelectField>
         <GenerationSizeFields generationModel={submission ? submission.generationModel : generationModel} key={String(usePixels)} pixelSize={usePixels} value={size} onChange={setSize} disabled={busy || !!submission} />
       </div>
-      {submission && !busy && <p role="status">上次提交结果尚未确认。重试会核对同一请求，不会重复启动；也可关闭后在任务中心查看。</p>}
+      {submission && !busy && <p role="status">上次提交未确认；重试不会重复启动。</p>}
       {!preview && !error && <p role="status">正在检查 {projects.filter(item => visible(item.id)).length} 个项目…</p>}
       {preview && <><p role="status">可启动 {eligible.length} 个，共 {previewItems.length} 个项目</p>
         <ul className="batch-checks">{previewItems.map(item => <li key={item.projectId}><strong>{item.title}</strong><span>{item.eligible ? "可以启动" : item.error || "暂不能启动"}</span></li>)}</ul></>}
-      {error && <p className="error" role="alert">{error}{!submission && <button className="text-button" onClick={() => setRetry(value => value + 1)}>重新检查</button>}</p>}
-      <div className="dialog-actions"><button className="secondary" disabled={busy} onClick={onClose}>取消</button>
-        <button className="primary" disabled={busy || (!submission && (!eligible.length || !validSize))} aria-busy={busy} onClick={() => void start()}>{busy ? "正在提交…" : submission ? "重试提交" : `启动 ${eligible.length} 个项目`}</button>
+      {error && <p className="error" role="alert">{error}{!submission && <Button variant="ghost" size="xs" onClick={() => setRetry(value => value + 1)}>重新检查</Button>}</p>}
+      <div className="dialog-actions"><Button variant="outline" disabled={busy} onClick={onClose}>取消</Button>
+        <Button disabled={busy || (!submission && (!eligible.length || !validSize))} aria-busy={busy} onClick={() => void start()}>{busy ? "正在提交…" : submission ? "重试提交" : `启动 ${eligible.length} 个项目`}</Button>
       </div>
     </div>
   </dialog>;

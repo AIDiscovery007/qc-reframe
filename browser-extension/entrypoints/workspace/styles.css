@@ -1,0 +1,10 @@
+/* Workspace page styles, all in the `app` layer under the coss utilities (see popup/coss.css). */
+@import "../popup/settings-center.css" layer(app);
+@import "./workspace.css" layer(app);
+@import "./project-library.css" layer(app);
+@import "./results.css" layer(app);
+@import "./editor-board.css" layer(app);
+@import "./session-picker.css" layer(app);
+@import "./task-orchestration.css" layer(app);
+@import "./gallery.css" layer(app);
+@import "./boards.css" layer(app);

@@ -2,6 +2,8 @@ import { useEffect, useId, useRef } from "react";
 import { showMotionDialog } from "../../lib/motion-dialog";
 import { EDIT_LIMITS, editPrompt, editRequested, type EditProfile, type EditRequest, type EditSnapshot } from "../../lib/recreate-edit.ts";
 import RecoveryAction from "./RecoveryAction";
+import Icon from "./Icon";
+import { Button } from "./ui/button";
 
 export type EditDraft = { values: Record<string, string>; note: string };
 
@@ -37,7 +39,7 @@ export default function RecreateEditDialog({ profile, lang, draft, busy, error, 
   return <dialog ref={dialog} className="result-dialog modal dialog-small recreate-edit" aria-labelledby={titleId} aria-busy={busy}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
     onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); close(); } }}>
-    <div className="modal-head"><h2 id={titleId}>编辑原图</h2><button className="close-btn" aria-label="关闭窗口" disabled={busy} onClick={close}>×</button></div>
+    <div className="modal-head"><h2 id={titleId}>编辑原图</h2><Button variant="ghost" size="icon-sm" aria-label="关闭窗口" disabled={busy} onClick={close}><Icon name="close" /></Button></div>
     <form className="dialog-content" onSubmit={event => { event.preventDefault(); if (ready && !busy) onSubmit(edit); }}>
       <div className="edit-body">
         <p>只填写要修改的元素，留空的保持原样。提交后附原图生成，未提及的部分与原图保持一致。</p>
@@ -59,8 +61,8 @@ export default function RecreateEditDialog({ profile, lang, draft, busy, error, 
       </div>
       {error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}
       <div className="dialog-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={close}>取消</button>
-        <button type="submit" className="primary" disabled={busy || !ready} aria-busy={busy}>{busy ? "正在提交…" : ready ? "提交生成" : "请至少填写一项修改"}</button>
+        <Button variant="outline" disabled={busy} onClick={close}>取消</Button>
+        <Button type="submit" disabled={busy || !ready} aria-busy={busy}>{busy ? "正在提交…" : ready ? "提交生成" : "请至少填写一项修改"}</Button>
       </div>
     </form>
   </dialog>;

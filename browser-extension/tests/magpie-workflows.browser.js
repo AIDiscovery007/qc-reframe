@@ -30,8 +30,11 @@ chrome.runtime.sendMessage = async message => {
 };
 const generates = () => messages.filter(message => message.type === 'alchemy:generate');
 const saveRequests = () => messages.filter(message => message.type === 'alchemy:save-generation');
-const generate = () => find('.canvas-generation-actions .generate-button');
-const sizes = () => find('.canvas-generation-actions .generation-ratio select');
+const generate = () => find('.editor-primary .generate-button');
+const sizes = () => find('#editor-settings .generation-ratio select');
+// Generation records on the board, newest first; an idle main button submits, a busy one cancels.
+const records = () => document.querySelectorAll('.generated-pane .generation-grid').length;
+const generateIdle = () => generate() && !generate().disabled && generate().getAttribute('aria-busy') === 'false';
 const noPreview = () => assert(!document.body.textContent.includes('提交预览') && !document.querySelector('.generation-ratio .ratio-hint'), '尺寸控件不应再展示提交预览文案');
 const submittedSize = async (width, height) => {
   const request = generates().at(-1);
@@ -85,7 +88,7 @@ const run = async () => {
   noPreview();
   if (scenario.startsWith('save-')) {
     assert(generate().textContent.trim() === '重试保存', '保存失败必须提供保存重试，不能默认重新付费生图');
-    if (scenario === 'save-asset') assert(!find('.generation-result-image') && !messages.some(message => message.type === 'alchemy:generation-image'), '待保存记录不能提前读取或展示为完成图片');
+    if (scenario === 'save-asset') assert(!find('.generated-pane .image-preview-trigger:not(:disabled), .generated-pane .editor-caption') && !messages.some(message => message.type === 'alchemy:generation-image'), '待保存记录不能提前读取或展示为完成图片');
     generate().click();
     await wait(() => document.body.textContent.includes('示例：保存失败，仍可重试保存') && !generate().disabled, '保存失败应保留错误并允许重试');
     assert(saveRequests().length === 1 && !generates().length, '保存失败不能触发生成');
@@ -140,6 +143,7 @@ const run = async () => {
     await wait(() => find('[aria-label="像素宽"]'), '自定义像素输入应出现');
     setValue(find('[aria-label="像素宽"]'), '10000'); setValue(find('[aria-label="像素高"]'), '10000');
     await wait(() => !generate().disabled, '超预算原始意图应保留提交能力');
+    document.getElementById('editor-settings').showPopover(); await settled();
     assert(!generates().length, '编辑尺寸本身不能发出请求');
     assert([...document.querySelectorAll('.custom-ratio input')].every(input => input.getBoundingClientRect().width >= 60), '窄屏输入框必须完整容纳五位数像素与原生步进按钮');
     find('[aria-label="像素高"]').focus(); find('[aria-label="像素高"]').blur();
@@ -157,6 +161,7 @@ const run = async () => {
   } else setValue(sizes(), '1536:1024');
   await settled();
   if (scenario === 'continuous') {
+    document.getElementById('editor-more').showPopover();
     await wait(() => button('逆向并生图') && !button('逆向并生图').disabled, 'Magpie 连续入口应可用');
     button('逆向并生图').click();
     await wait(() => messages.some(message => message.type === 'alchemy:start'), '连续生成应提交');
@@ -166,12 +171,12 @@ const run = async () => {
     await wait(async () => (await send({ type: 'alchemy:query', path: '/jobs' })).value.some(job => job.autoGeneration?.status === 'started' && job.generations?.some(item => item.imageSize?.width === 1536)), '自动阶段应使用提交时像素');
     return;
   }
-  const recordsBefore = document.querySelectorAll('.result-thumb').length;
+  const recordsBefore = records();
   generate().click();
   await wait(() => generates().length === 1, '应提交 Magpie 附图生图');
   const expected = scenario === 'custom' ? [10000, 10000] : [1536, 1024];
   assert(generates()[0].subjectImage && generates()[0].imageSize.width === expected[0] && generates()[0].imageSize.height === expected[1] && !generates()[0].aspectRatio, '附图与用户原始像素意图应同时提交');
-  await wait(() => document.querySelectorAll('.result-thumb').length === recordsBefore + 1 && find('.generated-pane')?.dataset.pending === 'false' && !generate().disabled, '新增图片记录完成后应可查看生成信息');
+  await wait(() => records() === recordsBefore + 1 && find('.generated-pane')?.dataset.pending === 'false' && generateIdle(), '新增图片记录完成后应可查看生成信息');
   await wait(() => find('[aria-label="生成信息"]') && !find('[aria-label="生成信息"]').disabled, '应可查看生成记录');
   find('[aria-label="生成信息"]').click();
   await wait(() => find('dialog:open')?.textContent.includes(`请求尺寸：${expected[0]} × ${expected[1]} px`), '历史应展示请求像素');

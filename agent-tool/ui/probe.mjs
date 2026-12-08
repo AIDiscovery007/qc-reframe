@@ -2,7 +2,7 @@
 export function probeLayout({ surface, rules, inspect = false } = {}) {
   const checks = [], diagnostics = [];
   const sources = {
-    'UI-LAYOUT-CANVAS': ['browser-extension/entrypoints/workspace/results.css', 'browser-extension/entrypoints/workspace/canvas-workspace.css', 'browser-extension/entrypoints/popup/App.tsx'],
+    'UI-LAYOUT-CANVAS': ['browser-extension/entrypoints/workspace/editor-board.css', 'browser-extension/entrypoints/workspace/EditorBoard.tsx', 'browser-extension/lib/editor-board.ts'],
     'UI-IMAGE-PREVIEW': ['browser-extension/entrypoints/popup/image-preview.css', 'browser-extension/entrypoints/popup/ImagePreview.tsx'],
   };
   const app = document.querySelector('.app.workspace-app');
@@ -61,44 +61,40 @@ export function probeLayout({ surface, rules, inspect = false } = {}) {
     if (surface !== 'workspace') { record(id, 'failed', 'surface', 'workspace', surface ?? null, 'Unsupported surface.'); continue; }
     if (!app) { record(id, 'failed', '.app.workspace-app', 'app root present', null, 'Expected app root is missing.'); continue; }
     if (id === 'UI-LAYOUT-CANVAS') {
-      if (q('.gallery-main') || q('.workspace-body[data-history="true"]') || q('main > .empty')) { skip(id, '.workspace-body', 'Gallery, project library or explicit new-project empty state has no dual canvas.'); continue; }
-      const body = required(id, '.workspace-body'), editor = required(id, '.workspace-editor'), result = required(id, '.workspace-results');
-      if (!body || !editor || !result) continue;
-      const state = body.getAttribute('data-results-open');
-      if (state !== 'true' && state !== 'false') { record(id, 'failed', '.workspace-body', 'explicit data-results-open true/false', state, 'Drawer state is missing.', body); continue; }
-      const open = state === 'true';
-      if (matchMedia('(max-width:650px)').matches) {
-        const active = open ? result : editor, closed = open ? editor : result;
-        assert(id, closed.inert && !active.inert, 'narrow drawer sides', { closedInert: true, activeInert: false }, { closedInert: closed.inert, activeInert: active.inert }, 'Narrow view must isolate the closed side.', closed);
-        const box = rect(active), area = rect(body), css = getComputedStyle(body);
-        const left = area.left + px(css.borderLeftWidth) + px(css.paddingLeft), right = area.right - px(css.borderRightWidth) - px(css.paddingRight);
-        assert(id, visible(active) && box.height > 0 && near(box.left, left) && near(box.right, right) && active.scrollWidth <= active.clientWidth + 1,
-          name(active), { left, right, visible: true, horizontalOverflow: false }, { rect: box, visible: visible(active), clientWidth: active.clientWidth, scrollWidth: active.scrollWidth }, 'Active narrow region must fill its workspace without horizontal overflow.', active);
-        for (const selector of open ? ['.workspace-results .result-toolbar', '.workspace-results .preview-canvas', '.workspace-results .result-history'] : ['.canvas-label', '.canvas-large', '.canvas-filmstrip']) {
-          const node = required(id, selector);
-          if (node) { const bounds = rect(node); assert(id, visible(node) && bounds.width > 0 && bounds.height > 0 && bounds.left >= left - 1 && bounds.right <= right + 1, selector, 'visible non-empty track within active region', bounds, 'Check active narrow track geometry.', node); }
-        }
-        continue;
+      if (q('.gallery-main') || q('.workspace-body[data-history="true"]') || q('main > .empty')) { skip(id, '.workspace-body', 'Gallery, project library or explicit new-project empty state has no editor board.'); continue; }
+      const body = required(id, '.workspace-body'), board = required(id, '.editor-board'), toolbar = required(id, '.editor-toolbar'), zoom = required(id, '.editor-zoom');
+      if (!body || !board) continue;
+      const area = rect(body), frame = rect(board);
+      assert(id, visible(board) && near(frame.left, area.left) && near(frame.right, area.right) && near(frame.top, area.top) && near(frame.bottom, area.bottom),
+        '.editor-board', { rect: area, visible: true }, { rect: frame, visible: visible(board) }, 'The board must fill the workspace body.', board);
+      if (!toolbar) continue;
+      const bar = rect(toolbar), centre = (frame.left + frame.right) / 2;
+      const placed = { visible: visible(toolbar), centreOffset: Math.round(((bar.left + bar.right) / 2 - centre) * 100) / 100, bottomGap: Math.round((frame.bottom - bar.bottom) * 100) / 100, inside: bar.left >= frame.left - 1 && bar.right <= frame.right + 1, overflow: toolbar.scrollWidth > toolbar.clientWidth + 1 };
+      assert(id, placed.visible && near(placed.centreOffset, 0) && near(placed.bottomGap, 16) && placed.inside && !placed.overflow,
+        '.editor-toolbar', { visible: true, centreOffset: 0, bottomGap: 16, inside: true, overflow: false, tolerance: 1 }, placed, 'The toolbar floats centred 16px above the board bottom, inside it, without overflow.', toolbar);
+      if (zoom) {
+        const box = rect(zoom), clear = box.right <= bar.left || box.left >= bar.right || box.bottom <= bar.top || box.top >= bar.bottom;
+        assert(id, visible(zoom) && clear, '.editor-zoom', { visible: true, overlapsToolbar: false }, { visible: visible(zoom), overlapsToolbar: !clear, zoom: box, toolbar: bar }, 'The zoom island never overlaps the toolbar.', [zoom, toolbar]);
       }
-      if (!open) {
-        const input = ['.canvas-label', '.canvas-large', '.canvas-filmstrip'].map(selector => required(id, selector));
-        if (input.every(Boolean)) skip(id, '.workspace-body[data-results-open="false"]', 'Closed drawer has no dual-column alignment to compare.');
-        continue;
+      // The fitted view shows every node inside the board and above the toolbar.
+      const nodes = [...board.querySelectorAll('[data-board-node]')];
+      if (!nodes.length) record(id, 'failed', '[data-board-node]', 'board nodes present', 0, 'The board has no nodes.', board);
+      for (const node of nodes) {
+        const box = rect(node), target = `[data-board-node="${node.dataset.boardNode}"]`;
+        const inside = box.width > 0 && box.height > 0 && box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.top >= frame.top - 1 && box.bottom <= bar.top + 1;
+        assert(id, visible(node) && inside, target, { visible: true, within: { left: frame.left, right: frame.right, top: frame.top, bottom: bar.top } }, { visible: visible(node), rect: box }, 'A fitted node sits inside the board, above the toolbar.', node);
       }
-      for (const [leftSelector, rightSelector] of [['.canvas-label', '.workspace-results .result-toolbar'], ['.canvas-large', '.workspace-results .preview-canvas'], ['.canvas-filmstrip', '.workspace-results .result-history']]) {
-        const left = required(id, leftSelector), right = required(id, rightSelector);
-        if (!left || !right) continue;
-        const a = rect(left), b = rect(right);
-        assert(id, visible(left) && visible(right) && a.width > 0 && a.height > 0 && b.height > 0 && near(a.width, b.width) && near(a.top, b.top) && near(a.bottom, b.bottom),
-          `${leftSelector} ↔ ${rightSelector}`, 'equal width and top/bottom baselines within 1 CSS px', { input: a, result: b }, 'Compare shared label, canvas and filmstrip tracks.', [left, right]);
-      }
+      // Flow lines: input → prompt, and prompt → every output group.
+      const ids = nodes.map(node => node.dataset.boardNode), outputs = ids.filter(value => value.startsWith('output:')).length;
+      const expected = ids.includes('prompt') ? (ids.includes('input') ? 1 : 0) + outputs : 0, drawn = board.querySelectorAll('.editor-edges path').length;
+      assert(id, drawn === expected, '.editor-edges', { paths: expected }, { paths: drawn }, 'Each node after the inputs is joined by one flow line.', board.querySelector('.editor-edges') || board);
     }
     if (id === 'UI-IMAGE-PREVIEW') {
       const frames = [...app.querySelectorAll('.image-preview')].filter(visible);
-      const loose = [...app.querySelectorAll('.canvas-large img, .preview-canvas img')].filter(img => visible(img) && !img.closest('.image-preview') && !img.closest('.generation-effect'));
+      const loose = [...app.querySelectorAll('.editor-input .editor-tile img')].filter(img => visible(img) && !img.closest('.image-preview') && !img.closest('.generation-effect'));
       for (const img of loose) record(id, 'failed', name(img), 'ImagePreview wrapper', 'unwrapped image', 'Previewable canvas image bypasses the shared preview component.', img);
       if (!frames.length && !loose.length) {
-        if (q('.loading-placeholder, .canvas-upload, .empty-canvas, .empty, .gallery-main, .workspace-body[data-history="true"]')) skip(id, '.image-preview', 'Explicit empty, loading, gallery or library state has no visible preview image.');
+        if (q('.loading-placeholder, .editor-add, .empty, .gallery-main, .workspace-body[data-history="true"]')) skip(id, '.image-preview', 'Explicit empty, loading, gallery or library state has no visible preview image.');
         else record(id, 'failed', '.image-preview', 'visible preview target or explicit non-image state', null, 'Expected preview targets are missing.', app);
       }
       frames.forEach((frame, index) => {
@@ -111,9 +107,12 @@ export function probeLayout({ surface, rules, inspect = false } = {}) {
         const contained = css.objectFit === 'contain' || css.objectFit === 'scale-down';
         const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight, css.objectFit === 'scale-down' ? 1 : Infinity);
         const drawnWidth = contained ? img.naturalWidth * scale : width, drawnHeight = contained ? img.naturalHeight * scale : height;
-        const right = imageBox.left + img.clientLeft + px(css.paddingLeft) + (width + drawnWidth) / 2;
-        const bottom = imageBox.top + img.clientTop + px(css.paddingTop) + (height + drawnHeight) / 2;
-        const actual = { width: buttonBox.width, height: buttonBox.height, rightInset: right - buttonBox.right, bottomInset: bottom - buttonBox.bottom, objectFit: css.objectFit, objectPosition: css.objectPosition };
+        // On a zoomed board, rects are scaled; compare in the image's own CSS pixels.
+        const zoom = img.offsetWidth ? imageBox.width / img.offsetWidth : 1;
+        const right = imageBox.left + (img.clientLeft + px(css.paddingLeft) + (width + drawnWidth) / 2) * zoom;
+        const bottom = imageBox.top + (img.clientTop + px(css.paddingTop) + (height + drawnHeight) / 2) * zoom;
+        const local = value => Math.round(value / zoom * 100) / 100;
+        const actual = { width: local(buttonBox.width), height: local(buttonBox.height), rightInset: local(right - buttonBox.right), bottomInset: local(bottom - buttonBox.bottom), zoom: Math.round(zoom * 1000) / 1000, objectFit: css.objectFit, objectPosition: css.objectPosition };
         assert(id, contained && near(actual.width, 34) && near(actual.height, 34) && near(actual.rightInset, 4) && near(actual.bottomInset, 4) && css.objectPosition === '50% 50%',
           target, { width: 34, height: 34, rightInset: 4, bottomInset: 4, objectFit: 'contain or scale-down', objectPosition: '50% 50%', tolerance: 1 }, actual, 'Measure button against the centered visible image, including contain letterboxing.', button);
       });

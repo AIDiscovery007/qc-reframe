@@ -3,7 +3,9 @@ import { browser } from "wxt/browser";
 import { request } from "../../lib/client";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { showMotionDialog } from "../../lib/motion-dialog";
-import { logo } from "../../lib/brand";
+import Icon from "./Icon";
+import { Button } from "./ui/button";
+import { Badge } from "./ui/badge";
 import {
   manualUpgradeText, MANUAL_UPGRADE_GUIDE, upgradeHint, upgradeOutcomeMessage, waitForUpgrade, type UpgradeStatus, type UpgradeTicket,
 } from "../../lib/service-upgrade";
@@ -121,9 +123,9 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
   const last = status?.lastResult;
   const recent = last && receivedAt - Date.parse(last.at) < DAY ? last : undefined;
   const message = phase === "starting" ? `正在确认 ${target} 并启动升级…`
-    : phase === "waiting" ? `正在升级到 ${target}：下载、校验并替换文件，本机服务会短暂停止。关闭设置后升级仍会继续。`
+    : phase === "waiting" ? `正在升级到 ${target}：服务会短暂停止；关闭设置后继续。`
     : phase === "reloading" ? `已升级到 ${target}，正在重新加载扩展…`
-    : !connected ? "连接本机服务后可检查更新。"
+    : !connected ? "连接服务后可检查更新。"
     : manual ? manual
     : !status ? loadError || "正在读取版本信息…"
     : hint === "reload" ? `本机服务已是 ${status.current}，扩展仍在运行 ${extensionVersion}。重新加载扩展以完成升级。`
@@ -134,38 +136,38 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
     : status.checkedAt ? `已是最新正式版本。最近检查：${date(status.checkedAt)}。`
     : "尚未检查更新。";
   return <section className="settings-update-card" aria-label="升级 QC-Reframe" aria-busy={running || checking}>
-    <div className="settings-update-top"><strong>QC-Reframe 版本</strong>{status?.available && <span className="settings-chip attention">新版本</span>}</div>
+    <div className="settings-update-top"><strong>QC-Reframe 版本</strong>{status?.available && <Badge size="lg" className="bg-(--brand) text-foreground">新版本</Badge>}</div>
     {status && <div className="settings-version-pair">{status.available && latest ? <><span>{status.current}</span><span>→</span><strong>{latest.version}</strong></> : <strong>{status.current}</strong>}</div>}
     <p className="settings-operation-status" role="status">{message}</p>
-    {manual && !running && <div className="settings-cli-actions"><a className="text-button" href={MANUAL_UPGRADE_GUIDE} target="_blank" rel="noreferrer">查看升级说明</a></div>}
+    {manual && !running && <div className="settings-cli-actions"><a className="inline-link" href={MANUAL_UPGRADE_GUIDE} target="_blank" rel="noreferrer">查看升级说明</a></div>}
     {notes.length > 0 && <div className="settings-release-notes"><strong>更新内容</strong><ul>{notes.map(note => <li key={note}>{note}</li>)}</ul></div>}
     {status && <div className="settings-cli-actions">
-      {hint === "reload" ? <button className="primary" disabled={running} onClick={() => void reload()}>重新加载扩展</button>
-        : status.available && <button className="primary" disabled={running || busy || !status.canUpgrade} onClick={() => { setError(""); setConfirming(true); }}>
-          {running ? "正在升级…" : `升级到 ${latest!.version}`}</button>}
-      <button className="secondary" disabled={running || checking} onClick={() => void check()}>{checking ? "正在检查…" : "检查更新"}</button>
-      {latest && status.available && <a className="text-button" href={latest.url} target="_blank" rel="noreferrer">查看更新说明</a>}
-      {canSkip && <button className="text-button" disabled={running || saving} onClick={() => void changeSetting({ skippedVersion: latest!.version })}>跳过此版本</button>}
+      {hint === "reload" ? <Button disabled={running} onClick={() => void reload()}>重新加载扩展</Button>
+        : status.available && <Button disabled={running || busy || !status.canUpgrade} onClick={() => { setError(""); setConfirming(true); }}>
+          {running ? "正在升级…" : `升级到 ${latest!.version}`}</Button>}
+      <Button variant="outline" className="secondary-action" disabled={running || checking} onClick={() => void check()}>{checking ? "正在检查…" : "检查更新"}</Button>
+      {latest && status.available && <a className="inline-link" href={latest.url} target="_blank" rel="noreferrer">查看更新说明</a>}
+      {canSkip && <Button variant="ghost" size="xs" disabled={running || saving} onClick={() => void changeSetting({ skippedVersion: latest!.version })}>跳过此版本</Button>}
     </div>}
     {notice && <p className="fine" role="status">{notice}</p>}
     {recent?.outcome === "upgraded" && recent.version === status?.current && !running
-      && <p className="fine" role="status">已于 {date(recent.at)} 从 {recent.from ?? "旧版本"} 升级到 {recent.version}。已打开的网页需刷新后才能继续选图。</p>}
+      && <p className="fine" role="status">已于 {date(recent.at)} 从 {recent.from ?? "旧版本"} 升级到 {recent.version}；已打开的网页需刷新。</p>}
     {recent && recent.outcome !== "upgraded" && !running && !error
       && <div className="settings-info settings-error" role="alert">{upgradeOutcomeMessage(recent.outcome, recent, recent.version)}</div>}
     {(error || status?.checkError) && <div className="settings-info settings-error" role="alert">{error || status?.checkError}</div>}
     {status && <label className="settings-row reminder-switch"><span>自动检查并提醒新版本</span>
       <input type="checkbox" role="switch" checked={status.autoCheck} disabled={saving || running} onChange={event => void changeSetting({ autoCheck: event.target.checked })} /></label>}
-    {status && <p className="fine">约每小时向 GitHub 读取一次最新正式版本信息，有新版本时在扩展图标和系统通知中提醒；不发送项目、图片或配对信息。</p>}
+    {status && <p className="fine">每小时检查一次 GitHub 正式版本；不发送项目、图片或配对信息。</p>}
     <dialog ref={dialog} className="result-dialog modal dialog-small" aria-labelledby="upgrade-title" aria-describedby="upgrade-description"
       onCancel={event => { event.stopPropagation(); event.preventDefault(); setConfirming(false); }}
       onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
-      <div className="modal-head"><img src={logo} alt="" /><h2 id="upgrade-title">升级到 {latest?.version}？</h2>
-        <button className="close-btn" aria-label="关闭窗口" onClick={() => setConfirming(false)}>×</button></div>
+      <div className="modal-head"><h2 id="upgrade-title">升级到 {latest?.version}？</h2>
+        <Button variant="ghost" size="icon-sm" aria-label="关闭窗口" onClick={() => setConfirming(false)}><Icon name="close" /></Button></div>
       <div className="dialog-content">
-        <p id="upgrade-description">本机服务会停止一到两分钟，完成后自动重新启动，扩展随后重新加载并回到这里。项目、图片、配对与设置都会保留；未保存的编辑会丢失，已打开的网页需刷新后才能继续选图。新版本无法启动时会自动恢复 {status?.current}。</p>
+        <p id="upgrade-description">服务将停止 1–2 分钟后自动重启，数据保留；未保存的编辑会丢失，已打开的网页需刷新。新版本无法启动时自动恢复 {status?.current}。</p>
         <div className="dialog-actions">
-          <button ref={cancel} className="secondary" onClick={() => setConfirming(false)}>取消</button>
-          <button className="primary" disabled={!status?.canUpgrade || busy} onClick={() => void upgrade()}>开始升级</button>
+          <Button variant="outline" ref={cancel} onClick={() => setConfirming(false)}>取消</Button>
+          <Button disabled={!status?.canUpgrade || busy} onClick={() => void upgrade()}>开始升级</Button>
         </div>
       </div>
     </dialog>

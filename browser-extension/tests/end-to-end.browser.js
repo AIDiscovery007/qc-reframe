@@ -24,8 +24,11 @@ chrome.runtime.sendMessage = async message => {
 const jobs = async () => (await send({ type: 'alchemy:query', path: '/jobs' })).value;
 const getJob = async id => (await jobs()).find(job => job.id === id);
 const chain = () => [...document.querySelectorAll('.canvas-generate')].find(button => button.textContent.includes('逆向并生图'));
-const reverse = () => find('.canvas-generate');
-const generate = () => find('.canvas-generation-actions .generate-button');
+const reverse = () => [...document.querySelectorAll('.canvas-generate')].find(button => !/逆向并生图|取消流程/.test(button.textContent));
+const generate = () => find('.editor-primary .generate-button');
+// While images run the same button cancels them; ready means it would submit a new generation.
+const generateReady = () => generate() && !generate().disabled && generate().getAttribute('aria-busy') === 'false';
+const ratio = () => find('#editor-settings .generation-ratio-fields select');
 const cancel = () => find('.canvas-generate[aria-busy="true"]');
 const newJob = async oldIds => {
   await waitFor(async () => (await jobs()).some(job => !oldIds.includes(job.id)), '提交应创建新提示词任务');
@@ -37,13 +40,12 @@ const run = async () => {
   await waitFor(() => chain() && !chain().disabled && find('[aria-label="逆向模式"]').value === 'recreate', '端到端入口应可用');
   const oldJobs = await jobs();
   if (scenario === 'workspace') {
-    find('[aria-label="展开提示词"]').click();
-    await waitFor(() => find('.language-tabs button:last-child') && !find('.language-tabs button:last-child').closest('[inert]'), '语言选项应可达');
-    find('.language-tabs button:last-child').click();
-    await waitFor(() => find('.language-tabs button:last-child').getAttribute('aria-pressed') === 'true', '应选择英文');
-    find('[aria-label="收起提示词面板"]').click();
-    setValue(find('.canvas-generation-actions select'), '3:2');
-    await waitFor(() => find('.canvas-generation-actions select').value === '3:2', '比例应更新');
+    const language = () => find('[data-board-node="prompt"] .language-tabs button:last-child');
+    await waitFor(() => language() && !language().closest('[inert]'), '语言选项应可达');
+    language().click();
+    await waitFor(() => language().getAttribute('aria-pressed') === 'true', '应选择英文');
+    setValue(ratio(), '3:2');
+    await waitFor(() => ratio().value === '3:2', '比例应更新');
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
   }
@@ -84,7 +86,7 @@ const run = async () => {
       assert(generates.length === 0, '浏览器不得在轮询中额外提交生图');
       if (scenario === 'generation-failed') {
         assert(generation.status === 'failed' && completed.result, '生图失败应保留可重试的提示词');
-        await waitFor(() => generate() && !generate().disabled, '失败后独立生图应重新可用');
+        await waitFor(generateReady, '失败后独立生图应重新可用');
         generate().click();
         await waitFor(async () => (await getJob(created.id)).generations.length === 2, '失败后应可独立重试并保留失败历史');
       } else if (scenario === 'context') {
@@ -95,7 +97,7 @@ const run = async () => {
         assert(generation.language === 'en' && starts[0].generation.language === 'en', '端到端应保留所选语言');
         assert(generation.aspectRatio.width === 3 && generation.aspectRatio.height === 2 && starts[0].generation.aspectRatio.width === 3, '端到端应保留所选比例');
         for (let count = 2; count <= 3; count++) {
-          await waitFor(() => generate() && !generate().disabled, '独立生图应可用');
+          await waitFor(generateReady, '独立生图应可用');
           generate().click();
           await waitFor(async () => (await getJob(created.id)).generations?.length === count && (await getJob(created.id)).generations.at(-1).status === 'completed', '同提示词应可重复生图');
         }

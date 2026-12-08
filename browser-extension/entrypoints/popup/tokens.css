@@ -1,15 +1,33 @@
-/* Shared by the extension pages and the web page overlay's shadow root. */
+/* Lovart taste (taste/lovart): a quiet white studio. Greys are black at an opacity; colour comes from the work.
+   Shared by the extension pages and the web page overlay's shadow root. */
 :root, :host {
- --paper: #faf9f6;
- --surface: #fffefa;
- --surface-muted: #f0ede6;
- --ink: #26241f;
- --muted: #746f65;
- --line: #e5e1d8;
- --yellow: #ffd440;
- --pink: #fe7da8;
- --cyan: #27ccf3;
- --shadow-floating: 0 16px 48px rgb(40 34 24 / .12), 0 2px 8px rgb(40 34 24 / .04);
- --ease-out: cubic-bezier(.23, 1, .32, 1);
- --font: "Space Grotesk", "Trebuchet MS", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+ --ground: #ffffff;
+ --panel: #f5f5f5;
+ --ink: rgba(0, 0, 0, .9);
+ --ink-soft: rgba(0, 0, 0, .55);
+ --ink-faint: rgba(0, 0, 0, .3);
+ --line: rgba(0, 0, 0, .07);
+ --line-strong: rgba(0, 0, 0, .1);
+ --fill: rgba(0, 0, 0, .04);
+ --fill-hover: rgba(0, 0, 0, .06);
+ --fill-selected: rgba(0, 0, 0, .08);
+ --invert: #2c2c2c;
+ --invert-hover: #4a4a4a;
+ --invert-press: #1a1a1a;
+ --on-invert: #ffffff;
+ --brand: #e1ff67;
+ /* The web-page pick control keeps its liquid logo colour. */
+ --logo: #ffd440;
+ --warning: #f59e0b;
+ --highlight: #3b82f6;
+ --success: #22a06b;
+ --danger: #e74c3c;
+ --danger-ink: #b3261e;
+ --danger-wash: rgba(231, 76, 60, .06);
+ --shadow-float: 0 16px 24px -8px rgba(0, 0, 0, .06), 0 4px 8px -4px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .02);
+ --shadow-pop: 0 24px 48px -12px rgba(0, 0, 0, .14), 0 8px 16px -8px rgba(0, 0, 0, .06), 0 0 0 1px rgba(0, 0, 0, .05);
+ --scrim: rgba(0, 0, 0, .32);
+ --ease: cubic-bezier(.4, 0, .2, 1);
+ --font: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+ --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }

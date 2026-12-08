@@ -6,17 +6,16 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire(new URL('../../browser-extension/package.json', import.meta.url))('playwright');
 const output = new URL('../../browser-extension/.output/chrome-mv3/', import.meta.url);
 const contracts = [
-  { selector: '.reminder-toast', property: 'borderTopColor', declaration: 'border', token: '--line', color: 'rgb(229, 225, 216)' },
-  { selector: '.reminder-toast', property: 'backgroundColor', declaration: 'background', token: '--surface', color: 'rgb(255, 254, 250)' },
-  { selector: '.reminder-toast', property: 'color', declaration: 'color', token: '--ink', color: 'rgb(38, 36, 31)' },
-  { selector: '.canvas-prompt-sheet[popover]', property: 'backgroundColor', declaration: 'background', token: '--surface', color: 'rgb(255, 254, 250)' },
-  { selector: '.gallery-preview .preview-art', property: 'backgroundColor', declaration: 'background', token: '--surface-muted', color: 'rgb(240, 237, 230)' },
+  { selector: '.reminder-toast', property: 'backgroundColor', declaration: 'background', token: '--ground', color: 'rgb(255, 255, 255)' },
+  { selector: '.reminder-toast', property: 'color', declaration: 'color', token: '--ink', color: 'rgba(0, 0, 0, 0.9)' },
+  { selector: '.editor-settings[popover]', property: 'backgroundColor', declaration: 'background', token: '--ground', color: 'rgb(255, 255, 255)' },
+  { selector: '.gallery-preview .preview-art', property: 'backgroundColor', declaration: 'background', token: '--fill', color: 'rgba(0, 0, 0, 0.04)' },
 ];
 // The web-page overlay's closed ShadowRoot takes only these two stylesheets, inlined by the content script.
 const overlayContracts = [
-  { selector: '.notice', property: 'backgroundColor', declaration: 'background', token: '--paper', color: 'rgb(250, 249, 246)' },
-  { selector: '.notice', property: 'color', declaration: 'color', token: '--ink', color: 'rgb(38, 36, 31)' },
-  { selector: '.notice button', property: 'backgroundColor', declaration: 'background', token: '--yellow', color: 'rgb(255, 212, 64)' },
+  { selector: '.notice', property: 'backgroundColor', declaration: 'background', token: '--ground', color: 'rgb(255, 255, 255)' },
+  { selector: '.notice', property: 'color', declaration: 'color', token: '--ink', color: 'rgba(0, 0, 0, 0.9)' },
+  { selector: '.notice button', property: 'backgroundColor', declaration: 'background', token: '--invert', color: 'rgb(44, 44, 44)' },
 ];
 const overlaySheets = ['tokens.css', 'shell.css'].map(file => new URL(`../../browser-extension/entrypoints/popup/${file}`, import.meta.url));
 let browser, styles;
@@ -57,11 +56,11 @@ async function sample(t, { closed = false, removeScope = false, override = false
       }
     }
     collect(style.sheet);
-    const tokenRules = rules.filter(rule => rule.selectorText?.includes(closed ? ':host' : ':root') && rule.style.getPropertyValue('--surface'));
+    const tokenRules = rules.filter(rule => rule.selectorText?.includes(closed ? ':host' : ':root') && rule.style.getPropertyValue('--ground'));
     if (removeScope) for (const rule of tokenRules) for (const token of new Set(contracts.map(item => item.token))) rule.style.removeProperty(token);
     if (override) for (const { token } of contracts) scope.style.setProperty(token, 'rgb(12, 34, 56)');
     const app = document.createElement('main'); app.className = 'app workspace-app';
-    app.innerHTML = closed ? '<p class="notice">Notice <button>Retry</button></p>' : '<aside class="reminder-toast" popover="manual">Reminder</aside><section class="canvas-prompt-sheet" popover="manual">Prompt</section><dialog class="gallery-preview" open><div class="preview-art">Artwork</div></dialog>';
+    app.innerHTML = closed ? '<p class="notice">Notice <button>Retry</button></p>' : '<aside class="reminder-toast" popover="manual">Reminder</aside><section class="editor-settings" popover="manual">Settings</section><dialog class="gallery-preview" open><div class="preview-art">Artwork</div></dialog>';
     (closed ? root : document.body).append(app);
     for (const popover of app.querySelectorAll('[popover]')) popover.showPopover();
     return {

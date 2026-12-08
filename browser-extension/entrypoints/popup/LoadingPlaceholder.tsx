@@ -7,7 +7,8 @@ export default function LoadingPlaceholder({ active = true, className = "", chil
   active?: boolean; className?: string; children: ReactNode; action?: ReactNode;
 }) {
   const renderEffect = useContext(LoadingEffectContext);
-  return <span className={`loading-placeholder ${className}`}>
+  // On the editor board a loading placeholder holds back the first paint of a newly opened project (EditorBoard).
+  return <span className={`loading-placeholder ${className}`} data-board-pending>
     {active && renderEffect?.()}<span className="loading-label" role="status">{children}</span>
     {action && <span className="loading-action">{action}</span>}
   </span>;

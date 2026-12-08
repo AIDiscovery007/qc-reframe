@@ -35,7 +35,7 @@ try {
   assert(section().querySelector('select').value === 'gemini', '当前渠道为 Gemini');
   const legacy = keyItem('默认 Key');
   assert(legacy?.textContent.includes('已选') && legacy.textContent.includes('••••0003') && legacy.textContent.includes('未读取目录'), '迁移的默认 Key 显示为已选、只露末四位');
-  assert(modelSelect().value === JSON.stringify(['legacy', 'nano-banana-pro']) && section().querySelector('.api-key-select .primary').disabled, '当前选择已保存时无需再次保存');
+  assert(modelSelect().value === JSON.stringify(['legacy', 'nano-banana-pro']) && section().querySelector('.api-key-select .primary-action').disabled, '当前选择已保存时无需再次保存');
 
   fill(field('名称'), '被拒 Key'); fill(field('API Key'), 'refused-key');
   button(section(), '读取模型并添加').click();
@@ -62,7 +62,7 @@ try {
   await wait(() => !spare().textContent.includes('custom-image'), '移除后手动模型消失');
 
   fill(modelSelect(), option('备用 Key', 'gemini-3-pro-image').value);
-  section().querySelector('.api-key-select .primary').click();
+  section().querySelector('.api-key-select .primary-action').click();
   await wait(() => status().includes('已保存'), '应保存 Key 与模型');
   const saved = sent('alchemy:image-settings-save').at(-1).settings;
   assert(saved.provider === 'gemini' && saved.model === 'gemini-3-pro-image' && saved.keyId && saved.keyId !== 'legacy', '渠道、Key 与模型一起保存');
@@ -76,7 +76,7 @@ try {
   await wait(() => keyItem('新名称').textContent.includes('当前选择会被清空'), '删除已选 Key 前说明后果');
   button(keyItem('新名称'), '确认删除').click();
   await wait(() => !keyItem('新名称') && status().includes('已删除'), '删除后 Key 消失');
-  assert(modelSelect().value === '' && section().querySelector('.api-key-select .primary').disabled, '删除已选 Key 后需要重新选择');
+  assert(modelSelect().value === '' && section().querySelector('.api-key-select .primary-action').disabled, '删除已选 Key 后需要重新选择');
   assert(!sent('alchemy:image-key').some(message => JSON.stringify(message).includes('fixture-secret-0004') && message.operation.action !== 'add'), '只有添加时发送密钥');
 
   fill(section().querySelector('select'), 'openai'); await wait(() => field('API 地址')?.value.includes('openai'), 'OpenAI 表单应显示其默认地址');
@@ -92,7 +92,7 @@ try {
   await new Promise(resolve => setTimeout(resolve, 700));
   assert(field('API 地址').value.includes('googleapis') && field('名称').value === 'Gemini 草稿' && !alert(), '另一渠道迟到的添加结果不得改写当前表单');
   fill(section().querySelector('select'), 'openai'); await wait(() => option('OpenAI Key', 'gpt-image-2'), 'OpenAI Key 的模型应可选');
-  fill(modelSelect(), option('OpenAI Key', 'gpt-image-2').value); section().querySelector('.api-key-select .primary').click();
+  fill(modelSelect(), option('OpenAI Key', 'gpt-image-2').value); section().querySelector('.api-key-select .primary-action').click();
   fill(section().querySelector('select'), 'gemini'); await wait(() => field('API 地址')?.value.includes('googleapis'), '保存未完成时应能切到 Gemini');
   fill(field('名称'), 'Gemini 第二草稿');
   await wait(() => sent('alchemy:image-settings-save').some(message => message.settings.provider === 'openai'), '应发出 OpenAI 保存');

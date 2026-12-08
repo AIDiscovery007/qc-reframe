@@ -3,6 +3,7 @@ import { request } from "../../lib/client";
 import { channelOptions, type ChannelOption } from "../../lib/runtime-switch";
 import type { ImageSettings } from "../../lib/types";
 import Icon from "./Icon";
+import { usePopupPortal } from "./popup-container";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from "./ui/menu";
 
 /** What one menu choice saves: a channel alone, or an API channel's key and model. */
@@ -18,6 +19,7 @@ export default function ChannelSwitch({ label, provider, disabled, onSave, onSet
   label: string; provider: string; disabled: boolean;
   onSave(settings: Record<string, unknown>): Promise<ImageSettings>; onSettings(): void;
 }) {
+  const portal = usePopupPortal();
   const [settings, setSettings] = useState<ImageSettings>();
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -43,7 +45,7 @@ export default function ChannelSwitch({ label, provider, disabled, onSave, onSet
       <MenuTrigger className="runtime-switch" aria-label={pending ? "正在切换生图渠道" : `生图渠道：${label}，点击切换`} aria-busy={pending}>
         <span>{pending ? "正在切换…" : label}</span><Icon name="chevronUp" />
       </MenuTrigger>
-      <MenuPopup side="top" align="end" className="runtime-menu">
+      <MenuPopup portalProps={portal} side="top" align="end" className="runtime-menu">
         <MenuGroup>
           <MenuGroupLabel>生图渠道</MenuGroupLabel>
           {loadError ? <MenuItem disabled>{loadError}</MenuItem> : !settings ? <MenuItem disabled>正在读取生图设置…</MenuItem>
@@ -68,15 +70,16 @@ export default function ChannelSwitch({ label, provider, disabled, onSave, onSet
 function ApiChannelMenu({ option, current, onChoose, onSettings }: {
   option: ChannelOption; current: boolean; onChoose(keyId: string, model: string): void; onSettings(): void;
 }) {
+  const portal = usePopupPortal();
   const keys = option.keys || [];
   return <MenuSub>
     <MenuSubTrigger>{option.label}{current ? "（当前）" : keys.length ? "" : "（未配置）"}</MenuSubTrigger>
-    <MenuSubPopup align="end" className="runtime-menu">
+    <MenuSubPopup portalProps={portal} align="end" className="runtime-menu">
       <MenuGroupLabel>API Key</MenuGroupLabel>
       {!keys.length ? <MenuItem onClick={onSettings}>添加 API Key…</MenuItem>
         : keys.map(key => <MenuSub key={key.id}>
           <MenuSubTrigger>{key.label}{key.selected ? "（已选）" : ""}</MenuSubTrigger>
-          <MenuSubPopup align="end" className="runtime-menu">
+          <MenuSubPopup portalProps={portal} align="end" className="runtime-menu">
             <MenuGroupLabel>模型</MenuGroupLabel>
             {!key.models.length ? <MenuItem disabled>没有可用模型</MenuItem>
               : <MenuRadioGroup value={key.models.find(model => model.selected)?.id ?? null}>
