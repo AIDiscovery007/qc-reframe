@@ -113,6 +113,14 @@ export async function prepareExample(page, scenario) {
         const node = document.querySelector('[data-board-node="prompt"]'), text = node.querySelector('.editor-prompt-card');
         window.promptReading = { addedOnHover: node.childElementCount - before.children, overflowing: text.scrollHeight > text.clientHeight, scrolled: text.scrollTop > 0, boardMoved: document.querySelector('.editor-world').style.transform !== before.view };
       }, before);
+      // A long instruction is read by scrolling its textarea under the wheel, as the prompt's text.
+      const instruction = page.locator('[data-board-node="note"] textarea');
+      const view = await page.evaluate(() => { document.querySelector('[data-board-node="note"] textarea').scrollTop = 0; return document.querySelector('.editor-world').style.transform; });
+      await instruction.hover(); await page.mouse.wheel(0, 160); await page.waitForTimeout(200);
+      await page.evaluate(view => {
+        const text = document.querySelector('[data-board-node="note"] textarea');
+        window.instructionReading = { overflowing: text.scrollHeight > text.clientHeight, scrolled: text.scrollTop > 0, boardMoved: document.querySelector('.editor-world').style.transform !== view };
+      }, view);
       // A long instruction gets room by dragging the note's corner, as the prompt's; both drags overshoot to reach the bound.
       // A resize stops the board fitting, so nothing moves under the pointer; 适合画布 brings everything back into view.
       for (const node of ['note', 'prompt']) { await dragGrip(page, node, 2000); await page.getByRole('button', { name: '适合画布', exact: true }).click(); }
@@ -197,6 +205,9 @@ export async function checkExample(page, scenario, capture) {
       const reading = await page.evaluate(() => window.promptReading);
       record(reading && reading.addedOnHover === 0 && reading.overflowing && reading.scrolled && !reading.boardMoved, '[data-board-node="prompt"] .editor-prompt-card',
         { addedOnHover: 0, overflowing: true, scrolled: true, boardMoved: false }, reading, 'A long prompt scrolls inside its node under the wheel; hovering adds no preview card and the board stays put.');
+      const instructionReading = await page.evaluate(() => window.instructionReading);
+      record(instructionReading && instructionReading.overflowing && instructionReading.scrolled && !instructionReading.boardMoved, '[data-board-node="note"] textarea',
+        { overflowing: true, scrolled: true, boardMoved: false }, instructionReading, 'A long instruction scrolls inside its textarea under the wheel; the board stays put.');
       const sizes = await page.evaluate(() => {
         const size = node => { const element = document.querySelector(`[data-board-node="${node}"]`); return { width: element.offsetWidth, height: element.offsetHeight }; };
         const text = document.querySelector('[data-board-node="note"] textarea');

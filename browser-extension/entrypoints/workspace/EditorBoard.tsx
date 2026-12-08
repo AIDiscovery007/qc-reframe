@@ -187,9 +187,9 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     const board = surface.current;
     if (!board) return;
     const wheel = (event: WheelEvent) => {
-      // A node's own scrolling text keeps the wheel while it can scroll.
+      // A node's own scrolling text (a marked region or any textarea) keeps the wheel while it can scroll.
       if ((event.target as Element).closest("dialog")) return;
-      const scroller = (event.target as Element).closest<HTMLElement>("[data-board-scroll]");
+      const scroller = (event.target as Element).closest<HTMLElement>("[data-board-scroll], textarea");
       if (scroller && !event.ctrlKey && !event.metaKey && scroller.scrollHeight > scroller.clientHeight) return;
       event.preventDefault(); moved();
       const rect = board.getBoundingClientRect(), point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
