@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Dispatch, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type SetStateAction } from "react";
-import { boundsOf, clampNodeSize, edgePath, fitView, NODE_BOUNDS, placeNodes, zoomAt, type FlowDirection, type Point, type ResizableNode, type Size, type View } from "../../lib/editor-board";
+import { boundsOf, clampNodeSize, edgePath, fitView, NODE_BOUNDS, placeNodes, zoomAt, type Box, type FlowDirection, type Point, type ResizableNode, type Size, type View } from "../../lib/editor-board";
 import Icon from "../popup/Icon";
 import { PopupContainer } from "../popup/popup-container";
 
@@ -104,7 +104,10 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
   });
   const pan = useRef<Point | null>(null), endDrag = useRef<(() => void) | null>(null);
   const select = (id: string | null) => setLocal(current => current.selected === id ? current : { ...current, selected: id });
-  const moved = () => setLocal(current => current.fit ? { ...current, fit: false } : current);
+  // The last reveal, kept for a settle that starts within SETTLE_MS of it (a navigation can change scope a render after
+  // its reveal), so the settling fit never undoes it; moving the view by hand drops it.
+  const pendingReveal = useRef<{ id: string; at: number } | null>(null);
+  const moved = () => { pendingReveal.current = null; setLocal(current => current.fit ? { ...current, fit: false } : current); };
 
   // The nodes as drawn, in board coordinates.
   const nodeBoxes = () => [...world.current?.querySelectorAll<HTMLElement>("[data-board-node]") ?? []]
@@ -115,7 +118,20 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
   };
   const fitNow = () => {
     const board = surface.current, box = content();
-    if (board && box) setView(fitView(box, { width: board.clientWidth, height: board.clientHeight, bottom: TOOLBAR_SPACE }));
+    if (!board || !box) return null;
+    const fitted = fitView(box, { width: board.clientWidth, height: board.clientHeight, bottom: TOOLBAR_SPACE });
+    setView(fitted);
+    return fitted;
+  };
+  // An element's box in board coordinates, measured under the view `k` it is drawn at.
+  const boxOf = (element: Element, k: number): Box => {
+    const origin = world.current!.getBoundingClientRect(), rect = element.getBoundingClientRect();
+    return { x: (rect.left - origin.left) / k, y: (rect.top - origin.top) / k, width: rect.width / k, height: rect.height / k };
+  };
+  // The view at scale `k` that centres a box in the board above the toolbar.
+  const centred = (box: Box, k: number): View => {
+    const board = surface.current!;
+    return { k, x: (board.clientWidth - box.width * k) / 2 - box.x * k, y: (board.clientHeight - TOOLBAR_SPACE - box.height * k) / 2 - box.y * k };
   };
   // Places every node not yet placed; before the board is shown (or when it turns narrow or wide) all of them, afresh.
   const arrange = useEffectEvent(() => {
@@ -131,7 +147,10 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
   // Placed before paint, so a new node never shows at a wrong place first.
   useLayoutEffect(() => { arrange(); });
   // Fit the content until the user moves the view or a node.
-  const fit = useEffectEvent((force = false) => { if (force || local.fit) fitNow(); });
+  // The scope whose view a reveal has set: automatic fits leave it alone until 适合画布 or another scope. A ref, since a
+  // fit already queued for the next frame would otherwise still read the state from before the reveal.
+  const revealedScope = useRef<string | null>(null);
+  const fit = useEffectEvent((force = false) => { if (force || (local.fit && revealedScope.current !== scope)) fitNow(); });
   useLayoutEffect(() => { fit(true); }, [scope]);
   // Settled: no image or node still loading ([data-board-pending]) and the layout kept its size for a frame; then fit once
   // and show. A slow image never holds the board back longer than SETTLE_MS.
@@ -141,7 +160,17 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     const size = JSON.stringify(content());
     const pending = !!root.querySelector("[data-board-pending]") || [...root.querySelectorAll("img")].some(image => !image.complete);
     const done = (!pending && size === last) || performance.now() - started > SETTLE_MS;
-    if (done) { fitNow(); setLocal(current => current.shown ? current : { ...current, shown: true }); }
+    if (done) {
+      const fitted = fitNow(), pending = pendingReveal.current;
+      // Looked up afresh: the node revealed may have been re-rendered as a new element meanwhile.
+      const target = pending && pending.at >= started - SETTLE_MS ? root.querySelector(`[data-board-node="${CSS.escape(pending.id)}"]`) : null;
+      pendingReveal.current = null;
+      const revealed = !!(fitted && target && pending);
+      if (revealed) { revealedScope.current = scope; setView(centred(boxOf(target, view.k), fitted.k)); }
+      // A scope reset during the navigation may have dropped the selection and the stop-fitting made with the reveal; both
+      // are set again here, so later resizes keep the revealed node in view instead of fitting.
+      setLocal(current => revealed ? { ...current, shown: true, fit: false, selected: pending.id } : current.shown ? current : { ...current, shown: true });
+    }
     return { done, size };
   });
   useEffect(() => {
@@ -226,11 +255,11 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     endDrag.current = end;
   };
   const reveal = (element: Element | null) => {
-    const board = surface.current;
-    if (!element || !board) return;
-    const rect = element.getBoundingClientRect(), frame = board.getBoundingClientRect();
+    if (!element || !surface.current || !world.current) return;
     moved();
-    setView(current => ({ ...current, x: current.x + frame.left + (frame.width - rect.width) / 2 - rect.left, y: current.y + frame.top + (frame.height - TOOLBAR_SPACE - rect.height) / 2 - rect.top }));
+    const id = element.closest<HTMLElement>("[data-board-node]")?.dataset.boardNode;
+    pendingReveal.current = id ? { id, at: performance.now() } : null;
+    if (local.shown) { revealedScope.current = scope; setView(centred(boxOf(element, view.k), view.k)); }
   };
   const api: Board = { selected: local.selected, select, dragging, scale: view.k, place: id => local.places[id], grab, reveal, hold: moved };
   const zoom = (factor: number) => { const board = surface.current; moved(); setView(current => zoomAt(current, factor, { x: (board?.clientWidth || 0) / 2, y: (board?.clientHeight || 0) / 2 })); };
@@ -270,7 +299,7 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
         <button type="button" aria-label="缩小" onClick={() => zoom(1 / 1.2)}><Icon name="minus" /></button>
         <span>{Math.round(view.k * 100)}%</span>
         <button type="button" aria-label="放大" onClick={() => zoom(1.2)}><Icon name="plus" /></button>
-        <button type="button" aria-label="适合画布" onClick={() => { setLocal(current => ({ ...current, fit: true })); fitNow(); }}><Icon name="maximize" /></button>
+        <button type="button" aria-label="适合画布" onClick={() => { revealedScope.current = null; setLocal(current => ({ ...current, fit: true })); fitNow(); }}><Icon name="maximize" /></button>
       </div>
 
       <div ref={attach} data-board-slot="notices" className="editor-notices" />
