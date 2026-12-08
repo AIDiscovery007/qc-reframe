@@ -192,7 +192,7 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       store.update({ projectModes: Object.fromEntries(Object.entries(views).map(([id, view]) => [id, view.mode])) });
       store.dispatch({ type: "views", views });
       store.update({ viewsReady: true });
-    } catch (error) { if (!cancelled) store.update({ error: `项目选择恢复失败：${(error as Error).message}` }); }
+    } catch (error) { if (!cancelled) store.update({ error: `项目选择恢复失败：${(error as Error).message}`, viewsFailed: true }); }
     const params = new URLSearchParams(io.location.search);
     if (params.has("task") || params.has("board") || params.get("tasks") === "unread") {
       await navigateReminder(params);

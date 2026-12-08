@@ -3,7 +3,7 @@ import { initialGenerationChannel, type GenerationChannel } from "./generation-s
 import { validAspectRatio } from "./generation-request.ts";
 import { chainTargetSize } from "./generation-size.ts";
 import { validImageSizeRequest } from "./image-size.ts";
-import { inputConflict } from "./project-inputs.ts";
+import { inputConflict, inputsCurrent } from "./project-inputs.ts";
 import { resultDrawers, type ResultDrawerAction, type ResultDrawers } from "./result-drawer.ts";
 import { deriveReverseAction, jobActive, reverseRunning } from "./reverse-action.ts";
 import { initialServiceStatus, type ServiceStatus } from "./service-health.ts";
@@ -28,6 +28,8 @@ export type SurfaceState = {
   preferences: UiState["preferences"];
   projectModes: Record<string, Mode>;
   viewsReady: boolean;
+  /** The project views read failed, so working inputs (which wait for the views) will not be read this page load. */
+  viewsFailed: boolean;
   /** The stored selection; a hidden project is not shown while hidden projects are filtered out. */
   selection?: Selection;
   project?: Project;
@@ -45,6 +47,8 @@ export type SurfaceState = {
   draftReady: boolean;
   /** The project (`""` for none) whose health poll has finished a round, with the project read that round makes. */
   healthPolled?: string;
+  /** The project whose durable working inputs read has finished, failed or not; the first restore waits for it. */
+  inputsRead?: string;
   /**
    * The surface's first restore has settled (see `restoreSettled`). Set once and never cleared: later navigation shows
    * its own loading states, while a refresh does not paint the empty and loading states it passes through.
@@ -87,7 +91,7 @@ export type SurfaceState = {
 };
 
 export const initialSurfaceState: SurfaceState = {
-  preferences: { paired: false, mode: "style" }, projectModes: {}, viewsReady: false, creation: emptyCreationState,
+  preferences: { paired: false, mode: "style" }, projectModes: {}, viewsReady: false, viewsFailed: false, creation: emptyCreationState,
   references: {}, referenceErrors: {}, subjectUnavailable: {}, promptDrafts: {}, savingPrompt: "", lang: "zh", draftReady: false,
   restored: false, error: "", busy: false, opening: false, view: "editor", settings: false, newProjectOpen: false, tasksOpen: false, inputReload: 0,
   drawers: {}, continuousJobId: "", cancellingJobs: [], hiddenProjectIds: [], visibilityError: "", service: initialServiceStatus,
@@ -136,11 +140,16 @@ export type SurfaceFacts = ReturnType<typeof deriveSurface>;
 
 /**
  * Whether what a refresh restores has arrived: the stored selection and drafts, a health round (with its project read)
- * for the project that selection shows, and the shown version's frozen reference. Each settles on failure too, so a
- * missing service or an unreadable reference ends the wait and shows its error.
+ * for the project that selection shows, that project's working inputs, and the shown version's frozen reference. The
+ * inputs can replace what the frozen version shows (image order, instruction), so painting before them would flash it.
+ * Each settles on failure too, so a missing service or an unreadable input or reference ends the wait and shows its error.
  */
 export function restoreSettled(state: SurfaceState, facts: SurfaceFacts) {
-  return state.draftReady && state.healthPolled === (facts.selection?.projectId || "") && !facts.restoring;
+  const project = facts.activeProject?.id;
+  // A conflict is reported instead of read, and failed views mean the read never starts: both end the wait.
+  const inputsSettled = !project || inputsCurrent(state, facts) || state.inputsRead === project || state.viewsFailed
+    || inputConflict(facts.selection, facts.activeProject);
+  return state.draftReady && state.healthPolled === (facts.selection?.projectId || "") && inputsSettled && !facts.restoring;
 }
 type Change = Partial<SurfaceState> | ((state: SurfaceState) => Partial<SurfaceState>);
 type Ref<T> = { current: T };
