@@ -86,8 +86,7 @@ export function validateBrowserCoverage(preview, extensionReport, expectedScenar
     for (const check of scene.checks) {
       if (check.status === 'passed') continue;
       const rotationNA = scene.id === 'example-image-viewer-result-short' && check.ruleId === 'UI-IMAGE-VIEWPORT' && check.target === 'rotation aspect ratio' && check.actual?.present === false;
-      const nativePicker = scene.id === 'example-native-controls' && check.target === 'native select keyboard picker' && check.actual?.capability?.changed === false;
-      if (check.status !== 'skipped' || !check.message || !(rotationNA || nativePicker)) throw new Error('失败或未经说明的跳过: ' + scene.id);
+      if (check.status !== 'skipped' || !check.message || !rotationNA) throw new Error('失败或未经说明的跳过: ' + scene.id);
       skips.push({ scenario: scene.id, ...check, reason: check.message });
     }
   }

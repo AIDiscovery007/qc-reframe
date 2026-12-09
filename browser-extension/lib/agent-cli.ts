@@ -36,3 +36,7 @@ export function compatibilityMessage(value?: Compatibility) {
   if (Object.values(value.features).some(feature => feature.status === "unknown")) return value.error || "暂时无法确认功能接口，仍可尝试使用；遇到问题可重新检测。";
   return "功能接口检查通过；实际可用性仍取决于登录、模型与账户权限。";
 }
+
+/** Where the one-click install puts an Agent's CLI: Pi into Reframe's own directory, Codex and Claude by their vendors' official scripts. */
+export const installHint = (agent: string) => agent === "pi" ? "装在 Reframe 自己的目录，不改动系统环境"
+  : agent === "claude" ? "使用 Anthropic 官方安装脚本" : "使用 OpenAI 官方安装脚本";

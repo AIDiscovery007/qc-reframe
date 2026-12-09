@@ -267,7 +267,7 @@ const server = createServer(async (req, res) => {
           projects[0].inputVersions[mode]='new';projects[0].inputRevision=1;data.selection=selection(projects[0]);
         }
         const findJob=(id)=>projects.flatMap(p=>p.jobs).find(j=>j.id===id);
-        const models={verifiedAt:state==='models-new'?undefined:'2026-10-01T00:00:00.000Z',accountLabel:'ChatGPT · 预览',selected:state==='models-new'?null:'preview-vision',reasoningEffort:state==='models-new'?undefined:'medium',models:[{model:'preview-vision',label:'Vision Model',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:['low','medium','high','xhigh'].map(reasoningEffort=>({reasoningEffort})),status:state==='models-new'?'unverified':'verified'},{model:'preview-unavailable',label:'Unavailable Model',defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}],status:'unverified'}]};
+        const models={readAt:new Date(Date.now()-180000).toISOString(),verifiedAt:state==='models-new'?undefined:'2026-10-01T00:00:00.000Z',accountLabel:'ChatGPT · 预览',selected:state==='models-new'?null:'preview-vision',reasoningEffort:state==='models-new'?undefined:'medium',models:[{model:'preview-vision',label:'Vision Model',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:['low','medium','high','xhigh'].map(reasoningEffort=>({reasoningEffort})),status:state==='models-new'?'unverified':'verified'},{model:'preview-unavailable',label:'Unavailable Model',defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}],status:'unverified'}]};
         // Both standalone and chained fixtures use this same synthetic generation lifecycle.
         const startGeneration=async(saved,message,chained=false)=>{
           await new Promise(resolve=>setTimeout(resolve,Math.min(60000,Math.max(0,Number(previewOptions.get('generationStartDelay'))||0))));
@@ -357,7 +357,7 @@ const server = createServer(async (req, res) => {
         const generationHealth=generationReadiness==='magpie'||magpieWorkflow?{generationReady:true,generationModel:magpieWorkflow?imageSettings.configs.magpie.model:'fixture/gpt-image-2',generationProvider:'magpie'}:generationReadiness==='blocked'?{generationReady:false,generationModel:'preview-image',generationProvider:'codex'}:{generationReady:true,generationModel:null,generationProvider:'codex'};
         const agents={selected:'codex',agents:[{id:'codex',label:'Codex',model:'preview-vision'},{id:'pi',label:'Pi',model:'preview/pi-model'}]};
         let piVerificationCount=0, piContextChanged=false;
-        const piModels={verifiedAt:'2026-10-01T00:00:00.000Z',selected:'preview/pi-model',accountLabel:'Pi · 预览',models:[{model:'preview/pi-model',label:'Pi Model',isDefault:true,status:'verified',supportedReasoningEfforts:[]},{model:'preview/pi-draft',label:'Pi Draft Model',status:'unverified',supportedReasoningEfforts:[]}]};
+        const piModels={readAt:new Date(Date.now()-180000).toISOString(),verifiedAt:'2026-10-01T00:00:00.000Z',selected:'preview/pi-model',accountLabel:'Pi · 预览',models:[{model:'preview/pi-model',label:'Pi Model',isDefault:true,status:'verified',supportedReasoningEfforts:[]},{model:'preview/pi-draft',label:'Pi Draft Model',status:'unverified',supportedReasoningEfforts:[]}]};
         let agentSelectFailed=false;
         const cli={detectedAt:new Date().toISOString(),checkedAt:new Date().toISOString(),installed:true,version:'0.100.0',latestVersion:'0.101.0',executable:'/example/bin/codex',source:'npm',canUpdate:true,updateAvailable:true,command:'npm install -g @openai/codex@latest',instructions:{message:'升级后确认 Reframe 使用的 CLI 路径。',loginCommand:"'/example/bin/codex' login"},compatibility:{features:Object.fromEntries(['models','reverse','generation','sessions'].map(key=>[key,{status:'supported'}]))}};
         const piCli={agent:'pi',installed:false,version:null,latestVersion:'0.60.0',executable:null,source:'missing',canInstall:true,canUpdate:false,updateAvailable:false,instructions:{message:'安装 Pi 后重新检测。'}};
@@ -438,7 +438,7 @@ const server = createServer(async (req, res) => {
             return {ok:true,value:structuredClone(batch)};
           }
           if(message.type.startsWith('alchemy:reminder-')) {
-            const preferences=JSON.parse(localStorage.getItem('preview-reminders')||'{"sound":false,"tone":"calm","volume":30}');
+            const preferences=JSON.parse(localStorage.getItem('preview-reminders')||'{"sound":false,"tone":"calm","volume":30,"desktop":true,"badge":true}');
             if(preferences.tone==='soft')preferences.tone='calm';
             if(preferences.tone==='bell')preferences.tone='glisten';
             if(message.type==='alchemy:reminder-settings')localStorage.setItem('preview-reminders',JSON.stringify(message.preferences));
@@ -540,7 +540,7 @@ const server = createServer(async (req, res) => {
             data.preferences.token='preview';
           }
           if(message.type==='alchemy:query'&&message.path==='/health'&&(Date.now()<restartingUntil||previewOptions.get('restart')==='offline'))return {error:'无法连接本机服务（预览）'};
-          if(message.type==='alchemy:models-refresh')globalThis.previewModelRefreshes=(globalThis.previewModelRefreshes||0)+1;
+          if(message.type==='alchemy:models-refresh'){globalThis.previewModelRefreshes=(globalThis.previewModelRefreshes||0)+1;models.readAt=piModels.readAt=new Date().toISOString();}
           if(settingsUi==='loading'&&(message.type==='alchemy:models-refresh'||message.type==='alchemy:query'&&['/models','/cli/status'].includes(message.path)))return await new Promise(()=>{});
           if(message.type==='alchemy:query'&&['/cli/account','/cli/account?agent=pi'].includes(message.path)){if(previewOptions.get('login')==='legacy')return {error:'未找到接口'};return {ok:true,value:accountView(message.path.endsWith('pi')?'pi':'codex')};}
           if(['alchemy:cli-login','alchemy:cli-login-cancel','alchemy:cli-login-code','alchemy:cli-logout'].includes(message.type)){

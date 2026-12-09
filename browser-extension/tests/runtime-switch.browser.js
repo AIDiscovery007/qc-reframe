@@ -84,7 +84,7 @@ try {
     if (flow === 'channel') {
       await waitFor(() => text(channel()) === 'Magpie' && document.querySelector('.generation-model-field'), '切换后标签与 Magpie 模型选择应更新');
       channel().click(); await openItem('生图渠道设置');
-      await waitFor(() => document.querySelector('.settings-center-nav [aria-current="page"]')?.textContent === '生图', '应打开生图渠道设置');
+      await waitFor(() => document.querySelector('.settings-center-nav [role=tab][aria-selected="true"]')?.textContent === '生图', '应打开生图渠道设置');
     } else {
       await waitFor(() => errorAfter(channel())?.textContent.includes('保存失败'), '保存失败应就近提示');
       assert(text(channel()) === 'Codex 内置', '失败后保留原渠道');
@@ -104,7 +104,7 @@ try {
     channel().click(); await openItem('Gemini');
     await waitFor(() => item('添加 API Key'), '没有 Key 的渠道应引导添加');
     await openItem('添加 API Key');
-    await waitFor(() => document.querySelector('.settings-center-nav [aria-current="page"]')?.textContent === '生图', '应打开生图渠道设置');
+    await waitFor(() => document.querySelector('.settings-center-nav [role=tab][aria-selected="true"]')?.textContent === '生图', '应打开生图渠道设置');
   } else if (flow === 'narrow') {
     assert(reverse().getBoundingClientRect().right <= innerWidth && channel().getBoundingClientRect().right <= innerWidth, '窄屏切换器应在视口内');
     reverse().click(); await openItem('Codex'); await openItem('Vision Model');

@@ -4,6 +4,7 @@ import { agentLabel, LEGACY_AGENT, type AgentCatalog, type AgentId } from "../..
 import ModelSettings from "./ModelSettings";
 import AgentSetup from "./AgentSetup";
 import { Chips, Section } from "./rows";
+import { Alert, AlertDescription } from "../ui/alert";
 
 /** `manageCli` focuses the CLI management; `cliAgent` names the Agent it was opened for, the selected one without it. */
 export default function AgentSettings({ serviceBusy, manageCli, cliAgent, onSelected }: {
@@ -57,9 +58,9 @@ export default function AgentSettings({ serviceBusy, manageCli, cliAgent, onSele
       </div>
     </Section>
     {loading && catalog && <p className="agent-selection-status sr-only" role="status">正在保存 Agent…</p>}
-    {error && <div className="mb-4 text-sm text-destructive-foreground" role="alert">{error}</div>}
+    {error && <Alert variant="error" className="mb-4" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
     <div className="agent-management-target outline-none" ref={management} tabIndex={-1} role="group" aria-label={`${label} 设置`}>
-      {manageCli && cliAgent && cliAgent !== agent && !loading && <p className="settings-info mb-4 text-sm">要检查 {agentLabel(catalog, cliAgent)} CLI，请先在上方选择 {agentLabel(catalog, cliAgent)}。</p>}
+      {manageCli && cliAgent && cliAgent !== agent && !loading && <Alert variant="info" className="settings-info mb-4"><AlertDescription>要检查 {agentLabel(catalog, cliAgent)} CLI，请先在上方选择 {agentLabel(catalog, cliAgent)}。</AlertDescription></Alert>}
       {catalog && <AgentSetup key={agent} agent={agent} label={label} serviceBusy={serviceBusy || loading || modelBusy} onBusyChange={setCliBusy} onUpdated={() => setModelEpoch(value => value + 1)}
         onStatus={({ instructions }) => setLogin(value => value?.agent === agent && value.command === instructions?.loginCommand ? value : { agent, command: instructions?.loginCommand })}
         models={<ModelSettings key={`${agent}:${modelEpoch}`} agent={agent} agentLabel={label} serviceBusy={serviceBusy || loading || cliBusy} onBusyChange={setModelBusy} loginCommand={login?.agent === agent ? login.command : undefined} />} />}

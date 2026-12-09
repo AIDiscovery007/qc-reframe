@@ -7,7 +7,7 @@ const waitFor = async predicate => {
     await new Promise(resolve => setTimeout(resolve, 20));
   }
 };
-const active = () => document.querySelector('.settings-center-nav [aria-current="page"]')?.textContent;
+const active = () => document.querySelector('.settings-center-nav [role=tab][aria-selected="true"]')?.textContent;
 const handoff = section => chrome.runtime.sendMessage({ type: "alchemy:open-workspace", view: "settings", section, context: { mode: "recreate" } });
 const assert = (value, message) => { if (!value) throw new Error(message); };
 try {
@@ -23,7 +23,7 @@ try {
     assert(dialog === document.querySelector('.settings-center'), '恢复导航不应重挂载设置弹窗');
   }
   // Navigate to a different section: CLI recovery now shares the models page.
-  [...dialog.querySelectorAll('nav button')].find(button => button.textContent === '服务').click();
+  [...dialog.querySelectorAll('nav [role=tab]')].find(button => button.textContent === '服务').click();
   await waitFor(() => active() === '服务');
   await handoff('cli');
   await waitFor(() => active() === '模型');

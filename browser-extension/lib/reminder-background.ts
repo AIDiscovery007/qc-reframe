@@ -2,7 +2,7 @@ import { openWorkspace } from "./workspace-navigation";
 import { browser } from 'wxt/browser';
 import type { bridge as Bridge } from './bridge';
 import { UPGRADE_BADGE_KEY } from './upgrade-reminder';
-import { markRemindersRead, newReminderState, noticeParams, reconcileReminders, reminderSummary, reminderTone, type ReminderState, type TaskNotice } from './task-reminders';
+import { markRemindersRead, newReminderState, noticeParams, notifiesDesktop, parseReminderPreferences, reconcileReminders, reminderBadge, reminderPreferences, reminderSummary, type ReminderState, type TaskNotice } from './task-reminders';
 import { isRecord } from './unknown-value.ts';
 
 const key = 'taskReminders';
@@ -25,9 +25,9 @@ export function startReminderService(bridge: typeof Bridge) {
   const read = async (): Promise<ReminderState> => {
     const value = (await browser.storage.local.get(key))[key] as ReminderState | undefined;
     if (value) {
-      const tone = reminderTone(value.preferences.tone)?.id || newReminderState().preferences.tone;
-      if (tone !== value.preferences.tone) {
-        value.preferences = { ...value.preferences, tone };
+      const preferences = reminderPreferences(value.preferences);
+      if (JSON.stringify(preferences) !== JSON.stringify(value.preferences)) {
+        value.preferences = preferences;
         await browser.storage.local.set({ [key]: value });
       }
       return value;
@@ -40,14 +40,14 @@ export function startReminderService(bridge: typeof Bridge) {
     const showHidden = (await browser.storage.session.get('showHiddenProjects')).showHiddenProjects === true;
     return items.filter(item => showHidden || !item.hidden);
   };
-  // The one owner of the toolbar icon: unread task results first, then a new release to point out, then nothing.
+  // The one owner of the toolbar icon: unread task results first (unless the unread mark is off), then a new release to point out, then nothing.
   const drawBadge = async (state: ReminderState) => {
     const unread = await shown(state.unread);
     const upgrade = (await browser.storage.local.get(UPGRADE_BADGE_KEY))[UPGRADE_BADGE_KEY];
-    const release = !unread.length && typeof upgrade === 'string' ? upgrade : '';
-    await browser.action.setBadgeText({ text: unread.length ? String(Math.min(unread.length, 99)) : release ? 'NEW' : '' });
-    await browser.action.setBadgeBackgroundColor({ color: unread.some(item => item.status === 'failed') ? '#b64a3d' : '#ffd440' });
-    await browser.action.setTitle({ title: unread.length ? `Reframe · ${unread.length} 项结果未查看` : release ? `QC-Reframe ${release} 可用 · 打开设置中心升级` : '打开 QC-Reframe' });
+    const badge = reminderBadge(unread, typeof upgrade === 'string' ? upgrade : '', state.preferences);
+    await browser.action.setBadgeText({ text: badge.text });
+    await browser.action.setBadgeBackgroundColor({ color: badge.color });
+    await browser.action.setTitle({ title: badge.title });
   };
   const save = async (state: ReminderState) => {
     await browser.storage.local.set({ [key]: state });
@@ -81,7 +81,7 @@ export function startReminderService(bridge: typeof Bridge) {
     await save(state);
     if (!notices.length) return state;
     if (focused.length) focused[0]!.toast = notices;
-    else if (await permission() === 'granted') {
+    else if (notifiesDesktop(state.preferences, await permission())) {
       try {
         await browser.storage.session.set({ reminderTarget: notices.map(item => item.id) });
         await browser.notifications.create(notificationId, { type: 'basic', iconUrl: browser.runtime.getURL('/icon/128.png'),
@@ -148,11 +148,7 @@ export function startReminderService(bridge: typeof Bridge) {
     void serial(async () => {
       let state = await read();
       if (message.type === 'alchemy:reminder-settings') {
-        const value = message.preferences;
-        const { sound, tone: toneId, volume }: Record<string, unknown> = isRecord(value) ? value : {};
-        const tone = reminderTone(toneId);
-        if (!value || typeof sound !== 'boolean' || !tone || typeof volume !== 'number' || !Number.isInteger(volume) || volume < 0 || volume > 100) throw new Error('无效提醒设置');
-        state.preferences = { sound, tone: tone.id, volume };
+        state.preferences = parseReminderPreferences(message.preferences);
         await save(state);
       }
       if (message.type === 'alchemy:reminder-read') {

@@ -17,7 +17,7 @@ const dot = () => $('.model-settings [role="img"]')?.getAttribute('aria-label');
 const verified = () => dot() === '已验证';
 const trigger = () => $('.model-settings [aria-label="模型"]');
 const modelText = () => trigger()?.textContent.trim();
-const effortChip = value => $(`.model-settings [aria-label="推理强度"] button[aria-label="${value}"]`);
+const effortChip = label => $(`.model-settings [aria-label="推理强度"] button[aria-label="${label}"]`);
 const button = (text, root = document) => [...root.querySelectorAll('button')].find(item => item.textContent.trim() === text);
 const cliTitle = () => $('.agent-cli-settings h3')?.textContent;
 const card = () => $('.agent-setup-card');
@@ -40,18 +40,18 @@ try {
   assert(pressed(agentChip('Codex')), '旧设置默认 Codex');
   assert(!button('验证并使用'), '选择即验证，不再有验证按钮');
   // user: Given a verified model, When the user picks another effort, Then it is verified and used without another click.
-  effortChip('high').click();
+  effortChip('高').click();
   await waitFor(() => dot() === '验证中', '验证中');
   assert(!verified(), '验证中不显示旧成功');
   await waitFor(verified);
-  assert(pressed(effortChip('high')), '验证成功绑定当前强度');
+  assert(pressed(effortChip('高')), '验证成功绑定当前强度');
   // Failure path: an unusable model is reported, never shown as verified.
   await chooseModel('Unavailable Model');
   await waitFor(() => $('.model-settings [role="alert"]'), '验证失败提示');
   assert(dot() === '验证失败' && !verified(), '失败模型不能保留已验证');
   await chooseModel('Vision Model');
   await waitFor(verified);
-  assert(pressed(effortChip('medium')), '换模型使用其推荐强度');
+  assert(pressed(effortChip('中')), '换模型使用其推荐强度');
   assert(!$('.agent-selection-status:not(.sr-only), .model-status'), '空闲时无重复说明');
   // Switching Agent: a failed save keeps the old Agent and the focus.
   agentChip('Pi').focus();
@@ -72,8 +72,9 @@ try {
   await waitFor(() => $('.cli-version')?.textContent === '0.60.0', 'Pi 安装完成');
   await waitFor(() => modelText() === 'Pi Model', 'Pi 模型');
   assert(cliTitle() === 'Pi CLI' && document.querySelectorAll('.agent-cli-settings').length === 1, '仅一个跟随 Agent 的 CLI 区');
-  await waitFor(() => !$('[aria-label="重新检测"]').disabled, '可检测');
-  $('[aria-label="重新检测"]').click();
+  // user: Given Pi is current, When the service's own check finds a newer Pi, Then settings offer 更新 without a manual re-check button.
+  assert(!button('重新检测', $('.agent-cli-settings')), '正常版本不显示重新检测');
+  await chrome.runtime.sendMessage({ type: 'alchemy:cli-check', agent: 'pi' });
   await waitFor(() => button('更新'), '发现更新');
   button('更新').click();
   await waitFor(() => $('.cli-version')?.textContent === '0.61.0', '升级完成');
@@ -142,7 +143,7 @@ try {
   await waitFor(() => verified() && $('.agent-cli-settings').textContent.includes('API Key'), 'API Key 登录');
   await waitFor(ready); agentChip('Pi').click();
   await waitFor(() => pressed(agentChip('Pi')) && ready(), '切回 Pi');
-  assert(!document.querySelector('.settings-center-nav button[aria-label]') && [...document.querySelectorAll('.settings-center-nav button')].map(item => item.textContent).join() === '模型,生图,指令,通用,服务', '五个设置页');
+  assert(!document.querySelector('.settings-center-nav [role=tab][aria-label]') && [...document.querySelectorAll('.settings-center-nav [role=tab]')].map(item => item.textContent).join() === '模型,生图,指令,通用,服务', '五个设置页');
   assert($('.settings-center-content').scrollWidth <= $('.settings-center-content').clientWidth + 1, '窄屏不横向溢出');
   $('[aria-label="关闭设置"]').click();
   await waitFor(() => !$('.settings-center'), '关闭');

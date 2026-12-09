@@ -38,7 +38,7 @@ export async function checkAgentSettings(page, scenario, capture) {
   }
   if (['wide', 'narrow'].includes(state)) {
     // Effort chips verify the current model; the busy state keeps focus on the chosen chip.
-    const effort = page.locator('[aria-label="推理强度"] button[aria-label="high"]');
+    const effort = page.locator('[aria-label="推理强度"] button[aria-label="高"]');
     await effort.focus(); await page.keyboard.press('Space');
     await page.waitForFunction(() => document.querySelector('.model-settings [role="img"]')?.getAttribute('aria-label') === '验证中');
     record(await effort.evaluate(node => document.activeElement === node && node.getAttribute('aria-pressed') === 'true'), 'verification focus', 'Space selects the effort and keeps keyboard focus while verifying', await effort.getAttribute('aria-pressed'));
@@ -66,7 +66,7 @@ export async function checkAgentSettings(page, scenario, capture) {
   await geometry('.agent-management-target');
   const panel = page.locator('.agent-cli-settings');
   if (state === 'updating') {
-    record(await setup.getAttribute('aria-busy') === 'true' && await panel.getByRole('button', { name: '重新检测' }).isDisabled(), 'CLI running', 'explicit busy state, operations disabled', await panel.innerText());
+    record(await setup.getAttribute('aria-busy') === 'true' && await panel.getByRole('button').evaluateAll(nodes => nodes.length > 0 && nodes.every(node => node.disabled)), 'CLI running', 'explicit busy state, operations disabled', await panel.innerText());
   } else if (state === 'installing') {
     const card = page.locator('.agent-setup-card[aria-label="安装 Pi"]');
     record(await card.locator('[role="status"]').isVisible() && (await card.innerText()).includes('正在安装 Pi'), 'CLI installing', 'install progress with its stage', await card.innerText());
@@ -80,7 +80,7 @@ export async function checkAgentSettings(page, scenario, capture) {
   }
   await capture('management');
   if (state === 'narrow') {
-    await panel.locator('.cli-path').scrollIntoViewIfNeeded();
+    await panel.locator('.cli-version').scrollIntoViewIfNeeded();
     await geometry('.agent-management-target');
     await capture('long-path');
   }

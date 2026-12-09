@@ -10,6 +10,13 @@
 @source "./ui";
 @source "./segmented.ts";
 @source "./settings";
+/* The settings dialog's files outside ./settings. */
+@source "./SettingsCenter.tsx";
+@source "./ImageGenerationSettings.tsx";
+@source "./ApiKeySettings.tsx";
+@source "./PluginInstructionsSettings.tsx";
+@source "./ServiceRestart.tsx";
+@source "./ServiceUpgrade.tsx";
 /* Utilities passed to coss components from the extension's own TSX. */
 @source inline("absolute bg-(--brand) text-foreground text-base font-semibold text-destructive-foreground text-muted-foreground hover:text-destructive-foreground");
 

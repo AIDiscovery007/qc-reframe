@@ -4,7 +4,9 @@ import { pollWhileVisible } from "../../lib/visible-poll";
 import { restartService, type RestartTicket, type ServiceHealth } from "../../lib/service-restart";
 import StartCommand from "./StartCommand";
 import { extensionChannel } from "../../lib/extension-channel";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Row } from "./settings/rows";
 
 const { start, stop } = extensionChannel.commands;
 // The dev card rebuilds the extension from the checkout, restarts the service and reloads; the release card only restarts.
@@ -57,25 +59,22 @@ export default function ServiceRestart({ connected, busy, onConnected }: { conne
       if (!signal.aborted) { setError((e as Error).message); setPhase("failed"); }
     }
   };
-  const message = phase === "requesting" ? (rebuild ? "正在从本地源码构建扩展…" : "正在准备重启…")
-    : phase === "waiting" ? "等待重新连接…"
-    : phase === "reloading" ? "已重启，正在重新加载…"
-    : !connected || unreachable ? "本机服务未运行，启动后将自动连接。"
-    : !health ? "正在检测本机服务…"
-    : phase === "done" ? `本机服务已重启并重新连接（${health.version}）。`
+  const offline = !connected || unreachable;
+  const address = `127.0.0.1:${extensionChannel.port}`;
+  const progress = phase === "requesting" ? (rebuild ? "正在从本地源码构建扩展…" : "正在准备重启…")
+    : phase === "waiting" ? "等待重新连接…" : phase === "reloading" ? "已重启，正在重新加载…" : "";
+  // Why the button cannot restart this service now; nothing when it can.
+  const blocker = offline || !health || running ? ""
     : !health.managed ? `此服务由终端直接启动。请在原终端按 Ctrl+C 停止，再在插件目录运行 ${start}。`
     : !health.canRestart ? `当前服务尚不支持插件内重启。首次启用需在插件目录运行 ${stop}，再运行 ${start}。`
-    : serviceBusy ? "当前任务完成后可重启。"
-    : rebuild ? "重建扩展并重启服务；项目、图片和配对保留。"
-    : "重载服务代码；项目、图片和配对保留。";
-  return <section className="settings-update-card" aria-label={action} aria-busy={running}>
-    <div className="settings-update-top"><strong>本机服务{health?.version ? ` · ${health.version}` : ""}</strong></div>
-    <p className="settings-operation-status" role="status">{message}</p>
-    {(!connected || unreachable) && !running && <StartCommand />}
-    {error && <div className="settings-info settings-error" role="alert">{error}</div>}
-    <Button disabled={running || !connected || !health?.canRestart || serviceBusy} onClick={() => void restart()}>
-      {phase === "requesting" ? (rebuild ? "正在构建…" : "正在重启…") : phase === "waiting" ? "等待重新连接…"
-        : phase === "reloading" ? "正在重新加载…" : action}
-    </Button>
-  </section>;
+    : serviceBusy ? "当前任务完成后可重启。" : "";
+  return <div className="service-restart divide-y divide-border" aria-label={action} role="group" aria-busy={running}>
+    <Row label="状态" hint={<span role="status">{progress || (phase === "done" && health ? `已重启 · ${health.version}` : offline ? `${address} 无响应` : address)}</span>}>
+      {offline ? <Badge variant="error">未连接</Badge> : <Badge variant="success">已连接</Badge>}
+      <Button variant="outline" size="sm" aria-label={action} loading={running} disabled={running || !connected || !health?.canRestart || serviceBusy} onClick={() => void restart()}>{rebuild ? "重建" : "重启"}</Button>
+    </Row>
+    {offline && !running && <div className="py-2.5 text-xs text-muted-foreground"><StartCommand /></div>}
+    {blocker && <p className="py-2.5 text-xs text-muted-foreground">{blocker}</p>}
+    {error && <p className="py-2.5 text-sm text-destructive-foreground" role="alert">{error}</p>}
+  </div>;
 }

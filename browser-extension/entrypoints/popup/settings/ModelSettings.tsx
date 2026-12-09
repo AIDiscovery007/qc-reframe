@@ -6,6 +6,8 @@ import { pollWhileVisible } from "../../../lib/visible-poll";
 import { query, request } from "../../../lib/client";
 import type { ModelCatalog } from "../../../lib/types";
 import { agentQuery, type AgentId } from "../../../lib/agents";
+import { effortLabel } from "../../../lib/effort-label";
+import { catalogReadHint } from "../../../lib/catalog-age";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Chips, Row, Section, StatusDot, Tip } from "./rows";
@@ -27,6 +29,8 @@ export default function ModelSettings({ serviceBusy, loginCommand, agent, agentL
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [failedDraft, setFailedDraft] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);
   const draftKey = JSON.stringify([draft.model, draft.reasoningEffort]);
   const verifying = catalog?.verification?.status === "running";
   const accept = (value: ModelCatalog) => {
@@ -88,12 +92,12 @@ export default function ModelSettings({ serviceBusy, loginCommand, agent, agentL
   const items = catalog?.models.map((m) => ({ value: m.model, label: m.label })) ?? [];
   const problem = error || failure;
   return <Section title="模型" className="model-settings" label={`${agentLabel} 模型`} busy={loading || !!verifying}>
-      <Row label="模型" hint={loading && !catalog ? "正在读取…" : state.tone === "busy" ? "验证中…" : catalog?.accountLabel}>
+      <Row label="模型" hint={loading && !catalog ? "正在读取…" : state.tone === "busy" ? "验证中…" : catalogReadHint(catalog?.readAt, now)}>
         <StatusDot tone={state.tone} label={state.label} />
         {state.tone === "idle" && draft.model && <Button variant="outline" size="sm" disabled={blocked} onClick={() => void act("alchemy:model-verify")}>使用</Button>}
         <Select value={draft.model || null} items={items} disabled={blocked || !items.length}
           onValueChange={(value: string | null) => { if (value && value !== draft.model) choose({ model: value, reasoningEffort: effortOf(catalog?.models.find((m) => m.model === value)) }); }}>
-          <SelectTrigger aria-label="模型" className="model-select w-56 max-w-[60vw] min-w-0"><SelectValue placeholder={loading ? "正在读取…" : "暂无可选模型"} /></SelectTrigger>
+          <SelectTrigger aria-label="模型" className="model-select w-52 max-w-[60vw] min-w-0"><SelectValue placeholder={loading ? "正在读取…" : "暂无可选模型"} /></SelectTrigger>
           <SelectPopup portalProps={portal}>{catalog?.models.map((m) => <SelectItem key={m.model} value={m.model} disabled={m.status === "unavailable"}>{m.label}</SelectItem>)}</SelectPopup>
         </Select>
         <Tip tip="重新读取模型列表">
@@ -104,7 +108,7 @@ export default function ModelSettings({ serviceBusy, loginCommand, agent, agentL
       </Row>
       {efforts.length > 0 && <Row label="推理强度">
         <Chips label="推理强度" value={draft.reasoningEffort} disabled={blocked} onChange={(reasoningEffort) => choose({ ...draft, reasoningEffort })}
-          items={efforts.map((option) => ({ value: option.reasoningEffort, label: option.reasoningEffort }))} />
+          items={efforts.map((option) => ({ value: option.reasoningEffort, label: effortLabel(option.reasoningEffort) }))} />
       </Row>}
       {problem && <div className="py-2.5 text-sm text-destructive-foreground" role="alert">{problem} {draft.model && <Button variant="ghost" size="xs" disabled={blocked} onClick={() => void act("alchemy:model-verify")}>重试</Button>}<RecoveryAction error={problem} currentSection="models" />
         {/登录/.test(problem) && loginCommand && <code className="mt-1 block font-mono text-xs text-muted-foreground">{loginCommand}</code>}</div>}

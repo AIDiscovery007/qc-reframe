@@ -76,12 +76,14 @@ export async function createModelStore({ dataDir, cwd, readCatalog = readModelCa
   try { selected = savedSelection(parseJson(await readFile(path, "utf8"))); }
   catch (error) { if (errorCode(error) !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
   let catalog: ModelCatalog | undefined;
+  // When the catalog was read from the CLI; it lives as long as the catalog, so a restart reads both again.
+  let readAt: string | undefined;
   let loading: Promise<ReturnType<typeof view>> | undefined;
   let verification: Verification | undefined;
   let controller: AbortController | undefined;
   const failures = new Map<string, true>();
   const current = () => !catalog || selected?.accountKey === catalog.accountKey ? selected : null;
-  const view = () => ({ accountLabel: catalog?.accountLabel, selected: current()?.model || null,
+  const view = () => ({ accountLabel: catalog?.accountLabel, readAt, selected: current()?.model || null,
     reasoningEffort: current()?.reasoningEffort, verifiedAt: current()?.verifiedAt, verification,
     models: (catalog?.models || []).map((item) => ({ model: item.model, label: item.label, isDefault: item.isDefault,
       defaultReasoningEffort: item.reasoningEffort, supportedReasoningEfforts: effortOptions(item),
@@ -91,7 +93,7 @@ export async function createModelStore({ dataDir, cwd, readCatalog = readModelCa
     if (controller) return view();
     loading ||= readCatalog(cwd).then(async (next) => {
       if (catalog?.accountKey !== next.accountKey) { failures.clear(); verification = undefined; }
-      catalog = next;
+      catalog = next; readAt = new Date().toISOString();
       const saved = selected;
       if (saved && (!current() || !next.models.some((m) => m.model === saved.model))) {
         selected = undefined;
@@ -110,7 +112,7 @@ export async function createModelStore({ dataDir, cwd, readCatalog = readModelCa
     refresh,
     async reset() {
       selected = undefined;
-      catalog = undefined;
+      catalog = undefined; readAt = undefined;
       failures.clear();
       verification = undefined;
       await writeFile(path, "null", { mode: 0o600 });

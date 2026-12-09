@@ -1,8 +1,8 @@
 import { usePopupPortal } from "../popup-container";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, CopyIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, KeyRoundIcon, LogInIcon, RotateCwIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, EllipsisIcon, ExternalLinkIcon, KeyRoundIcon, LogInIcon } from "lucide-react";
 import { query, request } from "../../../lib/client";
-import { compatibilityMessage, type CliStatus } from "../../../lib/agent-cli";
+import { compatibilityMessage, installHint, type CliStatus } from "../../../lib/agent-cli";
 import { accountSummary, agentSetupStep, loginPrompt, type AgentAccount, type LoginMethod } from "../../../lib/agent-login";
 import { pollWhileVisible } from "../../../lib/visible-poll";
 import { agentQuery, type AgentId } from "../../../lib/agents";
@@ -13,7 +13,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { Progress, ProgressIndicator, ProgressTrack } from "../ui/progress";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
-import { Row, Section, Tip } from "./rows";
+import { Row, Section } from "./rows";
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const openTab = (url: string) => { window.open(url, "_blank", "noopener,noreferrer"); };
@@ -25,9 +25,10 @@ function Card({ icon, title, hint, children, label }: { icon: ReactNode; title: 
       <div className="text-sm">{title}</div>
       {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
     </div>
-    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{children}</div>
+    {children}
   </div>;
 }
+const loginHints: Record<string, string> = { codex: "用 ChatGPT 订阅或 API Key", claude: "用 Claude 订阅或 Console 账号", pi: "选择模型提供方" };
 
 function Problem({ children }: { children: ReactNode }) {
   return <div className="mb-4 text-sm text-destructive-foreground" role="alert">{children}</div>;
@@ -119,9 +120,9 @@ export default function AgentSetup({ agent, label, serviceBusy, models, onBusyCh
   return <div className="agent-setup" aria-busy={!!pending || running || waiting}>
     {error && <Problem>{error}</Problem>}
     {step === "checking" && <p className="py-3 text-sm text-muted-foreground" role="status">正在检测 {label}…</p>}
-    {step === "install" && cli && <InstallCard cli={cli} label={label} busy={blocked} pending={pending === "install"} onInstall={() => cliAction("install")} />}
+    {step === "install" && cli && <InstallCard agent={agent} cli={cli} label={label} busy={blocked} pending={pending === "install"} onInstall={() => cliAction("install")} />}
     {step === "install" && failed && <Problem>{failed}</Problem>}
-    {showLogin && account && <LoginCard key={account.login?.id ?? "start"} account={account} label={label} busy={blocked && !waiting} pending={pending}
+    {showLogin && account && <LoginCard key={account.login?.id ?? "start"} agent={agent} account={account} label={label} busy={blocked && !waiting} pending={pending}
       onLogin={login} onCancel={addingProvider && !waiting ? () => setAddingProvider(false) : cancel} onCode={submitCode} />}
     {showLogin && loginFailed && <Problem>{loginFailed}</Problem>}
     {step === "ready" && models}
@@ -138,36 +139,34 @@ export default function AgentSetup({ agent, label, serviceBusy, models, onBusyCh
       </Row>}
       {account?.accountError && <Row label="账号" hint={account.accountError} />}
       {account === null && cli.instructions?.loginCommand && <Row label="登录" hint={<code className="font-mono">{cli.instructions.loginCommand}</code>} />}
-      <Row label="版本" hint={running ? cli.operation?.stage : cli.updateAvailable && !cli.canUpdate ? cli.reason || cli.instructions?.message : cli.checkError ? `检查更新失败：${cli.checkError}` : undefined}>
+      <Row label="版本" hint={running ? cli.operation?.stage : cli.updateAvailable && !cli.canUpdate ? cli.reason || cli.instructions?.message : cli.checkError ? cli.checkError : undefined}>
         {running && <Spinner className="size-4 text-muted-foreground" />}
         <span className="cli-version text-sm tabular-nums text-muted-foreground">{cli.version || "版本未知"}</span>
         {cli.updateAvailable && cli.latestVersion && <Badge className="bg-brand text-foreground">{cli.latestVersion}</Badge>}
         {cli.updateAvailable && cli.canUpdate && <Button variant="outline" size="sm" disabled={blocked || waiting} loading={pending === "update" || running} onClick={() => cliAction("update")}>更新</Button>}
-        <Tip tip="重新检测并检查更新">
-          <Button variant="ghost" size="icon-sm" aria-label="重新检测" disabled={blocked || waiting} onClick={() => cliAction("check")}><RotateCwIcon className={pending === "check" ? "animate-spin" : ""} /></Button>
-        </Tip>
+        {(cli.checkError || !cli.version || failed) && !running && <Button variant="ghost" size="sm" disabled={blocked || waiting} loading={pending === "check"} onClick={() => cliAction("check")}>重新检测</Button>}
       </Row>
-      {cli.executable && <Row label="位置"><code className="cli-path break-all font-mono text-xs text-muted-foreground">{cli.executable}</code></Row>}
       {compatibility &&<div className={`py-2.5 text-xs ${unsupported ? "text-destructive-foreground" : "text-muted-foreground"}`} role="status">{compatibility}</div>}
       {failed && <div className="py-2.5 text-sm text-destructive-foreground" role="alert">{failed}</div>}
     </Section>}
   </div>;
 }
 
-function InstallCard({ cli, label, busy, pending, onInstall }: { cli: CliStatus; label: string; busy: boolean; pending: boolean; onInstall(): void }) {
+function InstallCard({ agent, cli, label, busy, pending, onInstall }: { agent: AgentId; cli: CliStatus; label: string; busy: boolean; pending: boolean; onInstall(): void }) {
   const running = cli.operation?.status === "running";
+  // The service reports stages, not a percentage, so the bar is indeterminate; an install cannot be cancelled once started.
   return <Card label={`安装 ${label}`} icon={<DownloadIcon className="size-4.5" />} title={`${label} 未安装`}
-    hint={running ? undefined : !cli.canInstall && cli.instructions?.command ? <code className="font-mono">{cli.instructions.command}</code> : undefined}>
-    {running ? <div className="flex w-56 max-w-full items-center gap-3" role="status">
+    hint={running ? <div className="mt-2 flex items-center gap-3" role="status">
       <Progress value={null} className="flex-1" aria-label={`正在安装 ${label}`}><ProgressTrack className="h-1"><ProgressIndicator /></ProgressTrack></Progress>
-      <span className="truncate text-xs text-muted-foreground">{cli.operation?.stage}</span>
-    </div> : cli.canInstall ? <Button size="sm" disabled={busy} loading={pending} onClick={onInstall}>安装{cli.latestVersion ? ` ${cli.latestVersion}` : ""}</Button>
+      <span className="w-20 truncate whitespace-nowrap text-xs text-muted-foreground">{cli.operation?.stage}</span>
+    </div> : !cli.canInstall && cli.instructions?.command ? <code className="font-mono">{cli.instructions.command}</code> : installHint(agent)}>
+    {running ? null : cli.canInstall ? <Button size="sm" disabled={busy} loading={pending} onClick={onInstall}>安装{cli.latestVersion ? ` ${cli.latestVersion}` : ""}</Button>
       : cli.instructions?.url ? <Button variant="outline" size="sm" render={<a href={cli.instructions.url} target="_blank" rel="noreferrer" />}><ExternalLinkIcon />安装说明</Button> : null}
   </Card>;
 }
 
-function LoginCard({ account, label, busy, pending, onLogin, onCancel, onCode }: {
-  account: AgentAccount; label: string; busy: boolean; pending: string | null;
+function LoginCard({ agent, account, label, busy, pending, onLogin, onCancel, onCode }: {
+  agent: AgentId; account: AgentAccount; label: string; busy: boolean; pending: string | null;
   onLogin(method: LoginMethod, extra: { provider?: string; apiKey?: string }): void; onCancel(): void; onCode(code: string): void;
 }) {
   const portal = usePopupPortal();
@@ -190,22 +189,23 @@ function LoginCard({ account, label, busy, pending, onLogin, onCancel, onCode }:
         <Button variant="ghost" size="icon-xs" aria-label="复制验证码" onClick={() => { void navigator.clipboard?.writeText(prompt.code!).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }, () => {}); }}>{copied ? <CheckIcon /> : <CopyIcon />}</Button>
       </span> : prompt.link ? "已在新标签页打开登录页" : `等待 ${label} 登录`}
       hint={prompt.acceptsCode ? undefined : "完成后自动继续"}>
-      {prompt.acceptsCode && <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (code.trim()) onCode(code.trim()); }}>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{prompt.acceptsCode && <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (code.trim()) onCode(code.trim()); }}>
         <Input aria-label="授权码" placeholder="粘贴授权码" value={code} onChange={event => setCode(event.target.value)} className="w-40" />
         <Button type="submit" size="sm" disabled={!code.trim()} loading={pending === "code"}>提交</Button>
       </form>}
       {prompt.link && <Button variant="ghost" size="sm" render={<a href={prompt.link} target="_blank" rel="noreferrer" />}><ExternalLinkIcon />{prompt.code ? "打开验证页" : "重新打开"}</Button>}
-      <Button variant="ghost" size="sm" loading={pending === "cancel"} onClick={onCancel}>取消</Button>
+      <Button variant="ghost" size="sm" loading={pending === "cancel"} onClick={onCancel}>取消</Button></div>
     </Card>;
   }
-  if (keyMethod) return <Card label={`登录 ${label}`} icon={<KeyRoundIcon className="size-4.5" />} title={`${label} API Key${providerName ? ` · ${providerName}` : ""}`}>
-    <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); if (apiKey) onLogin(keyMethod, { ...extra, apiKey }); }}>
-      <Input autoFocus type="password" aria-label="API Key" placeholder="API Key" autoComplete="off" value={apiKey} onChange={event => setApiKey(event.target.value)} className="w-48" />
-      <Button type="button" variant="ghost" size="sm" onClick={() => { setKeyMethod(undefined); setApiKey(""); }}>取消</Button>
-      <Button type="submit" size="sm" disabled={!apiKey || busy} loading={pending === "login"}>保存</Button>
+  if (keyMethod) return <div className="agent-setup-card mb-7 rounded-xl bg-panel p-4" role="group" aria-label={`登录 ${label}`}>
+    <div className="mb-3 text-sm">{label} API Key{providerName && <span className="text-muted-foreground"> · {providerName}</span>}</div>
+    <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (apiKey) onLogin(keyMethod, { ...extra, apiKey }); }}>
+      <Input autoFocus type="password" aria-label="API Key" placeholder="sk-…" autoComplete="off" value={apiKey} onChange={event => setApiKey(event.target.value)} className="flex-1" />
+      <Button type="button" variant="ghost" onClick={() => { setKeyMethod(undefined); setApiKey(""); }}>取消</Button>
+      <Button type="submit" disabled={!apiKey || busy} loading={pending === "login"}>保存</Button>
     </form>
-  </Card>;
-  return <Card label={`登录 ${label}`} icon={<LogInIcon className="size-4.5" />} title={`登录 ${label}`}>
+  </div>;
+  return <Card label={`登录 ${label}`} icon={<LogInIcon className="size-4.5" />} title={`登录 ${label}`} hint={loginHints[agent]}><div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
     {account.providers && <Select value={provider ?? null} items={account.providers.map(item => ({ value: item.id, label: item.label }))} onValueChange={(value: string | null) => { if (value) setProvider(value); }}>
       <SelectTrigger size="sm" aria-label="提供方" className="w-36 min-w-0"><SelectValue /></SelectTrigger>
       <SelectPopup portalProps={portal}>{account.providers.map(item => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectPopup>
@@ -218,5 +218,5 @@ function LoginCard({ account, label, busy, pending, onLogin, onCancel, onCode }:
       </Menu>}
     </div>}
     {account.account?.signedIn && <Button variant="ghost" size="sm" onClick={onCancel}>取消</Button>}
-  </Card>;
+  </div></Card>;
 }

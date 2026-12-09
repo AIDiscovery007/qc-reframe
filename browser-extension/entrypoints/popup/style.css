@@ -88,10 +88,6 @@ details > summary::-webkit-details-marker { display: none; }
 details > summary::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 4px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translateY(-2px); opacity: .55; transition: transform 150ms var(--ease); }
 details[open] > summary::after { transform: rotate(-135deg) translate(-2px, 0); }
 details p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.inline-help { min-width: 0; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
-.inline-help > summary { width: fit-content; max-width: 100%; padding: 2px 0; color: var(--ink-soft); }
-.inline-help > summary:hover { color: var(--ink); }
-.inline-help > p { margin: 4px 0 8px; overflow-wrap: anywhere; }
 
 /* Status. Errors read in danger ink on a faint tint; unread is a 6px dot. */
 .error { padding: 10px 12px; border-radius: 8px; background: var(--danger-wash); color: var(--danger-ink); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
