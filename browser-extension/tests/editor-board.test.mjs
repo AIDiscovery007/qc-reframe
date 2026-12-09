@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NODE_BOUNDS, boundsOf, clampNodeSize, edgePath, fitView, placeNodes, primaryPlacement, zoomAt } from "../lib/editor-board.ts";
+import { NODE_BOUNDS, boundsOf, clampNodeSize, edgePath, fitView, nodeLayer, placeNodes, primaryPlacement, raiseNode, zoomAt } from "../lib/editor-board.ts";
 
 test("user's editor puts one action on the toolbar's main button and the rest behind its caret", () => {
   // Given no prompt yet, When the editor is idle, Then 逆向并生图 is the main action and 仅逆向 waits behind the caret.
@@ -119,4 +119,20 @@ test("user's board fits around wherever its nodes are, and a node that cannot be
   // Failure path: a node whose size is not a number is laid out as empty, so every other node still gets a finite place
   const placed = placeNodes([node("input", Number.NaN, Infinity), node("prompt", 320, 220)], {}, "horizontal");
   assert.ok(Object.values(placed).every(point => Number.isFinite(point.x) && Number.isFinite(point.y)), JSON.stringify(placed));
+});
+
+test("user's board keeps the node they last moved or picked above the nodes it overlaps, after the selection is dropped", () => {
+  // Given three nodes nobody has touched, Then they share the base layer and stack in board order.
+  const untouched = [];
+  assert.deepEqual(["input", "prompt", "output:a"].map(id => nodeLayer(untouched, id)), [0, 0, 0]);
+  // When the user drags the result onto the prompt, Then the result is raised above every other node.
+  const dragged = raiseNode(untouched, "output:a");
+  assert.ok(nodeLayer(dragged, "output:a") > nodeLayer(dragged, "prompt"));
+  // When the user then picks the prompt, Then the prompt is raised above the result, and the result above the rest.
+  const picked = raiseNode(dragged, "prompt");
+  assert.ok(nodeLayer(picked, "prompt") > nodeLayer(picked, "output:a") && nodeLayer(picked, "output:a") > nodeLayer(picked, "input"));
+  // The order is the order of the user's own actions; clearing the selection changes nothing (no call clears it).
+  assert.deepEqual(picked, ["output:a", "prompt"]);
+  // Failure path: raising the node already on top returns the same order, so the board does not redraw for nothing.
+  assert.equal(raiseNode(picked, "prompt"), picked);
 });

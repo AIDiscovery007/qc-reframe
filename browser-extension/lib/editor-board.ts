@@ -56,6 +56,20 @@ export function placeNodes(nodes: { id: string; size: Size }[], placed: Readonly
   return result;
 }
 
+/**
+ * Which node is drawn above which where they overlap: the order of the user's own picks and drags, the last one on top.
+ * A node is raised when picked or dragged and stays there after the selection is dropped; a node never touched keeps the
+ * base layer, in board order. Raising the node already on top returns the same order, so nothing redraws.
+ */
+export function raiseNode(stack: readonly string[], id: string): readonly string[] {
+  return stack.at(-1) === id ? stack : [...stack.filter(other => other !== id), id];
+}
+
+/** A node's layer in `raiseNode`'s order: 0 for a node never raised, higher for one raised later. */
+export function nodeLayer(stack: readonly string[], id: string): number {
+  return stack.indexOf(id) + 1;
+}
+
 /** The smallest box around every given box; undefined when there is none. */
 export function boundsOf(boxes: Box[]): Box | undefined {
   if (!boxes.length) return undefined;
