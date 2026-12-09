@@ -148,6 +148,22 @@ export async function serviceRoutes(request: RouteRequest, app: App): Promise<bo
     }
     return true;
   }
+  if (req.method === "GET" && path === "/cli/account" || req.method === "POST" && ["/cli/login", "/cli/login/cancel", "/cli/login/code", "/cli/logout"].includes(path)) {
+    validateQuery(["agent"]);
+    const target = query.get("agent") ?? LEGACY_AGENT;
+    const login = agents.get(target).login;
+    if (!login) throw bad("此 Agent 不支持在插件内登录。", 409);
+    if (req.method === "GET") { json(200, { ...await login.status(), agent: target }); return true; }
+    const body = await readBody(req);
+    if (path === "/cli/login/cancel") json(200, { ...login.cancel(body), agent: target });
+    else if (path === "/cli/login/code") json(200, { ...login.submit(body), agent: target });
+    else {
+      // Signing in or out changes the account every task of this Agent runs under.
+      gate.assert("maintain");
+      json(path === "/cli/login" ? 202 : 200, { ...await (path === "/cli/login" ? login.start(body) : login.logout(body)), agent: target });
+    }
+    return true;
+  }
   if (req.method === "POST" && ["/models/refresh", "/models/verify"].includes(path)) {
     validateQuery(["agent"]);
     const store = agents.get(query.get("agent") ?? LEGACY_AGENT).models;

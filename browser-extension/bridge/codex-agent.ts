@@ -2,6 +2,8 @@ import { withCodex, retryCodexStartup, fields, text, list, type CodexMessage, ty
 import { codexRateLimitError } from "./errors.ts";
 import { createModelStore } from "./models.ts";
 import { createCliManager } from "./cli.ts";
+import { createLoginManager } from "./agent-login.ts";
+import { codexLoginDriver } from "./codex-login.ts";
 import { withPrivateFolder } from "./agent-process.ts";
 import { createImageInspection } from "./inspection.ts";
 import { assertModelContext, modelError, generationContextError } from "./model-context.ts";
@@ -36,7 +38,7 @@ const referenceTool = (references: References): DynamicTool => ({
  * Codex reverses through its app-server, so the compatibility report gates it. Updating its CLI clears model trust, re-checks
  * compatibility and restarts session reading, which Codex also hosts; see agent-catalog.ts.
  */
-export async function createAgent({ cwd, configDir, compatibility, resetSessions = () => {} }: AgentContext, { models, cli }: AgentOverride = {}): Promise<AgentParts> {
+export async function createAgent({ cwd, configDir, compatibility, resetSessions = () => {} }: AgentContext, { models, cli, login }: AgentOverride = {}): Promise<AgentParts> {
   const store = models || await createModelStore({ dataDir: configDir, cwd });
   cli ||= createCliManager({ onUpdated: async () => {
     try {
@@ -45,7 +47,11 @@ export async function createAgent({ cwd, configDir, compatibility, resetSessions
       if (report.error) throw new Error(report.error);
     } finally { resetSessions(); }
   } });
-  return { models: store, cli, run: runCodex, compatibility: true };
+  // Codex also hosts session reading, which reads the account that was signed in when it started.
+  login ||= createLoginManager({ label: "Codex", driver: codexLoginDriver(), onChanged: async event => {
+    try { await (event === "login" ? store.refresh() : store.reset().catch(() => {})); } finally { resetSessions(); }
+  } });
+  return { models: store, cli, login, run: runCodex, compatibility: true };
 }
 
 /**

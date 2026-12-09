@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createModelStore } from "./models.ts";
 import { createPiCliManager, resolvePiExecutable } from "./pi-cli.ts";
+import { runCliCommand } from "./cli.ts";
 import { taskResources, taskSystemPrompt } from "./skill-resources.ts";
 import { runAgentProcess, withPrivateFolder, finalText, cliFailure, type AgentChild, type AgentEvent } from "./agent-process.ts";
 import { errorCode } from "./errors.ts";
+import { createLoginManager, runLoginProcess, type LoginDriver, type LoginRequest } from "./agent-login.ts";
 import { isRecord, parseJson } from "../lib/unknown-value.ts";
 import type { AgentContext, AgentOverride } from "./agent-catalog.ts";
 import type { AgentRunOptions, AgentRunResult, ModelCatalog, ModelSelection } from "./types.ts";
@@ -44,12 +46,55 @@ async function invoke({ dir, args, rpc, executable, node, dataDir, env = process
 }
 
 /** Pi's model store and its CLI manager, which installs Pi when it is missing; see agent-catalog.ts. */
-export async function createAgent({ cwd, dataDir, configDir }: AgentContext, { models, cli }: AgentOverride = {}) {
+export async function createAgent({ cwd, dataDir, configDir }: AgentContext, { models, cli, login }: AgentOverride = {}) {
   const store = models || await createModelStore({ dataDir: configDir, cwd, filename: "pi-model-settings.json",
     readCatalog: dir => readPiCatalog(dir, dataDir), verify: options => verifyPiModel({ ...options, dataDir }) });
   models = store;
   cli ||= createPiCliManager({ dataDir, onUpdated: () => store.reset() });
-  return { models, cli, run: runPi };
+  login ||= createLoginManager({ label: "Pi", driver: piLoginDriver({ dataDir }), onChanged: event => event === "login" ? store.refresh() : store.reset().catch(() => {}) });
+  return { models, cli, login, run: runPi };
+}
+
+/** Providers Pi signs in to by subscription; each keeps its own login, so Pi logs in and out per provider. */
+export const PI_PROVIDERS = [
+  { id: "openai-codex", label: "ChatGPT（OpenAI Codex）" }, { id: "anthropic", label: "Claude（Anthropic）" },
+  { id: "github-copilot", label: "GitHub Copilot" }, { id: "google-gemini-cli", label: "Google Gemini" },
+];
+
+/** Pi signs in with `pi auth login <provider>` (`--no-browser` for a device code) and reports readiness with `pi auth check`. */
+export function piLoginDriver({ env = process.env, dataDir, run = runCliCommand }: { env?: NodeJS.ProcessEnv; dataDir?: string; run?: typeof runCliCommand } = {}): LoginDriver {
+  const command = async (args: string[]) => {
+    const located = await resolvePiExecutable(env, dataDir);
+    if (!located) throw missing();
+    return { file: located.node || located.executable, args: located.node ? [located.executable, ...args] : args, env: { ...env, PI_TELEMETRY: "0" } };
+  };
+  const terminal = ({ method, provider }: LoginRequest) => `pi auth login ${provider ?? ""}${method === "device" ? " --no-browser" : ""}`;
+  return {
+    methods: [{ id: "browser", kind: "browser", label: "用浏览器登录" }, { id: "device", kind: "device", label: "设备码登录" }],
+    providers: PI_PROVIDERS,
+    terminal,
+    async account(signal) {
+      const providers: string[] = [];
+      for (const { id } of PI_PROVIDERS) {
+        const { file, args, env: childEnv } = await command(["auth", "check", "--provider", id, "--json"]);
+        let ready: unknown;
+        try { ready = fieldsOf(parseJson(await run(file, args, { env: childEnv, signal, timeout: 15_000 }))).ready; }
+        catch { throw new Error("无法读取 Pi 登录状态，请升级 Pi 后重试。"); }
+        if (typeof ready !== "boolean") throw new Error("无法识别 Pi 登录状态，请升级 Pi 后重试。");
+        if (ready) providers.push(id);
+      }
+      return { signedIn: providers.length > 0, providers, label: providers.map(id => PI_PROVIDERS.find(item => item.id === id)?.label).join("、") || null };
+    },
+    async login(request, context) {
+      const { file, args, env: childEnv } = await command(["auth", "login", request.provider ?? "", ...(request.method === "device" ? ["--no-browser"] : [])]);
+      await runLoginProcess({ file, args, env: childEnv, context, label: "Pi", terminal: terminal(request) });
+    },
+    async logout({ provider }, signal) {
+      const { file, args, env: childEnv } = await command(["auth", "logout", provider ?? ""]);
+      try { await run(file, args, { env: childEnv, signal, timeout: 30_000 }); }
+      catch { throw new Error(`Pi 退出登录失败，请在终端运行 pi auth logout ${provider ?? ""}。`); }
+    },
+  };
 }
 
 async function contextKey(dataDir?: string) {
