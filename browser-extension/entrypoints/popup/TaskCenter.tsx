@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { query, request } from "../../lib/client";
 import type { Batch, Generation, Job } from "../../lib/types";
 import { jobActive } from "../../lib/reverse-action";
-import { generationGroups, groupProgress } from "../../lib/generation-groups.ts";
+import { groupProgress, shownGroups } from "../../lib/generation-groups.ts";
 import { runProgress } from "../../lib/boards.ts";
 import { taskCoverage, withCancelled } from "../../lib/task-coverage";
 import Icon from "./Icon";
@@ -127,8 +127,8 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
   const { runs, batches: visibleBatches, covers } = taskCoverage(batches, showHidden, hiddenProjectIds);
   const tasks = jobs.filter(job => showHidden || !hiddenProjectIds.includes(job.projectId || "")).flatMap((job) => [
     { job, task: job.autoGeneration?.status === "pending" ? { ...job, status: "running" as const, stage: job.result ? "正在准备生图…" : job.stage } : job, generation: undefined as Generation | undefined, group: undefined as GroupRow | undefined },
-    // One row per group of images; it cancels and opens the whole group.
-    ...generationGroups(job.generations).map(({ id, size, items }) => {
+    // One row per group of images still shown (deleted ones are skipped); it cancels and opens the whole group.
+    ...shownGroups(job.generations).map(({ group: { id, size, items } }) => {
       const generation = items.find(item => item.status === "running") || items[0]!;
       if (size === 1) return { job, task: generation, generation, group: undefined };
       const progress = groupProgress(items);

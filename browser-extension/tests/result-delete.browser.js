@@ -3,7 +3,7 @@
 // Scenario: user deletes result groups from the board and undoes it
 //   Given a version with a group of 4 results and an older single result
 //   When the user deletes the group from its object bar, Then it and its flow line leave the board, the single keeps 「第 1 次」,
-//     the stored record marks every image deleted, and a 「撤销」 notice brings the group back at its old place
+//     the stored record marks every image deleted, the task center no longer lists it, and a 「撤销」 notice brings the group back at its old place
 //   When the user presses Delete on a selected result, Then that result is deleted the same way; Backspace in a text field deletes nothing
 // Failure paths: a delete the service refuses leaves the group on the board with the error shown;
 //   a group still generating offers no delete (button and keys) and keeps running.
@@ -50,6 +50,15 @@ try {
   await until(() => find('.editor-notices [role="alert"]')?.textContent.includes('示例：删除失败'), '删除失败应显示原因');
   assert(groupNode() && groups().length === 2 && !undo(), '删除失败时结果应留在画布上，且不提供撤销');
 
+  const groupTasks = async () => {
+    find('[aria-label="任务中心"]').click();
+    await until(() => find('dialog.task-center[open] .task-item') && !find('dialog.task-center')?.textContent.includes('正在读取任务…'), '任务中心应完成读取');
+    const count = [...document.querySelectorAll('dialog.task-center .task-list > ul .task-item')].filter(row => row.textContent.includes('生成 4 张图片')).length;
+    find('dialog.task-center [aria-label="关闭窗口"]').click();
+    await until(() => !find('dialog.task-center'), '任务中心应关闭');
+    return count;
+  };
+  assert(await groupTasks() === 1, '删除前任务中心应列出这组生图');
   // When the user deletes the group from its object bar
   const place = () => `${groupNode().style.left},${groupNode().style.top}`, before = place();
   await select(groupNode());
@@ -60,6 +69,7 @@ try {
   assert(!find('.editor-notices [role="alert"]'), '成功删除后不应再显示旧错误');
   const deleted = await storedJob();
   assert(deleted.generations.filter(item => item.group).every(item => item.deletedAt) && deleted.generations.filter(item => !item.group).every(item => !item.deletedAt), '保存的记录应只把这组图片标为已删除');
+  assert(await groupTasks() === 0, '删除后任务中心不应再列出这组生图');
   // Then 撤销 brings it back at its old place.
   await until(() => undo(), '删除后应提供撤销');
   assert(find('.editor-notices').textContent.includes('已删除'), '提示应说明已删除');

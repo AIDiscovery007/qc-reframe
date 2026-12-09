@@ -92,6 +92,18 @@ test("user: Given a finished result group on the board, When they delete it, The
   assert.equal(kept.status, 200, "the image file is still on disk");
 });
 
+test("user: Given the newest result is the project cover, When they delete it, Then the cover falls back to the newest image still shown, and comes back on undo", { timeout: 15_000 }, async t => {
+  const service = await start(t, await directory(t));
+  const job = await projectWithResults(service);
+  const [pair, single] = generationGroups(job.generations);
+  const cover = async () => (await service.request(`/projects/${job.projectId}`)).body.cover?.generationId;
+  assert.equal(await cover(), single.items[0].id);
+  assert.equal((await service.request(`/jobs/${job.id}/generations/${single.id}/delete`, {})).status, 200);
+  assert.ok(pair.items.map(item => item.id).includes(await cover()), "the cover is an image still shown");
+  assert.equal((await service.request(`/jobs/${job.id}/generations/${single.id}/restore`, {})).status, 200);
+  assert.equal(await cover(), single.items[0].id);
+});
+
 test("user: Given a deleted result group, When they undo, Then it is back on the board, in the gallery and in the task feed at its old place", { timeout: 15_000 }, async t => {
   const service = await start(t, await directory(t));
   const job = await projectWithResults(service);
