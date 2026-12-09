@@ -1,5 +1,5 @@
 import { createEntryReader } from "./creation-entry.ts";
-import { creationKey, versionKey } from "./creation-context.ts";
+import { creationKey } from "./creation-context.ts";
 import { isProjectId, isTaskId } from "./ids.ts";
 import type { UiState } from "./client";
 import { recoveryTargetFrom } from "./recovery.ts";
@@ -84,7 +84,7 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
   };
   /** Commits a navigation's project; the surface stops following the global selection. */
   const adopt = (selection: Selection) => { previous = selection; ownContext = true; store.update({ selection }); };
-  /** Shows one job as the open version: a generation opens the result drawer on it, otherwise its prompt is revealed. */
+  /** Shows one job as the open version: a generation is selected and revealed on the board, otherwise its prompt is. */
   const showJob = (selection: Selection, target: JobTarget, revealRequest: number) => {
     adopt(selection);
     store.dispatch({ type: "revision", projectId: target.projectId, revision: selection.inputRevision || 0 });
@@ -94,19 +94,21 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
     const { generationId } = target;
     store.update({ targetGeneration: generationId ? { jobId: target.jobId, id: generationId } : undefined,
       targetPrompt: generationId ? undefined : { jobId: target.jobId, request: revealRequest } });
-    store.drawer({ type: "toggle", key: versionKey(target.projectId, target.mode, target.jobId), open: !!generationId, seen: "" });
   };
-  /** Opens a project as the background's global selection; a newer navigation or disposal discards the response. */
-  const openSelection = async (id: string, commit: (selection: Selection, revision: number) => void) => {
+  /**
+   * Opens a project as the background's global selection; a newer navigation or disposal discards the response.
+   * The workspace waits as `opening` meanwhile; a `quiet` open (re-reading the project already shown) does not wait at all.
+   */
+  const openSelection = async (id: string, commit: (selection: Selection, revision: number) => void, quiet = false) => {
     const revision = ++selectionRevision.current;
     const current = () => !cancelled && revision === selectionRevision.current;
-    store.update({ busy: true, error: "" });
+    store.update(quiet ? { error: "" } : { busy: true, opening: true, error: "" });
     try {
       const next = await request<Selection>({ type: "alchemy:open-project", id });
       if (current()) commit(next, revision);
     } catch (error) {
       if (current()) throw error;
-    } finally { store.update({ busy: false }); }
+    } finally { if (!quiet) store.update({ busy: false, opening: false }); }
   };
   const navigateReminder = async (params: URLSearchParams) => {
     const revision = ++selectionRevision.current;
@@ -190,7 +192,7 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
       store.update({ projectModes: Object.fromEntries(Object.entries(views).map(([id, view]) => [id, view.mode])) });
       store.dispatch({ type: "views", views });
       store.update({ viewsReady: true });
-    } catch (error) { if (!cancelled) store.update({ error: `项目选择恢复失败：${(error as Error).message}` }); }
+    } catch (error) { if (!cancelled) store.update({ error: `项目选择恢复失败：${(error as Error).message}`, viewsFailed: true }); }
     const params = new URLSearchParams(io.location.search);
     if (params.has("task") || params.has("board") || params.get("tasks") === "unread") {
       await navigateReminder(params);
@@ -233,13 +235,17 @@ export function createSurfaceSync(store: SurfaceStore, io: SurfaceSyncIo) {
     async openTask(jobId: string, generationId?: string) {
       if (ready) await navigateReminder(new URLSearchParams({ task: jobId, ...(generationId ? { generation: generationId } : {}) }));
     },
-    /** Project list and sidebar: reopening drops loaded inputs so they rehydrate, the explicit recovery for a stale window. */
+    /**
+     * Project list and sidebar: reopening drops loaded inputs so they rehydrate, the explicit recovery for a stale window.
+     * Clicking the project the editor already shows re-reads it in the background: the workspace never dims or waits for it.
+     */
     async openProject(id: string) {
+      const { view } = store.getState(), shown = view === "editor" && store.derived().selection?.projectId === id;
       try {
         await openSelection(id, next => {
           adopt({ ...next, inputs: undefined });
           store.update(current => ({ inputReload: current.inputReload + 1, view: "editor" }));
-        });
+        }, shown);
       } catch (error) { store.update({ error: (error as Error).message }); }
     },
     /** Gallery: opens the work's project at its version with the image shown; failures reject for the gallery to report. */

@@ -21,7 +21,7 @@ chrome.runtime.sendMessage = async message => {
   if (message.type === 'alchemy:update-project-input') saves.push(structuredClone(message));
   return send(message);
 };
-const strip = () => find('[aria-label="图片图条"]');
+const strip = () => find('[data-board-node="input"]');
 const imageButtons = () => [...strip().querySelectorAll('button[aria-description]')];
 const imageId = button => button.dataset.imageId || (button.getAttribute('aria-label') === '查看参考图' ? 'reference' : 'subject');
 const imageButton = id => imageButtons().find(button => imageId(button) === id);
@@ -29,8 +29,10 @@ const ids = () => imageButtons().map(imageId);
 const order = expected => JSON.stringify(ids()) === JSON.stringify(expected);
 const version = () => find('[aria-label="提示词版本"]');
 const mode = () => find('[aria-label="逆向模式"]');
-const reverse = () => find('.canvas-generate');
-const reverseReady = () => reverse()?.checkVisibility() && !reverse().disabled && reverse().getAttribute('aria-disabled') !== 'true' && reverse().getAttribute('aria-busy') !== 'true';
+const reverse = () => [...document.querySelectorAll('.canvas-generate')].find(button => !/逆向并生图|取消流程/.test(button.textContent));
+// Shown on the toolbar, or behind its 更多生成方式 caret.
+const reachable = button => button.checkVisibility() || find('#editor-more')?.contains(button);
+const reverseReady = () => reverse() && reachable(reverse()) && !reverse().disabled && reverse().getAttribute('aria-disabled') !== 'true' && reverse().getAttribute('aria-busy') !== 'true';
 const input = async () => (await send({ type: 'alchemy:project-reference', id: 'a'.repeat(64) })).value;
 const openProject = async title => {
   const button = () => find(`[aria-label="打开项目：${title}"]`);
@@ -55,7 +57,7 @@ const move = async (id, direction, expected) => {
   button().click();
   await waitFor(() => saves.length > count && order(expected) && !find('[aria-label="逆向模式"]').disabled, '顺序应保存并显示');
   await waitFor(async () => (await input()).inputs[mode().value].referenceIndex === expected.indexOf('reference'), '保存编号应与图条一致');
-  ids().forEach((id, index) => assert(imageButton(id).textContent.includes(`图 ${index + 1}`), '图号应与位置一致'));
+  ids().forEach((id, index) => assert(imageButton(id).getAttribute('aria-description') === `图 ${index + 1}` && imageButton(id).closest('.editor-tile').querySelector('.editor-tag').textContent.startsWith(`图 ${index + 1} · `), '图号应与位置一致'));
   assertNumberedDefault();
 };
 try {
@@ -70,7 +72,7 @@ try {
   const originalJobs = instructionFixture ? (await send({ type: 'alchemy:project', id: 'a'.repeat(64) })).value.jobs : [];
   if (scenario === 'label') {
     // The main image names the reference by its role: a template where a subject enters it, otherwise a reference image.
-    const shown = () => find('.canvas-label strong')?.textContent;
+    const shown = () => strip()?.querySelector('button[aria-description][aria-pressed="true"]')?.getAttribute('aria-label').replace(/^查看/, '');
     const show = async (path, id) => {
       if (mode().value !== path) setValue(mode(), path);
       await waitFor(() => mode().value === path && !mode().disabled && imageButton(id), `${path} 图条应就绪`);

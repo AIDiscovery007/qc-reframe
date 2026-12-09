@@ -15,20 +15,25 @@ export const inputConflict = (selection: Selection | undefined, project: Project
 export const hydrationDependencies = (state: SurfaceState, { activeProject, selection }: Pick<SurfaceFacts, "activeProject" | "selection">) =>
   [activeProject?.id, activeProject?.inputRevision, state.viewsReady, selection?.id, state.inputReload];
 
+/** The open project's loaded inputs are its current revision, so there is nothing to read. */
+export const inputsCurrent = (state: SurfaceState, { activeProject, selection }: Pick<SurfaceFacts, "activeProject" | "selection">) =>
+  !!activeProject && (activeProject.inputRevision || 0) <= (state.creation.inputRevisions[activeProject.id] ?? 0) && selection?.inputs !== undefined;
+
 /** Loads durable inputs for the open project once per revision; returns the effect cleanup. */
 export function hydrateProjectInput(store: SurfaceStore, io: { request: Request }) {
-  const { viewsReady, creation: { inputRevisions } } = store.getState(), { activeProject: project, selection } = store.derived();
-  if (!project || !viewsReady) return;
-  const id = project.id, revision = project.inputRevision || 0;
-  if (revision <= (inputRevisions[id] ?? 0) && selection?.inputs !== undefined) return;
+  const state = store.getState(), facts = store.derived(), { activeProject: project, selection } = facts;
+  if (!project || !state.viewsReady || inputsCurrent(state, facts)) return;
+  const id = project.id;
   if (inputConflict(selection, project)) { store.update({ error: "项目输入已在其他窗口更新，请重新打开项目后继续。" }); return; }
   let cancelled = false;
   const snapshot = store.selectionRevision.current;
   void io.request<Selection>({ type: "alchemy:project-reference", id }).then(next => {
     if (cancelled || snapshot !== store.selectionRevision.current) return;
     store.dispatch({ type: "adopt", selection: next });
-    store.update({ selection: { ...next, inputs: next.inputs || {} } });
-  }).catch((error: unknown) => { if (!cancelled) store.update({ error: isRecord(error) && typeof error.message === "string" ? error.message : String(error) }); });
+    store.update({ selection: { ...next, inputs: next.inputs || {} }, inputsRead: id });
+  }).catch((error: unknown) => {
+    if (!cancelled) store.update({ error: isRecord(error) && typeof error.message === "string" ? error.message : String(error), inputsRead: id });
+  });
   return () => { cancelled = true; };
 }
 

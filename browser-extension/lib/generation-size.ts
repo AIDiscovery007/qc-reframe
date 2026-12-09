@@ -19,6 +19,11 @@ export function parsePixelDimensions(width: string, height: string): ImageSize |
   return requestedImageSize({ width: Number(width), height: Number(height) });
 }
 
+/** A requested size as the editor shows it: 3:4, 1024×1536, or 自动. */
+export function sizeLabel(size: { width: number; height: number | null } | undefined, pixels: boolean) {
+  return !size ? "自动" : pixels ? `${size.width}×${size.height ?? "自动"}` : `${size.width}:${size.height}`;
+}
+
 export function generationSizeDescription(generation: Generation) {
   const requested = generation.provider === "magpie" || generation.imageSize
     ? generation.imageSize ? `请求尺寸：${generation.imageSize.width} × ${generation.imageSize.height} px` : "请求尺寸：Magpie 网关默认"

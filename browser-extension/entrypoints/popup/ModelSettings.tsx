@@ -5,6 +5,7 @@ import { query, request } from "../../lib/client";
 import type { ModelCatalog } from "../../lib/types";
 import SelectField from "./SelectField";
 import { agentQuery, type AgentId } from "../../lib/agents";
+import { Button } from "./ui/button";
 
 export default function ModelSettings({ serviceBusy, loginCommand, agent, agentLabel, onBusyChange }: {
   agent: AgentId; agentLabel: string; onBusyChange(busy: boolean): void; loginCommand?: string; serviceBusy: boolean;
@@ -79,7 +80,7 @@ export default function ModelSettings({ serviceBusy, loginCommand, agent, agentL
     && (catalog.reasoningEffort || "") === draft.reasoningEffort;
   const current = catalog?.selected ? `${selected?.label || catalog.selected}${catalog.reasoningEffort ? ` · ${catalog.reasoningEffort}` : ""}` : "尚未选择模型";
   return <div className="model-settings" aria-busy={loading || verifying}>
-    <div className="model-heading"><h3>{agentLabel} 模型</h3><button className="text-button" disabled={loading || verifying || serviceBusy} onClick={() => void act("alchemy:models-refresh")}>{loading ? "正在刷新…" : "刷新列表"}</button></div>
+    <div className="model-heading"><h3>{agentLabel} 模型</h3><Button variant="ghost" size="xs" disabled={loading || verifying || serviceBusy} onClick={() => void act("alchemy:models-refresh")}>{loading ? "正在刷新…" : "刷新列表"}</Button></div>
     <div className="settings-model-feature"><div><small>当前使用</small><strong>{loading && !catalog ? "正在读取模型…" : current}</strong><small>{catalog?.selected ? selected?.status === "verified" ? "请求已验证" : "待验证" : "选择后验证并使用"}{catalog?.accountLabel ? ` · ${catalog.accountLabel}` : ""}</small></div></div>
     <div className="settings-model-fields">
     <SelectField label="可用模型" value={draft.model} disabled={loading || verifying || serviceBusy || !catalog?.models.length} onChange={(e) => {
@@ -95,12 +96,12 @@ export default function ModelSettings({ serviceBusy, loginCommand, agent, agentL
       {efforts.map((option) => <option key={option.reasoningEffort} value={option.reasoningEffort}>{option.reasoningEffort}{option.reasoningEffort === model?.defaultReasoningEffort ? " · 推荐" : ""}</option>)}
     </SelectField>
     </div>
-    {!loading && model && !efforts.length && <p className="fine">{agent === "codex" ? "当前 Codex 未提供可选档位，请检查 Codex 版本。" : "此模型使用默认推理强度。"}</p>}
-    <button className="primary" disabled={serviceBusy || !draft.model} aria-disabled={loading || verifying || serviceBusy || !draft.model} onClick={() => void act("alchemy:model-verify")}>
+    {!loading && model && !efforts.length && <p className="fine">{agent === "codex" ? "无可选档位，请检查 Codex 版本。" : "仅默认强度。"}</p>}
+    <Button className="primary-action" disabled={serviceBusy || !draft.model} aria-disabled={loading || verifying || serviceBusy || !draft.model} onClick={() => void act("alchemy:model-verify")}>
       {verifying ? "正在验证…" : verified ? <><span aria-hidden="true">✓ </span>已验证</> : "验证并使用"}
-    </button>
-    {(serviceBusy || verifying) && <p className="fine model-status" role="status">{verifying ? "正在发送简短请求，验证模型与推理强度。" : "请等待正在执行的任务完成，再切换模型或推理强度。"}</p>}
+    </Button>
+    {(serviceBusy || verifying) && <p className="fine model-status" role="status">{verifying ? "验证中…" : "任务完成后可切换。"}</p>}
     {(error || failure) && <div className="error" role="alert">{error || failure} <RecoveryAction error={error || failure} currentSection="models" /></div>}
-    {/登录/.test(error || failure || "") && loginCommand && <div className="settings-detail"><p className="fine">在终端完成登录后，刷新模型列表：</p><code>{loginCommand}</code></div>}
+    {/登录/.test(error || failure || "") && loginCommand && <div className="settings-detail"><p className="fine">登录后刷新：</p><code>{loginCommand}</code></div>}
   </div>;
 }

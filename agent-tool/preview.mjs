@@ -55,7 +55,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch', 'result-restore', 'page-reload']
+const regressions = Object.fromEntries(['input-operation', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'result-reveal', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch', 'result-restore', 'page-reload']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -187,6 +187,7 @@ const server = createServer(async (req, res) => {
         if (/^[a-f0-9-]{36}$/.test(previewOptions.get('generation') || '') && job.generations?.length) job.generations[0].id=previewOptions.get('generation');
         if((previewOptions.has('endToEndRegression')||previewOptions.has('endToEndKeyboard'))&&job.mode==='recreate'){delete job.reenact;job.referenceIndex=0;}
         const older={...structuredClone(job),id:'older-style',createdAt:'2026-09-01T00:00:00Z',result:{...job.result,title:'早期风格版本',promptZh:'早期版本：保留原始构图，迁移平涂质感。'},generations:[]};
+        if(previewOptions.has('resultRevealRegression'))older.id='22222222-2222-4222-8222-222222222222';
         const projects=[{id:projectId,title:state.startsWith('multi')?'水彩里的日常':state==='gallery'?'午后，一杯水彩':'暖纸底几何模板',createdAt:job.createdAt,updatedAt:job.createdAt,sourceUrl:job.sourceUrl,capture:'original',jobs:state.endsWith('-new')?[]:state==='projects'?[job,reenact,older]:state==='alignment'?[job,older]:[job]},
           {id:secondId,title:'另一个空白项目',createdAt:job.createdAt,updatedAt:job.createdAt,sourceUrl:'https://example.com/second',capture:'original',jobs:[]}];
         if(previewOptions.has('endToEndKeyboard')||previewOptions.has('secondTask'))projects[1].jobs=[{...structuredClone(older),id:'44444444-4444-4444-8444-444444444444',projectId:secondId}];
@@ -656,11 +657,14 @@ const server = createServer(async (req, res) => {
             return {ok:true,value:{deletedIds:message.ids}};
           }
           if(message.type==='alchemy:project-reference'||message.type==='alchemy:open-project') {
+            // openDelay stands in for the background round trip a real open takes.
+            await new Promise(resolve=>setTimeout(resolve,Math.min(5000,Math.max(0,Number(previewOptions.get('openDelay'))||0))));
             const next=selection(projects.find(p=>p.id===message.id));
             if(message.type==='alchemy:open-project')data.selection=next;
             return {ok:true,value:next};
           }
           if(message.type==='alchemy:reference') {
+            if(previewOptions.get('jobReference')==='failed')throw new Error('示例：本次参考图读取失败');
             const saved=findJob(message.id);
             return {ok:true,value:{...selection(projects.find(p=>p.id===saved.projectId)),image:saved.image||template,jobId:saved.id,referenceIndex:savedReferenceIndex(saved),reenact:saved.reenact?(saved.mode==='multi-reenact'?{...saved.reenact,subjects:saved.generations?.at(-1)?.subjects||saved.reenact.subjects}:{...saved.reenact,subjectImage:saved.reenact.subjectImage||subject}):undefined,generationSubjectImage:saved.generations?.at(-1)?.subjectImage}};
           }
@@ -692,7 +696,6 @@ const server = createServer(async (req, res) => {
             if(previewOptions.get('cancel')==='failed')throw new Error('示例：取消失败，请重试');
             const saved=findJob(message.id);if(saved.status==='running')saved.status='cancelled';if(saved.autoGeneration?.status==='pending')saved.autoGeneration.status='cancelled';touch(projects.find(p=>p.id===saved.projectId));return {ok:true,value:structuredClone(saved)};}
           if(message.type==='alchemy:generation-file-action')throw new Error('界面预览不会打开本机文件，请在扩展中使用。');
-          if(message.type==='alchemy:generation-reference')return {ok:true,value:{image:findJob(message.id).generations.find(g=>g.id===message.generationId)?.subjectImage||template,subjects:findJob(message.id).generations.find(g=>g.id===message.generationId)?.subjects}};
           if(message.type==='alchemy:generation-image') {
             if(previewOptions.get('fx')==='image-error')throw new Error('预览：图片读取失败');
             await new Promise(resolve=>setTimeout(resolve,Math.min(10000,Math.max(0,Number(previewOptions.get('generationImageDelay'))||0))));
@@ -768,7 +771,7 @@ const server = createServer(async (req, res) => {
           .toString()
           .replace(
             "<head>",
-            '<head><script src="/preview.js"></script><style>.workspace-page .workspace-app{height:calc(100dvh - 28px)}#preview-notice{padding:8px 16px;background:#e6ebdc;color:#687959;text-align:center;font:10px system-ui}</style>',
+            '<head><script src="/preview.js"></script><style>.workspace-page .workspace-app{height:calc(100dvh - 28px)}#preview-notice{box-sizing:border-box;height:28px;padding:8px 16px;background:#e6ebdc;color:#687959;text-align:center;font:10px/12px system-ui}</style>',
           )
           .replace(
             "<body>",
@@ -805,6 +808,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-groups-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('pageReloadRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/page-reload-regression.js"></script></body>'));
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('resultRevealRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/result-reveal-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('resultRestoreRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/result-restore-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('recreateEditRegression'))

@@ -16,7 +16,7 @@ const status = () => card()?.querySelector(".settings-operation-status")?.textCo
 const button = label => [...(card()?.querySelectorAll("button") || [])].find(item => item.textContent === label);
 const confirmDialog = () => document.querySelector('dialog[aria-labelledby="upgrade-title"]');
 const reloads = () => Number(document.documentElement.dataset.previewExtensionReloads || 0);
-const sidebarHint = () => [...document.querySelectorAll(".connection-state .text-button")].find(item => ["新版本", "需重新加载"].includes(item.textContent));
+const sidebarHint = () => [...document.querySelectorAll(".connection-state button")].find(item => ["新版本", "需重新加载"].includes(item.textContent));
 const highlights = () => [...(card()?.querySelectorAll(".settings-release-notes li") || [])].map(item => item.textContent);
 const outdatedNotice = () => [...document.querySelectorAll(".model-notice")].find(item => item.textContent.includes("早于扩展"));
 const openConnection = () => chrome.runtime.sendMessage({ type: "alchemy:open-workspace", view: "settings", section: "connection", context: { mode: "style" } });
@@ -115,7 +115,7 @@ try {
     //   When the user clicks 检查更新 and GitHub has 0.9.19
     //   Then the card shows 0.9.18 → 0.9.19, the highlights and an enabled upgrade
     await waitFor(() => status().includes("已是最新正式版本") && button("检查更新"), "应先显示已是最新");
-    assert(button("检查更新").className.includes("secondary"), "检查更新应是明显的按钮");
+    assert(button("检查更新").className.includes("secondary-action"), "检查更新应是明显的按钮");
     button("检查更新").click();
     await waitFor(() => button("升级到 0.9.19") && !button("升级到 0.9.19").disabled, "检查后应提供升级");
     assert(card().textContent.includes("发现新版本 0.9.19") && status().includes("QC-Reframe v0.9.19 已发布"), "应说明发现的新版本");

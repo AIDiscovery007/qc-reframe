@@ -36,6 +36,8 @@ try {
       return text === '全部项目' && !find('.workspace-body[aria-busy]');
     }, '刷新后应停在全部项目');
     assert([...headers].every(text => text === '全部项目'), `刷新后不应先显示其他页面：${[...headers].join('、')}`);
+    // A user can only press it once the background restore has released it.
+    await until(() => !find('[aria-label="全部项目"]').disabled, '全部项目应可点击');
     find('[aria-label="全部项目"]').click();
     await until(() => find('.workspace-head h1')?.textContent === step, `离开全部项目后应回到刷新前打开的项目「${step}」`);
     document.documentElement.dataset.pageReloadRegression = 'passed';

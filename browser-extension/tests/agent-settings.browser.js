@@ -11,7 +11,7 @@ const open = () => chrome.runtime.sendMessage({ type: 'alchemy:open-workspace', 
 const radio = agent => document.querySelector(`input[name="reverse-agent"][value="${agent}"]`);
 const ready = () => radio('pi') && !radio('pi').matches(':disabled') && radio('pi').getAttribute('aria-disabled') !== 'true';
 const choose = (select, value) => { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); };
-const primary = () => document.querySelector('.model-settings .primary');
+const primary = () => document.querySelector('.model-settings .primary-action');
 const model = () => document.querySelector('.model-settings select');
 const effort = () => document.querySelectorAll('.model-settings select')[1];
 const verified = () => primary()?.textContent.includes('已验证');
@@ -70,12 +70,12 @@ try {
   await waitFor(ready);
   const check = () => [...document.querySelectorAll('.agent-cli-settings button')].find(button => button.textContent === '重新检测并检查更新');
   check().click();
-  await waitFor(() => document.querySelector('.agent-settings > .model-settings .primary').disabled);
+  await waitFor(() => document.querySelector('.agent-settings > .model-settings .primary-action').disabled);
   await waitFor(() => [...document.querySelectorAll('.agent-cli-settings button')].some(button => button.textContent === '一键升级至 0.61.0'));
   [...document.querySelectorAll('.agent-cli-settings button')].find(button => button.textContent === '一键升级至 0.61.0').click();
   await waitFor(() => document.querySelector('.agent-cli-settings .settings-version-pair strong')?.textContent === '0.61.0');
   await waitFor(ready);
-  document.querySelector('.agent-settings > .model-settings .primary').click();
+  document.querySelector('.agent-settings > .model-settings .primary-action').click();
   await waitFor(() => check()?.disabled);
   await waitFor(() => check() && !check().disabled);
   await waitFor(verified);

@@ -96,7 +96,7 @@ try {
     // When the chosen reference is cleared, Then the board says to choose one; When another is chosen, Then it can run.
     button('已选参考').click();
     await waitFor(() => find('.board-run-bar .hint')?.textContent === '先选一张参考图' && find('.board-run').disabled, '没有参考图时应说明原因且不能运行');
-    all('.board-member-actions .text-button').filter(item => item.textContent === '设为参考图')[1].click();
+    all('.board-member-actions button').filter(item => item.textContent === '设为参考图')[1].click();
     await waitFor(() => all('.board-member[data-chosen]').length === 1 && find('.board-run-bar .hint')?.textContent.startsWith('1 张参考图 × 7 个主体'), '选中参考图后应能运行');
     setValue(find('select[aria-label="每个主体生成数量"]'), '1');
     await waitFor(() => find('.board-run-bar .hint')?.textContent.includes('各生成 1 张'), '数量应保存为每个主体 1 张');

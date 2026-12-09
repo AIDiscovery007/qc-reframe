@@ -4,6 +4,7 @@ import { agentQuery, type AgentCatalog, type AgentId } from "../../lib/agents";
 import type { RuntimeChoice } from "../../lib/runtime-switch";
 import type { ModelCatalog } from "../../lib/types";
 import Icon from "./Icon";
+import { usePopupPortal } from "./popup-container";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from "./ui/menu";
 
 type Models = { catalog?: ModelCatalog; error?: string };
@@ -19,6 +20,7 @@ export default function RuntimeSwitch({ label, agent, disabled, onSwitch, onSett
   label: string; agent: AgentId; disabled: boolean;
   onSwitch(choice: RuntimeChoice): Promise<void>; onSettings(): void;
 }) {
+  const portal = usePopupPortal();
   const [agents, setAgents] = useState<AgentCatalog>();
   const [agentsError, setAgentsError] = useState("");
   const [models, setModels] = useState<Record<string, Models>>({});
@@ -50,7 +52,7 @@ export default function RuntimeSwitch({ label, agent, disabled, onSwitch, onSett
       <MenuTrigger className="runtime-switch" aria-label={busy ? `正在验证 ${pending.model}` : `逆向配置：${label}，点击切换`} aria-busy={busy}>
         <span>{busy ? `正在验证 ${pending.model}…` : label}</span><Icon name="chevronUp" />
       </MenuTrigger>
-      <MenuPopup side="top" align="start" className="runtime-menu">
+      <MenuPopup portalProps={portal} side="top" align="start" className="runtime-menu">
         <MenuGroup>
           <MenuGroupLabel>逆向 Agent</MenuGroupLabel>
           {agentsError ? <MenuItem disabled>{agentsError}</MenuItem> : !agents ? <MenuItem disabled>正在读取 Agent…</MenuItem>
@@ -70,11 +72,12 @@ function AgentMenu({ id, label, current, missing, models, onOpen, onChoose }: {
   id: AgentId; label: string; current: boolean; missing: boolean; models?: Models;
   onOpen(): void; onChoose(choice: RuntimeChoice): void;
 }) {
+  const portal = usePopupPortal();
   const catalog = models?.catalog;
   const saved = catalog?.selected ? choiceValue(catalog.selected, catalog.reasoningEffort) : null;
   return <MenuSub onOpenChange={open => { if (open) onOpen(); }}>
     <MenuSubTrigger disabled={missing}>{label}{current ? "（当前）" : missing ? "（未安装）" : ""}</MenuSubTrigger>
-    <MenuSubPopup align="end" className="runtime-menu">
+    <MenuSubPopup portalProps={portal} align="end" className="runtime-menu">
       {models?.error ? <MenuItem disabled>{models.error}</MenuItem> : !catalog ? <MenuItem disabled>正在读取模型…</MenuItem>
         : !catalog.models.length ? <MenuItem disabled>没有可用模型</MenuItem>
         : <MenuRadioGroup value={saved}>
@@ -84,7 +87,7 @@ function AgentMenu({ id, label, current, missing, models, onOpen, onChoose }: {
             if (!efforts.length) return <MenuRadioItem key={model.model} value={choiceValue(model.model, catalog.selected === model.model ? catalog.reasoningEffort : undefined)} disabled={unavailable} closeOnClick onClick={() => onChoose({ agent: id, model: model.model })}>{model.label}</MenuRadioItem>;
             return <MenuSub key={model.model}>
               <MenuSubTrigger disabled={unavailable}>{model.label}{catalog.selected === model.model ? "（已选）" : ""}</MenuSubTrigger>
-              <MenuSubPopup align="end" className="runtime-menu">
+              <MenuSubPopup portalProps={portal} align="end" className="runtime-menu">
                 <MenuGroupLabel>推理强度</MenuGroupLabel>
                 {efforts.map(option => <MenuRadioItem key={option.reasoningEffort} value={choiceValue(model.model, option.reasoningEffort)} closeOnClick onClick={() => onChoose({ agent: id, model: model.model, reasoningEffort: option.reasoningEffort })}>{option.reasoningEffort}</MenuRadioItem>)}
               </MenuSubPopup>

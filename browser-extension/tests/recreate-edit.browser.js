@@ -27,8 +27,10 @@ const setValue = (element, value) => {
   element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
 };
 const flow = new URLSearchParams(location.search).get('recreateEditRegression');
-const generate = () => find('.canvas-generation-actions .generate-button');
-const mode = () => find('.canvas-generation-actions [aria-label="生图方式"]');
+const generate = () => find('.editor-primary .generate-button');
+const mode = () => find('#editor-settings [aria-label="生图方式"]');
+// Generation records on the board, newest first.
+const records = () => [...document.querySelectorAll('.generated-pane .generation-grid')];
 const dialog = () => find('dialog.recreate-edit');
 const fields = () => [...dialog().querySelectorAll('.edit-element input')];
 const submit = () => dialog().querySelector('button[type="submit"]');
@@ -38,10 +40,10 @@ try {
   setValue(find('[aria-label="逆向模式"]'), 'recreate');
   await waitFor(() => generate() && !generate().disabled && mode(), '完整复刻应显示生图方式并可生成');
   assert(mode().value === 'text', '最新记录是文生图时默认文生图');
-  assert(find('.canvas-generation-actions .generation-ratio select') !== mode(), '目标尺寸仍是第一个尺寸控件');
+  assert(find('#editor-settings .generation-ratio select') !== mode(), '目标尺寸仍是第一个尺寸控件');
   setValue(mode(), 'edit');
   if (flow === 'legacy') {
-    await waitFor(() => generate().disabled && find('.canvas-generation-actions').textContent.includes('此版本没有可编辑元素'), '旧版本应禁用原图编辑并说明原因');
+    await waitFor(() => generate().disabled && find('.editor-notices').textContent.includes('此版本没有可编辑元素'), '旧版本应禁用原图编辑并说明原因');
     setValue(mode(), 'text');
     await waitFor(() => !generate().disabled, '切回文生图应恢复生成');
   } else {
@@ -59,23 +61,23 @@ try {
     await waitFor(() => dialog()?.open && fields()[0].value === '画面中央的陶土红三角形', '重新打开应保留未提交的修改');
     dialog().querySelector('details summary').click();
     assert(dialog().querySelector('.edit-prompt-preview').textContent.includes('改为「画面中央的陶土红三角形」'), '预览应显示拼装后的修改');
-    const records = document.querySelectorAll('.result-thumb').length;
+    const recorded = records().length;
     submit().click();
     if (flow === 'failed') {
       await waitFor(() => dialog()?.querySelector('.error')?.textContent.includes('生成请求提交失败'), '失败应在编辑窗口内提示');
       assert(fields()[0].value === '画面中央的陶土红三角形' && !submit().disabled, '失败后保留修改并允许重试');
     } else {
       await waitFor(() => !dialog(), '提交成功应关闭编辑窗口');
-      await waitFor(() => document.querySelectorAll('.result-thumb').length === records + 1, '应新增一条生成记录');
+      await waitFor(() => records().length === recorded + 1, '应新增一条生成记录');
       assert(mode().value === 'edit', '提交后保持原图编辑');
       await waitFor(() => !find('[aria-label="生成信息"]').disabled, '生成信息应可查看');
       find('[aria-label="生成信息"]').click();
       await waitFor(() => find('.generation-details'), '应打开生成信息');
       assert(find('.generation-details').textContent.includes('原图 + 1 项修改'), '生成信息应标明原图编辑');
       assert(find('.generation-details .prompt-text').textContent.includes('以图 1 为原图进行局部编辑'), '记录应保存拼装后的编辑提示词');
-      find('[aria-label="本次生成信息"] .close-btn').click();
+      find('[aria-label="本次生成信息"] [aria-label="关闭窗口"]').click();
       await waitFor(() => !find('.generation-details'), '应关闭生成信息');
-      document.querySelectorAll('.result-thumb')[0].click();
+      records().at(-1).querySelector('.generation-cell').click();
       await waitFor(() => mode().value === 'text', '查看文生图记录应沿用其生图方式');
     }
   }

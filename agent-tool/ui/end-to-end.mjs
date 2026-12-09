@@ -1,15 +1,19 @@
+import { chooseMode } from './examples.mjs';
+
+// On the board the main toolbar button chains reverse and generation; reverse alone (仅逆向 / 更新提示词) waits behind its caret.
+const reverseOnly = page => page.locator('.canvas-generate').filter({ hasNotText: /逆向并生图|取消流程/ });
+const chained = page => page.locator('.canvas-generate').filter({ hasText: /^逆向并生图$/ });
+const reverseReady = () => [...document.querySelectorAll('.canvas-generate')].some(button => !/逆向并生图|取消流程/.test(button.textContent) && !button.disabled && button.getAttribute('aria-disabled') !== 'true');
+const chainReady = () => [...document.querySelectorAll('.canvas-generate')].some(button => button.textContent === '逆向并生图' && !button.disabled && button.getAttribute('aria-disabled') !== 'true');
+
 // user: Given a verified reverse model, When image-provider readiness changes,
 // Then composite flows require both capabilities; reverse-only keeps its own guards.
 export async function checkGenerationReadiness(page, scenario) {
   const checks = [];
-  const reverse = page.locator('.canvas-generate').first();
-  const chain = page.getByRole('button', { name: '逆向并生图', exact: true });
-  await page.waitForFunction(() => {
-    const reverse = document.querySelector('.canvas-generate');
-    return reverse && !reverse.disabled && reverse.getAttribute('aria-disabled') !== 'true';
-  });
-  await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption('recreate');
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '逆向并生图' && !button.disabled && button.getAttribute('aria-disabled') !== 'true'));
+  const reverse = reverseOnly(page), chain = chained(page);
+  await page.waitForFunction(reverseReady);
+  await chooseMode(page, 'recreate');
+  await page.waitForFunction(chainReady);
   await page.evaluate(() => {
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     window.generationReadiness = { patch: {}, received: 0 };
@@ -67,16 +71,32 @@ export async function checkEndToEndKeyboard(page, scenario) {
   const failure = which.includes('failure'), moving = which.startsWith('tab'), switching = which.startsWith('project');
   const record = (target, expected, actual) => checks.push({ ruleId: 'UI-BEHAVIOR', target,
     status: JSON.stringify(actual) === JSON.stringify(expected) ? 'passed' : 'failed', expected, actual });
-  const controls = '.canvas-primary-actions';
-  const mode = page.getByRole('combobox', { name: '逆向模式', exact: true });
-  await page.waitForFunction(() => {
-    const mode = document.querySelector('[aria-label="逆向模式"]');
-    const reverse = document.querySelector('.canvas-generate');
-    return mode && !mode.disabled && reverse && !reverse.disabled && reverse.getAttribute('aria-disabled') !== 'true';
-  });
-  await mode.selectOption('recreate');
-  const chain = page.getByRole('button', { name: '逆向并生图', exact: true });
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '逆向并生图' && !button.disabled && button.getAttribute('aria-disabled') !== 'true'));
+  const controls = '.editor-toolbar';
+  await page.waitForFunction(reverseReady);
+  await chooseMode(page, 'recreate');
+  const chain = chained(page), reverse = reverseOnly(page), caret = page.getByRole('button', { name: '更多生成方式', exact: true });
+  await page.waitForFunction(chainReady);
+  // An action may sit on the main button or behind the caret (a version with a prompt keeps 逆向并生图 there): Tab forward;
+  // on the caret, Enter opens its menu and Tab enters it, as native popovers do. A few keys at most; an action just before
+  // the focused one in the same menu is reached with Shift+Tab instead.
+  const reach = async target => {
+    const start = await page.evaluateHandle(() => document.activeElement);
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await start.evaluate(node => node.focus());
+      for (let step = 0; step < 6; step++) {
+        if (await target.evaluate(node => node === document.activeElement)) return true;
+        if (await caret.evaluate(node => node === document.activeElement) && !await target.isVisible()) await page.keyboard.press('Enter');
+        await page.keyboard.press(key);
+      }
+      if (await target.evaluate(node => node === document.activeElement)) return true;
+    }
+    return false;
+  };
+  const step = (label, promise) => promise.catch(error => { throw new Error(`${label}: ${error.message.split('\n')[0]}`); });
+  // What the toolbar offers and where focus is, as evidence when a keyboard step lands somewhere else.
+  const toolbar = () => page.evaluate(() => ({ focused: document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent.trim().slice(0, 16) || document.activeElement?.tagName,
+    main: [...document.querySelectorAll('.editor-primary button')].map(button => button.textContent.trim()), more: [...document.querySelectorAll('#editor-more button')].map(button => button.textContent.trim()) }));
+  const reachReverse = async () => (await reach(reverse)) || await toolbar();
   await page.evaluate(() => {
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     window.endToEndKeyboard = { started: 0, settled: 0, jobId: null };
@@ -90,12 +110,13 @@ export async function checkEndToEndKeyboard(page, scenario) {
       } finally { window.endToEndKeyboard.settled++; }
     };
   });
-  const reverse = page.locator('.canvas-generate').first();
-  await reverse.focus(); await page.keyboard.press('Tab');
-  record('native Tab reaches the continuous action after independent reverse', true, await chain.evaluate(node => node === document.activeElement));
+  await page.locator('.editor-chip').focus();
+  const reached = await reach(chain);
+  record('native Tab reaches the continuous action from the settings chip', true, reached);
   // If Tab order regresses, still exercise Enter on the intended action and retain the failed check.
-  await chain.focus(); await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.endToEndKeyboard.started === 1);
+  if (!reached) { if (!await chain.isVisible()) await caret.click(); await chain.focus(); }
+  await page.keyboard.press('Enter');
+  await step('Enter starts the flow', page.waitForFunction(() => window.endToEndKeyboard.started === 1));
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   record('Enter submission retains focus on a reachable action', true, await page.evaluate(selector => {
     const node = document.activeElement;
@@ -119,7 +140,7 @@ export async function checkEndToEndKeyboard(page, scenario) {
     await settings.focus();
     record('external project navigation precedes the delayed response', 0, await page.evaluate(() => window.endToEndKeyboard.settled));
   }
-  await page.waitForFunction(() => window.endToEndKeyboard.settled === 1);
+  await step('the start request settles', page.waitForFunction(() => window.endToEndKeyboard.settled === 1));
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   if (moving || switching) {
     record('late response does not steal the focus chosen by the user', true, await settings.evaluate(node => node === document.activeElement));
@@ -130,22 +151,26 @@ export async function checkEndToEndKeyboard(page, scenario) {
   } else if (failure) {
     await page.getByText('示例：逆向提交失败，请重试', { exact: false }).first().waitFor();
     record('submission failure leaves focus on the retry action', true, await chain.evaluate(node => node === document.activeElement && !node.disabled && node.getAttribute('aria-disabled') !== 'true'));
-    await page.keyboard.press('Shift+Tab');
-    record('native Shift+Tab reaches independent reverse after failure', true, await reverse.evaluate(node => node === document.activeElement));
+    record('native Tab and Enter reach independent reverse behind the caret after failure', true, await reachReverse());
   } else {
     const cancel = page.getByRole('button', { name: '取消流程', exact: true });
-    await cancel.waitFor();
+    await step('取消流程 appears', cancel.waitFor());
     record('the running cancel action retains keyboard focus', true, await cancel.evaluate(node => node === document.activeElement));
     await page.keyboard.press('Enter');
-    await page.waitForFunction(async () => {
-      const { value } = await chrome.runtime.sendMessage({ type: 'alchemy:query', path: '/jobs/' + window.endToEndKeyboard.jobId });
-      return value?.autoGeneration?.status === 'cancelled';
-    });
-    await chain.waitFor();
+    // waitForFunction treats a returned Promise as truthy, so the job is polled from here.
+    const flowStatus = () => page.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'alchemy:query', path: '/jobs/' + window.endToEndKeyboard.jobId })).value?.autoGeneration?.status);
+    await step('the flow is cancelled', (async () => {
+      for (const started = Date.now(); Date.now() - started < 15000; await page.waitForTimeout(100)) if (await flowStatus() === 'cancelled') return;
+      throw new Error(`flow status stayed ${await flowStatus()}`);
+    })());
+    await step('取消流程 leaves the toolbar', page.waitForFunction(() => ![...document.querySelectorAll('.canvas-generate')].some(button => button.textContent === '取消流程')).catch(async error => {
+      const job = await page.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'alchemy:query', path: '/jobs/' + window.endToEndKeyboard.jobId })).value);
+      throw new Error(`${error.message.split('\n')[0]} job=${JSON.stringify({ status: job?.status, auto: job?.autoGeneration?.status })} toolbar=${JSON.stringify(await toolbar())}`);
+    }));
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    record('keyboard cancellation returns to the original action without BODY focus', true, await chain.evaluate(node => node === document.activeElement && !node.disabled));
-    await page.keyboard.press('Shift+Tab');
-    record('native Shift+Tab still reaches independent reverse after cancellation', true, await reverse.evaluate(node => node === document.activeElement));
+    record('keyboard cancellation returns to the original action without BODY focus', true,
+      await chain.evaluate(node => node === document.activeElement && !node.disabled).catch(() => false) || await toolbar());
+    record('native Tab and Enter still reach independent reverse behind the caret after cancellation', true, await reachReverse());
   }
   // Stop successful background fixtures after observing focus; this is cleanup, not UI coverage.
   if (!failure) await page.evaluate(async () => {

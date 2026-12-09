@@ -1,31 +1,56 @@
 /*
- * Tailwind for the vendored coss UI components in ./ui only: theme and utilities, no preflight, so the extension's
- * own styles stay as they are. coss's semantic colors map onto the brand tokens (tokens.css); the extension has no
- * dark theme, so coss's `dark:` styles never apply.
+ * Tailwind for the vendored coss UI components in ./ui. Layer order: Tailwind's theme and preflight, then the
+ * extension's own styles (`app`), then coss utilities, so a component's classes always win over page rules.
+ * coss's semantic colours map onto the Lovart tokens (tokens.css); the extension has no dark theme.
  */
+@layer theme, base, app, components, utilities;
 @import "tailwindcss/theme" layer(theme);
+@import "tailwindcss/preflight" layer(base);
 @import "tailwindcss/utilities" layer(utilities) source(none);
 @source "./ui";
+@source "./segmented.ts";
+/* Utilities passed to coss components from the extension's own TSX. */
+@source inline("absolute bg-(--brand) text-foreground text-base font-semibold text-destructive-foreground text-muted-foreground hover:text-destructive-foreground");
 
+/* coss draws a bare `border` in its hairline colour (its own base rule); without this, a menu's edge takes the text colour.
+ * Limited to coss components, so the extension's own borders keep their declared colours. */
+@layer base {
+  [data-slot], [data-slot] *, [data-slot]::before, [data-slot]::after, [data-slot] *::before, [data-slot] *::after { border-color: var(--color-border); }
+}
+
+/* The extension is light only: coss dark: variants never match. */
 @custom-variant dark (&:where(.coss-dark-theme-unused));
 
 @theme inline {
-  --color-background: var(--surface);
+  --color-background: var(--ground);
   --color-foreground: var(--ink);
-  --color-popover: var(--surface);
+  --color-card: var(--ground);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--ground);
   --color-popover-foreground: var(--ink);
-  --color-accent: var(--surface-muted);
+  --color-primary: var(--invert);
+  --color-primary-foreground: var(--on-invert);
+  --color-secondary: var(--fill);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--fill);
+  --color-muted-foreground: var(--ink-soft);
+  --color-accent: var(--fill);
   --color-accent-foreground: var(--ink);
-  --color-muted-foreground: var(--muted);
   --color-border: var(--line);
-  --color-destructive-foreground: #892d24;
-  --color-ring: var(--muted);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-lg: var(--radius);
+  --color-input: var(--line-strong);
+  --color-ring: var(--ink-faint);
+  --color-destructive: var(--danger);
+  --color-destructive-foreground: var(--danger-ink);
+  --color-info: var(--highlight);
+  --color-info-foreground: var(--highlight);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 20px;
   --font-sans: var(--font);
+  --font-heading: var(--font);
+  --font-mono: var(--mono);
 }
-
-:root { --radius: 0.625rem; }
-
-/* coss's base layer gives every element its border color; scoped here to coss parts so nothing else changes. */
-[data-slot^="menu"] { border-color: var(--color-border); }

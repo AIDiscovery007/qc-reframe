@@ -9,10 +9,10 @@
 | UI-CSS-IMPORT | 共享样式装载边界：工作台组件样式通过 style.css 聚合；网页浮层只把 tokens.css 与 shell.css 注入 ShadowRoot；组件不直接加载 CSS。 | workspace, content | [browser-extension/entrypoints/popup/style.css](../../../browser-extension/entrypoints/popup/style.css)、[browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css)、[browser-extension/entrypoints/content.ts](../../../browser-extension/entrypoints/content.ts)、[browser-extension/entrypoints/workspace/main.tsx](../../../browser-extension/entrypoints/workspace/main.tsx) |
 | UI-TOKEN-DEFINED | 变量有定义或回退：CSS 变量必须有已知定义或合法回退；静态检查不证明运行时继承作用域。 | workspace, content | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css)、[browser-extension/entrypoints/popup/style.css](../../../browser-extension/entrypoints/popup/style.css)、[browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css) |
 | UI-TOKEN-COLOR | 品牌色复用 token：新声明复用已有品牌色变量；存量裸值先警告，不把所有固定数值视为错误。 | workspace, content | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css)、[browser-extension/entrypoints/popup/style.css](../../../browser-extension/entrypoints/popup/style.css) |
-| UI-LAYOUT-CANVAS | 工作台画布关系：宽屏双画布等宽，共享标签、画布、图条轨道；窄屏关闭侧 inert。 | workspace | [browser-extension/entrypoints/workspace/CanvasWorkspace.tsx](../../../browser-extension/entrypoints/workspace/CanvasWorkspace.tsx)、[browser-extension/entrypoints/workspace/canvas-workspace.css](../../../browser-extension/entrypoints/workspace/canvas-workspace.css)、[browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css) |
+| UI-LAYOUT-CANVAS | 工作台画板关系：画板铺满工作区；节点适配后都在画板内、工具栏之上，连线数与节点相符；底部工具栏居中不溢出，缩放岛不压工具栏。 | workspace | [browser-extension/entrypoints/workspace/EditorBoard.tsx](../../../browser-extension/entrypoints/workspace/EditorBoard.tsx)、[browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css)、[browser-extension/lib/editor-board.ts](../../../browser-extension/lib/editor-board.ts) |
 | UI-IMAGE-PREVIEW | 图片预览入口：预览按钮贴合实际 contain 图片边缘，图片失败后不提供无效入口。 | workspace | [browser-extension/entrypoints/popup/ImagePreview.tsx](../../../browser-extension/entrypoints/popup/ImagePreview.tsx)、[browser-extension/entrypoints/popup/image-preview.css](../../../browser-extension/entrypoints/popup/image-preview.css) |
 | UI-IMAGE-VIEWPORT | 图片视口与独立缩放栏：控制行占独立空间，不与图片视口相交；适配完整可见，缩放平移裁剪于视口，工具栏不触发图片手势。 | workspace | [browser-extension/entrypoints/popup/ImageViewer.tsx](../../../browser-extension/entrypoints/popup/ImageViewer.tsx)、[browser-extension/entrypoints/popup/image-viewer.css](../../../browser-extension/entrypoints/popup/image-viewer.css)、[browser-extension/entrypoints/popup/ImagePreview.tsx](../../../browser-extension/entrypoints/popup/ImagePreview.tsx)、[browser-extension/entrypoints/popup/image-preview.css](../../../browser-extension/entrypoints/popup/image-preview.css) |
-| UI-EXAMPLE-STATE | 生产组件代表状态：预览数据驱动真实组件的空态、读取、忙碌、失败、禁用、长文本和窄屏；不通过改DOM伪造业务状态。 | workspace | [browser-extension/entrypoints/workspace/CanvasWorkspace.tsx](../../../browser-extension/entrypoints/workspace/CanvasWorkspace.tsx) |
+| UI-EXAMPLE-STATE | 生产组件代表状态：预览数据驱动真实组件的空态、读取、忙碌、失败、禁用和长文本；不通过改DOM伪造业务状态。 | workspace | [browser-extension/entrypoints/workspace/CanvasWorkspace.tsx](../../../browser-extension/entrypoints/workspace/CanvasWorkspace.tsx) |
 | UI-EXAMPLE-KEYBOARD | 原生控件与浮层交互：真实键盘验证原生select、帮助展开、图片缩放、dialog焦点约束、Escape关闭和焦点返回。 | workspace | [browser-extension/entrypoints/popup/SelectField.tsx](../../../browser-extension/entrypoints/popup/SelectField.tsx)、[browser-extension/entrypoints/popup/InlineHelp.tsx](../../../browser-extension/entrypoints/popup/InlineHelp.tsx)、[browser-extension/entrypoints/popup/ImagePreview.tsx](../../../browser-extension/entrypoints/popup/ImagePreview.tsx)、[browser-extension/lib/motion-dialog.ts](../../../browser-extension/lib/motion-dialog.ts) |
 
 ## 组件复用入口
@@ -20,16 +20,19 @@
 | 组件 | 用法 | 源码 |
 | --- | --- | --- |
 | GenerationModelField | Magpie 工作台目标尺寸旁的目录模型选择；保存全局设置并跟随健康快照，失败保留当前选择。 | [browser-extension/entrypoints/popup/GenerationModelField.tsx](../../../browser-extension/entrypoints/popup/GenerationModelField.tsx) |
-| GenerationGrid | 一组多张生图的宫格；行列随画布与预期比例计算，生成一张显示一张，格子是原生按钮，生成中只用静态占位。 | [browser-extension/entrypoints/popup/GenerationGrid.tsx](../../../browser-extension/entrypoints/popup/GenerationGrid.tsx) |
+| GenerationGrid | 画板上的一组结果节点；多张时成组排成最多4列的缩略图，按预期比例占位，生成一张显示一张，格子是原生按钮，选中后显示对象操作条。 | [browser-extension/entrypoints/popup/GenerationGrid.tsx](../../../browser-extension/entrypoints/popup/GenerationGrid.tsx) |
 | GenerationSizeFields | 原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。 | [browser-extension/entrypoints/popup/GenerationSizeFields.tsx](../../../browser-extension/entrypoints/popup/GenerationSizeFields.tsx) |
 | ImageGenerationSettings | 设置中的生图渠道、私有凭据及保存反馈。 | [browser-extension/entrypoints/popup/ImageGenerationSettings.tsx](../../../browser-extension/entrypoints/popup/ImageGenerationSettings.tsx) |
 | ApiKeySettings | OpenAI 兼容与 Gemini 渠道的多 Key 管理：添加时读取模型目录、刷新、重命名、删除、手动模型，以及按 Key 选模型保存。 | [browser-extension/entrypoints/popup/ApiKeySettings.tsx](../../../browser-extension/entrypoints/popup/ApiKeySettings.tsx) |
 | AgentCliSettings | 按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。 | [browser-extension/entrypoints/popup/AgentCliSettings.tsx](../../../browser-extension/entrypoints/popup/AgentCliSettings.tsx) |
 | AgentSettings | 设置中的原生 Agent 单选卡片，独立模型与失败保留。 | [browser-extension/entrypoints/popup/AgentSettings.tsx](../../../browser-extension/entrypoints/popup/AgentSettings.tsx) |
-| RuntimeSwitch / ChannelSwitch | 逆向并生图、生成图片旁的配置芯片；向上展开 coss Menu（ui/menu.tsx，原样引入），嵌套切换 Agent → 模型 → 强度，或生图渠道（API 渠道再分 Key → 模型）。 | [browser-extension/entrypoints/popup/RuntimeSwitch.tsx](../../../browser-extension/entrypoints/popup/RuntimeSwitch.tsx) |
+| RuntimeSwitch / ChannelSwitch | 底部工具栏设置面板里的配置行；展开 coss Menu（ui/menu.tsx，原样引入，弹层挂进面板），嵌套切换 Agent → 模型 → 强度，或生图渠道（API 渠道再分 Key → 模型）。 | [browser-extension/entrypoints/popup/RuntimeSwitch.tsx](../../../browser-extension/entrypoints/popup/RuntimeSwitch.tsx) |
+| coss Button / Toggle / Empty / Badge | 所有动作按钮、分段选择（segmented.ts）、空状态与标签；ui/*.tsx 原样取自 coss UI，只改导入路径，经 coss.css 映射到 Lovart token，不另写替代。 | [browser-extension/entrypoints/popup/ui/button.tsx](../../../browser-extension/entrypoints/popup/ui/button.tsx) |
 | SelectField | 所有下拉框；保留原生键盘、禁用及 Escape 行为。 | [browser-extension/entrypoints/popup/SelectField.tsx](../../../browser-extension/entrypoints/popup/SelectField.tsx) |
+| ImageCompare | 对照原图：参考图与生成结果叠在结果图原位，一条竖线左右拖动（或用方向键、Home/End）分开两者；最左全是结果，最右全是参考图。 | [browser-extension/entrypoints/popup/ImageCompare.tsx](../../../browser-extension/entrypoints/popup/ImageCompare.tsx) |
 | ImagePreview / ImageViewer | 可放大图片；列表缩略图不开放预览，编辑输入才传旋转能力。 | [browser-extension/entrypoints/popup/ImagePreview.tsx](../../../browser-extension/entrypoints/popup/ImagePreview.tsx) |
-| CanvasWorkspace | 工作台输入画布与共享轨道。新增控件先确认所在轨道。 | [browser-extension/entrypoints/workspace/CanvasWorkspace.tsx](../../../browser-extension/entrypoints/workspace/CanvasWorkspace.tsx) |
+| CanvasWorkspace | 工作台的输入、提示词和结果节点，并把主操作、更多操作与设置送进画板工具栏的插槽。 | [browser-extension/entrypoints/workspace/CanvasWorkspace.tsx](../../../browser-extension/entrypoints/workspace/CanvasWorkspace.tsx) |
+| EditorBoard | 无限画板：节点、连线、平移缩放与自动适配，底部唯一工具栏（选择/平移、设置芯片、主操作与更多菜单）和锚定在工具栏上的设置面板。新增控件放进已有插槽，不另起工具栏。 | [browser-extension/entrypoints/workspace/EditorBoard.tsx](../../../browser-extension/entrypoints/workspace/EditorBoard.tsx) |
 | TaskInstruction | 共用任务指令；沿用领域层的提交保护。 | [browser-extension/entrypoints/popup/TaskInstruction.tsx](../../../browser-extension/entrypoints/popup/TaskInstruction.tsx) |
 | InlineHelp | 低频文字帮助；错误、费用和禁用原因保持可见。 | [browser-extension/entrypoints/popup/InlineHelp.tsx](../../../browser-extension/entrypoints/popup/InlineHelp.tsx) |
 | motion-dialog | 原生 dialog 的蒙板关闭、忙碌保护与焦点恢复。 | [browser-extension/lib/motion-dialog.ts](../../../browser-extension/lib/motion-dialog.ts) |
@@ -84,6 +87,7 @@
 | generation-readiness-workspace-ready | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=ready&generationDelay=60000 | generationReadinessRegression |
 | generation-readiness-workspace-blocked | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=blocked&generationDelay=60000 | generationReadinessRegression |
 | page-reload | workspace 1440×1000 | /workspace.html?state=alignment&pageReloadRegression=1 | pageReloadRegression |
+| result-reveal | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&group=4&task=11111111-1111-4111-8111-111111111111&generation=55555555-5555-4555-8555-555555555555&resultRevealRegression=1 | resultRevealRegression |
 | result-restore | workspace 1440×1000 | /workspace.html?state=alignment&resultRestoreRegression=1&generationImageDelay=1500 | resultRestoreRegression |
 | generation-actions | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200 | generationActionsRegression |
 | recreate-edit-submit | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=submit&generationDelay=1000&generationStartDelay=200 | recreateEditRegression |
@@ -174,9 +178,10 @@
 | example-reverse-busy | workspace 1440×1000 | /workspace.html?state=running | UI-EXAMPLE-STATE |
 | example-reverse-failed | workspace 1440×1000 | /workspace.html?state=failed | UI-EXAMPLE-STATE |
 | example-no-model | workspace 1440×1000 | /workspace.html?state=models-new | UI-EXAMPLE-STATE |
+| example-project-switch | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&results=4&generationImageDelay=250&openDelay=200 | UI-EXAMPLE-STATE, UI-LAYOUT-CANVAS |
 | example-long-instruction | workspace 1440×1000 | /workspace.html?state=alignment | UI-EXAMPLE-STATE, UI-LAYOUT-CANVAS |
-| example-narrow-input | workspace 600×900 | /workspace.html?state=alignment | UI-EXAMPLE-STATE, UI-LAYOUT-CANVAS |
-| example-narrow-result | workspace 600×900 | /workspace.html?state=alignment | UI-EXAMPLE-STATE, UI-LAYOUT-CANVAS |
+| example-result-compare | workspace 1440×1000 | /workspace.html?state=alignment | UI-EXAMPLE-STATE |
+| example-result-compare-failed | workspace 1440×1000 | /workspace.html?state=alignment&jobReference=failed | UI-EXAMPLE-STATE |
 | example-image-viewer | workspace 1440×1000 | /workspace.html?state=alignment | UI-EXAMPLE-KEYBOARD, UI-IMAGE-VIEWPORT |
 | example-image-viewer-portrait | workspace 975×1034 | /workspace.html?state=alignment | UI-EXAMPLE-KEYBOARD, UI-IMAGE-VIEWPORT |
 | example-image-viewer-narrow | workspace 320×740 | /workspace.html?state=alignment | UI-EXAMPLE-KEYBOARD, UI-IMAGE-VIEWPORT |
@@ -207,65 +212,83 @@
 
 | 变量 | 值 | 选择器 | 来源行 |
 | --- | --- | --- | --- |
-| --color-background | var(--surface) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):13 |
-| --color-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):14 |
-| --color-popover | var(--surface) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):15 |
-| --color-popover-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):16 |
-| --color-accent | var(--surface-muted) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):17 |
-| --color-accent-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):18 |
-| --color-muted-foreground | var(--muted) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):19 |
-| --color-border | var(--line) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):20 |
-| --color-destructive-foreground | #892d24 | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):21 |
-| --color-ring | var(--muted) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):22 |
-| --radius-sm | calc(var(--radius) - 4px) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):23 |
-| --radius-lg | var(--radius) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):24 |
-| --font-sans | var(--font) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):25 |
-| --radius | 0.625rem | :root | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):28 |
-| --select-inset | 12px | .select-control | [browser-extension/entrypoints/popup/style.css](../../../browser-extension/entrypoints/popup/style.css):87 |
-| --paper | #faf9f6 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):3 |
-| --surface | #fffefa | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):4 |
-| --surface-muted | #f0ede6 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):5 |
-| --ink | #26241f | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):6 |
-| --muted | #746f65 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):7 |
-| --line | #e5e1d8 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):8 |
-| --yellow | #ffd440 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):9 |
-| --pink | #fe7da8 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):10 |
-| --cyan | #27ccf3 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):11 |
-| --shadow-floating | 0 16px 48px rgb(40 34 24 / .12), 0 2px 8px rgb(40 34 24 / .04) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):12 |
-| --ease-out | cubic-bezier(.23, 1, .32, 1) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):13 |
-| --font | "Space Grotesk", "Trebuchet MS", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):14 |
-| --prompt-editor-height | max(240px,min(56dvh,calc(100dvh - 420px),600px)) | .workspace-app | [browser-extension/entrypoints/workspace/canvas-workspace.css](../../../browser-extension/entrypoints/workspace/canvas-workspace.css):125 |
-| --result-drawer-width | 50cqw | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
-| --canvas-label-height | 26px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
-| --canvas-strip-height | 56px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
-| --canvas-controls-height | min(270px,38dvh) | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
-| --canvas-gap | 8px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
-| --canvas-half-gap | 12px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
-| --drawer-duration | 380ms | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
-| --drawer-ease | cubic-bezier(.32,.72,0,1) | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):13 |
-| --canvas-rows | var(--canvas-label-height) minmax(0,1fr) var(--canvas-strip-height) var(--canvas-controls-height) | .workspace-body | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):14 |
-| --canvas-controls-height | calc(var(--prompt-editor-height) + 38px) | .workspace-body:has(.workspace-editor:not([inert]) .canvas-workspace[data-prompt-open="true"]) | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):16 |
-| --drawer-duration | 0ms | .workspace-app[data-motion="reduce"],.workspace-app[data-motion-input="keyboard"] | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):50 |
-| --canvas-half-gap | 9px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):53 |
-| --result-drawer-width | 100cqw | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):57 |
-| --canvas-label-height | 24px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):57 |
-| --canvas-strip-height | 52px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):57 |
-| --canvas-controls-height | 190px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):57 |
-| --canvas-half-gap | 0px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):57 |
-| --canvas-strip-height | 46px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):67 |
-| --canvas-controls-height | 150px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):67 |
-| --canvas-gap | 6px | .workspace-app | [browser-extension/entrypoints/workspace/results.css](../../../browser-extension/entrypoints/workspace/results.css):67 |
-| --task-accent | #8b731b | .task-orchestration | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):1 |
-| --task-accent | #5b7140 | .task-orchestration[data-state=success] | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):4 |
-| --workspace-footer-height | 96px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
+| --color-background | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):25 |
+| --color-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):26 |
+| --color-card | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):27 |
+| --color-card-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):28 |
+| --color-popover | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):29 |
+| --color-popover-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):30 |
+| --color-primary | var(--invert) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):31 |
+| --color-primary-foreground | var(--on-invert) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):32 |
+| --color-secondary | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):33 |
+| --color-secondary-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):34 |
+| --color-muted | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):35 |
+| --color-muted-foreground | var(--ink-soft) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):36 |
+| --color-accent | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):37 |
+| --color-accent-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):38 |
+| --color-border | var(--line) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):39 |
+| --color-input | var(--line-strong) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):40 |
+| --color-ring | var(--ink-faint) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):41 |
+| --color-destructive | var(--danger) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):42 |
+| --color-destructive-foreground | var(--danger-ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):43 |
+| --color-info | var(--highlight) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):44 |
+| --color-info-foreground | var(--highlight) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):45 |
+| --color-success | var(--success) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):46 |
+| --color-success-foreground | var(--success) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):47 |
+| --radius-sm | 4px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):48 |
+| --radius-md | 6px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):49 |
+| --radius-lg | 8px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):50 |
+| --radius-xl | 12px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):51 |
+| --radius-2xl | 20px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):52 |
+| --font-sans | var(--font) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):53 |
+| --font-heading | var(--font) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):54 |
+| --font-mono | var(--mono) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):55 |
+| --select-inset | 10px | .select-control | [browser-extension/entrypoints/popup/style.css](../../../browser-extension/entrypoints/popup/style.css):75 |
+| --ground | #ffffff | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):4 |
+| --panel | #f5f5f5 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):5 |
+| --ink | rgba(0, 0, 0, .9) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):6 |
+| --ink-soft | rgba(0, 0, 0, .55) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):7 |
+| --ink-faint | rgba(0, 0, 0, .3) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):8 |
+| --line | rgba(0, 0, 0, .07) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):9 |
+| --line-strong | rgba(0, 0, 0, .1) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):10 |
+| --fill | rgba(0, 0, 0, .04) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):11 |
+| --fill-hover | rgba(0, 0, 0, .06) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):12 |
+| --fill-selected | rgba(0, 0, 0, .08) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):13 |
+| --invert | #2c2c2c | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):14 |
+| --invert-hover | #4a4a4a | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):15 |
+| --invert-press | #1a1a1a | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):16 |
+| --on-invert | #ffffff | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):17 |
+| --brand | #e1ff67 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):18 |
+| --logo | #ffd440 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):20 |
+| --warning | #f59e0b | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):21 |
+| --highlight | #3b82f6 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):22 |
+| --success | #22a06b | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):23 |
+| --danger | #e74c3c | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):24 |
+| --danger-ink | #b3261e | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):25 |
+| --danger-wash | rgba(231, 76, 60, .06) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):26 |
+| --shadow-float | 0 16px 24px -8px rgba(0, 0, 0, .06), 0 4px 8px -4px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .02) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):27 |
+| --shadow-pop | 0 24px 48px -12px rgba(0, 0, 0, .14), 0 8px 16px -8px rgba(0, 0, 0, .06), 0 0 0 1px rgba(0, 0, 0, .05) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):28 |
+| --scrim | rgba(0, 0, 0, .32) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):29 |
+| --ease | cubic-bezier(.4, 0, .2, 1) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):30 |
+| --font | "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):31 |
+| --mono | ui-monospace, "SF Mono", Menlo, monospace | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):32 |
+| --float | 0 0 0 .5px var(--line-strong), var(--shadow-float) | .editor-board | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):5 |
+| --tile | 320px | .editor-tile | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):31 |
+| --tile | 200px | .editor-group .editor-tile | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):33 |
+| --cols | 1 | .editor-group[data-cols="1"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):34 |
+| --cols | 3 | .editor-group[data-cols="3"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):35 |
+| --cols | 4 | .editor-group[data-cols="4"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):36 |
+| --task-accent | var(--ink) | .task-orchestration | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):3 |
+| --task-accent | var(--success) | .task-orchestration[data-state=success] | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):6 |
+| --workspace-footer-height | 88px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
 | --sidebar-inset | 12px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
-| --sidebar-width | 204px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
-| --sidebar-inset | 9px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):73 |
-| --sidebar-width | 170px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):73 |
-| --sidebar-width | 64px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):83 |
-| --sidebar-inset | 7px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):83 |
-| --sidebar-width | 54px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):98 |
-| --sidebar-inset | 4px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):98 |
+| --sidebar-width | 232px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
+| --sidebar-width | 60px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):36 |
+| --sidebar-inset | 8px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):36 |
+| --sidebar-width | 196px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):81 |
+| --sidebar-inset | 10px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):81 |
+| --sidebar-width | 52px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):89 |
+| --sidebar-inset | 6px | .workspace-app[data-sidebar-collapsed="true"] | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):89 |
 
 ## 覆盖边界
 

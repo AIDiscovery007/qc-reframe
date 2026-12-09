@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import Icon from "./Icon";
+import { Button } from "./ui/button";
 
 type Notice = { ids: string[]; hidden: boolean; undone: boolean };
 export default function ProjectVisibilityToast({ notice, error, busy, containerRef, onUndo, onDismiss }: {
@@ -30,7 +31,7 @@ export default function ProjectVisibilityToast({ notice, error, busy, containerR
     onFocusCapture={() => setFocused(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
     <div>{notice && <span role="status">{notice.undone ? "已撤销 · " : ""}{notice.hidden ? "已隐藏" : "已恢复"} {notice.ids.length} 个项目</span>}
       {error && <p role="alert">{error}</p>}</div>
-    {notice && !notice.undone && <button type="button" className="text-button" disabled={busy} onClick={onUndo}>撤销</button>}
-    <button type="button" className="text-button" aria-label="关闭提示" disabled={busy} onClick={onDismiss}><Icon name="close" /></button>
+    {notice && !notice.undone && <Button variant="ghost" size="xs" disabled={busy} onClick={onUndo}>撤销</Button>}
+    <Button variant="ghost" size="icon-xs" aria-label="关闭提示" disabled={busy} onClick={onDismiss}><Icon name="close" /></Button>
   </div>;
 }

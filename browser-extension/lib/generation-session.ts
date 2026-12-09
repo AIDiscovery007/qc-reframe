@@ -21,10 +21,9 @@ export type GenerationCallbacks = {
   onRequestState?(pending: boolean, error?: string): void;
 };
 type Asset = { key: string; image: string; path?: string; width?: number; height?: number };
-type Reference = { key: string; image: string; subjects?: MultiSubject[]; referenceIndex?: number };
 type Snapshot = {
   busy: boolean; submitting: boolean; error: string;
-  asset?: Asset; imageError: string; original?: Reference; comparisonError: string;
+  asset?: Asset; imageError: string;
 };
 type Request = <T>(message: Record<string, unknown>) => Promise<T>;
 
@@ -54,8 +53,8 @@ export const shownGeneration = (job: Pick<Job, "generations">, targetGeneration?
 // One mounted prompt version owns its reads and view state. Submission callbacks
 // remain bound to that version after navigation, so its pending drawer can settle.
 export function createGenerationSession(jobId: string, request: Request) {
-  let state: Snapshot = { busy: false, submitting: false, error: "", imageError: "", comparisonError: "" };
-  let active = true, lifecycle = 0, imageRead = 0, referenceRead = 0;
+  let state: Snapshot = { busy: false, submitting: false, error: "", imageError: "" };
+  let active = true, lifecycle = 0, imageRead = 0;
   const listeners = new Set<() => void>();
   const update = (patch: Partial<Snapshot>) => {
     state = { ...state, ...patch };
@@ -66,7 +65,7 @@ export function createGenerationSession(jobId: string, request: Request) {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     activate() {
       active = true;
-      return () => { active = false; lifecycle++; imageRead++; referenceRead++; };
+      return () => { active = false; lifecycle++; imageRead++; };
     },
     async act(input: GenerationInput, cancel: boolean, callbacks: GenerationCallbacks) {
       const readiness = generationReadiness(input);
@@ -126,15 +125,6 @@ export function createGenerationSession(jobId: string, request: Request) {
         (error: unknown) => { if (active && revision === imageRead) update({ imageError: isRecord(error) && typeof error.message === "string" ? error.message : String(error) }); },
       );
       return () => { if (revision === imageRead) imageRead++; };
-    },
-    loadReference(generation?: Generation) {
-      const revision = ++referenceRead;
-      update({ original: undefined, comparisonError: "" });
-      if (generation) void request<Omit<Reference, "key">>({ type: "alchemy:generation-reference", id: jobId, generationId: generation.id }).then(
-        original => { if (active && revision === referenceRead) update({ original: { ...original, key: `${jobId}:${generation.id}` } }); },
-        (error: unknown) => { if (active && revision === referenceRead) update({ comparisonError: isRecord(error) && typeof error.message === "string" ? error.message : String(error) }); },
-      );
-      return () => { if (revision === referenceRead) referenceRead++; };
     },
   };
 }

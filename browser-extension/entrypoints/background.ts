@@ -437,7 +437,6 @@ export default defineBackground(() => {
       return waking(bridge(`/jobs/${jobId}/generations/${generationId}/save`, await token(), {}));
     },
     "alchemy:generation-cancel": forward(message => [`${generationPath(message)}/cancel`, {}]),
-    "alchemy:generation-reference": forward(message => [`${generationPath(message)}/reference`]),
     "alchemy:generation-thumbnail": forward(message => [`${generationPath(message)}/thumbnail`]),
     "alchemy:generation-image": forward(message => [`${generationPath(message)}/image`]),
     "alchemy:generation-file-action": forward(message => {

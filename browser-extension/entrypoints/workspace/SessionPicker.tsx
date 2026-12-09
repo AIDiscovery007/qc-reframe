@@ -2,11 +2,11 @@ import RecoveryAction from "../popup/RecoveryAction";
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import { showMotionDialog } from "../../lib/motion-dialog";
-import { logo } from "../../lib/brand";
 import type { SessionIndexStatus, SessionPage, SessionSummary } from "../../lib/types";
 import Icon from "../popup/Icon";
 import SelectField from "../popup/SelectField";
 import TaskOrchestration from "./TaskOrchestration";
+import { Button } from "../popup/ui/button";
 
 const issueDescriptions = {
   content_limit: "正文超过单会话上限（100 万字符 / 10 万段），未截断收录。",
@@ -147,7 +147,7 @@ export default function SessionPicker({ value, onConfirm, onClose }: {
     disclosure.open = !completed;
   }, [scope, index?.state, indexFailure]);
   return <dialog ref={dialog} className="result-dialog modal session-picker" aria-labelledby="session-title" onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
-    <div className="modal-head"><img src={logo} alt="" /><h2 id="session-title">选择对话会话</h2><button className="close-btn" aria-label="关闭窗口" disabled={saving} onClick={onClose}>×</button></div>
+    <div className="modal-head"><h2 id="session-title">选择对话会话</h2><Button variant="ghost" size="icon-sm" aria-label="关闭窗口" disabled={saving} onClick={onClose}><Icon name="close" /></Button></div>
       <section className="session-selected" aria-labelledby="selected-sessions-title">
         <h3 id="selected-sessions-title">已选会话 <span>{draft.length} / 5</span></h3>
         {draft.length ? <div className="session-selected-list">{draft.map(item => <label key={item.id} className="session-row session-selected-row"><input type="checkbox" data-session-id={item.id} checked disabled={saving} onChange={() => choose(item, false)} /><strong title={item.title}>{item.title}</strong></label>)}</div>
@@ -161,9 +161,9 @@ export default function SessionPicker({ value, onConfirm, onClose }: {
         <summary className="session-index-summary"><span><strong>{indexTitle}</strong><small>{indexDetail}</small></span><span className="session-index-toggle"><span>展开</span><span>收起</span></span></summary>
         <TaskOrchestration phase={indexFailure ? "error" : building ? "running" : index?.state === "ready" ? "success" : index?.state === "partial" ? "partial" : "idle"} title={indexTitle} detail={indexDetail}
           progress={index?.total ? processed / index.total * 100 : undefined} progressLabel="正文索引进度" instant={instant} actions={<>
-            <button className={building ? "task-action-secondary" : "task-action-primary"} disabled={saving || indexBusy || !index} onClick={() => void updateIndex(building ? "clear" : "refresh")}>{indexBusy ? "正在处理…" : building ? "停止并清除" : index?.state === "empty" ? "建立索引" : "更新索引"}</button>
-            {!building && (index && index.state !== "empty" || error || indexError) && <button className="task-action-secondary" disabled={saving || indexBusy} onClick={() => void updateIndex("clear")}>清除索引</button>}
-            {indexError && <button className="task-action-secondary" disabled={saving || indexBusy} onClick={() => { setIndexError(""); setRefresh(previous => previous + 1); }}>重试读取状态</button>}
+            <Button size="sm" variant={building ? "outline" : "default"} disabled={saving || indexBusy || !index} onClick={() => void updateIndex(building ? "clear" : "refresh")}>{indexBusy ? "正在处理…" : building ? "停止并清除" : index?.state === "empty" ? "建立索引" : "更新索引"}</Button>
+            {!building && (index && index.state !== "empty" || error || indexError) && <Button size="sm" variant="outline" disabled={saving || indexBusy} onClick={() => void updateIndex("clear")}>清除索引</Button>}
+            {indexError && <Button size="sm" variant="outline" disabled={saving || indexBusy} onClick={() => { setIndexError(""); setRefresh(previous => previous + 1); }}>重试读取状态</Button>}
           </>}>
           {!!index?.failed && <details className="session-index-issues"><summary>{index.failed} 个会话暂未收录 <span>查看原因</span></summary><div>
             {index.issues?.length ? <ul>{index.issues.map(issue => <li key={issue.code}><span>{issue.count} 个</span>{issueDescriptions[issue.code] || issueDescriptions.read_failed}</li>)}</ul> : <p>部分会话无法完整读取；更新本机服务后重试，可获得具体原因。</p>}
@@ -171,17 +171,17 @@ export default function SessionPicker({ value, onConfirm, onClose }: {
           {indexFailure && <p className="session-index-error" role="alert">{indexFailure} <RecoveryAction error={indexFailure} /></p>}
         </TaskOrchestration>
       </details>}
-      <p className="hint session-picker-hint"><span>勾选会话，将使用整个会话的上下文。</span><label><input type="checkbox" checked={archived} disabled={saving} onChange={event => setArchived(event.target.checked)} />已归档</label></p>
+      <p className="hint session-picker-hint"><span>将使用整个会话作为上下文。</span><label><input type="checkbox" checked={archived} disabled={saving} onChange={event => setArchived(event.target.checked)} />已归档</label></p>
       <h3 className="session-candidates-title" id="candidate-sessions-title">{search ? "搜索结果" : archived ? "归档会话" : "可选会话"}</h3>
       <section className="session-candidates" aria-labelledby="candidate-sessions-title" aria-busy={loading}>
       <div className="session-list">{visible.map(item => <label key={item.id} className="session-row"><input type="checkbox" data-session-id={item.id} checked={false} disabled={saving || draft.length >= 5} onChange={() => choose(item, true)} /><span><strong>{item.title}</strong><small>{item.match === "content" ? "正文匹配 · 完整会话" : "完整会话"}</small>{item.snippet && <small className="session-snippet">{item.snippet}</small>}</span><time>{new Date(item.updatedAt * 1000).toLocaleDateString("zh-CN")}</time></label>)}</div>
       {loading && <p className="session-empty" role="status">正在读取本机会话…</p>}
       {!loading && !error && !visible.length && <p className="session-empty" role="status">{page.data.length ? "当前列表中的会话已全部选中" : scope === "content" && building ? "已收录会话中暂未找到结果，索引仍在更新。" : scope === "content" && index?.state === "empty" ? "建立索引后，正文匹配会出现在这里。" : "没有找到会话"}</p>}
-      {error && !(scope === "content" && !index) && <p className="error" role="alert">{error} <RecoveryAction error={error} /> <button className="text-button" disabled={loading || saving} onClick={() => void load({ search, scope, archived })}>重新读取</button></p>}
-      {!loading && page.nextCursor && <button className="text-button" disabled={saving} onClick={() => void load({ search, scope, archived }, page.nextCursor!)}>加载更多</button>}
+      {error && !(scope === "content" && !index) && <p className="error" role="alert">{error} <RecoveryAction error={error} /> <Button variant="ghost" size="xs" disabled={loading || saving} onClick={() => void load({ search, scope, archived })}>重新读取</Button></p>}
+      {!loading && page.nextCursor && <Button variant="ghost" size="xs" disabled={saving} onClick={() => void load({ search, scope, archived }, page.nextCursor!)}>加载更多</Button>}
       </section>
       {saveError && <p className="error" role="alert">{saveError} <RecoveryAction error={saveError} /></p>}
     </div>
-    <div className="session-picker-footer"><span>本机 Codex · 已选 {draft.length} 个 / 最多 5 个</span><button className="quiet-button" disabled={saving} onClick={onClose}>取消</button><button className="primary" disabled={saving} onClick={() => void confirm()}>{saving ? "正在保存…" : "确认选择"}<Icon name="arrow" /></button></div>
+    <div className="session-picker-footer"><span>本机 Codex · 已选 {draft.length} 个 / 最多 5 个</span><Button variant="ghost" disabled={saving} onClick={onClose}>取消</Button><Button disabled={saving} onClick={() => void confirm()}>{saving ? "正在保存…" : "确认选择"}<Icon name="arrow" /></Button></div>
   </dialog>;
 }

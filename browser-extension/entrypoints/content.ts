@@ -86,7 +86,7 @@ export default defineContentScript({
       pauseNotice();
       notice.dataset.state = state;
       notice.querySelector("strong")!.textContent = state === "saving" ? "正在加入 Reframe…" : state === "error" ? "加入失败" : created ? "✓ 已加入 Reframe" : "✓ 这张图片已在 Reframe 中";
-      notice.querySelector(".notice-copy > span")!.textContent = state === "error" ? error : state === "saving" ? "你可以继续浏览" : created ? "稍后在项目记录 · 待逆向中查看" : "可在项目记录中继续处理";
+      notice.querySelector(".notice-copy > span")!.textContent = state === "error" ? error : state === "saving" ? "你可以继续浏览" : created ? "在「待逆向」中查看" : "可在项目记录中继续处理";
       const refresh = /刷新|扩展.*失效|重新加载扩展/.test(error);
       shadow.querySelector<HTMLElement>(".refresh")!.hidden = state !== "error" || !refresh;
       shadow.querySelector<HTMLElement>(".retry")!.hidden = state !== "error" || refresh || !retryTarget;
@@ -322,7 +322,7 @@ export default defineContentScript({
       const offsets = placement && placeImageMenu(selected.element.getBoundingClientRect(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, placement, obstacles, isClear);
       if (!offsets || !placement) {
         retryTarget = undefined;
-        feedback("error", false, "图片内没有足够空间，请使用图片右键菜单");
+        feedback("error", false, "空间不足，请用右键菜单");
         return;
       }
       menuOffsets = offsets;

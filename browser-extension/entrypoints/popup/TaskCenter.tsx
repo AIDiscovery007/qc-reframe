@@ -10,10 +10,11 @@ import { runProgress } from "../../lib/boards.ts";
 import { taskCoverage, withCancelled } from "../../lib/task-coverage";
 import Icon from "./Icon";
 import HiddenProjectsToggle from "./HiddenProjectsToggle";
-import { logo } from "../../lib/brand";
 
 type GroupRow = { id: string; size: number; running: number };
 import { MODE_LABELS as modes } from "../../lib/creation-modes.ts";
+import { Button } from "./ui/button";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty";
 
 const statuses = { running: "进行中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const batchStatuses = { ...statuses, queued: "排队中", rejected: "未受理" };
@@ -152,20 +153,20 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
   return <dialog ref={dialog} className="task-center" aria-labelledby="task-center-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}
     onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
-    <div className="modal-head"><img src={logo} alt="" /><h2 id="task-center-title">任务中心{running > 0 && ` · ${running} 项执行中`}</h2>
+    <div className="modal-head"><h2 id="task-center-title">任务中心{running > 0 && ` · ${running} 项执行中`}</h2>
       <HiddenProjectsToggle shown={showHidden} disabled={busy} onToggle={onToggleHidden} />
-      <button type="button" className="close-btn" aria-label="关闭窗口" onClick={onClose}>×</button></div>
+      <Button variant="ghost" size="icon-sm" aria-label="关闭窗口" onClick={onClose}><Icon name="close" /></Button></div>
     <div className="task-list">
       {unread.length > 0 && <section aria-label="未查看结果" className="reminder-unread-list">
-        <div className="settings-row"><strong>{unread.length} 项结果未查看</strong><button className="text-button" onClick={() => void request({ type: "alchemy:reminder-read", ids: unread.map(item => item.id) }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : String(error)))}>全部标为已读</button></div>
-        {unread.map(item => <button key={item.id} className="text-button" onClick={() => onNoticeOpen(item)}><span className="reminder-dot" data-failed={item.status === "failed"} />{modes[item.mode]} · {noticeLabel(item)} · {new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</button>)}
+        <div className="settings-row"><strong>{unread.length} 项结果未查看</strong><Button variant="ghost" size="xs" onClick={() => void request({ type: "alchemy:reminder-read", ids: unread.map(item => item.id) }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : String(error)))}>全部标为已读</Button></div>
+        {unread.map(item => <Button variant="ghost" size="xs" key={item.id} onClick={() => onNoticeOpen(item)}><span className="reminder-dot" data-failed={item.status === "failed"} />{modes[item.mode]} · {noticeLabel(item)} · {new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</Button>)}
       </section>}
       {!loaded && <p className="hint task-scope" role="status">正在读取任务…</p>}
       {error && <div className="error" role="alert">{error}</div>}
       {batchError && <div className="error" role="alert">{batchError}</div>}
       {visibilityError && <div className="error" role="alert">{visibilityError}</div>}
       {actionError && <div className="error" role="alert">{actionError}</div>}
-      {loaded && !tasks.length && !visibleBatches.length && !runs.length && !error && !batchError && <div className="empty-canvas"><h3>暂无任务</h3></div>}
+      {loaded && !tasks.length && !visibleBatches.length && !runs.length && !error && !batchError && <Empty><EmptyHeader><EmptyMedia><Icon name="history" /></EmptyMedia><EmptyTitle className="text-base font-semibold" role="heading" aria-level={3}>暂无任务</EmptyTitle></EmptyHeader></Empty>}
       {runs.length > 0 && <ul aria-label="灵感板运行">{runs.map(run => {
         const progress = runProgress(run.items), active = run.items.some(item => item.status === "queued" || item.status === "running");
         return <li key={run.id} className="task-item board-run-task" data-status={progress.status}>
@@ -173,24 +174,24 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
           <div className="task-meta" role="status" aria-atomic="true"><strong>灵感板「{run.boardName || "灵感板"}」· {modes[run.mode ?? "recreate"]}</strong>
             <small title={new Date(run.createdAt).toLocaleString("zh-CN")}>{progress.size} 张参考图 / <i className={progress.status === "running" ? "activity-dot" : "task-status-dot"} aria-hidden="true" /> {statuses[progress.status]}</small>
             <small className="task-stage">{progress.completed} 项完成{progress.failed ? ` · ${progress.failed} 项失败` : ""}{progress.active ? ` · ${progress.active} 项进行中` : ""}</small></div>
-          <button type="button" className="text-link task-cancel" style={{ visibility: active ? "visible" : "hidden" }} disabled={pending.includes(`${run.id}:queued`)} onClick={() => void cancelBatch(run)}>{pending.includes(`${run.id}:queued`) ? "正在取消…" : "取消剩余"}</button>
-          <button type="button" className="outline-button" disabled={!!opening} onClick={() => void openRun(run)}>{opening === run.id ? "正在打开…" : "查看运行"}</button>
+          <Button variant="ghost" size="xs" className="task-cancel" style={{ visibility: active ? "visible" : "hidden" }} disabled={pending.includes(`${run.id}:queued`)} onClick={() => void cancelBatch(run)}>{pending.includes(`${run.id}:queued`) ? "正在取消…" : "取消剩余"}</Button>
+          <Button variant="outline" disabled={!!opening} onClick={() => void openRun(run)}>{opening === run.id ? "正在打开…" : "查看运行"}</Button>
         </li>;
       })}</ul>}
       {visibleBatches.map(batch => <section key={batch.id} className="batch-tasks" aria-label="批量完整复刻任务">
         <div className="batch-task-heading"><div><strong>批量完整复刻 · {batch.items.length} 个项目</strong>
           <small>{new Date(batch.createdAt).toLocaleString("zh-CN")} · {batch.items.filter(item => item.status === "completed").length} 已完成 · {batch.items.filter(item => item.status === "queued").length} 排队中</small></div>
-          {batch.items.some(item => item.status === "queued") && <button className="outline-button" title="仅取消排队中的项目，运行中项目继续" disabled={pending.includes(`${batch.id}:queued`)} onClick={() => void cancelBatch(batch)}>停止剩余</button>}
+          {batch.items.some(item => item.status === "queued") && <Button variant="outline" title="只取消排队中的" disabled={pending.includes(`${batch.id}:queued`)} onClick={() => void cancelBatch(batch)}>停止剩余</Button>}
         </div>
         <ul>{batch.items.map(item => <li key={item.projectId} className="task-item" data-status={item.status}>
           <div className="task-meta" role="status"><strong>{item.title}</strong><small>{batchStatuses[item.status]}{item.status === "running" ? ` · ${item.stage}` : ""}</small>{item.error && <small className="task-error">{item.error}</small>}</div>
-          {(item.status === "queued" || item.status === "running") && <button className="text-link task-cancel" disabled={pending.includes(`${batch.id}:${item.projectId}`)} onClick={() => void cancelBatch(batch, item.projectId)}>取消</button>}
-          {item.jobId && <button className="outline-button" disabled={!!opening} onClick={() => void (async () => {
+          {(item.status === "queued" || item.status === "running") && <Button variant="ghost" size="xs" className="task-cancel" disabled={pending.includes(`${batch.id}:${item.projectId}`)} onClick={() => void cancelBatch(batch, item.projectId)}>取消</Button>}
+          {item.jobId && <Button variant="outline" disabled={!!opening} onClick={() => void (async () => {
             setOpening(item.jobId!); setActionError("");
             try { await onOpen(item.jobId!, item.generationId); if (alive.current) onClose(); }
             catch (e) { if (alive.current) setActionError((e as Error).message); }
             finally { if (alive.current) setOpening(""); }
-          })()}>查看项目</button>}
+          })()}>查看项目</Button>}
         </li>)}</ul>
       </section>)}
       <ul>{tasks.map(({ job, task, generation, group, timestamp }) => <li key={task.id} className="task-item" data-status={task.status}>
@@ -202,8 +203,8 @@ export default function TaskCenter({ unread, onNoticeOpen, onClose, onOpen, onOp
           {task.status === "running" && <small className="task-stage" title={task.stage}>{task.stage}</small>}
           {(task.error || !generation && job.autoGeneration?.error) && <small className="task-error">{task.error || job.autoGeneration?.error}</small>}
         </div>
-        <button type="button" className="text-link task-cancel" style={{ visibility: task.status === "running" ? "visible" : "hidden" }} disabled={pending.includes(task.id)} onClick={() => void cancel(job, generation, task.id)}>{pending.includes(task.id) ? "正在取消…" : group ? `取消剩余 ${group.running} 张` : "取消"}</button>
-        {job.projectId && <button type="button" className="outline-button" title={`打开逆向版本 ${job.id}`} disabled={!!opening} onClick={() => void open(job, group?.id ?? generation?.id)}>{opening === job.id ? "正在打开…" : "查看项目"}</button>}
+        <Button variant="ghost" size="xs" className="task-cancel" style={{ visibility: task.status === "running" ? "visible" : "hidden" }} disabled={pending.includes(task.id)} onClick={() => void cancel(job, generation, task.id)}>{pending.includes(task.id) ? "正在取消…" : group ? `取消剩余 ${group.running} 张` : "取消"}</Button>
+        {job.projectId && <Button variant="outline" title={`打开逆向版本 ${job.id}`} disabled={!!opening} onClick={() => void open(job, group?.id ?? generation?.id)}>{opening === job.id ? "正在打开…" : "查看项目"}</Button>}
       </li>)}</ul>
     </div>
   </dialog>;

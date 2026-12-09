@@ -17,9 +17,11 @@ const flow = new URLSearchParams(location.search).get("inputOperationRegression"
 const mode = () => find('[aria-label="逆向模式"]');
 const version = () => find('[aria-label="提示词版本"]')?.value;
 const subject = () => find('[aria-label="查看主体图"] img')?.getAttribute("src");
-const selected = () => find('[aria-label="图片图条"] [aria-pressed="true"]')?.getAttribute("aria-label");
+const inputNode = () => find('[data-board-node="input"]');
+const selected = () => inputNode()?.querySelector('button[aria-pressed="true"]')?.getAttribute("aria-label");
+const imageIds = () => [...inputNode().querySelectorAll("button[data-image-id]")].map(element => element.dataset.imageId);
 const error = () => find(".canvas-error")?.textContent || "";
-const reverse = () => find(".canvas-generate");
+const reverse = () => [...document.querySelectorAll(".canvas-generate")].find(button => !/逆向并生图|取消流程/.test(button.textContent));
 const send = chrome.runtime.sendMessage.bind(chrome.runtime);
 const bitmap = globalThis.createImageBitmap.bind(globalThis);
 const writes = [], reads = [], starts = [];
@@ -38,22 +40,18 @@ globalThis.createImageBitmap = async (...args) => {
 };
 const input = async () => (await send({ type: "alchemy:project-reference", id: "a".repeat(64) })).value;
 const showInput = async () => {
-  [...document.querySelectorAll(".workspace-canvas-tabs button")].find(button => button.textContent === "输入画布")?.click();
-  find('[aria-label="收起提示词面板"]')?.click();
-  await waitFor(() => mode() && !mode().disabled && reverse() && !reverse().disabled && !find(".workspace-editor")?.inert, "输入应恢复可用");
+  await waitFor(() => mode() && !mode().disabled && reverse() && !reverse().disabled && inputNode(), "输入应恢复可用");
 };
 const navigate = async destination => {
   const task = destination === "A" ? "11111111-1111-4111-8111-111111111111" : "44444444-4444-4444-8444-444444444444";
   location.hash = "workspace=" + new URLSearchParams({ task, request: crypto.randomUUID() });
-  await waitFor(() => version() === task && !location.hash && find("#workspace-prompt-sheet") && !find("#workspace-prompt-sheet").inert, "提醒导航应完成并展开目标版本");
-  [...document.querySelectorAll(".workspace-canvas-tabs button")].find(button => button.textContent === "输入画布")?.click();
-  find('[aria-label="收起提示词面板"]')?.click();
+  await waitFor(() => version() === task && !location.hash && find('[data-board-node="prompt"]')?.dataset.selected === "true", "提醒导航应完成并展开目标版本");
   await frame();
 };
 const upload = files => {
   const transfer = new DataTransfer();
   for (const file of files) transfer.items.add(file);
-  find(".canvas-filmstrip").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  inputNode().dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
 };
 const remove = async () => {
   find('[aria-label="查看主体图"]').click();
@@ -154,7 +152,7 @@ try {
     if (flow === "rotation-failure") assert(find("dialog[open]")?.textContent.includes("input edit failed"), "旋转失败必须传回预览，保持弹窗和错误");
   } else if (flow === "multi-upload") {
     holdReads = true; holdWrites = true;
-    const before = [...document.querySelectorAll("[data-image-id]")].map(element => element.dataset.imageId);
+    const before = imageIds();
     upload([file, new File([file], "input-operation-second.png", { type: "image/png" })]);
     await waitFor(() => reads.length === 2, "两张主体应并发解码");
     await reads[0].finish(); await frame();
@@ -166,7 +164,7 @@ try {
     assert(subjects.slice(2).every(item => item.subjectImage.startsWith("data:image/") && item.role === "自动"), "提交主体必须均有完整图片");
     await writes[0].finish();
     await waitFor(() => !mode().disabled && selected() === "查看主体 3", "批次保存成功应选择首张新增主体");
-    const after = [...document.querySelectorAll("[data-image-id]")].map(element => element.dataset.imageId);
+    const after = imageIds();
     assert(before.every((id, index) => after[index] === id), "新增主体不能改变已有图序");
   } else if (flow === "multi-failure") {
     holdWrites = true;
@@ -179,12 +177,12 @@ try {
     await waitFor(() => error().includes("role save failed") && !mode().disabled, "角色错误应局部显示并释放编辑锁");
     assert(find('[aria-label="主体用途"]').value === "人物", "角色失败保留原角色");
     find('[aria-label="关闭主体设置"]').click();
-    const order = [...document.querySelectorAll("[data-image-id]")].map(element => element.dataset.imageId).join();
+    const order = imageIds().join();
     find('[aria-label="图片后移"]').click();
     await waitFor(() => writes.length === 2, "排序应进入保存");
     await writes[1].finish("order save failed");
     await waitFor(() => error().includes("order save failed"), "排序错误应局部显示");
-    assert(selected() === "查看主体 1" && [...document.querySelectorAll("[data-image-id]")].map(element => element.dataset.imageId).join() === order, "排序失败保留选择和图序");
+    assert(selected() === "查看主体 1" && imageIds().join() === order, "排序失败保留选择和图序");
   } else throw new Error("未知输入操作场景");
   document.documentElement.dataset.inputOperationRegression = "passed";
   find("#preview-notice").textContent = `输入操作回归：PASS · 工作台 · ${flow}`;

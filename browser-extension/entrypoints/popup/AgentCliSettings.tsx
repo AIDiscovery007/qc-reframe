@@ -3,6 +3,8 @@ import { query, request } from "../../lib/client";
 import { cliLabel, compatibilityMessage, type CliStatus } from "../../lib/agent-cli";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { agentQuery, type AgentId } from "../../lib/agents";
+import { Button } from "./ui/button";
+import { Badge } from "./ui/badge";
 
 const sources = { managed: "Reframe 管理", npm: "npm", homebrew: "Homebrew", standalone: "独立安装版", app: "App 内置", custom: "自定义安装", missing: "未检测到" };
 
@@ -55,23 +57,23 @@ export default function AgentCliSettings({ agent, label, serviceBusy, onBusyChan
       const value = await request<CliStatus>({ type: `alchemy:cli-${action}`, agent });
       if (!mounted.current) return;
       accept(value);
-      if (action === "check") setNotice(value.checkError ? "本机检测完成，但检查更新失败。" : !value.installed ? `未检测到 ${label}，请安装后重新检测。` : value.updateAvailable ? `检测完成：可升级至 ${value.latestVersion}。` : `检测完成：${value.version || "版本未知"}。${value.latestVersion ? "当前渠道无更新。" : "尚未确认最新版本。"}`);
+      if (action === "check") setNotice(value.checkError ? "检测完成，更新检查失败。" : !value.installed ? `未检测到 ${label}，请安装后重新检测。` : value.updateAvailable ? `检测完成：可升级至 ${value.latestVersion}。` : `检测完成：${value.version || "版本未知"}。${value.latestVersion ? "当前渠道无更新。" : "尚未确认最新版本。"}`);
     } catch (e) { if (mounted.current) setError((e as Error).message); }
     finally { acting.current = false; revision.current++; if (mounted.current) setPending(null); }
   };
   const compatibility = cli?.installed ? cli.compatibility?.error || (Object.values(cli.compatibility?.features || {}).some(feature => feature.status !== "supported") ? compatibilityMessage(cli.compatibility) : "") : "";
   const unsupported = Object.values(cli?.compatibility?.features || {}).some(feature => feature.status === "unsupported");
   return <section className="agent-cli-settings" aria-label={`${label} 管理`} aria-busy={!!pending || updating}>
-    <div className="settings-cli-heading"><h3>{label} CLI</h3><span className="settings-chip">{cli ? sources[cli.source] : loadError ? "检测失败" : "检测中"}</span></div>
+    <div className="settings-cli-heading"><h3>{label} CLI</h3><Badge size="lg" variant="secondary" className="settings-chip">{cli ? sources[cli.source] : loadError ? "检测失败" : "检测中"}</Badge></div>
     <div className="settings-update-card">
-      <div className="settings-update-top"><strong>{cli ? cliLabel(cli) : error || loadError ? "检测未完成" : "正在检测"}</strong>{cli?.updateAvailable && <span className="settings-chip attention">{cli.comparisonReference ? "稳定版参考" : "稳定版"}</span>}</div>
+      <div className="settings-update-top"><strong>{cli ? cliLabel(cli) : error || loadError ? "检测未完成" : "正在检测"}</strong>{cli?.updateAvailable && <Badge size="lg" className="bg-(--brand) text-foreground">{cli.comparisonReference ? "稳定版参考" : "稳定版"}</Badge>}</div>
       {cli?.installed && <div className="settings-version-pair">{cli.updateAvailable && cli.latestVersion ? <><span>{cli.version}</span><span>→</span><strong>{cli.latestVersion}</strong></> : <strong>{cli.version || "版本未知"}</strong>}</div>}
-      <p className="settings-operation-status" role="status">{updating ? "关闭设置后仍会继续，完成后将重新检测。" : pending === "install" ? "正在启动安装…" : pending === "update" ? "正在启动升级…" : pending === "check" ? "正在检测本机安装与更新…" : serviceBusy ? "请等待当前任务或模型操作完成。" : cli?.reason || cli?.instructions?.message || "检测本机安装与更新状态。"}</p>
+      <p className="settings-operation-status" role="status">{updating ? "关闭后继续，完成后重新检测。" : pending === "install" ? "正在启动安装…" : pending === "update" ? "正在启动升级…" : pending === "check" ? "检测中…" : serviceBusy ? "请等待当前任务完成。" : cli?.reason || cli?.instructions?.message || "检测本机安装与更新状态。"}</p>
       <div className="settings-cli-actions">
-      {cli && !cli.installed && cli.canInstall ? <button className="primary" disabled={serviceBusy} aria-disabled={blocked} onClick={() => void act("install")}>{pending === "install" || updating ? "正在安装…" : `一键安装 ${label}`}</button>
-        : cli && !cli.installed && cli.instructions?.url ? <a className="text-button" href={cli.instructions.url} target="_blank" rel="noreferrer">查看 {label} 安装说明</a>
-        : cli?.updateAvailable && cli.canUpdate ? <button className="primary" disabled={serviceBusy} aria-disabled={blocked} onClick={() => void act("update")}>{pending === "update" || updating ? "正在升级…" : `一键升级至 ${cli.latestVersion}`}</button> : null}
-      <button className="text-button" disabled={serviceBusy} aria-disabled={blocked} onClick={() => void act("check")}>{pending === "check" ? "正在检测…" : "重新检测并检查更新"}</button>
+      {cli && !cli.installed && cli.canInstall ? <Button className="primary-action" disabled={serviceBusy} aria-disabled={blocked} onClick={() => void act("install")}>{pending === "install" || updating ? "正在安装…" : `一键安装 ${label}`}</Button>
+        : cli && !cli.installed && cli.instructions?.url ? <a className="inline-link" href={cli.instructions.url} target="_blank" rel="noreferrer">查看 {label} 安装说明</a>
+        : cli?.updateAvailable && cli.canUpdate ? <Button className="primary-action" disabled={serviceBusy} aria-disabled={blocked} onClick={() => void act("update")}>{pending === "update" || updating ? "正在升级…" : `一键升级至 ${cli.latestVersion}`}</Button> : null}
+      <Button variant="ghost" size="xs" disabled={serviceBusy} aria-disabled={blocked} onClick={() => void act("check")}>{pending === "check" ? "正在检测…" : "重新检测并检查更新"}</Button>
       </div>
       {notice && <p className="settings-check-notice fine" role="status">{notice}</p>}
       {(error || loadError || cli?.checkError) && <div className="settings-info settings-error" role="alert">{error || loadError || `检查更新失败：${cli?.checkError}`}</div>}
@@ -86,7 +88,7 @@ export default function AgentCliSettings({ agent, label, serviceBusy, onBusyChan
       {(cli.instructions?.command || cli.command) && <><p className="fine">{cli.installed ? "手动更新命令" : "安装命令"}</p><code>{cli.instructions?.command || cli.command}</code></>}
       {cli.instructions?.loginCommand && <><p className="fine">需要登录时，在终端运行：</p><code>{cli.instructions.loginCommand}</code></>}
       {cli.instructions?.url && <a href={cli.instructions.url} target="_blank" rel="noreferrer">安装与更新说明</a>}
-      {cli.executable && <p className="fine">更新或登录后重新检测，确认 Reframe 使用的是上方这份 CLI。</p>}
+      {cli.executable && <p className="fine">更新或登录后请重新检测。</p>}
     </details>}
   </section>;
 }

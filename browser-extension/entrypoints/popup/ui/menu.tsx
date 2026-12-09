@@ -1,4 +1,4 @@
-// coss UI menu, verbatim from https://coss.com/ui/r/menu.json except the `cn` import path.
+// coss UI menu, verbatim from https://coss.com/ui/r/menu.json except the `cn` import path and MenuSubPopup's typed `portalProps`, which it already forwards.
 "use client";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
@@ -313,6 +313,7 @@ export function MenuSubPopup({
   align = "start",
   ...props
 }: MenuPrimitive.Popup.Props & {
+  portalProps?: MenuPrimitive.Portal.Props;
   align?: MenuPrimitive.Positioner.Props["align"];
   sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
   alignOffset?: MenuPrimitive.Positioner.Props["alignOffset"];

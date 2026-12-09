@@ -76,7 +76,6 @@ export const uiOperations = {
   "alchemy:generate": page,
   "alchemy:save-generation": page,
   "alchemy:generation-cancel": page,
-  "alchemy:generation-reference": page,
   "alchemy:generation-image": page,
   "alchemy:generation-file-action": page,
   "alchemy:workspace-handoff": page,

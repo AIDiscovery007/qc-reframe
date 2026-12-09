@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import type { ImageThumbnail, ProjectSummary } from "../../lib/types";
 import Icon from "./Icon";
+import { Button } from "./ui/button";
 
 export default function ProjectItem({ project, disabled, selected, onSelect, onDelete, onOpen, onSetHidden, selectable = true }: {
   project: ProjectSummary; disabled: boolean; selected: boolean;
@@ -28,8 +29,8 @@ export default function ProjectItem({ project, disabled, selected, onSelect, onD
     return () => { cancelled = true; observer.disconnect(); };
   }, [project.id, project.cover?.generationId]);
   const meta = `${project.jobCount ? `${project.jobCount} 次逆向` : "待逆向"}${project.busy ? " · 任务进行中" : ""}${project.hidden ? " · 已隐藏" : ""}`;
-  const visibilityButton = <button type="button" className="text-button project-visibility-action" disabled={disabled} onClick={onSetHidden}
-    aria-label={`${project.hidden ? "恢复" : "隐藏"}项目：${project.title}`}>{project.hidden ? "恢复" : "隐藏"}</button>;
+  const visibilityButton = <Button variant="ghost" size="xs" className="project-visibility-action" disabled={disabled} onClick={onSetHidden}
+    aria-label={`${project.hidden ? "恢复" : "隐藏"}项目：${project.title}`}>{project.hidden ? "恢复" : "隐藏"}</Button>;
   let source = "上传参考图";
   try { source = new URL(project.sourceUrl).hostname.replace(/^www\./, "") || source; } catch { /* Local uploads have no website. */ }
   return <div ref={element} className="workspace-project-card" role="listitem" data-selected={selected}>
@@ -42,8 +43,8 @@ export default function ProjectItem({ project, disabled, selected, onSelect, onD
     </button>
     <div className="workspace-project-actions">
       {visibilityButton}
-      <button className="danger" disabled={disabled || project.busy} onClick={onDelete}
-        title={project.busy ? "任务结束后可删除" : "删除项目"} aria-label={`删除项目：${project.title}`}><Icon name="trash" /></button>
+      <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive-foreground" disabled={disabled || project.busy} onClick={onDelete}
+        title={project.busy ? "任务结束后可删除" : "删除项目"} aria-label={`删除项目：${project.title}`}><Icon name="trash" /></Button>
     </div>
   </div>;
 }

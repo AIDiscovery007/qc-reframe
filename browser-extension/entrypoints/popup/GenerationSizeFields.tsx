@@ -24,7 +24,7 @@ export default function GenerationSizeFields({ countControl, modeControl, modelC
   return <div className="generation-ratio" data-pixel-size={pixelSize || undefined} data-size-profile={pixelSize ? magpieSizeProfile(generationModel) : undefined}>
     {!pixelSize && choice === "custom" && <p id={hintId} className={`ratio-hint${touched && !valid ? " ratio-error" : ""}`} role={touched && !valid ? "status" : undefined}>{ASPECT_RATIO_RULE}。</p>}
     <div className="generation-ratio-fields">
-      <SelectField label={label} aria-label={label} title={pixelSize ? "按当前模型适配尺寸，实际图片以返回结果为准" : "按宽高比例生成，实际像素以结果为准"} value={choice} disabled={disabled} onChange={event => {
+      <SelectField label={label} aria-label={label} title={pixelSize ? "按模型适配，以实际结果为准" : "按比例生成，像素以结果为准"} value={choice} disabled={disabled} onChange={event => {
         const next = event.target.value;
         setCustom(next === "custom"); setTouched(false);
         if (next === "auto") onChange(undefined);

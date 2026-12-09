@@ -1,7 +1,7 @@
 // Build + preview, then /workspace.html?state=alignment&resultRestoreRegression=1&generationImageDelay=1500
 // Runs the real React bundle with fake extension messages; no CLI/model calls.
 // Scenario: user opens a project whose latest version already has a finished image
-//   Given the result drawer opens on a completed generation (the recreate version) whose image is still being read
+//   Given the board shows a completed generation (the recreate version) whose image is still being read
 //   When the workspace waits for that image
 //   Then no pixel placeholder of the generation effect appears, which belongs to running generations only
 //   And the image appears once it is read
@@ -20,18 +20,24 @@ try {
   }
   // The recreate path's latest version has a completed image.
   setValue(find('[aria-label="逆向模式"]'), 'recreate');
+  // The generation's full image is read: its preview button is enabled and its real size is captioned.
+  const pane = () => find('.generated-pane[aria-label="图片生成"]');
+  const cell = () => pane()?.querySelector('.generation-cell[data-status="completed"]');
+  const read = () => cell()?.parentElement.querySelector('[aria-label="图片操作"] .image-preview-trigger:not(:disabled)') && pane().querySelector('.editor-caption');
+  const placeholder = () => pane()?.querySelector('.static-effect, .loading-effect');
   let waited = 0, boards = 0;
-  while (!find('.preview-canvas .generation-result-image')) {
+  while (!read()) {
     if (Date.now() > deadline) throw new Error('生成结果图片应在读取后显示');
-    if (find('.preview-canvas')) {
+    if (cell()) {
       waited++;
-      if (find('.preview-canvas .static-effect, .preview-canvas .loading-effect')) boards++;
+      if (placeholder()) boards++;
     }
     await frame();
   }
   assert(waited > 0, '应观察到图片读取期间的结果区域');
   assert(boards === 0, `已完成的结果在读取图片时不应显示生图动效的像素底板，出现 ${boards} 帧`);
-  assert(!find('.preview-canvas .static-effect, .preview-canvas .loading-effect'), '图片显示后不应残留像素底板');
+  assert(cell().querySelector('img'), '已完成的结果应显示图片');
+  assert(!placeholder(), '图片显示后不应残留像素底板');
   document.documentElement.dataset.resultRestoreRegression = 'passed';
   console.info('result restore regression passed');
 } catch (error) {

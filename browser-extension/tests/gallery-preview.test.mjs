@@ -61,6 +61,7 @@ function renderImage({ full = true, image = '', error = '' } = {}) {
       react: { useState: () => [values.shift(), value => writes.push(value)], useRef: () => ({ current: null }), useEffect: fn => effects.push(fn) },
       'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
       '../../lib/client': { request: () => new Promise(done => { resolve = done; }) },
+      '../popup/ui/button': { Button: props => ({ type: 'button', props }) },
     })[name] });
   const tree = exports.default({ work: { jobId: 'j', generationId: 'g', width: 300, height: 400 }, full, load: () => Promise.resolve('thumbnail') });
   return { tree, writes, begin: () => effects[0](), finish: () => resolve({ image: 'late-original' }) };

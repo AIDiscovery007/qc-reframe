@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import type { ImageSettings, MagpieModels } from "../../lib/types";
 import SelectField from "./SelectField";
+import { Button } from "./ui/button";
 
 export default function GenerationModelField({ model, settingsRevision, disabled, onSave }: {
   model?: string; settingsRevision: number; disabled: boolean;
@@ -46,7 +47,7 @@ export default function GenerationModelField({ model, settingsRevision, disabled
     finally { saving.current = false; if (alive.current) setPending(false); }
   };
   const available = catalog?.models.some(item => item.id === model);
-  const message = error || (!loading && catalog && (!catalog.models.length ? "暂无可用的生图模型，原选择已保留。" : model && !available ? "原模型不在当前目录中，请选择其他模型或重试。" : ""));
+  const message = error || (!loading && catalog && (!catalog.models.length ? "暂无可用模型。" : model && !available ? "原模型已不可用，请重选。" : ""));
   return <div className="generation-model-field">
     <SelectField label="生图模型" aria-label="生图模型" value={model || ""} disabled={disabled || loading || pending || !!error || !catalog?.models.length}
       aria-describedby={message ? errorId : undefined} onChange={event => void choose(event.target.value)}>
@@ -54,6 +55,6 @@ export default function GenerationModelField({ model, settingsRevision, disabled
       {model && !available && <option value={model} disabled>{model}</option>}
       {catalog?.models.map(item => <option key={item.id} value={item.id}>{item.name === item.id ? item.id : `${item.name} · ${item.id}`}</option>)}
     </SelectField>
-    {message && <p id={errorId} className="error" role="alert">{message} <button type="button" className="text-button" disabled={disabled || pending || loading} onClick={() => setRefresh(value => value + 1)}>重试模型</button></p>}
+    {message && <p id={errorId} className="error" role="alert">{message} <Button variant="ghost" size="xs" disabled={disabled || pending || loading} onClick={() => setRefresh(value => value + 1)}>重试模型</Button></p>}
   </div>;
 }

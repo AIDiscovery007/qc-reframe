@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../lib/client";
 import { extensionChannel } from "../../lib/extension-channel";
+import { Button } from "./ui/button";
 
 /** Offline hint for extension pages only: the exact command that starts this installation. */
 export default function StartCommand() {
@@ -24,11 +25,11 @@ export default function StartCommand() {
       setCopied(true);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1800);
-    } catch { setCopyError("复制失败，请选中命令手动复制。"); }
+    } catch { setCopyError("复制失败，请手动复制。"); }
   };
   return <div className="start-command">
     <span>在终端运行以下命令启动本机服务：</span>
-    <button type="button" className="text-button" onClick={() => void copy()}>{copied ? "已复制" : "复制命令"}</button>
+    <Button variant="ghost" size="xs" onClick={() => void copy()}>{copied ? "已复制" : "复制命令"}</Button>
     <code>{command}</code>
     {copyError && <span role="alert">{copyError}</span>}
   </div>;

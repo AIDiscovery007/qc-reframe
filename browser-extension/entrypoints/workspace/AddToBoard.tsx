@@ -4,6 +4,8 @@ import { showMotionDialog } from "../../lib/motion-dialog";
 import { MAX_BOARD_NAME, MAX_BOARD_REFERENCES } from "../../lib/boards.ts";
 import type { Board, BoardDetail } from "../../lib/types";
 import SelectField from "../popup/SelectField";
+import Icon from "../popup/Icon";
+import { Button } from "../popup/ui/button";
 
 /**
  * Adds projects to a mood board, an existing one or a new one. Projects already on the board are skipped; the board
@@ -41,9 +43,9 @@ export default function AddToBoard({ projectIds, onClose, onAdded }: { projectId
   return <dialog ref={dialog} className="result-dialog modal dialog-small add-to-board" aria-labelledby="add-to-board-title"
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!pending.current) onClose(); }}
     onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
-    <div className="modal-head"><h2 id="add-to-board-title">加入灵感板</h2><button className="close-btn" aria-label="关闭窗口" disabled={busy} onClick={onClose}>×</button></div>
+    <div className="modal-head"><h2 id="add-to-board-title">加入灵感板</h2><Button variant="ghost" size="icon-sm" aria-label="关闭窗口" disabled={busy} onClick={onClose}><Icon name="close" /></Button></div>
     <form className="dialog-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <p>{projectIds.length === 1 ? "把这个项目的参考图加入灵感板。" : `把 ${projectIds.length} 个项目的参考图加入灵感板。`}只引用项目，不复制图片。</p>
+      <p>{projectIds.length === 1 ? "加入参考图。" : `加入 ${projectIds.length} 个项目的参考图。`}只引用，不复制图片。</p>
       {!boards ? <p role="status" className="hint">正在读取灵感板…</p> : <>
         <SelectField label="灵感板" aria-label="选择灵感板" value={choice} disabled={busy} onChange={event => setChoice(event.target.value)}>
           {boards.map(item => <option key={item.id} value={item.id}>{`${item.name}（${item.projectIds.length} 张）`}</option>)}
@@ -54,8 +56,8 @@ export default function AddToBoard({ projectIds, onClose, onAdded }: { projectId
         {full && <p className="error" role="alert">一个灵感板最多 {MAX_BOARD_REFERENCES} 张参考图</p>}
       </>}
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>取消</button>
-        <button type="submit" className="primary" disabled={busy || !boards || full || (board ? !fresh : !name.trim())} aria-busy={busy}>{busy ? "正在加入…" : board ? "加入" : "新建并加入"}</button></div>
+      <div className="dialog-actions"><Button variant="outline" disabled={busy} onClick={onClose}>取消</Button>
+        <Button type="submit" disabled={busy || !boards || full || (board ? !fresh : !name.trim())} aria-busy={busy}>{busy ? "正在加入…" : board ? "加入" : "新建并加入"}</Button></div>
     </form>
   </dialog>;
 }

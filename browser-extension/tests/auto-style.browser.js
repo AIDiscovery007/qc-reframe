@@ -20,14 +20,13 @@ chrome.runtime.sendMessage = async message => {
 };
 const mode = () => find('[aria-label="逆向模式"]');
 const version = () => find('[aria-label="提示词版本"]');
-const reverse = () => find('.canvas-generate');
+const reverse = () => [...document.querySelectorAll('.canvas-generate')].find(button => !/逆向并生图|取消流程/.test(button.textContent));
+const inputNode = () => find('[data-board-node="input"]');
 const subject = () => find('[aria-label="查看主体图"] img')?.getAttribute('src');
 const projectId = 'a'.repeat(64);
 const currentInput = async () => (await send({ type: 'alchemy:project-reference', id: projectId })).value;
 const showInput = async () => {
-  [...document.querySelectorAll('.workspace-canvas-tabs button')].find(button => button.textContent === '输入画布')?.click();
-  find('[aria-label="收起提示词面板"]')?.click();
-  await waitFor(() => reverse() && !reverse().disabled && !find('.workspace-editor')?.inert, '输入应就绪');
+  await waitFor(() => reverse() && !reverse().disabled && inputNode(), '输入应就绪');
 };
 const submit = async expected => {
   const before = starts.length;
@@ -47,7 +46,7 @@ try {
   if (mode().value !== 'style') setValue(mode(), 'style');
   await waitFor(() => mode()?.value === 'style' && version(), '风格版本应加载');
   await showInput();
-  assert(/^图 \d+$/.test(find('.canvas-label span')?.textContent || ''), '画布标签应显示当前图片编号');
+  assert(/^图 \d+$/.test(inputNode().querySelector('button[aria-pressed="true"][aria-description]')?.getAttribute('aria-description') || ''), '当前图片应带图片编号');
   assert(!find('.canvas-generic') && !find('#generation-prerequisite'), '通用风格与生图前提不应重复显示');
   const historical = version().value;
   const originalSubject = subject();
@@ -61,7 +60,7 @@ try {
 
   const invalid = new DataTransfer();
   invalid.items.add(new File(['invalid'], 'invalid-subject.txt', { type: 'text/plain' }));
-  find('.canvas-filmstrip').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: invalid }));
+  inputNode().dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: invalid }));
   await waitFor(() => find('.canvas-error')?.textContent.includes('PNG') && reverse().disabled, '主体上传失败应保留错误与提交保护');
   const failedCount = starts.length;
   reverse().click();
@@ -71,7 +70,7 @@ try {
   await waitFor(() => mode()?.value === 'recreate' && !reverse().disabled, '失败后切换模式应恢复');
   setValue(mode(), 'style');
   await waitFor(() => mode()?.value === 'style' && !reverse().disabled && !subject(), '切回原模式应恢复明确空输入');
-  find('.canvas-filmstrip').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: invalid }));
+  inputNode().dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: invalid }));
   await waitFor(() => reverse().disabled && find('.canvas-error')?.textContent.includes('PNG'), '重新失败应继续阻止提交');
 
   const canvas = document.createElement('canvas');
@@ -79,7 +78,7 @@ try {
   canvas.getContext('2d').fillRect(0, 0, 32, 32);
   const file = new File([await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))], 'auto-style-subject.png', { type: 'image/png' });
   const transfer = new DataTransfer(); transfer.items.add(file);
-  find('.canvas-filmstrip').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  inputNode().dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
   await waitFor(() => reverse().disabled, '上传保存期间应锁定逆向');
   const count = starts.length;
   reverse().click();

@@ -21,8 +21,39 @@ function example(scenario) {
 }
 
 export function imageTrigger(page, item) {
-  const canvas = item.imageTarget === 'result' ? '.generation-result-preview' : '.canvas-large';
-  return page.locator(`${canvas} .image-preview-trigger`);
+  // A result previews from its object bar; an input image from the button on its corner.
+  return page.locator(item.imageTarget === 'result' ? '[data-board-node^="output:"] .editor-objectbar .image-preview-trigger' : '[data-board-node="input"] .image-preview-trigger').first();
+}
+
+// Every node's box in board coordinates (unaffected by pan and zoom).
+const worldBoxes = page => page.evaluate(() => {
+  const world = document.querySelector('.editor-world'), origin = world.getBoundingClientRect(), k = new DOMMatrix(getComputedStyle(world).transform).a || 1;
+  return Object.fromEntries([...document.querySelectorAll('[data-board-node]')].map(element => {
+    const rect = element.getBoundingClientRect();
+    return [element.dataset.boardNode, [rect.left - origin.left, rect.top - origin.top, rect.width, rect.height].map(value => Math.round(value / k))];
+  }));
+});
+
+// Drags a board node's corner grip with the real mouse: hover shows it, pointer capture follows the move.
+// Records in window.independence which other nodes moved or changed size meanwhile: on a canvas, none may.
+async function dragGrip(page, node, distance) {
+  const grip = page.locator(`[data-board-node="${node}"] > .editor-resize`);
+  const box = await grip.boundingBox();
+  if (!box) throw new Error(`${node} has no resize grip`);
+  const before = await worldBoxes(page);
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x + distance, y + distance, { steps: 8 }); await page.mouse.up();
+  const after = await worldBoxes(page);
+  const moved = Object.keys(before).filter(id => id !== node && JSON.stringify(before[id]) !== JSON.stringify(after[id])).map(id => ({ id, before: before[id], after: after[id] }));
+  await page.evaluate(entry => { (window.independence ||= []).push(entry); }, { resized: node, distance, moved });
+}
+
+// The reverse mode sits in the toolbar's settings popover: open it from the chip, choose, close with Escape.
+export async function chooseMode(page, mode) {
+  await page.locator('.editor-chip').click();
+  await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption(mode);
+  await page.keyboard.press('Escape');
 }
 
 // Call after navigating to scenario.path in an isolated preview context.
@@ -33,15 +64,9 @@ export async function prepareExample(page, scenario) {
   if (item.example === 'image') {
     if (item.imageOpenViewport) await page.setViewportSize(item.imageOpenViewport);
     await page.waitForSelector('.canvas-workspace');
-    await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption('recreate');
-    if (item.imageTarget === 'result') {
-      const toggle = page.locator('.result-return');
-      if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
-    } else {
-      // A narrow workspace opens on its results when the version has one; the input lives on the other tab.
-      const input = page.getByRole('button', { name: '输入画布', exact: true });
-      if (await input.isVisible() && await input.getAttribute('aria-pressed') === 'false') await input.click();
-    }
+    await chooseMode(page, 'recreate');
+    // Selecting a result on the board shows its object bar.
+    if (item.imageTarget === 'result') await page.locator('.generated-pane .generation-cell').first().click();
     const trigger = imageTrigger(page, item);
     await trigger.waitFor({ state: 'visible' });
     await trigger.focus(); await trigger.press('Enter');
@@ -49,8 +74,8 @@ export async function prepareExample(page, scenario) {
     if (item.imageOpenViewport) await page.setViewportSize(item.viewport);
   } else if (item.example === 'empty') await page.waitForSelector('main > .empty');
    else if (item.example === 'loading') {
-    await page.waitForSelector('.canvas-large .loading-placeholder');
-    await page.waitForFunction(() => document.querySelector('.canvas-reverse-actions button')?.disabled);
+    await page.waitForSelector('[data-board-node="input"] .loading-placeholder');
+    await page.waitForFunction(() => document.querySelector('.editor-primary .canvas-generate')?.disabled);
   } else if (item.example === 'busy') {
     await page.locator('.canvas-generate[aria-busy="true"]').waitFor();
     await page.waitForFunction(() => document.querySelector('.canvas-composer textarea')?.disabled);
@@ -59,21 +84,61 @@ export async function prepareExample(page, scenario) {
     await page.waitForFunction(() => [...document.querySelectorAll('.canvas-generate')].every(button => button.disabled));
   } else {
     await page.waitForSelector('.canvas-workspace');
-    await page.getByRole('combobox', { name: '逆向模式', exact: true }).selectOption('recreate');
-    await page.waitForFunction(() => { const image = document.querySelector('.canvas-large img'); return image?.complete && image.naturalWidth > 0; });
+    await chooseMode(page, 'recreate');
+    // Without its reference the version's input shows why instead of an image.
+    if (!item.compareFails) await page.waitForFunction(() => { const image = document.querySelector('[data-board-node="input"] .image-preview img'); return image?.complete && image.naturalWidth > 0; });
     if (item.example === 'long') {
       await page.getByRole('textbox', { name: '任务指令', exact: true }).fill(longInstruction);
-      await page.getByRole('button', { name: '展开提示词', exact: true }).click();
-      await page.waitForSelector('.canvas-workspace[data-prompt-open="true"]');
-    } else if (item.example.startsWith('narrow-')) {
-      await page.getByRole('button', { name: item.example === 'narrow-input' ? '输入画布' : '生成结果', exact: true }).click();
-    } else if (item.example === 'grid') {
-      const results = page.getByRole('button', { name: '生成结果', exact: true });
-      if (await results.isVisible() && await results.getAttribute('aria-pressed') === 'false') await results.click();
+      // Double- or triple-clicking empty board selects no text in a nearby node; text inside a node stays selectable.
+      const blank = await page.evaluate(() => {
+        const note = document.querySelector('[data-board-node="note"]').getBoundingClientRect();
+        return { x: note.left + 24, y: note.bottom + 28 };
+      });
+      const blankTarget = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className?.baseVal ?? document.elementFromPoint(x, y)?.className, blank);
+      await page.mouse.dblclick(blank.x, blank.y);
+      const afterDouble = await page.evaluate(() => getSelection().toString());
+      await page.mouse.click(blank.x, blank.y, { clickCount: 3 });
+      const afterTriple = await page.evaluate(() => getSelection().toString());
+      await page.locator('[data-board-node="prompt"] .prompt-text').dblclick();
+      const inText = await page.evaluate(() => getSelection().toString());
+      await page.evaluate(selection => { window.blankSelection = selection; getSelection().removeAllRanges(); }, { blankTarget, afterDouble, afterTriple, inTextSelects: inText.length > 0 });
+      // A prompt longer than its node is read by scrolling inside the node; hovering opens nothing beside it.
+      // The synthetic prompt is short, so shrink its node to the minimum first, as a user would.
+      await dragGrip(page, 'prompt', -400); await page.getByRole('button', { name: '适合画布', exact: true }).click();
+      const card = page.locator('[data-board-node="prompt"] .editor-prompt-card');
+      const before = await page.evaluate(() => ({ children: document.querySelector('[data-board-node="prompt"]').childElementCount, view: document.querySelector('.editor-world').style.transform }));
+      await card.hover(); await page.waitForTimeout(600);
+      await page.mouse.wheel(0, 160); await page.waitForTimeout(200);
+      await page.evaluate(before => {
+        const node = document.querySelector('[data-board-node="prompt"]'), text = node.querySelector('.editor-prompt-card');
+        window.promptReading = { addedOnHover: node.childElementCount - before.children, overflowing: text.scrollHeight > text.clientHeight, scrolled: text.scrollTop > 0, boardMoved: document.querySelector('.editor-world').style.transform !== before.view };
+      }, before);
+      // A long instruction is read by scrolling its textarea under the wheel, as the prompt's text.
+      const instruction = page.locator('[data-board-node="note"] textarea');
+      const view = await page.evaluate(() => { document.querySelector('[data-board-node="note"] textarea').scrollTop = 0; return document.querySelector('.editor-world').style.transform; });
+      await instruction.hover(); await page.mouse.wheel(0, 160); await page.waitForTimeout(200);
+      await page.evaluate(view => {
+        const text = document.querySelector('[data-board-node="note"] textarea');
+        window.instructionReading = { overflowing: text.scrollHeight > text.clientHeight, scrolled: text.scrollTop > 0, boardMoved: document.querySelector('.editor-world').style.transform !== view };
+      }, view);
+      // A long instruction gets room by dragging the note's corner, as the prompt's; both drags overshoot to reach the bound.
+      // A resize stops the board fitting, so nothing moves under the pointer; 适合画布 brings everything back into view.
+      for (const node of ['note', 'prompt']) { await dragGrip(page, node, 2000); await page.getByRole('button', { name: '适合画布', exact: true }).click(); }
+      await page.locator('[data-board-node="prompt"]').getByRole('button', { name: '编辑提示词', exact: true }).click();
+      await page.waitForSelector('[data-board-node="prompt"][data-editing="true"]');
+    } else if (item.example === 'compare') {
+      // Select the result, then 对照原图 from its object bar.
+      await page.locator('.generation-cell img').first().waitFor();
+      await page.locator('.generation-cell').first().click();
+      await page.getByRole('button', { name: '对照原图', exact: true }).click();
+      await page.waitForSelector(item.compareFails ? '.editor-tile .image-compare-note' : '.image-compare img[data-side="reference"]');
+    } else if (item.example === 'grid' || item.example === 'switch') {
       await page.waitForFunction(() => {
         const cells = [...document.querySelectorAll('.generation-grid .generation-cell')];
         return cells.length > 1 && cells.filter(cell => cell.dataset.status === 'completed').every(cell => cell.querySelector('img')?.complete && cell.querySelector('img').naturalWidth > 0);
       });
+      // A board appears once it has settled (EditorBoard); measure what the user then sees.
+      await page.waitForSelector('.editor-world[data-shown="true"]', { state: 'attached' });
     } else if (item.example === 'controls') {
       const trigger = page.getByRole('button', { name: '设置中心', exact: true });
       await trigger.focus(); await trigger.press('Enter');
@@ -116,8 +181,8 @@ export async function checkExample(page, scenario, capture) {
       const selector = 'main > .empty', shown = await visible(selector);
       record(shown, selector, 'visible explicit empty state', { visible: shown }, 'No reference selected.');
     } else if (item.example === 'loading') {
-      const shown = await visible('.canvas-large .loading-placeholder'), button = await snapshot('.canvas-reverse-actions button');
-      record(shown && button.disabled, '.canvas-large / .canvas-reverse-actions', { placeholder: true, submitDisabled: true }, { placeholder: shown, submitDisabled: button.disabled }, 'Reference loading stays in its canvas and blocks submission.');
+      const shown = await visible('[data-board-node="input"] .loading-placeholder'), button = await snapshot('.editor-primary .canvas-generate');
+      record(shown && button.disabled, '[data-board-node="input"] / .editor-primary', { placeholder: true, submitDisabled: true }, { placeholder: shown, submitDisabled: button.disabled }, 'Reference loading stays in its canvas and blocks submission.');
     } else if (item.example === 'busy') {
       const input = await snapshot('.canvas-composer textarea'), cancel = page.locator('.canvas-generate[aria-busy="true"]');
       const actual = { inputDisabled: input.disabled, cancelVisible: await cancel.isVisible(), cancelEnabled: await cancel.isEnabled(), statusPresent: !!(await page.locator('.canvas-composer-bar [role="status"]').textContent()) };
@@ -132,18 +197,109 @@ export async function checkExample(page, scenario, capture) {
       record(submit, '.canvas-generate', { submitDisabled: true }, { submitDisabled: submit }, 'No verified model cannot submit.');
     } else if (item.example === 'long') {
       const value = await page.locator('textarea[aria-label="任务指令"]').inputValue();
-      const open = await page.locator('.canvas-workspace').getAttribute('data-prompt-open') === 'true';
-      record(value === longInstruction && open, '.canvas-workspace', { draftLength: longInstruction.length, promptOpen: true }, { draftLength: value.length, promptOpen: open }, 'Opening the prompt preserves the long instruction draft.');
-    } else if (item.example.startsWith('narrow-')) {
-      const actual = await page.evaluate(() => ({ editorInert: !!document.querySelector('.workspace-editor')?.inert, resultInert: !!document.querySelector('.workspace-results')?.inert, resultsOpen: document.querySelector('.workspace-body')?.dataset.resultsOpen === 'true' }));
-      const result = item.example === 'narrow-result';
-      record(actual.editorInert === result && actual.resultInert !== result && actual.resultsOpen === result, '.workspace-body', { editorInert: result, resultInert: !result, resultsOpen: result }, actual, 'Only the selected narrow workspace is interactive.');
+      const open = await page.locator('[data-board-node="prompt"]').getAttribute('data-editing') === 'true';
+      record(value === longInstruction && open, '[data-board-node="prompt"]', { draftLength: longInstruction.length, promptEditing: true }, { draftLength: value.length, promptEditing: open }, 'Editing the prompt preserves the long instruction draft.');
+      const blank = await page.evaluate(() => window.blankSelection);
+      record(blank && /editor-(surface|world|flow|lead|column)|canvas-workspace/.test(blank.blankTarget) && blank.afterDouble === '' && blank.afterTriple === '' && blank.inTextSelects, '.editor-surface',
+        { blankTarget: 'empty board', afterDouble: '', afterTriple: '', inTextSelects: true }, blank, 'Repeated clicks on empty board select no text; a double-click inside the prompt still selects its words.');
+      const reading = await page.evaluate(() => window.promptReading);
+      record(reading && reading.addedOnHover === 0 && reading.overflowing && reading.scrolled && !reading.boardMoved, '[data-board-node="prompt"] .editor-prompt-card',
+        { addedOnHover: 0, overflowing: true, scrolled: true, boardMoved: false }, reading, 'A long prompt scrolls inside its node under the wheel; hovering adds no preview card and the board stays put.');
+      const instructionReading = await page.evaluate(() => window.instructionReading);
+      record(instructionReading && instructionReading.overflowing && instructionReading.scrolled && !instructionReading.boardMoved, '[data-board-node="note"] textarea',
+        { overflowing: true, scrolled: true, boardMoved: false }, instructionReading, 'A long instruction scrolls inside its textarea under the wheel; the board stays put.');
+      const sizes = await page.evaluate(() => {
+        const size = node => { const element = document.querySelector(`[data-board-node="${node}"]`); return { width: element.offsetWidth, height: element.offsetHeight }; };
+        const text = document.querySelector('[data-board-node="note"] textarea');
+        return { note: size('note'), prompt: size('prompt'), instructionHeight: text.clientHeight, instructionScrolls: text.scrollHeight > text.clientHeight };
+      });
+      const grown = sizes.note.width === 560 && sizes.note.height === 480 && sizes.prompt.width === 560 && sizes.prompt.height === 520 && sizes.instructionHeight > 320;
+      record(grown, '[data-board-node="note"], [data-board-node="prompt"]', { note: { width: 560, height: 480 }, prompt: { width: 560, height: 520 }, instructionHeight: '> 320' }, sizes,
+        'Dragging a corner past its bound stops at the node\'s maximum, and the enlarged note gives its room to the instruction.');
+      const independence = await page.evaluate(() => window.independence || []);
+      record(independence.length === 3 && independence.every(entry => entry.moved.length === 0), '[data-board-node]',
+        independence.map(entry => ({ resized: entry.resized, distance: entry.distance, moved: [] })), independence,
+        'Each node is independent on the canvas: shrinking or enlarging one never moves or resizes another.');
+    } else if (item.example === 'compare') {
+      if (item.compareFails) {
+        const actual = await page.evaluate(() => ({ note: document.querySelector('.editor-tile .image-compare-note')?.textContent, slider: !!document.querySelector('.image-compare input[type="range"]') }));
+        record(/读取失败/.test(actual.note || '') && !actual.slider, '.image-compare-note', { note: '…读取失败…', slider: false }, actual, 'Without the reference, comparing says why in place and offers no divider.');
+      } else {
+        const geometry = () => page.evaluate(() => {
+          const tile = document.querySelector('.image-compare').closest('.editor-tile'), cell = tile.querySelector('.generation-cell').getBoundingClientRect();
+          const frame = document.querySelector('.image-compare').getBoundingClientRect(), reveal = document.querySelector('.image-compare-reference').getBoundingClientRect();
+          const result = document.querySelector('.image-compare img[data-side="result"]').getBoundingClientRect();
+          const slider = document.querySelector('.image-compare input[type="range"]');
+          const round = box => [box.x, box.y, box.width, box.height].map(Math.round);
+          return { overCell: JSON.stringify(round(frame)) === JSON.stringify(round(cell)), resultWhole: JSON.stringify(round(result)) === JSON.stringify(round(frame)),
+            reference: Math.round(reveal.width / frame.width * 100), value: Number(slider.getAttribute('aria-valuenow')), label: slider.getAttribute('aria-label'),
+            view: document.querySelector('.editor-world').style.transform };
+        });
+        const sources = await page.evaluate(() => ({ reference: document.querySelector('.image-compare img[data-side="reference"]').src, input: document.querySelector('[data-board-node="input"] .image-preview img').src }));
+        const start = await geometry();
+        const frame = await page.locator('.image-compare').boundingBox();
+        const line = await page.locator('.image-compare-line').boundingBox();
+        await page.mouse.move(line.x + line.width / 2, frame.y + frame.height / 2); await page.mouse.down();
+        await page.mouse.move(frame.x - 40, frame.y + frame.height / 2, { steps: 6 }); await page.mouse.up();
+        const left = await geometry();
+        await page.mouse.move(frame.x + 4, frame.y + frame.height / 2); await page.mouse.down();
+        await page.mouse.move(frame.x + frame.width + 40, frame.y + frame.height / 2, { steps: 6 }); await page.mouse.up();
+        const right = await geometry();
+        await page.locator('.image-compare input[type="range"]').focus(); await page.keyboard.press('Home');
+        const home = await geometry();
+        await page.keyboard.press('End');
+        const end = await geometry();
+        const actual = { sameReference: sources.reference === sources.input, start: { overCell: start.overCell, resultWhole: start.resultWhole, reference: start.reference, label: start.label },
+          left: { value: left.value, reference: left.reference }, right: { value: right.value, reference: right.reference }, home: home.value, end: end.value, boardMoved: right.view !== start.view };
+        record(actual.sameReference && start.overCell && start.resultWhole && start.reference === 50 && /参考图/.test(start.label || '') && left.value === 0 && left.reference === 0
+          && right.value === 100 && right.reference === 100 && home.value === 0 && end.value === 100 && !actual.boardMoved, '.image-compare',
+          { sameReference: true, start: { overCell: true, resultWhole: true, reference: 50, label: '…参考图…' }, left: { value: 0, reference: 0 }, right: { value: 100, reference: 100 }, home: 0, end: 100, boardMoved: false },
+          actual, 'Comparing overlays the reference on the result in place; the divider runs from all result (left) to all reference (right), by pointer or keyboard, without panning the board.');
+      }
+    } else if (item.example === 'switch') {
+      // Frame by frame while the user opens another project, comes back, then clicks the open project again: once the opened
+      // project shows, it shows once. Each frame's layout includes how many controls are disabled and the note's text, so a
+      // control dimming or the note saying 正在提交 counts as the board changing.
+      const trips = [];
+      const names = await page.locator('[aria-label^="打开项目："]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
+      const home = await page.locator('.workspace-head h1').textContent();
+      const back = names.find(label => label.endsWith(home));
+      for (const name of [names.find(label => !label.endsWith(home)), back, back]) {
+        await page.evaluate(() => {
+          window.switchFrames = []; const start = performance.now();
+          const tick = () => {
+            const world = document.querySelector('.editor-world');
+            const nodes = [...document.querySelectorAll('[data-board-node]')].map(node => {
+              const box = node.getBoundingClientRect();
+              const cells = [...node.querySelectorAll('.generation-cell')].map(cell => cell.dataset.status === 'completed' ? (cell.querySelector('img')?.complete && cell.querySelector('img').naturalWidth ? 'image' : cell.textContent.trim() || 'empty') : cell.dataset.status);
+              return `${node.dataset.boardNode} ${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}x${Math.round(box.height)} ${cells.join('/')}`;
+            });
+            // Only controls the user can see: a hidden object bar's disabled buttons cannot blink.
+            const disabled = [...document.querySelectorAll('button:disabled, select:disabled, textarea:disabled, input:disabled')].filter(control => control.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map(control => control.getAttribute('aria-label') || control.textContent.trim().slice(0, 12)).join(',');
+            const note = document.querySelector('[data-board-node="note"]')?.innerText.replace(/\s+/g, ' ').trim();
+            window.switchFrames.push({ title: document.querySelector('.workspace-head h1')?.textContent, shown: !!world && getComputedStyle(world).opacity !== '0' && nodes.length > 0, layout: `${world?.style.transform} | ${nodes.join(' ; ')} | disabled ${disabled} | note ${note}` });
+            if (performance.now() - start < 2000) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        await page.getByRole('button', { name, exact: true }).click();
+        await page.waitForTimeout(2200);
+        const title = name.replace('打开项目：', '');
+        const shown = (await page.evaluate(() => window.switchFrames)).filter(frame => frame.title === title && frame.shown);
+        const layouts = [...new Set(shown.map(frame => frame.layout))];
+        trips.push({ to: title, shownFrames: shown.length, layouts: layouts.length, loadingShown: layouts.some(layout => /读取中|empty/.test(layout)), ...(layouts.length > 1 ? { changed: layouts.slice(1).map((layout, index) => {
+          const before = layouts[index].split(/ \| | ; /), after = layout.split(/ \| | ; /);
+          return { from: before.filter(part => !after.includes(part)), to: after.filter(part => !before.includes(part)) };
+        }) } : {}) });
+      }
+      const steady = trips.every(trip => trip.shownFrames > 0 && trip.layouts === 1 && !trip.loadingShown);
+      record(steady, '.editor-world', trips.map(trip => ({ to: trip.to, layouts: 1, loadingShown: false })), trips, 'Opening a project draws its board once: nothing visible moves, resizes or blinks through a loading state.');
     } else if (item.example === 'grid') {
       const actual = await page.evaluate(() => {
         const grid = document.querySelector('.generation-grid'), cells = [...grid.querySelectorAll('.generation-cell')];
         const box = node => node.getBoundingClientRect();
         const overlaps = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-        const rects = cells.map(box), area = box(grid.parentElement), actions = document.querySelector('.canvas-generation-actions');
+        const rects = cells.map(box), area = box(grid), actions = document.querySelector('.editor-toolbar');
         const byStatus = status => cells.filter(cell => cell.dataset.status === status);
         return {
           cells: cells.length, nativeButtons: cells.every(cell => cell.tagName === 'BUTTON' && cell.type === 'button' && cell.getAttribute('aria-label')),
@@ -158,7 +314,7 @@ export async function checkExample(page, scenario, capture) {
         };
       });
       const expected = { cells: 8, nativeButtons: true, runningPlaceholder: true, queued: ',排队中', failedReason: '示例：生图服务暂时不可用', completedImages: true, noWebgl: true, cellsSeparate: true, insideCanvas: true, clearOfActions: true };
-      record(JSON.stringify(actual) === JSON.stringify(expected), '.generation-grid', expected, actual, 'A group shows each image as a native button: finished images, static placeholders for the running and the queued image (the queued one says so) and a readable failure, inside the result canvas.');
+      record(JSON.stringify(actual) === JSON.stringify(expected), '.generation-grid', expected, actual, 'A group shows each image as a native button: finished images, static placeholders for the running and the queued image (the queued one says so) and a readable failure, inside its board node and clear of the toolbar.');
     } else {
       const selector = item.example === 'image' ? '.image-preview-dialog' : '.settings-center';
       const modal = await page.locator(selector).evaluate(node => ({ nativeModal: node.matches(':modal'), focusInside: node.contains(document.activeElement) }));

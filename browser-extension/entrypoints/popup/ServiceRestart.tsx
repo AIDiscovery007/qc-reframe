@@ -4,6 +4,7 @@ import { pollWhileVisible } from "../../lib/visible-poll";
 import { restartService, type RestartTicket, type ServiceHealth } from "../../lib/service-restart";
 import StartCommand from "./StartCommand";
 import { extensionChannel } from "../../lib/extension-channel";
+import { Button } from "./ui/button";
 
 const { start, stop } = extensionChannel.commands;
 // The dev card rebuilds the extension from the checkout, restarts the service and reloads; the release card only restarts.
@@ -57,24 +58,24 @@ export default function ServiceRestart({ connected, busy, onConnected }: { conne
     }
   };
   const message = phase === "requesting" ? (rebuild ? "正在从本地源码构建扩展…" : "正在准备重启…")
-    : phase === "waiting" ? "正在等待本机服务重新连接…"
-    : phase === "reloading" ? "本机服务已重启，正在重新加载扩展…"
+    : phase === "waiting" ? "等待重新连接…"
+    : phase === "reloading" ? "已重启，正在重新加载…"
     : !connected || unreachable ? "本机服务未运行，启动后将自动连接。"
     : !health ? "正在检测本机服务…"
     : phase === "done" ? `本机服务已重启并重新连接（${health.version}）。`
     : !health.managed ? `此服务由终端直接启动。请在原终端按 Ctrl+C 停止，再在插件目录运行 ${start}。`
     : !health.canRestart ? `当前服务尚不支持插件内重启。首次启用需在插件目录运行 ${stop}，再运行 ${start}。`
-    : serviceBusy ? "请等待逆向、生图、模型验证或 Agent CLI 操作完成后重启。"
-    : rebuild ? "从本地源码重新构建扩展、重启本机服务，完成后扩展自动重新加载；保留项目、图片和配对。"
-    : "重新加载本机服务代码，保留项目、图片和配对。";
+    : serviceBusy ? "当前任务完成后可重启。"
+    : rebuild ? "重建扩展并重启服务；项目、图片和配对保留。"
+    : "重载服务代码；项目、图片和配对保留。";
   return <section className="settings-update-card" aria-label={action} aria-busy={running}>
     <div className="settings-update-top"><strong>本机服务{health?.version ? ` · ${health.version}` : ""}</strong></div>
     <p className="settings-operation-status" role="status">{message}</p>
     {(!connected || unreachable) && !running && <StartCommand />}
     {error && <div className="settings-info settings-error" role="alert">{error}</div>}
-    <button className="primary" disabled={running || !connected || !health?.canRestart || serviceBusy} onClick={() => void restart()}>
+    <Button disabled={running || !connected || !health?.canRestart || serviceBusy} onClick={() => void restart()}>
       {phase === "requesting" ? (rebuild ? "正在构建…" : "正在重启…") : phase === "waiting" ? "等待重新连接…"
         : phase === "reloading" ? "正在重新加载…" : action}
-    </button>
+    </Button>
   </section>;
 }

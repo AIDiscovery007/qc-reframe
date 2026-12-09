@@ -1,26 +1,17 @@
-.image-preview { display:block;position:relative;min-width:0;min-height:0; }
-.image-preview img { display:block;width:100%;min-height:0;object-fit:contain;object-position:center; }
-.image-preview-anchor { position:absolute;pointer-events:none; }
-.app .image-preview-trigger { position:absolute;right:4px;bottom:4px;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;width:34px;height:34px;min-height:34px;padding:8px;border:1px solid #776f5d55;border-radius:7px;background:var(--surface);color:var(--ink);box-shadow:0 1px 8px #0003;cursor:zoom-in; }
-.image-preview-trigger .ui-icon { width:16px;height:16px; }
-.app .image-preview-trigger:disabled { opacity:.45;cursor:default; }
-.app .image-preview-trigger:focus-visible { background:var(--yellow);outline:2px solid var(--ink);outline-offset:1px; }
-@media (hover:hover) and (pointer:fine) { .app .image-preview-trigger:hover:not(:disabled) { background:var(--surface-muted); } }
-.modal.image-preview-dialog { width: min(1050px, calc(100% - 24px)); height: calc(100dvh - 48px); max-width: none; max-height: none; padding: 0; margin: auto; border: 0; border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-floating); overflow: hidden; }
+/* Image preview: a 34px white trigger in the corner, and a 16-radius viewer dialog. */
+.image-preview { display: block; position: relative; min-width: 0; min-height: 0; }
+.image-preview img { display: block; width: 100%; min-height: 0; object-fit: contain; object-position: center; }
+.image-preview-anchor { position: absolute; pointer-events: none; }
+.app .image-preview-trigger { position: absolute; right: 4px; bottom: 4px; display: inline-flex; align-items: center; justify-content: center; pointer-events: auto; width: 34px; height: 34px; min-height: 34px; padding: 8px; border: 0; border-radius: 8px; background: var(--ground); color: var(--ink); box-shadow: var(--shadow-pop); cursor: zoom-in; transition: background-color 150ms var(--ease); }
+.image-preview-trigger .ui-icon { width: 16px; height: 16px; }
+.app .image-preview-trigger:disabled { opacity: .45; cursor: default; }
+@media (hover: hover) and (pointer: fine) { .app .image-preview-trigger:hover:not(:disabled) { background: var(--panel); } }
+.modal.image-preview-dialog { width: min(1050px, calc(100% - 24px)); height: calc(100dvh - 48px); max-width: none; max-height: none; padding: 0; margin: auto; border: 0; border-radius: 16px; background: var(--ground); color: var(--ink); box-shadow: var(--shadow-pop); overflow: hidden; }
 .modal.image-preview-dialog[open] { display: flex; flex-direction: column; }
-.modal.image-preview-dialog::backdrop { background: #2b241f66; }
-.image-preview-heading { display: flex; align-items: center; gap: 12px; padding: 16px 20px; flex: none; }
-.image-preview-heading h2 { flex: 1; margin: 0; font-size: 15px; }
-.image-preview-heading .close-btn { border: 0; background: none; font-size: 24px; padding: 0 5px; }
-.image-preview-status { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 24px; margin: 0; text-align: center; overflow-wrap: anywhere; }
-.image-preview-status button { padding: 7px 15px; border: 0; border-radius: 8px; background: var(--surface-muted); }
-.app .compare-images figure > .image-preview { width:100%;min-height:0;max-height:calc(100% - 25px); }
-.app .compare-images .image-preview > img { max-height:100%;object-fit:contain; }
-
-.image-rotation-tools { flex: none; padding: 12px 16px; }
+.image-preview-heading { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 12px 12px 12px 20px; flex: none; }
+.image-preview-heading h2 { flex: 1; margin: 0; font-size: 14px; line-height: 22px; font-weight: 500; }
+.image-preview-status { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 24px; margin: 0; text-align: center; color: var(--ink-soft); overflow-wrap: anywhere; }
+.image-rotation-tools { flex: none; padding: 12px 16px; border-top: 1px solid var(--line); }
 .image-rotation-tools > div { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
-.image-rotation-tools button { padding: 8px 13px; border: 0; border-radius: 8px; background: var(--surface-muted); }
-.image-rotation-tools .apply-rotation { background: var(--yellow); }
-.image-rotation-tools button:disabled { opacity: .45; cursor: default; }
-.image-rotation-tools p { margin: 6px 0 0; text-align: center; font-size: 11px; color: var(--muted); }
-.image-rotation-tools p[role="alert"] { margin: 0 0 8px; color: #94382d; }
+.image-rotation-tools p { margin: 6px 0 0; text-align: center; font-size: 12px; line-height: 18px; color: var(--ink-soft); }
+.image-rotation-tools p[role="alert"] { margin: 0 0 8px; color: var(--danger-ink); }

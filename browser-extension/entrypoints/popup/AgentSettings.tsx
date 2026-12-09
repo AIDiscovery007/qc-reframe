@@ -43,14 +43,14 @@ export default function AgentSettings({ serviceBusy, manageCli, cliAgent, onSele
     finally { pending.current = false; if (mounted.current) setLoading(false); }
   };
   return <div className="agent-settings" aria-busy={loading}>
-    <header className="settings-section-heading"><h3>插件模型</h3><p className="fine">选择用于逆向提示词的 Agent 和模型。生图渠道独立配置。</p></header>
+    <header className="settings-section-heading"><h3>插件模型</h3><p className="fine">逆向用的 Agent 与模型；生图渠道独立配置。</p></header>
     {catalog && <fieldset className="settings-agent-cards" aria-label="逆向 Agent" disabled={serviceBusy}>
       {catalog.agents.map(agent => <label className="settings-agent-card" key={agent.id}>
         <input type="radio" name="reverse-agent" value={agent.id} checked={catalog.selected === agent.id} aria-disabled={loading || modelBusy || cliBusy || serviceBusy} onChange={() => void select(agent.id)} />
         <span><strong>{agent.label}</strong><small>{catalog.selected === agent.id ? "当前用于逆向" : "切换使用"}</small></span>
       </label>)}
     </fieldset>}
-    {(loading || serviceBusy || modelBusy || cliBusy) && <p className="fine agent-selection-status" role="status">{loading ? catalog ? "正在保存 Agent…" : "正在读取 Agent…" : "当前操作完成后可切换 Agent。"}</p>}
+    {(loading || serviceBusy || modelBusy || cliBusy) && <p className="fine agent-selection-status" role="status">{loading ? catalog ? "正在保存 Agent…" : "正在读取 Agent…" : "操作完成后可切换。"}</p>}
     {error && <div className="error" role="alert">{error}</div>}
     {catalog && <ModelSettings key={`${agent}:${modelEpoch}`} agent={agent} agentLabel={label} serviceBusy={serviceBusy || loading || cliBusy} onBusyChange={setModelBusy} loginCommand={login?.agent === agent ? login.command : undefined} />}
     <div className="agent-management-target" ref={management} tabIndex={-1} role="group" aria-label={`${label} CLI 管理`}>

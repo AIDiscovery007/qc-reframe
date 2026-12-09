@@ -16,7 +16,7 @@ function fixture() {
     require: name => ({ react: { useEffect: effect, useLayoutEffect: effect,
       useRef: value => { const i = index++; return slots[i] ||= { current: value }; },
       useState: value => { const i = index++; slots[i] ??= { value }; return [slots[i].value, value => { if (slots[i].value !== value) { slots[i].value = value; render(); } }]; } },
-      'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }, './Icon': {} })[name] });
+      'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }, './Icon': {}, './ui/button': { Button: props => ({ type: 'button', props }) } })[name] });
   function render() { index = 0; effects = []; tree = exports.default(props); for (const effect of effects) effect.cleanup?.(); for (const effect of effects) effect.setup(); }
   render();
   return { get tree() { return tree; }, get dismissed() { return dismissed; },
