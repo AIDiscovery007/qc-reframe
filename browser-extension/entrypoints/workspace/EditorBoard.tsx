@@ -83,6 +83,9 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
 }) {
   const surface = useRef<HTMLDivElement>(null), world = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
+  // `glide`: the board moved the view by itself (a fit, a reveal, a zoom button), so it eases there instead of jumping.
+  // The user's own pan, wheel and drag stay direct.
+  const [glide, setGlide] = useState(false);
   const [hand, setHand] = useState(false);
   // `shown`: a newly opened scope stays invisible until it has settled, so it paints once instead of blinking through loading
   // states; until then it is laid out afresh on every change, afterwards each node keeps its `places` point.
@@ -107,7 +110,12 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
   // The last reveal, kept for a settle that starts within SETTLE_MS of it (a navigation can change scope a render after
   // its reveal), so the settling fit never undoes it; moving the view by hand drops it.
   const pendingReveal = useRef<{ id: string; at: number } | null>(null);
-  const moved = () => { pendingReveal.current = null; setLocal(current => current.fit ? { ...current, fit: false } : current); };
+  const moved = () => {
+    pendingReveal.current = null; setLocal(current => current.fit ? { ...current, fit: false } : current);
+    // Taking over mid-glide continues from where the view is drawn, not from where it was heading. Read from the DOM: the
+    // wheel handler holds the first render's closure.
+    if (world.current?.dataset.glide === "true") { const drawn = drawnView(world.current); if (drawn) setView(drawn); setGlide(false); }
+  };
 
   // The nodes as drawn, in board coordinates.
   const nodeBoxes = () => [...world.current?.querySelectorAll<HTMLElement>("[data-board-node]") ?? []]
@@ -120,12 +128,12 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     const board = surface.current, box = content();
     if (!board || !box) return null;
     const fitted = fitView(box, { width: board.clientWidth, height: board.clientHeight, bottom: TOOLBAR_SPACE });
-    setView(fitted);
+    setGlide(local.shown); setView(fitted);
     return fitted;
   };
-  // An element's box in board coordinates, measured under the view `k` it is drawn at.
-  const boxOf = (element: Element, k: number): Box => {
-    const origin = world.current!.getBoundingClientRect(), rect = element.getBoundingClientRect();
+  // An element's box in board coordinates, measured under the scale it is drawn at (mid-glide that is not yet `view.k`).
+  const boxOf = (element: Element): Box => {
+    const origin = world.current!.getBoundingClientRect(), rect = element.getBoundingClientRect(), k = drawnView(world.current)!.k;
     return { x: (rect.left - origin.left) / k, y: (rect.top - origin.top) / k, width: rect.width / k, height: rect.height / k };
   };
   // The view at scale `k` that centres a box in the board above the toolbar.
@@ -166,7 +174,7 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
       const target = pending && pending.at >= started - SETTLE_MS ? root.querySelector(`[data-board-node="${CSS.escape(pending.id)}"]`) : null;
       pendingReveal.current = null;
       const revealed = !!(fitted && target && pending);
-      if (revealed) { revealedScope.current = scope; setView(centred(boxOf(target, view.k), fitted.k)); }
+      if (revealed) { revealedScope.current = scope; setView(centred(boxOf(target), fitted.k)); }
       // A scope reset during the navigation may have dropped the selection and the stop-fitting made with the reveal; both
       // are set again here, so later resizes keep the revealed node in view instead of fitting.
       setLocal(current => revealed ? { ...current, shown: true, fit: false, selected: pending.id } : current.shown ? current : { ...current, shown: true });
@@ -184,7 +192,7 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
   const measure = useEffectEvent(() => {
     const root = world.current;
     if (!root) return;
-    const origin = root.getBoundingClientRect(), k = view.k;
+    const origin = root.getBoundingClientRect(), k = drawnView(world.current)!.k;
     const box = (element: Element) => { const rect = element.getBoundingClientRect(); return { x: (rect.left - origin.left) / k, y: (rect.top - origin.top) / k, width: rect.width / k, height: rect.height / k }; };
     const nodes = [...root.querySelectorAll<HTMLElement>("[data-board-node]")].map(element => ({ id: element.dataset.boardNode!, box: box(element.querySelector("[data-board-port]") || element) }));
     const find = (id: string) => nodes.find(node => node.id === id)?.box;
@@ -207,8 +215,11 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     const observe = () => { sizes.disconnect(); sizes.observe(board); for (const node of root.querySelectorAll("[data-board-node]")) sizes.observe(node); };
     const changes = new MutationObserver(() => { observe(); schedule(); });
     changes.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "data-selected"] });
+    // A node fading in is drawn scaled; its lines are measured again once it has arrived.
+    const arrived = (event: TransitionEvent) => { if (event.propertyName === "scale" && (event.target as Element).matches("[data-board-node]")) schedule(); };
+    root.addEventListener("transitionend", arrived);
     observe(); schedule();
-    return () => { cancelAnimationFrame(frame); sizes.disconnect(); changes.disconnect(); };
+    return () => { cancelAnimationFrame(frame); sizes.disconnect(); changes.disconnect(); root.removeEventListener("transitionend", arrived); };
   }, []);
   useLayoutEffect(() => { measure(); });
   useEffect(() => () => endDrag.current?.(), []);
@@ -259,10 +270,10 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     moved();
     const id = element.closest<HTMLElement>("[data-board-node]")?.dataset.boardNode;
     pendingReveal.current = id ? { id, at: performance.now() } : null;
-    if (local.shown) { revealedScope.current = scope; setView(centred(boxOf(element, view.k), view.k)); }
+    if (local.shown) { revealedScope.current = scope; setView(centred(boxOf(element), view.k)); setGlide(true); }
   };
   const api: Board = { selected: local.selected, select, dragging, scale: view.k, place: id => local.places[id], grab, reveal, hold: moved };
-  const zoom = (factor: number) => { const board = surface.current; moved(); setView(current => zoomAt(current, factor, { x: (board?.clientWidth || 0) / 2, y: (board?.clientHeight || 0) / 2 })); };
+  const zoom = (factor: number) => { const board = surface.current; moved(); setGlide(true); setView(current => zoomAt(current, factor, { x: (board?.clientWidth || 0) / 2, y: (board?.clientHeight || 0) / 2 })); };
 
   return <BoardContext value={api}>
     <section className="editor-board" aria-label="编辑画布" data-hand={hand} data-dragging={!!dragging}>
@@ -282,7 +293,7 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
           if (event.currentTarget.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
         }}
         onClick={event => { if ((event.target as Element).matches(EMPTY)) select(null); }}>
-        <div ref={world} className="editor-world" data-shown={local.shown} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
+        <div ref={world} className="editor-world" data-shown={local.shown} data-glide={glide} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           <svg className="editor-edges" aria-hidden="true">
             {/* Keyed by position: two lines may share a path (nodes not yet placed), and a shared key would strand old lines. */}
             {edges.map((edge, index) => <path key={index} d={edge.d} />)}
@@ -331,4 +342,10 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
   </BoardContext>;
 }
 
+// The view as drawn this frame: during a glide it lies between the old view and the one being eased to.
+function drawnView(root: HTMLElement | null): View | null {
+  if (!root) return null;
+  const matrix = new DOMMatrixReadOnly(getComputedStyle(root).transform);
+  return { x: matrix.e, y: matrix.f, k: matrix.a };
+}
 function swallow(event: MouseEvent) { event.stopPropagation(); event.preventDefault(); }

@@ -75,7 +75,7 @@ test('dropdowns use SelectField and modal dialogs use motion-dialog', () => {
 
 test('visual libraries stay pinned to the reviewed versions', () => {
   const { dependencies } = JSON.parse(read('package.json'));
-  for (const name of ['img-fx', 'liquid-gooey']) assert.match(dependencies[name], /^\d+\.\d+\.\d+$/, name);
+  for (const name of ['liquid-gooey']) assert.match(dependencies[name], /^\d+\.\d+\.\d+$/, name);
 });
 
 // A test whose body has a Given/When/Then comment is a behaviour scenario; its title starts with `user`.

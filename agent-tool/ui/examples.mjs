@@ -303,7 +303,7 @@ export async function checkExample(page, scenario, capture) {
         const byStatus = status => cells.filter(cell => cell.dataset.status === status);
         return {
           cells: cells.length, nativeButtons: cells.every(cell => cell.tagName === 'BUTTON' && cell.type === 'button' && cell.getAttribute('aria-label')),
-          runningPlaceholder: byStatus('running').length === 2 && byStatus('running').every(cell => cell.querySelector('.static-effect')),
+          runningPlaceholder: byStatus('running').length === 2 && byStatus('running').every(cell => cell.querySelector('.loading-effect') && !cell.querySelector('canvas')),
           queued: byStatus('running').map(cell => cell.querySelector('.generation-cell-queued')?.textContent || '').join(),
           failedReason: byStatus('failed').map(cell => cell.querySelector('.generation-cell-note')?.textContent).join(),
           completedImages: byStatus('completed').every(cell => cell.querySelector('img')?.naturalWidth > 0),

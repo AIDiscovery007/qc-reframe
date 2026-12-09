@@ -4,6 +4,7 @@ import { expectedRatio } from "../../lib/generation-grid";
 import { groupProgress, isQueued, QUEUED_STAGE, type GenerationGroup } from "../../lib/generation-groups.ts";
 import type { Generation } from "../../lib/types";
 import { BoardNode, useBoard } from "../workspace/EditorBoard";
+import LoadingEffect from "../workspace/LoadingEffect";
 
 const statusText = { running: "生成中", completed: "已完成", failed: "失败", cancelled: "已取消" } as const;
 
@@ -57,12 +58,12 @@ function GridCell({ jobId, generation, index, ratio, selected, ringed, reminderT
   const note = generation.status === "failed" ? generation.error || "生成失败" : generation.status === "cancelled" ? "已取消" : unavailable ? "图片不可用" : "读取中";
   return <div className="editor-tile" data-selected={ringed}>
     <button type="button" className="generation-cell" data-status={generation.status} data-generation-id={generation.id} data-reminder-task={reminderTask} aria-pressed={selected} onClick={onSelect}
-      aria-label={`查看第 ${index + 1} 张图片，${status}`} title={generation.error || generation.stage} style={{ aspectRatio: ratio }}>
+      aria-label={`查看第 ${index + 1} 张图片，${status}`} title={generation.error || generation.stage} style={{ width: `calc(var(--tile) * ${ratio})` }}>
       {thumbnail ? <img src={thumbnail} alt="" draggable={false} onLoad={event => {
         const size = { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight };
         remember(key, { image: thumbnail, size }); onLoaded(size);
       }} />
-        : generation.status === "running" ? <><span className="static-effect generation-cell-pending" aria-hidden="true" />{queued && <span className="generation-cell-note generation-cell-queued" aria-hidden="true">{QUEUED_STAGE}</span>}</>
+        : generation.status === "running" ? <><LoadingEffect className="generation-cell-pending" />{queued && <span className="generation-cell-note generation-cell-queued" aria-hidden="true">{QUEUED_STAGE}</span>}</>
         : <span className="generation-cell-note">{note}</span>}
     </button>
     {children}
