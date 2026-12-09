@@ -10,6 +10,7 @@ import type { ImageStore } from "./images.ts";
 import type { SaveJob } from "./task-records.ts";
 import type { Capture, ImageBytes, Job, Mode, Project, ProjectInput } from "./types.ts";
 import { isRecord, parseJson } from "../lib/unknown-value.ts";
+import { isDeleted } from "../lib/generation-groups.ts";
 
 export type ProjectSummary = {
   id: string; hidden: boolean; title: string; createdAt: string; updatedAt: string; sourceUrl: string; capture: Capture; jobCount: number; busy: boolean;
@@ -190,7 +191,8 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
       if ((job.updatedAt || job.createdAt) > updatedAt) updatedAt = job.updatedAt || job.createdAt;
       for (const generation of job.generations || []) {
         if (generation.createdAt > updatedAt) updatedAt = generation.createdAt;
-        if (generation.status === "completed" && (!cover || generation.createdAt > coverDate ||
+        // A deleted result is never the cover; undoing the delete makes it eligible again.
+        if (generation.status === "completed" && !isDeleted(generation) && (!cover || generation.createdAt > coverDate ||
           (generation.createdAt === coverDate && generation.id < cover.generationId))) {
           cover = { jobId: job.id, generationId: generation.id, ...(generation.imageAsset ? { imageAsset: generation.imageAsset } : {}) };
           coverDate = generation.createdAt;

@@ -69,6 +69,7 @@ export const scenarios = [
     viewport: wide, regression: 'generationReadinessRegression', rules: [],
   })),
   { id: 'page-reload', surface: 'workspace', path: '/workspace.html?state=alignment&pageReloadRegression=1', viewport: wide, regression: 'pageReloadRegression', rules: [] },
+  { id: 'result-delete', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&group=4&deleteFailures=1&generationDelay=60000&resultDeleteRegression=1', viewport: wide, regression: 'resultDeleteRegression', rules: [] },
   { id: 'result-reveal', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&group=4&task=11111111-1111-4111-8111-111111111111&generation=55555555-5555-4555-8555-555555555555&resultRevealRegression=1', viewport: wide, regression: 'resultRevealRegression', rules: [] },
   ...['full', 'failed', 'reduce', 'reverse'].map(flow => ({
     id: `generation-motion-${flow}`, surface: 'workspace', viewport: wide, regression: 'generationMotionRegression', rules: [], motion: flow === 'reduce' ? 'reduce' : 'full',

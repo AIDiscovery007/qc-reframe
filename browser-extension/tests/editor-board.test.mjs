@@ -64,18 +64,21 @@ test("user's narrow board stacks the flow, and its lines leave a node's bottom e
 
 const node = (id, width, height) => ({ id, size: { width, height } });
 const lead = [node("input", 240, 320), node("note", 320, 128), node("prompt", 320, 220)];
+// Where a node sits; a result's place also remembers its size (placeNodes), which these checks leave aside.
+const at = ({ x, y }) => ({ x, y });
+const points = places => Object.fromEntries(Object.entries(places).map(([id, place]) => [id, at(place)]));
 
 test("user's board lays a new version out as inputs, then the prompt, then its results, each node at its own place", () => {
   // Given a version's input, note, prompt and two result groups (newest first), When it is first laid out on a wide board
   const placed = placeNodes([...lead, node("output:b", 240, 320), node("output:a", 240, 320)], {}, "horizontal");
   // Then the inputs stack on the left, the prompt sits 96px right of them centred on them, and the results stack 96px further right
-  assert.deepEqual(placed, {
+  assert.deepEqual(points(placed), {
     input: { x: 40, y: 152 }, note: { x: 40, y: 528 }, prompt: { x: 456, y: 294 },
     "output:b": { x: 872, y: 56 }, "output:a": { x: 872, y: 432 },
   });
   // When the board is narrow, Then the input and note sit side by side, the prompt under them and the results under the prompt, centred
   const narrow = placeNodes([...lead, node("output:a", 240, 320)], {}, "vertical");
-  assert.deepEqual(narrow, { input: { x: 24, y: 40 }, note: { x: 304, y: 40 }, prompt: { x: 164, y: 456 }, "output:a": { x: 204, y: 748 } });
+  assert.deepEqual(points(narrow), { input: { x: 24, y: 40 }, note: { x: 304, y: 40 }, prompt: { x: 164, y: 456 }, "output:a": { x: 204, y: 748 } });
 });
 
 test("user's nodes keep their places when another node changes size or a new result arrives", () => {
@@ -86,14 +89,41 @@ test("user's nodes keep their places when another node changes size or a new res
   // When a new result group arrives (listed first, as the newest), Then it is placed above the existing results, which stay put
   const added = placeNodes([...lead, node("output:b", 240, 200), node("output:a", 240, 320)], first, "horizontal");
   assert.deepEqual(added["output:a"], first["output:a"]);
-  assert.deepEqual(added["output:b"], { x: first["output:a"].x, y: first["output:a"].y - 56 - 200 });
+  assert.deepEqual(at(added["output:b"]), { x: first["output:a"].x, y: first["output:a"].y - 56 - 200 });
   // When the first result of a version arrives, Then it sits 96px right of the prompt, centred on it
   const lone = placeNodes([...lead, node("output:a", 240, 320)], placeNodes(lead, {}, "horizontal"), "horizontal");
   const prompt = lone.prompt;
-  assert.deepEqual(lone["output:a"], { x: prompt.x + 320 + 96, y: prompt.y + 110 - 160 });
+  assert.deepEqual(at(lone["output:a"]), { x: prompt.x + 320 + 96, y: prompt.y + 110 - 160 });
   // On a narrow board a new result goes under the lowest one, centred on the prompt
   const stacked = placeNodes([...lead, node("output:b", 240, 320), node("output:a", 240, 320)], placeNodes([...lead, node("output:a", 240, 320)], {}, "vertical"), "vertical");
-  assert.deepEqual(stacked["output:b"], { x: 204, y: 748 + 320 + 56 });
+  assert.deepEqual(at(stacked["output:b"]), { x: 204, y: 748 + 320 + 56 });
+});
+
+test("user's deleted result returns to its own place when the delete is undone", () => {
+  // Given a board with two results, the older one dragged away from its first place
+  const first = placeNodes([...lead, node("output:b", 240, 320), node("output:a", 240, 320)], {}, "horizontal");
+  const dragged = { ...first, "output:a": { x: 1400, y: -300 } };
+  // When the older result is deleted, Then the others stay put and its place is kept while it is away
+  const removed = placeNodes([...lead, node("output:b", 240, 320)], dragged, "horizontal");
+  assert.deepEqual(removed["output:b"], first["output:b"]);
+  // When the delete is undone, Then it comes back where it was, not as a newly arrived result
+  const restored = placeNodes([...lead, node("output:b", 240, 320), node("output:a", 240, 320)], removed, "horizontal");
+  assert.deepEqual(at(restored["output:a"]), { x: 1400, y: -300 });
+  // Given the newest result is deleted and a new one arrives while undo is still offered, When the delete is undone,
+  // Then the two never overlap, on a wide or a narrow board
+  for (const direction of ["horizontal", "vertical"]) {
+    const two = placeNodes([...lead, node("output:b", 240, 320), node("output:a", 240, 320)], {}, direction);
+    const away = placeNodes([...lead, node("output:a", 240, 320)], two, direction);
+    const arrived = placeNodes([...lead, node("output:c", 240, 320), node("output:a", 240, 320)], away, direction);
+    const back = placeNodes([...lead, node("output:c", 240, 320), node("output:b", 240, 320), node("output:a", 240, 320)], arrived, direction);
+    const box = id => ({ x: back[id].x, y: back[id].y, width: 240, height: 320 });
+    const [b, c] = [box("output:b"), box("output:c")];
+    assert.ok(b.x + b.width <= c.x || c.x + c.width <= b.x || b.y + b.height <= c.y || c.y + c.height <= b.y, `${direction}: ${JSON.stringify({ b, c })}`);
+  }
+  // Failure path: the submitting placeholder is not a result; when it returns it is placed afresh beside the results
+  const submitting = placeNodes([...lead, node("output:submitting", 240, 120), node("output:b", 240, 320)], removed, "horizontal");
+  const gone = placeNodes([...lead, node("output:b", 240, 320)], { ...submitting, "output:submitting": { x: 9999, y: 9999 } }, "horizontal");
+  assert.equal(gone["output:submitting"], undefined);
 });
 
 test("user's board fits around wherever its nodes are, and a node that cannot be measured never breaks the layout", () => {

@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import sharp from "sharp";
 import { isCreationMode, type Mode } from "../lib/creation-modes.ts";
+import { isDeleted } from "../lib/generation-groups.ts";
 import type { ImageStore } from "./images.ts";
 import type { ProjectStore } from "./projects.ts";
 
@@ -25,7 +26,7 @@ export function createGalleryStore({ projects, images }: { projects: Pick<Projec
         const version = (versions.get(job.mode) || 0) + 1;
         versions.set(job.mode, version);
         for (const generation of job.generations || []) {
-          if (generation.status !== "completed") continue;
+          if (generation.status !== "completed" || isDeleted(generation)) continue;
           let file: string;
           try { file = images.generationPath(generation); } catch { continue; }
           entries.push({ file, hidden: project.hidden === true,

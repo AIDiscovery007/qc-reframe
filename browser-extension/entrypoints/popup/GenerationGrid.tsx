@@ -20,9 +20,10 @@ const remember = (key: string, value: Thumbnail) => {
 /**
  * One generation group on the board: a frame of its images (a lone image has no frame), each filling in as soon as it
  * finishes. Every image is a native button; the selected one carries `selection` (its object bar) and `effect`.
+ * Delete or Backspace on the group (outside a text field) asks to delete it; whether it may is the owner's rule.
  */
-export default function GenerationGrid({ jobId, group, index, size, selectedId, selection, effect, onSelect }: {
-  jobId: string; group: GenerationGroup<Generation>; index: number; size: string; selectedId?: string; selection?: ReactNode; effect?: ReactNode; onSelect(id: string): void;
+export default function GenerationGrid({ jobId, group, index, size, selectedId, selection, effect, onSelect, onDelete }: {
+  jobId: string; group: GenerationGroup<Generation>; index: number; size: string; selectedId?: string; selection?: ReactNode; effect?: ReactNode; onSelect(id: string): void; onDelete?(): void;
 }) {
   const [returned, setReturned] = useState(() => group.items.map(item => thumbnails.get(`${jobId}:${item.id}`)?.size).find(Boolean));
   const board = useBoard(), id = `output:${group.id}`;
@@ -30,7 +31,12 @@ export default function GenerationGrid({ jobId, group, index, size, selectedId, 
   const ratio = expectedRatio(group.items[0], returned);
   const label = `第 ${index + 1} 次 · ${group.size} 张 · ${size}${progress.running ? ` · 生成中 ${progress.completed}/${progress.size}` : ""}`;
   return <BoardNode id={id} label={label} className={`generation-grid${framed ? " editor-group" : ""}`} data-cols={Math.min(group.size, 4)}
-    role="group" aria-label={`第 ${index + 1} 次生成的 ${group.size} 张图片`} data-reminder-task={framed && progress.status !== "running" ? group.id : undefined}>
+    role="group" aria-label={`第 ${index + 1} 次生成的 ${group.size} 张图片`} data-reminder-task={framed && progress.status !== "running" ? group.id : undefined}
+    onKeyDown={event => {
+      if (!onDelete || (event.key !== "Delete" && event.key !== "Backspace") || event.defaultPrevented) return;
+      if ((event.target as HTMLElement).closest("input, textarea, select, [contenteditable], dialog")) return;
+      event.preventDefault(); onDelete();
+    }}>
     {group.items.map((item, position) => <GridCell key={item.id} jobId={jobId} generation={item} index={position} ratio={ratio} selected={item.id === selectedId} ringed={item.id === selectedId && board.selected === id}
       reminderTask={framed ? undefined : item.id} onSelect={() => onSelect(item.id)} onLoaded={size => setReturned(current => current || size)}>
       {item.id === selectedId && <>{effect}{selection}</>}

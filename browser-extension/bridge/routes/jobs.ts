@@ -2,7 +2,7 @@ import { readFile, lstat } from "node:fs/promises";
 import sharp from "sharp";
 import { bad, readBody } from "../http.ts";
 import { readSnapshot } from "../../lib/creation-modes.ts";
-import { groupMembers } from "../../lib/generation-groups.ts";
+import { groupMembers, removalProblem } from "../../lib/generation-groups.ts";
 import { errorCode, errorMessage, errorStatus } from "../errors.ts";
 import type { Job } from "../types.ts";
 import type { App, RouteRequest } from "./context.ts";
@@ -38,7 +38,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
     json(200, job);
     return true;
   }
-  const generationMatch = /^\/jobs\/([\da-f-]{36})\/generations(?:\/([\da-f-]{36})\/(image|thumbnail|cancel|open|reveal|save))?$/.exec(path);
+  const generationMatch = /^\/jobs\/([\da-f-]{36})\/generations(?:\/([\da-f-]{36})\/(image|thumbnail|cancel|open|reveal|save|delete|restore))?$/.exec(path);
   if (generationMatch) {
     const [, jobId = "", generationId, action] = generationMatch;
     const job = jobs.get(jobId);
@@ -84,6 +84,24 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
         runtime.reserve(generation.id, job.projectId);
         try { await generationOutputs.retry(job, generation, save); }
         finally { runtime.release(generation.id); }
+        json(200, job);
+        return true;
+      }
+      if (req.method === "POST" && (action === "delete" || action === "restore")) {
+        // Deleting or restoring any image of a group acts on the whole group; the image files stay on disk.
+        if (Object.keys(await readBody(req)).length) throw bad("删除与撤销不接受其他参数");
+        const members = groupMembers(job.generations, generation);
+        if (action === "delete") {
+          const problem = removalProblem(members, { saving: members.some(item => runtime.has(item.id)) });
+          if (problem) throw bad(problem, 409);
+        }
+        const before = members.map(item => item.deletedAt), deletedAt = new Date().toISOString();
+        for (const item of members) { if (action === "delete") item.deletedAt ||= deletedAt; else delete item.deletedAt; }
+        try { await save(job); }
+        catch (error) {
+          members.forEach((item, index) => { const value = before[index]; if (value === undefined) delete item.deletedAt; else item.deletedAt = value; });
+          throw error;
+        }
         json(200, job);
         return true;
       }

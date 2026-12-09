@@ -29,16 +29,21 @@ export type Box = Point & Size;
  * resizing or growing one never moves another. A version is first laid out as a flow: inputs (input over note), then
  * the prompt, then the result groups, newest first; on a narrow board the flow runs downwards. A node arriving later is
  * placed beside what is already there: a new result above the newest one (below the lowest on a narrow board).
+ * A result that leaves the board (deleted) keeps its point and holds its space, so a result arriving meanwhile is placed
+ * beside it and undoing the delete brings it back where it was. A result's place carries its last size for this.
  */
 export function placeNodes(nodes: { id: string; size: Size }[], placed: Readonly<Record<string, Point>>, direction: FlowDirection): Record<string, Point> {
   const sizes = new Map(nodes.map(({ id, size }) => [id, { width: finite(size.width), height: finite(size.height) }]));
   const flow = layOut(nodes.map(({ id }) => id), sizes, direction);
   const result: Record<string, Point> = {};
-  for (const { id } of nodes) { const point = placed[id]; if (point) result[id] = point; }
+  for (const { id } of nodes) { const point = placed[id]; if (point) result[id] = { x: point.x, y: point.y }; }
+  // A deleted result is away: it keeps its last box, which new results are placed around.
+  for (const [id, point] of Object.entries(placed)) if (id.startsWith("output:") && id !== "output:submitting" && !sizes.has(id)) result[id] = point;
+  const known = (key: string): Size => sizes.get(key) ?? { width: finite((result[key] as Partial<Size>).width ?? 0), height: finite((result[key] as Partial<Size>).height ?? 0) };
   // Newest results are listed first; placing from the oldest new one keeps the newest outermost.
   for (const { id } of [...nodes].reverse()) {
     if (result[id]) continue;
-    const size = sizes.get(id)!, box = (key: string): Box => ({ ...result[key]!, ...sizes.get(key)! });
+    const size = sizes.get(id)!, box = (key: string): Box => ({ x: result[key]!.x, y: result[key]!.y, ...known(key) });
     const prompt = result.prompt && box("prompt"), outputs = Object.keys(result).filter(key => key.startsWith("output:")).map(box);
     if (!id.startsWith("output:") || (!outputs.length && !prompt)) { result[id] = flow[id] ?? { x: 0, y: 0 }; continue; }
     if (direction === "horizontal") result[id] = outputs.length
@@ -50,6 +55,8 @@ export function placeNodes(nodes: { id: string; size: Size }[], placed: Readonly
       result[id] = { x: centre - size.width / 2, y: below };
     }
   }
+  // Each result's place remembers its size, for the time it may be away.
+  for (const id of Object.keys(result)) if (id.startsWith("output:") && sizes.has(id)) result[id] = { ...result[id]!, ...sizes.get(id)! };
   return result;
 }
 
