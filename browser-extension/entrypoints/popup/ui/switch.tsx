@@ -1,3 +1,4 @@
+// coss UI switch, verbatim from https://coss.com/ui/r/switch.json except import paths.
 "use client";
 
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";

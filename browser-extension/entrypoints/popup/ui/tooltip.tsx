@@ -1,3 +1,4 @@
+// coss UI tooltip, verbatim from https://coss.com/ui/r/tooltip.json except import paths.
 "use client";
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";

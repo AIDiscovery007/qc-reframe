@@ -1,3 +1,4 @@
+// coss UI progress, verbatim from https://coss.com/ui/r/progress.json except import paths.
 "use client";
 
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress";

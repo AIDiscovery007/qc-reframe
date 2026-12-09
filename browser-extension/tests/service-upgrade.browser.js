@@ -80,7 +80,7 @@ try {
     assert(!outdatedNotice(), "服务不早于扩展时不提示升级本机服务");
     await openConnection();
   }
-  await waitFor(() => active() === "本机连接" && card(), "应打开本机连接设置");
+  await waitFor(() => active() === "服务" && card(), "应打开本机连接设置");
   if (flow === "available" || flow === "narrow") await upgrade({ outcome: "upgraded" });
   else if (flow === "failed") await upgrade({ outcome: "rolled_back" });
   else if (flow === "outdated") {

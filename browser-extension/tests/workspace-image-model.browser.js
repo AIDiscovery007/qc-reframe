@@ -52,7 +52,7 @@ const readyModel = async next => {
 };
 const openSettings = async () => {
   find('[aria-label="设置中心"]').click();
-  await wait(() => find('.settings-center-nav'), '设置中心应打开'); button('生图渠道', find('.settings-center-nav')).click();
+  await wait(() => find('.settings-center-nav'), '设置中心应打开'); button('生图', find('.settings-center-nav')).click();
   await wait(() => find('.image-generation-settings [aria-label="生图模型"]') && !find('.image-generation-settings [aria-label="生图模型"]').disabled, '设置中心目录应加载');
 };
 const closeSettings = async () => {

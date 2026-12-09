@@ -4,20 +4,23 @@ import type { SettingsTarget } from "../../lib/recovery";
 import ServiceRestart from "./ServiceRestart";
 import ServiceUpgrade from "./ServiceUpgrade";
 import type { UpgradeStatus } from "../../lib/service-upgrade";
-import { ReminderSettings } from "./TaskReminders";
 import { showMotionDialog } from "../../lib/motion-dialog";
 import { useEffect, useRef, useState } from "react";
-import AgentSettings from "./AgentSettings";
+import { PopupContainer } from "./popup-container";
+import { TriangleAlertIcon } from "lucide-react";
+import AgentSettings from "./settings/AgentSettings";
+import GeneralSettings from "./settings/GeneralSettings";
+import { Offline, StorageFacts } from "./settings/ServicePage";
 import ImageGenerationSettings from "./ImageGenerationSettings";
 import PluginInstructionsSettings from "./PluginInstructionsSettings";
-import SelectField from "./SelectField";
-import InlineHelp from "./InlineHelp";
-import { useMotion } from "../../lib/use-motion";
-import { setMotionPreference, type MotionPreference } from "../../lib/motion-preference";
 import Icon from "./Icon";
 import { Button } from "./ui/button";
 
-const sections: Record<Exclude<SettingsTarget["section"], "cli">, string> = { reminders: "任务提醒", appearance: "界面与动效", models: "插件模型", instructions: "插件指令", generation: "生图渠道", connection: "本机连接", storage: "本地数据" };
+const pages = { models: "模型", generation: "生图", instructions: "指令", general: "通用", connection: "服务" } as const;
+type Page = keyof typeof pages;
+/** Older targets name a part of a page: reminders and appearance are on 通用, local data on 服务, an Agent's CLI on 模型. */
+const pageOf = (section?: SettingsTarget["section"]): Page => section === "cli" || !section ? "models"
+  : section === "reminders" || section === "appearance" ? "general" : section === "storage" ? "connection" : section;
 /** A settings page; "cli" is the plugin models page focused on an Agent's CLI management, the selected Agent's without `agent`. */
 export type { SettingsTarget };
 
@@ -37,54 +40,38 @@ export default function SettingsCenter({ target, onTargetChange: open, connected
   onImageKeys(operation: Record<string, unknown>): Promise<ImageSettings>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { preference, reduced } = useMotion();
-  const [savingMotion, setSavingMotion] = useState(false);
-  const [motionError, setMotionError] = useState("");
-  const changeMotion = async (value: MotionPreference) => {
-    setSavingMotion(true);
-    setMotionError("");
-    try { await setMotionPreference(value); }
-    catch { setMotionError("动效设置保存失败，请重试。"); }
-    finally { setSavingMotion(false); }
-  };
+  // Menus, selects and tooltips portal into the dialog: a modal dialog is in the top layer, above anything portalled to the body.
+  const [popups, setPopups] = useState<HTMLDialogElement | null>(null);
   const cli = target?.section === "cli";
-  const section = cli ? "models" : target?.section || "models";
-  const setSection = (section: keyof typeof sections) => open({ section });
+  const page = pageOf(target?.section);
+  const setPage = (section: Page) => open({ section });
   const serviceBusy = busy || cliBusy;
 
   useEffect(() => {
     return showMotionDialog(dialog.current!);
   }, []);
 
-  return <RecoveryContext.Provider value={open}><dialog ref={dialog} className="settings-center" aria-labelledby="settings-center-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
+  return <RecoveryContext.Provider value={open}><PopupContainer.Provider value={popups}><dialog ref={element => { dialog.current = element; setPopups(element); }} className="settings-center" aria-labelledby="settings-center-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
     <div className="settings-center-body">
       <Button variant="ghost" size="icon-sm" className="settings-close absolute" aria-label="关闭设置" onClick={onClose}><Icon name="close" /></Button>
       <nav className="settings-center-nav" aria-label="设置分类">
-        <h2 id="settings-center-title">设置中心</h2>
-        {Object.entries(sections).map(([key, label]) => <button key={key} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key as keyof typeof sections)}>{label}</button>)}
+        <h2 id="settings-center-title">设置</h2>
+        {Object.entries(pages).map(([key, label]) => <button key={key} aria-current={page === key ? "page" : undefined} onClick={() => setPage(key as Page)}>
+          {label}{key === "connection" && !connected && <TriangleAlertIcon className="settings-nav-alert" role="img" aria-label="本机服务未连接" />}
+        </button>)}
       </nav>
       <div className="settings-center-content">
-        {section === "reminders" && <ReminderSettings />}
-        {section === "appearance" && <section aria-labelledby="appearance-title">
-          <h3 id="appearance-title">界面与动效</h3>
-          <SelectField label="减少动态效果" value={preference} disabled={savingMotion} onChange={event => void changeMotion(event.target.value as MotionPreference)}>
-            <option value="system">跟随系统</option>
-            <option value="reduce">开启</option>
-            <option value="full">关闭</option>
-          </SelectField>
-          <InlineHelp label="动效说明">开启后动效改为静态；自动保存，同时作用于网页浮层。</InlineHelp>
-          <p className="fine" role="status">{savingMotion ? "正在保存…" : preference === "system" ? `当前：${reduced ? "减少动态效果" : "完整动效"}` : ""}</p>
-          {motionError && <div className="settings-info settings-error" role="alert">{motionError}</div>}
-        </section>}
-        {section === "models" && <section aria-label="模型设置">{connected ? <AgentSettings onSelected={() => setSection("models")} manageCli={cli} cliAgent={cli ? target?.agent : undefined} serviceBusy={serviceBusy} /> : <><h3>选择创作模型</h3><div className="settings-info">本机服务未连接。</div><Button onClick={() => setSection("connection")}>检查本机服务</Button></>}</section>}
-        {section === "instructions" && (connected ? <PluginInstructionsSettings /> : <section><h3>插件指令</h3><p className="settings-info">本机服务未连接。</p><Button onClick={() => setSection("connection")}>检查本机服务</Button></section>)}
-        {section === "generation" && (connected ? <ImageGenerationSettings onSave={onSaveImageSettings} onKeys={onImageKeys} settingsRevision={imageSettingsRevision} /> : <section><h3>生图渠道</h3><p className="settings-info">本机服务未连接。</p><Button onClick={() => setSection("connection")}>检查本机服务</Button></section>)}
-        <div hidden={section !== "connection"}><ServiceRestart connected={connected} busy={serviceBusy} onConnected={onConnected} /><ServiceUpgrade connected={connected} serviceVersion={serviceVersion} busy={serviceBusy} onStatus={onUpgradeStatus} /></div>
-        {section === "storage" && <section aria-labelledby="storage-title">
-          <h3 id="storage-title">本地数据</h3>
-          <dl className="settings-facts"><div><dt>图片</dt><dd><code>.local/images/</code></dd></div><div><dt>项目与任务</dt><dd><code>.local/records/</code></dd></div><div><dt>配对与设置</dt><dd><code>.local/config/</code></dd></div><div><dt>运行文件</dt><dd><code>.local/logs/ · .local/runtime/</code></dd></div></dl>
-        </section>}
+        {!connected && page !== "connection" && page !== "general" && <Offline onCheck={() => setPage("connection")} />}
+        {page === "general" && <GeneralSettings />}
+        {page === "models" && connected && <section aria-label="模型设置"><AgentSettings onSelected={() => setPage("models")} manageCli={cli} cliAgent={cli ? target?.agent : undefined} serviceBusy={serviceBusy} /></section>}
+        {page === "instructions" && connected && <PluginInstructionsSettings />}
+        {page === "generation" && connected && <ImageGenerationSettings onSave={onSaveImageSettings} onKeys={onImageKeys} settingsRevision={imageSettingsRevision} />}
+        <div hidden={page !== "connection"}>
+          <ServiceRestart connected={connected} busy={serviceBusy} onConnected={onConnected} />
+          <ServiceUpgrade connected={connected} serviceVersion={serviceVersion} busy={serviceBusy} onStatus={onUpgradeStatus} />
+          <StorageFacts />
+        </div>
       </div>
     </div>
-  </dialog></RecoveryContext.Provider>;
+  </dialog></PopupContainer.Provider></RecoveryContext.Provider>;
 }

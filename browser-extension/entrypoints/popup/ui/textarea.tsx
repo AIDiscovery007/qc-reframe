@@ -1,3 +1,4 @@
+// coss UI textarea, verbatim from https://coss.com/ui/r/textarea.json except import paths.
 "use client";
 
 import { Field as FieldPrimitive } from "@base-ui/react/field";

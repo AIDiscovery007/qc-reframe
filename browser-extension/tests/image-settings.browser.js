@@ -7,7 +7,7 @@ const assert = (value, message) => { if (!value) throw new Error(message); };
 const section = () => document.querySelector('.image-generation-settings');
 const input = type => section()?.querySelector(`input${type ? `[type="${type}"]` : ':not([type])'}`);
 const fill = (node, value) => { Object.getOwnPropertyDescriptor(node instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value').set.call(node, value); node.dispatchEvent(new Event(node instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); };
-const open = async () => { document.querySelector('[aria-label="设置中心"]').click(); await wait(() => document.querySelector('.settings-center-nav')); [...document.querySelectorAll('.settings-center-nav button')].find(button => button.textContent === '生图渠道').click(); };
+const open = async () => { document.querySelector('[aria-label="设置中心"]').click(); await wait(() => document.querySelector('.settings-center-nav')); [...document.querySelectorAll('.settings-center-nav button')].find(button => button.textContent === '生图').click(); };
 try {
   await wait(() => document.querySelector('.connection-state')?.textContent.includes('已连接'));
   await open(); await wait(section);

@@ -87,7 +87,7 @@ async function doctor(env: Env, maintenance = false) {
     else if (cli.status !== 0) cliIssue = `此 Codex CLI 不支持 app-server，请在设置中心检查并按原安装方式升级，再用 ${command} --version 复查实际版本。`;
   }
   if (cliIssue && !maintenance) throw new Error(cliIssue);
-  if (cliIssue) console.warn(`CLI 待处理，Reframe 初始化和本机管理仍可继续：${cliIssue}\n扩展自动连接后，请在插件模型中检查 Agent CLI、选择并验证模型，再开始逆向或生图。`);
+  if (cliIssue) console.warn(`CLI 待处理，Reframe 初始化和本机管理仍可继续：${cliIssue}\n扩展自动连接后，请在设置中心「模型」中检查 Agent CLI、选择并验证模型，再开始逆向或生图。`);
   await checkSkill(env);
   console.log(`QC-Reframe ${version}\nNode.js ${process.versions.node}\nCodex CLI：${cliIssue ? "需要处理，请在设置中心检查" : "已登录"}\nAlchemy skill：就绪\n插件模型：在设置中心选择 Agent 并验证模型`);
   return env;

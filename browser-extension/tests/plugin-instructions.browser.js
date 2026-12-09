@@ -11,7 +11,7 @@ const button = label => [...section().querySelectorAll('button')].find(item => i
 const fill = value => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor(), value); editor().dispatchEvent(new Event('input', { bubbles: true })); };
 const open = async () => {
   document.querySelector('[aria-label="设置中心"]').click(); await wait(() => document.querySelector('.settings-center-nav'));
-  [...document.querySelectorAll('.settings-center-nav button')].find(item => item.textContent === '插件指令').click();
+  [...document.querySelectorAll('.settings-center-nav button')].find(item => item.textContent === '指令').click();
 };
 const close = async () => { document.querySelector('[aria-label="关闭设置"]').click(); await wait(() => !section()); };
 const scenario = new URLSearchParams(location.search).get('pluginInstructionsRegression');

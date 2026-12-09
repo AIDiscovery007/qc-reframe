@@ -65,7 +65,7 @@ const openSettings = async (waitReady = true, switchOnLoad) => {
   const load = switchOnLoad && hold(message => message.type === 'alchemy:image-settings' && !!section());
   find('[aria-label="设置中心"]').click();
   await wait(() => find('.settings-center-nav'), '设置应打开');
-  button('生图渠道', find('.settings-center-nav')).click();
+  button('生图', find('.settings-center-nav')).click();
   if (load) await switchAsSettingsLoad(load, switchOnLoad);
   await wait(() => section()?.querySelector('select') && (!waitReady || !section().querySelector('select').disabled), '设置应读出当前渠道');
 };

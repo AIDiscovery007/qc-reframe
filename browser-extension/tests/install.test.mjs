@@ -551,7 +551,7 @@ if (process.argv[2] === 'run') {
   await writeFile(join(dir, "preserved-note.txt"), "user data");
   const result = await run("setup");
   assert.match(result.stderr, error);
-  assert.match(result.stderr, /扩展自动连接后.*插件模型/);
+  assert.match(result.stderr, /扩展自动连接后.*设置中心「模型」/);
   const quoted = `'${env.CODEX_BIN.replaceAll("'", "'\"'\"'")}'`;
   assert.ok(result.stderr.includes(issue === "logged-out" ? `${quoted} login` : issue === "old" ? `${quoted} --version` : quoted));
   assert.deepEqual((await readFile(join(installRoot, "npm-calls.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line)), [["ci"], ["run", "build"]]);

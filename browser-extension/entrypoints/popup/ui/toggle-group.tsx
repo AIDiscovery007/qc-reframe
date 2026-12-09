@@ -1,3 +1,4 @@
+// coss UI toggle-group, verbatim from https://coss.com/ui/r/toggle-group.json except import paths.
 "use client";
 
 import type { Toggle as TogglePrimitive } from "@base-ui/react/toggle";

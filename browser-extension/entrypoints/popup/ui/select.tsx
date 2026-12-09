@@ -1,3 +1,4 @@
+// coss UI select, verbatim from https://coss.com/ui/r/select.json except import paths.
 "use client";
 
 import { mergeProps } from "@base-ui/react/merge-props";

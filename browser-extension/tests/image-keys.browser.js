@@ -30,7 +30,7 @@ const option = (key, model) => [...modelSelect().querySelectorAll('optgroup')].f
 try {
   await wait(() => document.querySelector('.connection-state')?.textContent.includes('已连接'));
   document.querySelector('[aria-label="设置中心"]').click(); await wait(() => document.querySelector('.settings-center-nav'));
-  [...document.querySelectorAll('.settings-center-nav button')].find(node => node.textContent === '生图渠道').click();
+  [...document.querySelectorAll('.settings-center-nav button')].find(node => node.textContent === '生图').click();
   await wait(() => section()?.querySelector('.api-key-settings'), 'Gemini 的 Key 管理未显示');
   assert(section().querySelector('select').value === 'gemini', '当前渠道为 Gemini');
   const legacy = keyItem('默认 Key');

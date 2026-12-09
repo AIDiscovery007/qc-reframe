@@ -20,12 +20,12 @@ try {
   document.querySelector(workspace ? '[aria-label="设置中心"]' : '[aria-label="设置"]').click();
   if (workspace) {
     await waitFor(() => document.querySelector('.settings-center'));
-    [...document.querySelectorAll('.settings-center-nav button')].find(button => button.textContent === '界面与动效').click();
-    await waitFor(() => document.querySelector('#appearance-title'));
-    assert(!document.querySelector('.settings-center select').disabled, '断线时本地设置仍可用');
+    [...document.querySelectorAll('.settings-center-nav button')].find(button => button.textContent === '通用').click();
+    await waitFor(() => document.querySelector('.settings-center select[aria-label="减少动态效果"]'));
+    assert(!document.querySelector('.settings-center select[aria-label="减少动态效果"]').disabled, '断线时本地设置仍可用');
   }
   await waitFor(() => document.querySelector(workspace ? '.connection-state' : '.connection')?.textContent.includes('本机服务已连接'));
-  if (workspace) assert(document.querySelector('.settings-center-nav [aria-current="page"]')?.textContent === '界面与动效', '恢复连接不得切走用户当前设置');
+  if (workspace) assert(document.querySelector('.settings-center-nav [aria-current="page"]')?.textContent === '通用', '恢复连接不得切走用户当前设置');
   assert(!document.querySelector('#pair-token'), '恢复连接后不出现重新配对入口');
   assert(!document.querySelector('.start-command'), '恢复连接后不再显示启动命令');
   assert(!document.body.textContent.includes('如何获取配对码'), '轻量端也移除启动说明');

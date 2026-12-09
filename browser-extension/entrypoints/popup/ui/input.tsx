@@ -1,3 +1,4 @@
+// coss UI input, verbatim from https://coss.com/ui/r/input.json except import paths.
 "use client";
 
 import { Input as InputPrimitive } from "@base-ui/react/input";

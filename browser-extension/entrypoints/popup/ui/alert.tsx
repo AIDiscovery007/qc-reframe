@@ -1,3 +1,4 @@
+// coss UI alert, verbatim from https://coss.com/ui/r/alert.json except import paths.
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 import { cn } from "../../../lib/utils";

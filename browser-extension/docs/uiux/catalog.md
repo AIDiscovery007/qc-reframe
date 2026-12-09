@@ -24,8 +24,8 @@
 | GenerationSizeFields | 原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。 | [browser-extension/entrypoints/popup/GenerationSizeFields.tsx](../../../browser-extension/entrypoints/popup/GenerationSizeFields.tsx) |
 | ImageGenerationSettings | 设置中的生图渠道、私有凭据及保存反馈。 | [browser-extension/entrypoints/popup/ImageGenerationSettings.tsx](../../../browser-extension/entrypoints/popup/ImageGenerationSettings.tsx) |
 | ApiKeySettings | OpenAI 兼容与 Gemini 渠道的多 Key 管理：添加时读取模型目录、刷新、重命名、删除、手动模型，以及按 Key 选模型保存。 | [browser-extension/entrypoints/popup/ApiKeySettings.tsx](../../../browser-extension/entrypoints/popup/ApiKeySettings.tsx) |
-| AgentCliSettings | 按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。 | [browser-extension/entrypoints/popup/AgentCliSettings.tsx](../../../browser-extension/entrypoints/popup/AgentCliSettings.tsx) |
-| AgentSettings | 设置中的原生 Agent 单选卡片，独立模型与失败保留。 | [browser-extension/entrypoints/popup/AgentSettings.tsx](../../../browser-extension/entrypoints/popup/AgentSettings.tsx) |
+| AgentSetup | 当前 Agent 的安装、登录与 CLI 版本；一键安装、浏览器/设备码/API Key 登录，迟到响应按目标隔离。 | [browser-extension/entrypoints/popup/settings/AgentSetup.tsx](../../../browser-extension/entrypoints/popup/settings/AgentSetup.tsx) |
+| AgentSettings | 设置中的逆向 Agent 选择与模型行，选择即验证，失败保留。 | [browser-extension/entrypoints/popup/settings/AgentSettings.tsx](../../../browser-extension/entrypoints/popup/settings/AgentSettings.tsx) |
 | RuntimeSwitch / ChannelSwitch | 底部工具栏设置面板里的配置行；展开 coss Menu（ui/menu.tsx，原样引入，弹层挂进面板），嵌套切换 Agent → 模型 → 强度，或生图渠道（API 渠道再分 Key → 模型）。 | [browser-extension/entrypoints/popup/RuntimeSwitch.tsx](../../../browser-extension/entrypoints/popup/RuntimeSwitch.tsx) |
 | coss Button / Toggle / Empty / Badge | 所有动作按钮、分段选择（segmented.ts）、空状态与标签；ui/*.tsx 原样取自 coss UI，只改导入路径，经 coss.css 映射到 Lovart token，不另写替代。 | [browser-extension/entrypoints/popup/ui/button.tsx](../../../browser-extension/entrypoints/popup/ui/button.tsx) |
 | SelectField | 所有下拉框；保留原生键盘、禁用及 Escape 行为。 | [browser-extension/entrypoints/popup/SelectField.tsx](../../../browser-extension/entrypoints/popup/SelectField.tsx) |
@@ -218,37 +218,41 @@
 
 | 变量 | 值 | 选择器 | 来源行 |
 | --- | --- | --- | --- |
-| --color-background | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):25 |
-| --color-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):26 |
-| --color-card | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):27 |
-| --color-card-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):28 |
-| --color-popover | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):29 |
-| --color-popover-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):30 |
-| --color-primary | var(--invert) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):31 |
-| --color-primary-foreground | var(--on-invert) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):32 |
-| --color-secondary | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):33 |
-| --color-secondary-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):34 |
-| --color-muted | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):35 |
-| --color-muted-foreground | var(--ink-soft) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):36 |
-| --color-accent | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):37 |
-| --color-accent-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):38 |
-| --color-border | var(--line) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):39 |
-| --color-input | var(--line-strong) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):40 |
-| --color-ring | var(--ink-faint) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):41 |
-| --color-destructive | var(--danger) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):42 |
-| --color-destructive-foreground | var(--danger-ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):43 |
-| --color-info | var(--highlight) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):44 |
-| --color-info-foreground | var(--highlight) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):45 |
-| --color-success | var(--success) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):46 |
-| --color-success-foreground | var(--success) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):47 |
-| --radius-sm | 4px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):48 |
-| --radius-md | 6px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):49 |
-| --radius-lg | 8px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):50 |
-| --radius-xl | 12px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):51 |
-| --radius-2xl | 20px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):52 |
-| --font-sans | var(--font) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):53 |
-| --font-heading | var(--font) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):54 |
-| --font-mono | var(--mono) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):55 |
+| --color-background | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):26 |
+| --color-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):27 |
+| --color-card | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):28 |
+| --color-card-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):29 |
+| --color-popover | var(--ground) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):30 |
+| --color-popover-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):31 |
+| --color-primary | var(--invert) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):32 |
+| --color-primary-foreground | var(--on-invert) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):33 |
+| --color-secondary | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):34 |
+| --color-secondary-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):35 |
+| --color-muted | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):36 |
+| --color-muted-foreground | var(--ink-soft) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):37 |
+| --color-accent | var(--fill) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):38 |
+| --color-accent-foreground | var(--ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):39 |
+| --color-border | var(--line) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):40 |
+| --color-input | var(--line-strong) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):41 |
+| --color-ring | var(--ink-faint) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):42 |
+| --color-destructive | var(--danger) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):43 |
+| --color-destructive-foreground | var(--danger-ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):44 |
+| --color-info | var(--highlight) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):45 |
+| --color-info-foreground | var(--highlight) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):46 |
+| --color-success | var(--success) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):47 |
+| --color-success-foreground | var(--success) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):48 |
+| --color-warning | var(--warning) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):49 |
+| --color-warning-foreground | var(--warning-ink) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):50 |
+| --color-brand | var(--brand) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):51 |
+| --color-panel | var(--panel) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):52 |
+| --radius-sm | 4px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):53 |
+| --radius-md | 6px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):54 |
+| --radius-lg | 8px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):55 |
+| --radius-xl | 12px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):56 |
+| --radius-2xl | 20px | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):57 |
+| --font-sans | var(--font) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):58 |
+| --font-heading | var(--font) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):59 |
+| --font-mono | var(--mono) | theme | [browser-extension/entrypoints/popup/coss.css](../../../browser-extension/entrypoints/popup/coss.css):60 |
 | --select-inset | 10px | .select-control | [browser-extension/entrypoints/popup/style.css](../../../browser-extension/entrypoints/popup/style.css):75 |
 | --ground | #ffffff | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):4 |
 | --panel | #f5f5f5 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):5 |
@@ -267,17 +271,18 @@
 | --brand | #e1ff67 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):18 |
 | --logo | #ffd440 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):20 |
 | --warning | #f59e0b | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):21 |
-| --highlight | #3b82f6 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):22 |
-| --success | #22a06b | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):23 |
-| --danger | #e74c3c | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):24 |
-| --danger-ink | #b3261e | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):25 |
-| --danger-wash | rgba(231, 76, 60, .06) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):26 |
-| --shadow-float | 0 16px 24px -8px rgba(0, 0, 0, .06), 0 4px 8px -4px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .02) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):27 |
-| --shadow-pop | 0 24px 48px -12px rgba(0, 0, 0, .14), 0 8px 16px -8px rgba(0, 0, 0, .06), 0 0 0 1px rgba(0, 0, 0, .05) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):28 |
-| --scrim | rgba(0, 0, 0, .32) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):29 |
-| --ease | cubic-bezier(.4, 0, .2, 1) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):30 |
-| --font | "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):31 |
-| --mono | ui-monospace, "SF Mono", Menlo, monospace | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):32 |
+| --warning-ink | #b45309 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):22 |
+| --highlight | #3b82f6 | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):23 |
+| --success | #22a06b | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):24 |
+| --danger | #e74c3c | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):25 |
+| --danger-ink | #b3261e | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):26 |
+| --danger-wash | rgba(231, 76, 60, .06) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):27 |
+| --shadow-float | 0 16px 24px -8px rgba(0, 0, 0, .06), 0 4px 8px -4px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .02) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):28 |
+| --shadow-pop | 0 24px 48px -12px rgba(0, 0, 0, .14), 0 8px 16px -8px rgba(0, 0, 0, .06), 0 0 0 1px rgba(0, 0, 0, .05) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):29 |
+| --scrim | rgba(0, 0, 0, .32) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):30 |
+| --ease | cubic-bezier(.4, 0, .2, 1) | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):31 |
+| --font | "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):32 |
+| --mono | ui-monospace, "SF Mono", Menlo, monospace | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):33 |
 | --float | 0 0 0 .5px var(--line-strong), var(--shadow-float) | .editor-board | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):5 |
 | --tile | 320px | .editor-tile | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):42 |
 | --tile | 200px | .editor-group .editor-tile | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):44 |

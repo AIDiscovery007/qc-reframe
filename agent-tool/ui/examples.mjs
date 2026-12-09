@@ -142,7 +142,7 @@ export async function prepareExample(page, scenario) {
     } else if (item.example === 'controls') {
       const trigger = page.getByRole('button', { name: '设置中心', exact: true });
       await trigger.focus(); await trigger.press('Enter');
-      await page.getByRole('button', { name: '界面与动效', exact: true }).click();
+      await page.getByRole('button', { name: '通用', exact: true }).click();
       await page.getByRole('combobox', { name: '减少动态效果', exact: true }).waitFor();
     }
   }
@@ -342,11 +342,13 @@ export async function checkExample(page, scenario, capture) {
         await page.waitForFunction(() => document.querySelector('.app')?.dataset.motion === 'reduce');
         const actual = { nativeSelect: await select.evaluate(node => node instanceof HTMLSelectElement), selected: await select.inputValue(), keyboardSelection, motionApplied: await page.locator('.app').getAttribute('data-motion') === 'reduce' };
         record(actual.nativeSelect && actual.selected === 'reduce' && actual.motionApplied, '.settings-center select', { nativeSelect: true, selected: 'reduce', motionApplied: true }, actual, 'Native select change updates the application motion preference.');
-        const summary = page.locator('.inline-help summary');
+        // The 通用 page carries no help text; InlineHelp lives on 指令.
+        await page.locator(selector).getByRole('button', { name: '指令', exact: true }).click();
+        const summary = page.locator('.inline-help summary').first();
         await summary.focus(); await page.keyboard.press('Enter');
-        const opened = await page.locator('.inline-help').evaluate(node => node.open);
+        const opened = await page.locator('.inline-help').first().evaluate(node => node.open);
         await page.keyboard.press('Space');
-        const closed = await page.locator('.inline-help').evaluate(node => !node.open);
+        const closed = await page.locator('.inline-help').first().evaluate(node => !node.open);
         record(opened && closed, '.inline-help', { enterOpens: true, spaceCloses: true }, { enterOpens: opened, spaceCloses: closed }, 'Native details supports keyboard disclosure without hover.');
       }
       let backgroundControlFocused = false, browserBoundaryStops = 0;
