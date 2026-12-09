@@ -67,6 +67,7 @@ async function doctor(env: Env, maintenance = false) {
   if (major < 22 || (major === 22 && minor < 18)) throw new Error("需要 Node.js 22.18+，请先安装受支持的 Node.js LTS。");
   const candidates = env.CODEX_BIN ? [env.CODEX_BIN] : [
     ...(env.PATH || "").split(delimiter).filter(Boolean).map(dir => join(dir, process.platform === "win32" ? "codex.exe" : "codex")),
+    ...(process.platform === "win32" ? [] : [join(homedir(), ".local/bin/codex")]),
     ...["/Applications", join(homedir(), "Applications")].flatMap(dir =>
       ["Codex.app", "ChatGPT.app"].map(app => join(dir, app, "Contents/Resources/codex"))),
   ];

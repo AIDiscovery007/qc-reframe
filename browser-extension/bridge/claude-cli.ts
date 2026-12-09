@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createCliManager, resolveExecutable, runCliCommand, quote, type CliProduct, type Env, type Installation, type RunCli } from "./cli.ts";
+import { createCliManager, resolveExecutable, runCliCommand, runOfficialInstaller, OFFICIAL_INSTALLERS, quote, type CliProduct, type Env, type Installation, type RunCli } from "./cli.ts";
 import { isRecord } from "../lib/unknown-value.ts";
 
 const parseVersion = (text: unknown) => String(text).trim().match(/^(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s+\(Claude Code\))?$/)?.[1] || null;
@@ -64,6 +64,22 @@ export const claudeProduct: CliProduct<Installation> = {
   },
 };
 
-export function createClaudeCliManager(options: Omit<NonNullable<Parameters<typeof createCliManager>[0]>, "product"> = {}) {
-  return createCliManager({ inspect: inspectClaude, latest: latestClaudeRelease, product: claudeProduct, ...options });
+/**
+ * Claude Code: a missing CLI is installed with the official native installer on its stable channel (never with `CLAUDE_BIN`
+ * set); the result must be found as the native installer's launcher, which later updates with `claude update`.
+ */
+export function createClaudeProduct({ env = process.env, fetcher = fetch }: { env?: Env; fetcher?: typeof fetch } = {}): CliProduct<Installation> {
+  return {
+    ...claudeProduct,
+    canInstall: () => process.platform !== "win32" && !env.CLAUDE_BIN,
+    async upgrade(run, target, options) {
+      if (!options.install) return claudeProduct.upgrade(run, target, options);
+      await runOfficialInstaller({ label: "Claude Code", url: OFFICIAL_INSTALLERS.claude, shell: "/bin/bash", args: ["stable"], run, fetcher, ...options, env });
+      return { matches: installation => installation.installed && installation.source === "standalone" && !!installation.version };
+    },
+  };
+}
+
+export function createClaudeCliManager({ env = process.env, fetcher, ...options }: Omit<NonNullable<Parameters<typeof createCliManager>[0]>, "product"> & { env?: Env; fetcher?: typeof fetch } = {}) {
+  return createCliManager({ inspect: () => inspectClaude({ env, run: options.run }), latest: latestClaudeRelease, product: createClaudeProduct({ env, fetcher }), ...options });
 }

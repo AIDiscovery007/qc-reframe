@@ -1,4 +1,5 @@
 import { withCodex, fields, text, type CodexMessage, type CodexRequest } from "./codex-rpc.ts";
+import { codexBinary } from "./cli.ts";
 import type { LoginAccount, LoginDriver } from "./agent-login.ts";
 
 /** Opens one app-server session; `withCodex` in the service, a synthetic server in tests. */
@@ -10,7 +11,7 @@ const START = { chatgpt: { type: "chatgpt" }, device: { type: "chatgptDeviceCode
  * Codex signs in through its app-server (`account/login/start`), which runs the ChatGPT browser or device-code flow itself
  * and reports `account/login/completed`; cancelling sends `account/login/cancel`. An API key is saved by the same request.
  */
-export function codexLoginDriver({ session = withCodex, executable = () => process.env.CODEX_BIN || "codex" }: { session?: CodexSession; executable?: () => string } = {}): LoginDriver {
+export function codexLoginDriver({ session = withCodex, executable = () => codexBinary() }: { session?: CodexSession; executable?: () => string } = {}): LoginDriver {
   return {
     methods: [{ id: "chatgpt", kind: "browser", label: "用 ChatGPT 登录" }, { id: "device", kind: "device", label: "设备码登录" }, { id: "apiKey", kind: "apiKey", label: "使用 API Key" }],
     terminal: ({ method }) => `${executable()} login${method === "device" ? " --device-auth" : method === "apiKey" ? " --with-api-key" : ""}`,
