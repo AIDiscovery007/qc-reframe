@@ -96,6 +96,22 @@ test("user's nodes keep their places when another node changes size or a new res
   assert.deepEqual(stacked["output:b"], { x: 204, y: 748 + 320 + 56 });
 });
 
+test("user's deleted result returns to its own place when the delete is undone", () => {
+  // Given a board with two results, the older one dragged away from its first place
+  const first = placeNodes([...lead, node("output:b", 240, 320), node("output:a", 240, 320)], {}, "horizontal");
+  const dragged = { ...first, "output:a": { x: 1400, y: -300 } };
+  // When the older result is deleted, Then the others stay put and its place is kept while it is away
+  const removed = placeNodes([...lead, node("output:b", 240, 320)], dragged, "horizontal");
+  assert.deepEqual(removed["output:b"], first["output:b"]);
+  // When the delete is undone, Then it comes back where it was, not as a newly arrived result
+  const restored = placeNodes([...lead, node("output:b", 240, 320), node("output:a", 240, 320)], removed, "horizontal");
+  assert.deepEqual(restored["output:a"], { x: 1400, y: -300 });
+  // Failure path: the submitting placeholder is not a result; when it returns it is placed afresh beside the results
+  const submitting = placeNodes([...lead, node("output:submitting", 240, 120), node("output:b", 240, 320)], removed, "horizontal");
+  const gone = placeNodes([...lead, node("output:b", 240, 320)], { ...submitting, "output:submitting": { x: 9999, y: 9999 } }, "horizontal");
+  assert.equal(gone["output:submitting"], undefined);
+});
+
 test("user's board fits around wherever its nodes are, and a node that cannot be measured never breaks the layout", () => {
   // Given nodes anywhere on the board (one dragged above and left of the origin), When the bounds are taken, Then they cover every node
   assert.deepEqual(boundsOf([{ x: -100, y: -50, width: 240, height: 320 }, { x: 400, y: 300, width: 320, height: 220 }]), { x: -100, y: -50, width: 820, height: 570 });

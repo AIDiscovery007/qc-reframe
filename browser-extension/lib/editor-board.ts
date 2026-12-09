@@ -29,12 +29,14 @@ export type Box = Point & Size;
  * resizing or growing one never moves another. A version is first laid out as a flow: inputs (input over note), then
  * the prompt, then the result groups, newest first; on a narrow board the flow runs downwards. A node arriving later is
  * placed beside what is already there: a new result above the newest one (below the lowest on a narrow board).
+ * A result that leaves the board (deleted) keeps its point, so undoing the delete brings it back where it was.
  */
 export function placeNodes(nodes: { id: string; size: Size }[], placed: Readonly<Record<string, Point>>, direction: FlowDirection): Record<string, Point> {
   const sizes = new Map(nodes.map(({ id, size }) => [id, { width: finite(size.width), height: finite(size.height) }]));
   const flow = layOut(nodes.map(({ id }) => id), sizes, direction);
   const result: Record<string, Point> = {};
   for (const { id } of nodes) { const point = placed[id]; if (point) result[id] = point; }
+  const away = Object.entries(placed).filter(([id]) => id.startsWith("output:") && id !== "output:submitting" && !sizes.has(id));
   // Newest results are listed first; placing from the oldest new one keeps the newest outermost.
   for (const { id } of [...nodes].reverse()) {
     if (result[id]) continue;
@@ -50,6 +52,7 @@ export function placeNodes(nodes: { id: string; size: Size }[], placed: Readonly
       result[id] = { x: centre - size.width / 2, y: below };
     }
   }
+  for (const [id, point] of away) result[id] = point;
   return result;
 }
 

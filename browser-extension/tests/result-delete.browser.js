@@ -51,6 +51,7 @@ try {
   assert(groupNode() && groups().length === 2 && !undo(), '删除失败时结果应留在画布上，且不提供撤销');
 
   // When the user deletes the group from its object bar
+  const place = () => `${groupNode().style.left},${groupNode().style.top}`, before = place();
   await select(groupNode());
   deleteButton(groupNode()).click();
   await until(() => !groupNode() && groups().length === 1, '删除后这组结果应离开画布');
@@ -66,6 +67,7 @@ try {
   await until(() => groupNode() && groups().length === 2 && !undo(), '撤销后这组结果应回到画布');
   await until(() => edges() === lines, '撤销后连线应恢复');
   assert(labels() === '第 2 次,第 1 次', `撤销后次序应不变，实际 ${labels()}`);
+  assert(place() === before, `撤销后这组应回到原来的位置 ${before}，实际 ${place()}`);
   assert((await storedJob()).generations.every(item => !item.deletedAt), '撤销后保存的记录不应再标为已删除');
 
   // When the user presses Delete on the selected older result, Then it is deleted the same way.
