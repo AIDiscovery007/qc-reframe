@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Dispatch, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type SetStateAction } from "react";
-import { boundsOf, clampNodeSize, edgePath, fitView, NODE_BOUNDS, placeNodes, zoomAt, type Box, type FlowDirection, type Point, type ResizableNode, type Size, type View } from "../../lib/editor-board";
+import { boundsOf, clampNodeSize, edgePath, fitView, nodeLayer, NODE_BOUNDS, placeNodes, raiseNode, zoomAt, type Box, type FlowDirection, type Point, type ResizableNode, type Size, type View } from "../../lib/editor-board";
 import Icon from "../popup/Icon";
 import { PopupContainer } from "../popup/popup-container";
 
@@ -13,6 +13,8 @@ type Board = {
   dragging: string | null; scale: number;
   /** Where a node sits on the board; undefined until the board has placed it (it is not drawn meanwhile). */
   place(id: string): Point | undefined;
+  /** The node's layer where nodes overlap (raiseNode): the one last picked or dragged is drawn whole above the others. */
+  layer(id: string): number;
   /** A press on a node selects it; moving past 3px drags it. */
   grab(id: string, event: ReactPointerEvent): void;
   /** Pans so an element sits in the middle of the board. */
@@ -39,7 +41,7 @@ const TOOLBAR_SPACE = 72, SETTLE_MS = 600, MARGIN = { side: 40, top: 56, bottom:
 export function BoardNode({ id, label, className = "", children, ref, ...props }: { id: string; label?: ReactNode; className?: string; children: ReactNode; ref?: Ref<HTMLDivElement> } & Omit<HTMLAttributes<HTMLDivElement>, "id">) {
   const board = useBoard(), place = board.place(id);
   return <div {...props} ref={ref} className={`editor-node ${className}`} data-board-node={id} data-selected={board.selected === id} data-dragging={board.dragging === id}
-    style={{ ...props.style, ...place ? { left: place.x, top: place.y } : { visibility: "hidden" } }}
+    style={{ ...props.style, zIndex: board.layer(id), ...place ? { left: place.x, top: place.y } : { visibility: "hidden" } }}
     onPointerDown={event => { props.onPointerDown?.(event); board.grab(id, event); }} onFocusCapture={() => board.select(id)}>
     {label && <div className="editor-node-label">{label}</div>}
     {children}
@@ -89,11 +91,12 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
   const [hand, setHand] = useState(false);
   // `shown`: a newly opened scope stays invisible until it has settled, so it paints once instead of blinking through loading
   // states; until then it is laid out afresh on every change, afterwards each node keeps its `places` point.
-  type Local = { scope: string; places: Record<string, Point>; direction: FlowDirection; selected: string | null; fit: boolean; shown: boolean };
-  const [local, setLocal] = useState<Local>({ scope, places: {}, direction: "horizontal", selected: null, fit: true, shown: false });
+  // `stack`: which node is drawn above which where they overlap (raiseNode); it outlasts the selection and the scope.
+  type Local = { scope: string; places: Record<string, Point>; direction: FlowDirection; selected: string | null; stack: readonly string[]; fit: boolean; shown: boolean };
+  const [local, setLocal] = useState<Local>({ scope, places: {}, direction: "horizontal", selected: null, stack: [], fit: true, shown: false });
   // The old places stay until the new layout replaces them, so no node is ever unplaced (hidden), which would drop its focus.
   // A selected node every scope has (input, note, prompt) stays selected; a result belongs to its own scope.
-  if (local.scope !== scope) setLocal({ scope, places: local.places, direction: local.direction, selected: local.selected?.startsWith("output:") ? null : local.selected, fit: true, shown: false });
+  if (local.scope !== scope) setLocal({ scope, places: local.places, direction: local.direction, selected: local.selected?.startsWith("output:") ? null : local.selected, stack: local.stack, fit: true, shown: false });
   const [dragging, setDragging] = useState<string | null>(null);
   const [edges, setEdges] = useState<{ d: string; ports: Point[] }[]>([]);
   // Menus opened from the settings panel portal into this layer: inside the panel's top layer, outside its layout.
@@ -106,7 +109,11 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     return () => set(null);
   });
   const pan = useRef<Point | null>(null), endDrag = useRef<(() => void) | null>(null);
-  const select = (id: string | null) => setLocal(current => current.selected === id ? current : { ...current, selected: id });
+  // Picking a node also raises it above the nodes it overlaps; dropping the selection leaves the order as it is.
+  const select = (id: string | null) => setLocal(current => {
+    const stack = id ? raiseNode(current.stack, id) : current.stack;
+    return current.selected === id && stack === current.stack ? current : { ...current, selected: id, stack };
+  });
   // The last reveal, kept for a settle that starts within SETTLE_MS of it (a navigation can change scope a render after
   // its reveal), so the settling fit never undoes it; moving the view by hand drops it.
   const pendingReveal = useRef<{ id: string; at: number } | null>(null);
@@ -272,7 +279,7 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     pendingReveal.current = id ? { id, at: performance.now() } : null;
     if (local.shown) { revealedScope.current = scope; setView(centred(boxOf(element), view.k)); setGlide(true); }
   };
-  const api: Board = { selected: local.selected, select, dragging, scale: view.k, place: id => local.places[id], grab, reveal, hold: moved };
+  const api: Board = { selected: local.selected, select, dragging, scale: view.k, place: id => local.places[id], layer: id => nodeLayer(local.stack, id), grab, reveal, hold: moved };
   const zoom = (factor: number) => { const board = surface.current; moved(); setGlide(true); setView(current => zoomAt(current, factor, { x: (board?.clientWidth || 0) / 2, y: (board?.clientHeight || 0) / 2 })); };
 
   return <BoardContext value={api}>

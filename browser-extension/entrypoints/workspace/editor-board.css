@@ -30,10 +30,11 @@
 .editor-flow, .editor-flow :is(.canvas-workspace, .editor-lead, .editor-column, .generated-pane) { display: contents; }
 
 /* A node: a label above it to drag by; the label gives way to the node's object bar. Without a set width it takes its content's. */
-.editor-node { position: absolute; }
+/* Each node is one layer: what it stacks inside (a sticky tool row, a placeholder, a compare slider) stays inside it, so where
+   two nodes overlap one is drawn whole above the other. Which one is the board's order (EditorBoard, raiseNode): the node
+   last picked or dragged, kept after the selection is dropped. */
+.editor-node { position: absolute; isolation: isolate; }
 :where(.editor-node) { width: max-content; }
-.editor-node[data-dragging="true"] { z-index: 3; }
-.editor-node[data-selected="true"] { z-index: 2; }
 .editor-node-label { position: absolute; bottom: calc(100% + 6px); left: 0; display: flex; align-items: center; gap: 6px; max-width: 100%; color: var(--ink-soft); font-size: 12px; line-height: 18px; white-space: nowrap; cursor: grab; user-select: none; transition: opacity 120ms var(--ease); }
 .editor-node:has(.editor-objectbar[data-shown="true"]) > .editor-node-label { opacity: 0; pointer-events: none; }
 
