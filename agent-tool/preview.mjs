@@ -438,9 +438,8 @@ const server = createServer(async (req, res) => {
             return {ok:true,value:structuredClone(batch)};
           }
           if(message.type.startsWith('alchemy:reminder-')) {
-            const preferences=JSON.parse(localStorage.getItem('preview-reminders')||'{"sound":false,"tone":"calm","volume":30,"desktop":true,"badge":true}');
-            if(preferences.tone==='soft')preferences.tone='calm';
-            if(preferences.tone==='bell')preferences.tone='glisten';
+            const preferences=JSON.parse(localStorage.getItem('preview-reminders')||'{"sound":false,"volume":30,"desktop":true,"badge":true}');
+            delete preferences.tone;
             if(message.type==='alchemy:reminder-settings')localStorage.setItem('preview-reminders',JSON.stringify(message.preferences));
             if(message.type==='alchemy:reminder-test')return {error:'界面预览不播放声音；请在实际扩展中试听。'};
             const generation=previewOptions.get('reminderTask')==='image'?job.generations?.[0]:undefined;

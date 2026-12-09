@@ -11,11 +11,17 @@ runInNewContext(code, { exports });
 const { reminderPreferences, parseReminderPreferences, reminderBadge, notifiesDesktop } = exports;
 const plain = value => JSON.parse(JSON.stringify(value));
 const notice = (id, status = "completed") => ({ id, jobId: id, projectId: "p", mode: "reverse", status, createdAt: "2026-01-01T00:00:00Z", hidden: false });
-const base = { sound: true, tone: "calm", volume: 30, desktop: true, badge: true };
+const base = { sound: true, volume: 30, desktop: true, badge: true };
 
 test("user: Given reminder settings saved before the desktop and unread switches When they are read Then both stay on", () => {
-  assert.deepEqual(plain(reminderPreferences({ sound: true, tone: "soft", volume: 60 })), { sound: true, tone: "calm", volume: 60, desktop: true, badge: true });
-  assert.deepEqual(plain(reminderPreferences(undefined)), { sound: false, tone: "calm", volume: 30, desktop: true, badge: true });
+  assert.deepEqual(plain(reminderPreferences({ sound: true, tone: "soft", volume: 60 })), { sound: true, volume: 60, desktop: true, badge: true });
+  assert.deepEqual(plain(reminderPreferences(undefined)), { sound: false, volume: 30, desktop: true, badge: true });
+});
+
+test("user: Given a tone chosen before there was one completion sound When reminders are read or saved Then the tone is dropped and sound and volume stay", () => {
+  assert.deepEqual(plain(reminderPreferences({ sound: true, tone: "koto", volume: 15, desktop: false, badge: true })), { sound: true, volume: 15, desktop: false, badge: true });
+  // A page opened before the upgrade still sends its tone; the save keeps every other choice.
+  assert.deepEqual(plain(parseReminderPreferences({ ...base, tone: "glisten", volume: 60 })), { ...base, volume: 60 });
 });
 
 test("user: Given the general page When desktop reminders or the unread mark are switched off Then the choice is kept", () => {
@@ -26,7 +32,7 @@ test("user: Given a malformed reminder setting When it is saved Then it is refus
   assert.throws(() => parseReminderPreferences({ ...base, desktop: "no" }), /无效提醒设置/);
   assert.throws(() => parseReminderPreferences({ ...base, badge: undefined }), /无效提醒设置/);
   assert.throws(() => parseReminderPreferences({ ...base, volume: 101 }), /无效提醒设置/);
-  assert.throws(() => parseReminderPreferences({ ...base, tone: "siren" }), /无效提醒设置/);
+  assert.throws(() => parseReminderPreferences({ ...base, sound: "on" }), /无效提醒设置/);
 });
 
 test("user: Given unread results When the unread mark is off Then the toolbar shows no count, but a new release still shows", () => {

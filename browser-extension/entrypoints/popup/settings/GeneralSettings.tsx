@@ -1,13 +1,11 @@
-import { usePopupPortal } from "../popup-container";
 import { useEffect, useState } from "react";
 import { PlayIcon } from "lucide-react";
 import { request } from "../../../lib/client";
-import { REMINDER_TONES, reminderPreferences, type ReminderPreferences } from "../../../lib/task-reminders";
+import { reminderPreferences, type ReminderPreferences } from "../../../lib/task-reminders";
 import { useMotion } from "../../../lib/use-motion";
 import { setMotionPreference, type MotionPreference } from "../../../lib/motion-preference";
 import type { ReminderView } from "../TaskReminders";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Chips, Row, Section, Tip } from "./rows";
 
@@ -17,7 +15,6 @@ const blocked = (permission: string) => permission === "denied" ? "浏览器已�
 
 /** Reminders and motion; each change saves at once. */
 export default function GeneralSettings() {
-  const portal = usePopupPortal();
   const [value, setValue] = useState<ReminderView>();
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const { preference } = useMotion();
@@ -47,11 +44,6 @@ export default function GeneralSettings() {
       {value && preferences && <>
         <Row label="完成提示音" hint={!value.audioSupported ? "此浏览器不支持后台提示音" : undefined}>
           {preferences.sound && <Tip tip="试听"><Button variant="ghost" size="icon-sm" aria-label="试听" disabled={busy} onClick={() => void run({ type: "alchemy:reminder-test" })}><PlayIcon /></Button></Tip>}
-          {preferences.sound && <Select value={preferences.tone} disabled={busy} items={REMINDER_TONES.map(tone => ({ value: tone.id, label: tone.label }))}
-            onValueChange={(tone: string | null) => { if (tone) change({ tone: tone as ReminderPreferences["tone"] }); }}>
-            <SelectTrigger aria-label="提示音" size="sm" className="w-24 min-w-0"><SelectValue /></SelectTrigger>
-            <SelectPopup portalProps={portal}>{REMINDER_TONES.map(tone => <SelectItem key={tone.id} value={tone.id}>{tone.label}</SelectItem>)}</SelectPopup>
-          </Select>}
           <Switch aria-label="完成提示音" checked={preferences.sound} disabled={busy || !value.audioSupported} onCheckedChange={(sound: boolean) => change({ sound })} />
         </Row>
         {preferences.sound && <Row label="音量"><Chips label="音量" value={String(preferences.volume)} disabled={busy} items={volumes} onChange={volume => change({ volume: Number(volume) })} /></Row>}
