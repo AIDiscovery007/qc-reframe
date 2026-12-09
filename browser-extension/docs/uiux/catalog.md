@@ -87,6 +87,7 @@
 | generation-readiness-workspace-ready | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=ready&generationDelay=60000 | generationReadinessRegression |
 | generation-readiness-workspace-blocked | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=blocked&generationDelay=60000 | generationReadinessRegression |
 | page-reload | workspace 1440×1000 | /workspace.html?state=alignment&pageReloadRegression=1 | pageReloadRegression |
+| result-delete | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&group=4&deleteFailures=1&generationDelay=60000&resultDeleteRegression=1 | resultDeleteRegression |
 | result-reveal | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&group=4&task=11111111-1111-4111-8111-111111111111&generation=55555555-5555-4555-8555-555555555555&resultRevealRegression=1 | resultRevealRegression |
 | generation-motion-full | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationMotionRegression=full&generationDelay=2500 | generationMotionRegression |
 | generation-motion-failed | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationMotionRegression=failed&generationDelay=2500&failImage=1 | generationMotionRegression |

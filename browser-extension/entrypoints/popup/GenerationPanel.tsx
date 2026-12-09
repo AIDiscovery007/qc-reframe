@@ -6,6 +6,8 @@ import { ImagePreviewButton } from "./ImagePreview";
 import LoadingPlaceholder from "./LoadingPlaceholder";
 import { createPortal } from "react-dom";
 import { createContext, Fragment, useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+
+const UNDO_MS = 8000;
 import { useGeneration } from "../../lib/use-generation";
 import type { AspectRatio, Generation, Job, MultiSubject } from "../../lib/types";
 import Icon from "./Icon";
@@ -14,7 +16,8 @@ import { generationSizeDescription, inheritedGenerationSize, sizeLabel } from ".
 import type { EditRequest } from "../../lib/recreate-edit.ts";
 import SelectField from "./SelectField";
 import GenerationGrid from "./GenerationGrid";
-import { generationGroupId, generationGroups, groupMembers, groupProgress, isQueued, type GenerationGroup } from "../../lib/generation-groups.ts";
+import { generationGroupId, groupMembers, groupProgress, isDeleted, isQueued, removalProblem, shownGroups, type GenerationGroup } from "../../lib/generation-groups.ts";
+import { request } from "../../lib/client";
 import { BoardNode, ObjectBar, useBoard, type BoardSlots } from "../workspace/EditorBoard";
 import { MAX_GENERATION_COUNT } from "../../lib/generation-request.ts";
 import RecreateEditDialog, { editDraftFrom, emptyEditDraft, type EditDraft } from "./RecreateEditDialog";
@@ -39,12 +42,14 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
   const [compare, setCompare] = useState(false);
   const [modal, setModal] = useState<Generation>();
   const infoDialog = useRef<HTMLDialogElement>(null);
+  // Deleted results stay in the record (for undo) but are never shown or targeted.
+  const live = (job.generations || []).filter(item => !isDeleted(item));
   // A target names one image (shown alone, even inside a group) or a whole group.
-  const findTarget = (id?: string) => id ? job.generations?.find(item => item.id === id || item.group?.id === id) : undefined;
+  const findTarget = (id?: string) => id ? live.find(item => item.id === id || item.group?.id === id) : undefined;
   const targetCell = (id?: string) => { const target = findTarget(id); return target?.group && target.id === id ? id : ""; };
   const [selected, setSelected] = useState(targetGeneration || "");
   const [cell, setCell] = useState(() => targetCell(targetGeneration));
-  const previous = findTarget(targetGeneration) || job.generations?.at(-1) || job.autoGeneration;
+  const previous = findTarget(targetGeneration) || live.at(-1) || job.autoGeneration;
   const [size, setSize] = useState(() => inheritedGenerationSize(pixelSize, previous));
   // The count follows the group being viewed, and is 1 when there is none.
   const [count, setCount] = useState(() => previous && "group" in previous && previous.group?.size || 1);
@@ -71,9 +76,10 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const copyRevision = useRef(0);
   const generations = job.generations || [];
-  const groups = generationGroups(generations);
-  const anchor = generations.find(item => item.id === selected || item.group?.id === selected) || generations.at(-1);
-  const shownGroup = anchor && groups.find(group => group.id === generationGroupId(anchor));
+  // Each shown group keeps its place among all generations, so 「第 n 次」 stays put when another is deleted.
+  const groups = shownGroups(generations);
+  const anchor = live.find(item => item.id === selected || item.group?.id === selected) || live.at(-1);
+  const shownGroup = anchor && groups.find(({ group }) => group.id === generationGroupId(anchor))?.group;
   const grouped = !!shownGroup && shownGroup.size > 1;
   const cellItem = grouped ? shownGroup.items.find(item => item.id === cell) : undefined;
   const generation = grouped && !cellItem ? undefined : cellItem || shownGroup?.items[0];
@@ -115,7 +121,7 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
     if (cancel ? !running : !controls.canGenerate) return;
     if (!cancel) { setCompare(false); setSelected(""); setCell(""); }
     // Cancelling a group keeps it in view, with what it already made.
-    if (await controls.act(cancel) && !(cancel && running?.group)) { setSelected(cancel ? [...generations].reverse().find(item => item.status === "completed")?.id || "" : ""); setCell(""); }
+    if (await controls.act(cancel) && !(cancel && running?.group)) { setSelected(cancel ? [...live].reverse().find(item => item.status === "completed")?.id || "" : ""); setCell(""); }
   };
   const generate = () => {
     if (recovery || !editing) { void act(); return; }
@@ -127,6 +133,41 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
     if (busy || !controls.canGenerate || !editProfile) return;
     setEditAttempted(true); setCompare(false); setSelected(""); setCell("");
     if (await controls.act(false, edit)) { setSelected(""); setEditOpen(false); setEditDraft(undefined); }
+  };
+  // Deleting a group hides it at once and offers 撤销 for a while; the rule is the bridge's (lib/generation-groups.ts).
+  const [removing, setRemoving] = useState(false);
+  const [removed, setRemoved] = useState<{ jobId: string; generationId: string }>();
+  const [removeError, setRemoveError] = useState<{ jobId: string; message: string }>();
+  const undoButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!removed) return;
+    const timer = setTimeout(() => setRemoved(current => current === removed ? undefined : current), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [removed]);
+  const remove = async (group: GenerationGroup<Generation>) => {
+    if (removing || removalProblem(group.items)) return;
+    const focused = !!slots.outputs?.querySelector(`[data-board-node="output:${CSS.escape(group.id)}"]`)?.contains(document.activeElement);
+    setRemoving(true); setRemoveError(undefined);
+    try {
+      const updated = await request<Job>({ type: "alchemy:generation-delete", id: job.id, generationId: group.items[0]!.id });
+      if (shownGroup?.id === group.id) { setSelected(""); setCell(""); setCompare(false); select(null); }
+      setRemoved({ jobId: job.id, generationId: group.items[0]!.id });
+      onUpdate(updated);
+      if (focused) requestAnimationFrame(() => undoButton.current?.focus());
+    } catch (failure) {
+      setRemoveError({ jobId: job.id, message: failure instanceof Error ? failure.message : String(failure) });
+    } finally { setRemoving(false); }
+  };
+  const undo = async () => {
+    if (!removed || removing) return;
+    setRemoving(true); setRemoveError(undefined);
+    try {
+      const updated = await request<Job>({ type: "alchemy:generation-restore", id: removed.jobId, generationId: removed.generationId });
+      setRemoved(undefined);
+      onUpdate(updated);
+    } catch (failure) {
+      setRemoveError({ jobId: removed.jobId, message: failure instanceof Error ? failure.message : String(failure) });
+    } finally { setRemoving(false); }
   };
   const open = (group: GenerationGroup<Generation>, id: string) => {
     setSelected(group.size > 1 ? group.id : id); setCell(group.size > 1 ? id : ""); setCompare(false);
@@ -165,11 +206,14 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
     <Icon name="stop" />{isQueued(running) ? "排队等待生图…" : progress && progress.size > 1 ? `生成中 ${progress.completed}/${progress.size}` : "图片生成中…"}
   </Button> : <Button className="generate-button" disabled={generateDisabled} aria-busy={busy}
     title={editing ? "附原图，按修改项生成" : `用${job.mode === "recreate" ? "" : job.mode === "session" ? "参考风格与" : "当前主体图、参考模板与"}${lang === "zh" ? "中文" : "英文"}提示词生成，含排除项`} onClick={generate}>
-    {!busy && <Icon name="image" />}{recovery ? busy ? "正在保存…" : "重试保存" : busy ? "正在提交…" : editing ? "填写修改并生成" : generations.length ? "再生成图片" : "生成图片"}
+    {!busy && <Icon name="image" />}{recovery ? busy ? "正在保存…" : "重试保存" : busy ? "正在提交…" : editing ? "填写修改并生成" : live.length ? "再生成图片" : "生成图片"}
   </Button>;
   const warning = recovery ? "已生成但未保存；重试保存不会再次生图，服务重启可能丢失结果。" : disabledReason || (editing && !editProfile ? "此版本没有可编辑元素，请重新逆向。" : "") || ((generic || incomplete) ? "请先上传主体图，生成专属提示词。" : !inputsReady ? multi ? "请添加至少 2 张可用的主体图。" : "请先上传可用的主体图。" : "");
   const failure = imageError || (generation?.status === "failed" ? generation.error || (generation.resultSavePending ? "请重试保存现有图片。" : "") : "");
-  const notices = <>{warning && <p className="hint" role="status">{warning}</p>}{error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}
+  const removeFailure = removeError?.jobId === job.id ? removeError.message : "";
+  const notices = <>{removed?.jobId === job.id && <p className="hint editor-undo" role="status">已删除 · <Button ref={undoButton} variant="ghost" size="xs" disabled={removing} onClick={() => void undo()}>撤销</Button></p>}
+    {removeFailure && <p className="error" role="alert">{removeFailure}</p>}
+    {warning && <p className="hint" role="status">{warning}</p>}{error && <p className="error" role="alert">{error} <RecoveryAction error={error} /></p>}
     {failure && !error && <p className="error" role="alert">{failure} <RecoveryAction error={failure} /></p>}
     {copyFailure && <div className="error" role="alert">{copyFailure}{imagePath && <p className="file-path">{imagePath}</p>}</div>}</>;
   const sizeText = sizeLabel(size, pixelSize);
@@ -182,6 +226,8 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
       <ImageFileActions key={assetKey} jobId={job.id} generationId={generation.id} disabled={!image} />
       <Button variant="ghost" size="icon-sm" data-copied={pathCopied} disabled={!image} onClick={() => void copyPath()} title={pathCopied ? "已复制路径" : "复制图片路径"} aria-label={pathCopied ? "已复制路径" : "复制图片路径"}><Icon key={String(pathCopied)} name={pathCopied ? "check" : "copy"} /></Button>
       <Button variant="ghost" size="icon-sm" title="生成信息" aria-label="生成信息" onClick={() => setModal(generation)}><Icon name="info" /></Button>
+      {shownGroup && <Button variant="ghost" size="icon-sm" aria-label="删除结果" title={removalProblem(shownGroup.items) || (grouped ? `删除这 ${shownGroup.size} 张` : "删除这张")}
+        aria-disabled={!!removalProblem(shownGroup.items) || removing} onClick={() => void remove(shownGroup)}><Icon name="trash" /></Button>}
       <span className="result-action-status" role="status">{pathCopied ? "已复制路径" : ""}</span>
     </ObjectBar>
     {dimensions && <span className="editor-caption">实际图片：{dimensions}</span>}
@@ -195,9 +241,9 @@ export default function GenerationPanel({ modelControl, generationModel, pixelSi
   return <>
     {slots.outputs && createPortal(<section className="generated-pane" aria-label="图片生成" data-pending={submitting || generations.some(item => item.status === "running")}>
       {submitting && <BoardNode id="output:submitting" className="editor-submitting"><LoadingPlaceholder className="generation-submitting">正在提交生成请求…</LoadingPlaceholder></BoardNode>}
-      {groups.map((group, index) => ({ group, index })).reverse().map(({ group, index }) => <GenerationGrid key={`${job.id}:${group.id}`} jobId={job.id} group={group} index={index}
+      {[...groups].reverse().map(({ group, index }) => <GenerationGrid key={`${job.id}:${group.id}`} jobId={job.id} group={group} index={index}
         size={sizeLabel(group.items[0]?.imageSize || group.items[0]?.aspectRatio, !!group.items[0]?.imageSize)} selectedId={shownGroup?.id === group.id ? generation?.id : undefined}
-        selection={selection} effect={effect} onSelect={id => open(group, id)} />)}
+        selection={selection} effect={effect} onSelect={id => open(group, id)} onDelete={() => void remove(group)} />)}
       {modal && <dialog className="result-dialog modal" ref={infoDialog} aria-label="本次生成信息"
         onCancel={event => { event.preventDefault(); setModal(undefined); }} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); setModal(undefined); } }}>
         <div className="modal-head"><h2>本次生成信息</h2><Button variant="ghost" size="icon-sm" aria-label="关闭窗口" onClick={() => setModal(undefined)}><Icon name="close" /></Button></div>

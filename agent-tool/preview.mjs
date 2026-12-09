@@ -55,7 +55,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'result-reveal', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch', 'result-restore', 'page-reload', 'generation-motion']
+const regressions = Object.fromEntries(['input-operation', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'result-reveal', 'result-delete', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch', 'result-restore', 'page-reload', 'generation-motion']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -212,6 +212,7 @@ const server = createServer(async (req, res) => {
         let visibilityFailed=false, scopeFailed=false;
         if(previewOptions.has('hidden')) projects.slice(0,Number(previewOptions.get('hidden'))||1).forEach(p=>p.hidden=true);
         const visibleProjects=()=>projects.filter(p=>showHiddenProjects||!p.hidden);
+        let deleteFailures=Number(previewOptions.get('deleteFailures'))||0;
         let projectsRevision=1, inputSaveFailures=Number(previewOptions.get('inputSaveFailures'))||0;
         projects.forEach(project=>{project.revision='preview-1';project.inputRevision=0;project.inputVersions={};project.inputs={};project.jobs.forEach(job=>job.image=project.image||template);});
         const touch=(project)=>{projectsRevision++;if(project){project.revision='preview-'+projectsRevision;project.updatedAt=new Date().toISOString();}};
@@ -717,6 +718,18 @@ const server = createServer(async (req, res) => {
             await startGeneration(saved,message);
             return {ok:true,value:structuredClone(saved)};
           }
+          // Mirrors the bridge's delete and restore (lib/generation-groups.ts): the whole group, never while it is generating.
+          if(message.type==='alchemy:generation-delete'||message.type==='alchemy:generation-restore') {
+            const saved=findJob(message.id), generation=saved?.generations?.find(item=>item.id===message.generationId);
+            if(!generation)return {error:'生图记录不存在'};
+            const members=saved.generations.filter(item=>item===generation||generation.group&&item.group?.id===generation.group.id);
+            if(message.type==='alchemy:generation-delete'){
+              if(members.some(item=>item.status==='running'))return {error:'生成中的图片不能删除，请等待完成或先取消'};
+              if(deleteFailures-- > 0)return {error:'示例：删除失败，请重试'};
+              const at=new Date().toISOString();for(const item of members)item.deletedAt||=at;
+            } else for(const item of members)delete item.deletedAt;
+            touch(projects.find(p=>p.id===saved.projectId));return {ok:true,value:structuredClone(saved)};
+          }
           if(message.type==='alchemy:generation-cancel') {
             const saved=findJob(message.id), generation=saved.generations.find(item=>item.id===message.generationId);
             // Mirrors the bridge: cancelling an image of a group cancels the rest of that group.
@@ -808,6 +821,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-groups-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('pageReloadRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/page-reload-regression.js"></script></body>'));
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('resultDeleteRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/result-delete-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('resultRevealRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/result-reveal-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationMotionRegression'))

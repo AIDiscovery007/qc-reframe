@@ -47,3 +47,27 @@ export const QUEUED_STAGE = "排队中" as const;
 
 /** Whether a running image is waiting for a generation slot rather than talking to the model. */
 export const isQueued = (generation: { status: Status; stage?: string }): boolean => generation.status === "running" && generation.stage === QUEUED_STAGE;
+
+// 删除 Deletion：用户从画布删掉一组结果时，组内每张图记下 `deletedAt`（软删除，图片文件保留，可撤销）。没有这个字段的旧记录照常显示。
+type Removable = Grouped & { status: Status; deletedAt?: string };
+
+/** Whether the user deleted this image (with its group). */
+export const isDeleted = (generation: { deletedAt?: string }): boolean => typeof generation.deletedAt === "string";
+
+/**
+ * The groups the board, gallery and reminders show: every group not deleted, each with its index among all groups, so
+ * 「第 n 次」 keeps its number after an earlier group is deleted.
+ */
+export function shownGroups<T extends Removable>(generations: T[] = []): { group: GenerationGroup<T>; index: number }[] {
+  return generationGroups(generations).map((group, index) => ({ group, index })).filter(({ group }) => !group.items.every(isDeleted));
+}
+
+/** Why a group cannot be deleted now, or undefined when it can: a group that still generates, saves or waits for a save retry stays. */
+export function removalProblem(items: { status: Status; resultSavePending?: boolean }[], { saving = false }: { saving?: boolean } = {}): string | undefined {
+  if (!items.length) return "生图记录不存在";
+  if (items.some(item => item.status === "running")) return "生成中的图片不能删除，请等待完成或先取消";
+  // An unsaved image blocks new generations until it is saved; deleting it would hide what blocks them.
+  if (items.some(item => item.resultSavePending)) return "图片尚未保存，请先重试保存";
+  if (saving) return "图片正在保存，保存结束后再删除";
+  return undefined;
+}

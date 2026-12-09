@@ -172,6 +172,8 @@ export type Generation = {
   subjectAsset?: string;
   status: "running" | "completed" | "failed" | "cancelled";
   stage: string;
+  /** When the user deleted this image with its group (lib/generation-groups.ts); records without it are shown. */
+  deletedAt?: string;
   createdAt: string;
   language: "zh" | "en";
   aspectRatio?: AspectRatio;

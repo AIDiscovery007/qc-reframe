@@ -38,6 +38,8 @@ export type Generation = {
   group?: { id: string; size: number; index: number };
   status: TaskStatus;
   stage: string;
+  /** When the user deleted this image with its group (lib/generation-groups.ts); records without it are shown. */
+  deletedAt?: string;
   createdAt: string;
   language: PromptLanguage;
   prompt: string;

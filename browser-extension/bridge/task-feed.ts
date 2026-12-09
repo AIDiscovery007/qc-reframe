@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
-import { generationGroups, groupProgress } from '../lib/generation-groups.ts';
+import { groupProgress, shownGroups } from '../lib/generation-groups.ts';
 import type { Job, TaskStatus } from './types.ts';
 
 /** One reminder-bearing task as the feed publishes it. */
@@ -26,7 +26,7 @@ export function createTaskFeed() {
         status: job.autoGeneration ? (autoStatus[job.autoGeneration.status] || job.status) : job.status,
         ...(job.autoGeneration ? { autoGeneration: true } : {}), createdAt: job.createdAt }];
       // A group of images is one task: it ends, and reminds, once every image has ended. Its ID opens the whole group.
-      const images = generationGroups(job.generations).map(({ id, size, items }) => {
+      const images = shownGroups(job.generations).map(({ group: { id, size, items } }) => {
         const { status, completed, failed } = groupProgress(items);
         return { id, jobId: job.id, projectId: job.projectId, mode: job.mode, generationId: id, status,
           ...(size > 1 ? { group: { size, completed, failed } } : {}), createdAt: items[0]?.createdAt };
