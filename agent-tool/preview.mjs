@@ -55,7 +55,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'result-reveal', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch', 'result-restore', 'page-reload', 'generation-motion']
+const regressions = Object.fromEntries(['input-operation', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'result-reveal', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch', 'result-restore', 'page-reload', 'generation-motion', 'board-stacking']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -812,6 +812,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/result-reveal-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationMotionRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-motion-regression.js"></script></body>'));
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('boardStackingRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/board-stacking-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('resultRestoreRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/result-restore-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('recreateEditRegression'))

@@ -74,6 +74,7 @@ export const scenarios = [
     id: `generation-motion-${flow}`, surface: 'workspace', viewport: wide, regression: 'generationMotionRegression', rules: [], motion: flow === 'reduce' ? 'reduce' : 'full',
     path: `/workspace.html?state=alignment&mode=recreate&generationMotionRegression=${flow}&generationDelay=2500${flow === 'failed' ? '&failImage=1' : ''}${flow === 'reverse' ? '&reverseDelay=8000' : ''}`,
   })),
+  { id: 'board-stacking', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&group=4&task=11111111-1111-4111-8111-111111111111&generation=55555555-5555-4555-8555-555555555555&boardStackingRegression=1', viewport: wide, regression: 'boardStackingRegression', rules: [] },
   { id: 'result-restore', surface: 'workspace', path: '/workspace.html?state=alignment&resultRestoreRegression=1&generationImageDelay=1500', viewport: wide, regression: 'resultRestoreRegression', rules: [] },
   { id: 'generation-actions', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200', viewport: wide, regression: 'generationActionsRegression', rules: [] },
   ...['submit', 'failed', 'legacy'].map(flow => ({
