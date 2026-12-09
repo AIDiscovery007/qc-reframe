@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { codexBinary } from "./cli.ts";
 import { readFile, stat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -21,7 +22,7 @@ async function readContext(request: CodexRequest, cwd?: string) {
   const home = process.env.CODEX_HOME || join(homedir(), ".codex");
   // File metadata also invalidates a selection when the same email switches workspace.
   const authStamp = await stat(join(home, "auth.json")).then((s) => s.mtimeMs, () => null);
-  const binary = process.env.CODEX_BIN || "codex";
+  const binary = codexBinary();
   let executable = binary;
   for (const candidate of binary.includes("/") || binary.includes("\\") ? [binary] : (process.env.PATH || "").split(delimiter).map((dir) => join(dir, binary))) {
     try { executable = await realpath(candidate); break; } catch {

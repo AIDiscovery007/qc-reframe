@@ -9,6 +9,14 @@
 @import "tailwindcss/utilities" layer(utilities) source(none);
 @source "./ui";
 @source "./segmented.ts";
+@source "./settings";
+/* The settings dialog's files outside ./settings. */
+@source "./SettingsCenter.tsx";
+@source "./ImageGenerationSettings.tsx";
+@source "./ApiKeySettings.tsx";
+@source "./PluginInstructionsSettings.tsx";
+@source "./ServiceRestart.tsx";
+@source "./ServiceUpgrade.tsx";
 /* Utilities passed to coss components from the extension's own TSX. */
 @source inline("absolute bg-(--brand) text-foreground text-base font-semibold text-destructive-foreground text-muted-foreground hover:text-destructive-foreground");
 
@@ -45,6 +53,10 @@
   --color-info-foreground: var(--highlight);
   --color-success: var(--success);
   --color-success-foreground: var(--success);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-ink);
+  --color-brand: var(--brand);
+  --color-panel: var(--panel);
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;

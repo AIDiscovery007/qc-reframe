@@ -1,23 +1,25 @@
 import type { ImageSettings } from "../../lib/types";
 import { RecoveryContext } from "./RecoveryAction";
 import type { SettingsTarget } from "../../lib/recovery";
-import ServiceRestart from "./ServiceRestart";
-import ServiceUpgrade from "./ServiceUpgrade";
 import type { UpgradeStatus } from "../../lib/service-upgrade";
-import { ReminderSettings } from "./TaskReminders";
 import { showMotionDialog } from "../../lib/motion-dialog";
 import { useEffect, useRef, useState } from "react";
-import AgentSettings from "./AgentSettings";
+import { PopupContainer } from "./popup-container";
+import { TriangleAlertIcon, XIcon } from "lucide-react";
+import AgentSettings from "./settings/AgentSettings";
+import GeneralSettings from "./settings/GeneralSettings";
+import ServicePage, { Offline } from "./settings/ServicePage";
 import ImageGenerationSettings from "./ImageGenerationSettings";
 import PluginInstructionsSettings from "./PluginInstructionsSettings";
-import SelectField from "./SelectField";
-import InlineHelp from "./InlineHelp";
-import { useMotion } from "../../lib/use-motion";
-import { setMotionPreference, type MotionPreference } from "../../lib/motion-preference";
-import Icon from "./Icon";
 import { Button } from "./ui/button";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "./ui/tabs";
+import { TooltipProvider } from "./ui/tooltip";
 
-const sections: Record<Exclude<SettingsTarget["section"], "cli">, string> = { reminders: "任务提醒", appearance: "界面与动效", models: "插件模型", instructions: "插件指令", generation: "生图渠道", connection: "本机连接", storage: "本地数据" };
+const pages = { models: "模型", generation: "生图", instructions: "指令", general: "通用", connection: "服务" } as const;
+type Page = keyof typeof pages;
+/** Older targets name a part of a page: reminders and appearance are on 通用, local data on 服务, an Agent's CLI on 模型. */
+const pageOf = (section?: SettingsTarget["section"]): Page => section === "cli" || !section ? "models"
+  : section === "reminders" || section === "appearance" ? "general" : section === "storage" ? "connection" : section;
 /** A settings page; "cli" is the plugin models page focused on an Agent's CLI management, the selected Agent's without `agent`. */
 export type { SettingsTarget };
 
@@ -37,54 +39,48 @@ export default function SettingsCenter({ target, onTargetChange: open, connected
   onImageKeys(operation: Record<string, unknown>): Promise<ImageSettings>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { preference, reduced } = useMotion();
-  const [savingMotion, setSavingMotion] = useState(false);
-  const [motionError, setMotionError] = useState("");
-  const changeMotion = async (value: MotionPreference) => {
-    setSavingMotion(true);
-    setMotionError("");
-    try { await setMotionPreference(value); }
-    catch { setMotionError("动效设置保存失败，请重试。"); }
-    finally { setSavingMotion(false); }
-  };
+  // Menus, selects and tooltips portal into the dialog: a modal dialog is in the top layer, above anything portalled to the body.
+  const [popups, setPopups] = useState<HTMLDialogElement | null>(null);
+  const [upgradable, setUpgradable] = useState(false);
   const cli = target?.section === "cli";
-  const section = cli ? "models" : target?.section || "models";
-  const setSection = (section: keyof typeof sections) => open({ section });
+  const page = pageOf(target?.section);
+  const setPage = (section: Page) => open({ section });
   const serviceBusy = busy || cliBusy;
 
   useEffect(() => {
-    return showMotionDialog(dialog.current!);
+    const close = showMotionDialog(dialog.current!);
+    // The modal focuses its first tab; keyboard users start on the page that opened instead.
+    dialog.current!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    return close;
   }, []);
 
-  return <RecoveryContext.Provider value={open}><dialog ref={dialog} className="settings-center" aria-labelledby="settings-center-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
-    <div className="settings-center-body">
-      <Button variant="ghost" size="icon-sm" className="settings-close absolute" aria-label="关闭设置" onClick={onClose}><Icon name="close" /></Button>
-      <nav className="settings-center-nav" aria-label="设置分类">
-        <h2 id="settings-center-title">设置中心</h2>
-        {Object.entries(sections).map(([key, label]) => <button key={key} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key as keyof typeof sections)}>{label}</button>)}
+  return <RecoveryContext.Provider value={open}><PopupContainer.Provider value={popups}><TooltipProvider><dialog ref={element => { dialog.current = element; setPopups(element); }} className="settings-center" aria-labelledby="settings-center-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <Tabs value={page} onValueChange={(value: Page) => setPage(value)} orientation="vertical" className="size-full gap-0 overflow-hidden max-sm:data-[orientation=vertical]:flex-col">
+      <nav className="settings-center-nav flex w-48 shrink-0 flex-col bg-panel p-3 max-sm:w-full max-sm:flex-row max-sm:items-center max-sm:p-2 max-sm:pe-12" aria-label="设置分类">
+        <h2 id="settings-center-title" className="m-0 flex h-10 items-center justify-between px-2 font-normal text-xl leading-6 max-sm:sr-only">设置</h2>
+        <TabsList className="mt-2 w-full bg-transparent p-0 max-sm:mt-0 max-sm:data-[orientation=vertical]:flex-row max-sm:overflow-x-auto">
+          {Object.entries(pages).map(([key, label]) => <TabsTab key={key} value={key} className="h-9 justify-start gap-2 px-3 text-sm max-sm:data-[orientation=vertical]:w-auto">
+            {label}
+            {key === "connection" && (!connected ? <TriangleAlertIcon className="ms-auto size-3.5 text-destructive" role="img" aria-label="本机服务未连接" />
+              : upgradable && <span className="ms-auto size-1.5 rounded-full bg-brand ring-1 ring-black/10" role="img" aria-label="有新版本" />)}
+          </TabsTab>)}
+        </TabsList>
       </nav>
-      <div className="settings-center-content">
-        {section === "reminders" && <ReminderSettings />}
-        {section === "appearance" && <section aria-labelledby="appearance-title">
-          <h3 id="appearance-title">界面与动效</h3>
-          <SelectField label="减少动态效果" value={preference} disabled={savingMotion} onChange={event => void changeMotion(event.target.value as MotionPreference)}>
-            <option value="system">跟随系统</option>
-            <option value="reduce">开启</option>
-            <option value="full">关闭</option>
-          </SelectField>
-          <InlineHelp label="动效说明">开启后动效改为静态；自动保存，同时作用于网页浮层。</InlineHelp>
-          <p className="fine" role="status">{savingMotion ? "正在保存…" : preference === "system" ? `当前：${reduced ? "减少动态效果" : "完整动效"}` : ""}</p>
-          {motionError && <div className="settings-info settings-error" role="alert">{motionError}</div>}
-        </section>}
-        {section === "models" && <section aria-label="模型设置">{connected ? <AgentSettings onSelected={() => setSection("models")} manageCli={cli} cliAgent={cli ? target?.agent : undefined} serviceBusy={serviceBusy} /> : <><h3>选择创作模型</h3><div className="settings-info">本机服务未连接。</div><Button onClick={() => setSection("connection")}>检查本机服务</Button></>}</section>}
-        {section === "instructions" && (connected ? <PluginInstructionsSettings /> : <section><h3>插件指令</h3><p className="settings-info">本机服务未连接。</p><Button onClick={() => setSection("connection")}>检查本机服务</Button></section>)}
-        {section === "generation" && (connected ? <ImageGenerationSettings onSave={onSaveImageSettings} onKeys={onImageKeys} settingsRevision={imageSettingsRevision} /> : <section><h3>生图渠道</h3><p className="settings-info">本机服务未连接。</p><Button onClick={() => setSection("connection")}>检查本机服务</Button></section>)}
-        <div hidden={section !== "connection"}><ServiceRestart connected={connected} busy={serviceBusy} onConnected={onConnected} /><ServiceUpgrade connected={connected} serviceVersion={serviceVersion} busy={serviceBusy} onStatus={onUpgradeStatus} /></div>
-        {section === "storage" && <section aria-labelledby="storage-title">
-          <h3 id="storage-title">本地数据</h3>
-          <dl className="settings-facts"><div><dt>图片</dt><dd><code>.local/images/</code></dd></div><div><dt>项目与任务</dt><dd><code>.local/records/</code></dd></div><div><dt>配对与设置</dt><dd><code>.local/config/</code></dd></div><div><dt>运行文件</dt><dd><code>.local/logs/ · .local/runtime/</code></dd></div></dl>
-        </section>}
+      <div className="settings-center-content relative min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        <Button variant="ghost" size="icon-sm" aria-label="关闭设置" className="absolute end-3 top-3 z-10" onClick={onClose}><XIcon /></Button>
+        <div className="px-8 pb-8 pt-14 max-sm:px-5 max-sm:pt-4">
+          {!connected && page !== "general" && <Offline onShow={page === "connection" ? undefined : () => setPage("connection")} />}
+          <TabsPanel value="models">{connected && <section aria-label="模型设置"><AgentSettings onSelected={() => setPage("models")} manageCli={cli} cliAgent={cli ? target?.agent : undefined} serviceBusy={serviceBusy} /></section>}</TabsPanel>
+          <TabsPanel value="generation">{connected && <ImageGenerationSettings onSave={onSaveImageSettings} onKeys={onImageKeys} settingsRevision={imageSettingsRevision} />}</TabsPanel>
+          <TabsPanel value="instructions">{connected && <PluginInstructionsSettings />}</TabsPanel>
+          <TabsPanel value="general"><GeneralSettings /></TabsPanel>
+          {/* Kept mounted: the service page keeps reading the upgrade status that marks its tab. */}
+          <TabsPanel value="connection" keepMounted>
+            <ServicePage connected={connected} serviceVersion={serviceVersion} busy={serviceBusy} onConnected={onConnected}
+              onUpgradeStatus={status => { setUpgradable(status.available); onUpgradeStatus?.(status); }} />
+          </TabsPanel>
+        </div>
       </div>
-    </div>
-  </dialog></RecoveryContext.Provider>;
+    </Tabs>
+  </dialog></TooltipProvider></PopupContainer.Provider></RecoveryContext.Provider>;
 }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServiceGate } from "../bridge/service-gate.ts";
 
-const CLI = "Agent CLI 正在安装或更新，请等待完成。";
+const CLI = "Agent CLI 正在安装、更新或登录，请等待完成。";
 const VERIFYING = "正在验证模型，请稍候。";
 const WORK = "已有任务或模型验证正在执行，请等待完成或取消。";
 

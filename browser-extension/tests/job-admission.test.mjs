@@ -126,7 +126,7 @@ test("user's start waits while the Agent CLI installs", async t => {
   context.service.cliBusy = true;
   // When the user starts a reverse, Then it is refused until the install finishes.
   await assert.rejects(context.admission.fromRequest({ mode: "recreate", image }),
-    { status: 409, message: "Agent CLI 正在安装或更新，请等待完成。" });
+    { status: 409, message: "Agent CLI 正在安装、更新或登录，请等待完成。" });
 });
 
 test("user's start waits while a model is verified", async t => {

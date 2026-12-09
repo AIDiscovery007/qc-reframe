@@ -15,8 +15,8 @@ import { checkAgentSettings } from './agent-settings.mjs';
 const { chromium } = requireExtension('playwright');
 const buildDirectory = resolve(extension, '.output/chrome-mv3');
 export const faults = {
-  'settings-overflow': { scenario: 'agent-settings-layout-narrow', css: '.agent-settings .settings-model-fields { width:900px!important; }' },
-  'settings-focus': { scenario: 'agent-settings-layout-wide', css: '.settings-agent-card:has(:focus-visible) { box-shadow:none!important; }' },
+  'settings-overflow': { scenario: 'agent-settings-layout-narrow', css: '.agent-settings .model-select { min-width:900px!important; }' },
+  'settings-focus': { scenario: 'agent-settings-layout-wide', css: '.agent-settings button:focus-visible { box-shadow:none!important; outline:none!important; }' },
   'toolbar-offset': { scenario: 'workspace-wide', css: '.editor-toolbar { translate:8px 0!important; }' },
   'image-offset': { scenario: 'workspace-wide', css: '.image-preview-trigger { transform:translateX(-8px)!important; }' },
 };

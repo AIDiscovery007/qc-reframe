@@ -1,4 +1,5 @@
 import { codexRpcError, errorCode, errorMessage } from "./errors.ts";
+import { codexBinary } from "./cli.ts";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { readFile } from "node:fs/promises";
@@ -34,7 +35,7 @@ export async function withCodex<T>({ cwd, signal, onNotification = () => {}, tim
   cwd?: string; signal?: AbortSignal; onNotification?: (message: CodexMessage) => void; timeoutMs?: number; dynamicTools?: DynamicTool[]; maxResponseBytes?: number;
 }, action: (request: CodexRequest) => Promise<T>): Promise<T> {
   if (signal?.aborted) throw new Error("任务已取消");
-  const proc = spawn(process.env.CODEX_BIN || "codex", ["app-server"], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+  const proc = spawn(codexBinary(), ["app-server"], { cwd, stdio: ["pipe", "pipe", "pipe"] });
   type Waiting = { resolve(value: unknown): void; reject(error: unknown): void; timer: NodeJS.Timeout; method: string; params: object };
   const pending = new Map<number, Waiting>();
   const handlers = new Map(dynamicTools.map(tool => [tool.spec.name, tool.call]));

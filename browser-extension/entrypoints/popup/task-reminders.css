@@ -4,9 +4,5 @@
 .reminder-toast { position: fixed; inset: auto 20px 20px auto; margin: 0; max-width: calc(100vw - 32px); padding: 6px 6px 6px 16px; border: 0; border-radius: 12px; background: var(--ground); color: var(--ink); box-shadow: var(--shadow-pop); font: 400 13px/20px var(--font); z-index: 1000; }
 .reminder-toast:popover-open { display: flex; align-items: center; gap: 4px; }
 .reminder-toast > span { margin-right: 8px; }
-.reminder-switch { cursor: pointer; }
-.reminder-sound-controls { display: grid; gap: 16px; margin-top: 16px; }
-.reminder-sound-controls > button { justify-self: start; }
 .reminder-unread-list { display: grid; gap: 4px; padding: 12px 0; }
 .reminder-unread-list > button { justify-content: flex-start; gap: 8px; text-align: left; }
-.settings-center-content .reminder-sound-controls .select-field, .settings-center-content .reminder-sound-controls .fine { margin: 0; }

@@ -3,9 +3,14 @@ import { browser } from "wxt/browser";
 import { request } from "../../lib/client";
 import { pollWhileVisible } from "../../lib/visible-poll";
 import { showMotionDialog } from "../../lib/motion-dialog";
-import Icon from "./Icon";
+import { BellOffIcon, EllipsisIcon, ExternalLinkIcon, RefreshCwIcon, XIcon } from "lucide-react";
+import { usePopupPortal } from "./popup-container";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
+import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Switch } from "./ui/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { Row } from "./settings/rows";
 import {
   manualUpgradeText, MANUAL_UPGRADE_GUIDE, upgradeHint, upgradeOutcomeMessage, waitForUpgrade, type UpgradeStatus, type UpgradeTicket,
 } from "../../lib/service-upgrade";
@@ -22,6 +27,7 @@ const date = (value: string) => new Date(value).toLocaleString();
 export default function ServiceUpgrade({ connected, serviceVersion, busy, onStatus }: {
   connected: boolean; serviceVersion?: string | null; busy: boolean; onStatus?(status: UpgradeStatus): void;
 }) {
+  const portal = usePopupPortal();
   const [status, setStatus] = useState<UpgradeStatus>();
   const [loadError, setLoadError] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -75,7 +81,7 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
     try {
       const next = await request<UpgradeStatus>({ type: "alchemy:upgrade-status", check: "manual" });
       accept(next);
-      if (!next.checkError) setNotice(next.available && next.latest ? `发现新版本 ${next.latest.version}。` : `已是最新正式版本（${next.current}）。`);
+      if (!next.checkError) setNotice(next.available && next.latest ? `发现新版本 ${next.latest.version}` : `已是最新正式版本（${next.current}）`);
     } catch (e) { setError((e as Error).message); }
     finally { setChecking(false); }
   };
@@ -83,7 +89,7 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
     setSaving(true); setError(""); setNotice("");
     try {
       accept(await request<UpgradeStatus>({ type: "alchemy:upgrade-settings", ...setting }));
-      if ("skippedVersion" in setting) setNotice(`不再提醒 ${setting.skippedVersion}，仍可随时在这里升级。`);
+      if ("skippedVersion" in setting) setNotice(`不再提醒 ${setting.skippedVersion}`);
     }
     catch (e) { setError((e as Error).message); }
     finally { setSaving(false); }
@@ -122,47 +128,25 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
   const notes = status?.available ? latest?.notes ?? [] : [];
   const last = status?.lastResult;
   const recent = last && receivedAt - Date.parse(last.at) < DAY ? last : undefined;
-  const message = phase === "starting" ? `正在确认 ${target} 并启动升级…`
+  const progress = phase === "starting" ? `正在确认 ${target} 并启动升级…`
     : phase === "waiting" ? `正在升级到 ${target}：服务会短暂停止；关闭设置后继续。`
-    : phase === "reloading" ? `已升级到 ${target}，正在重新加载扩展…`
-    : !connected ? "连接服务后可检查更新。"
+    : phase === "reloading" ? `已升级到 ${target}，正在重新加载扩展…` : "";
+  // The one line under the version, only when there is something to do or know beyond the version itself.
+  const detail = running || !connected ? ""
     : manual ? manual
-    : !status ? loadError || "正在读取版本信息…"
+    : !status ? loadError
     : hint === "reload" ? `本机服务已是 ${status.current}，扩展仍在运行 ${extensionVersion}。重新加载扩展以完成升级。`
     : status.available && status.reason ? status.reason
-    : status.available && skipped ? `${latest.title} 已发布。已跳过此版本的提醒，仍可随时升级。`
-    : status.available ? `${latest!.title} 已发布。升级会短暂停止本机服务，保留项目、图片、配对与设置。`
-    : status.install === "source" && status.reason ? status.reason
-    : status.checkedAt ? `已是最新正式版本。最近检查：${date(status.checkedAt)}。`
-    : "尚未检查更新。";
-  return <section className="settings-update-card" aria-label="升级 QC-Reframe" aria-busy={running || checking}>
-    <div className="settings-update-top"><strong>QC-Reframe 版本</strong>{status?.available && <Badge size="lg" className="bg-(--brand) text-foreground">新版本</Badge>}</div>
-    {status && <div className="settings-version-pair">{status.available && latest ? <><span>{status.current}</span><span>→</span><strong>{latest.version}</strong></> : <strong>{status.current}</strong>}</div>}
-    <p className="settings-operation-status" role="status">{message}</p>
-    {manual && !running && <div className="settings-cli-actions"><a className="inline-link" href={MANUAL_UPGRADE_GUIDE} target="_blank" rel="noreferrer">查看升级说明</a></div>}
-    {notes.length > 0 && <div className="settings-release-notes"><strong>更新内容</strong><ul>{notes.map(note => <li key={note}>{note}</li>)}</ul></div>}
-    {status && <div className="settings-cli-actions">
-      {hint === "reload" ? <Button disabled={running} onClick={() => void reload()}>重新加载扩展</Button>
-        : status.available && <Button disabled={running || busy || !status.canUpgrade} onClick={() => { setError(""); setConfirming(true); }}>
-          {running ? "正在升级…" : `升级到 ${latest!.version}`}</Button>}
-      <Button variant="outline" className="secondary-action" disabled={running || checking} onClick={() => void check()}>{checking ? "正在检查…" : "检查更新"}</Button>
-      {latest && status.available && <a className="inline-link" href={latest.url} target="_blank" rel="noreferrer">查看更新说明</a>}
-      {canSkip && <Button variant="ghost" size="xs" disabled={running || saving} onClick={() => void changeSetting({ skippedVersion: latest!.version })}>跳过此版本</Button>}
-    </div>}
-    {notice && <p className="fine" role="status">{notice}</p>}
-    {recent?.outcome === "upgraded" && recent.version === status?.current && !running
-      && <p className="fine" role="status">已于 {date(recent.at)} 从 {recent.from ?? "旧版本"} 升级到 {recent.version}；已打开的网页需刷新。</p>}
-    {recent && recent.outcome !== "upgraded" && !running && !error
-      && <div className="settings-info settings-error" role="alert">{upgradeOutcomeMessage(recent.outcome, recent, recent.version)}</div>}
-    {(error || status?.checkError) && <div className="settings-info settings-error" role="alert">{error || status?.checkError}</div>}
-    {status && <label className="settings-row reminder-switch"><span>自动检查并提醒新版本</span>
-      <input type="checkbox" role="switch" checked={status.autoCheck} disabled={saving || running} onChange={event => void changeSetting({ autoCheck: event.target.checked })} /></label>}
-    {status && <p className="fine">每小时检查一次 GitHub 正式版本；不发送项目、图片或配对信息。</p>}
+    : status.available && skipped ? "已跳过此版本的提醒，仍可随时升级。"
+    : status.install === "source" && status.reason ? status.reason : "";
+  const version = status?.current ?? serviceVersion ?? "";
+  // The dialog comes first: hidden, it adds no hairline to the rows after it.
+  return <section className="service-upgrade divide-y divide-border" aria-label="升级 QC-Reframe" aria-busy={running || checking}>
     <dialog ref={dialog} className="result-dialog modal dialog-small" aria-labelledby="upgrade-title" aria-describedby="upgrade-description"
       onCancel={event => { event.stopPropagation(); event.preventDefault(); setConfirming(false); }}
       onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
       <div className="modal-head"><h2 id="upgrade-title">升级到 {latest?.version}？</h2>
-        <Button variant="ghost" size="icon-sm" aria-label="关闭窗口" onClick={() => setConfirming(false)}><Icon name="close" /></Button></div>
+        <Button variant="ghost" size="icon-sm" aria-label="关闭窗口" onClick={() => setConfirming(false)}><XIcon /></Button></div>
       <div className="dialog-content">
         <p id="upgrade-description">服务将停止 1–2 分钟后自动重启，数据保留；未保存的编辑会丢失，已打开的网页需刷新。新版本无法启动时自动恢复 {status?.current}。</p>
         <div className="dialog-actions">
@@ -171,5 +155,36 @@ export default function ServiceUpgrade({ connected, serviceVersion, busy, onStat
         </div>
       </div>
     </dialog>
+    <Row label="版本" hint={<span className="upgrade-status" role="status">{progress || (!connected ? "连接后可检查更新" : !status && !manual ? loadError ? "无法读取版本信息" : "正在读取…" : version)}</span>}>
+      {hint === "reload" ? <Button size="sm" disabled={running} onClick={() => void reload()}>重新加载扩展</Button> : <>
+        {status?.available && latest && <Tooltip>
+          <TooltipTrigger render={<span className="inline-flex cursor-default" tabIndex={0} aria-label={`新版本 ${latest.version}${notes.length ? `：${notes.join("；")}` : ""}`} />}>
+            <Badge className="bg-brand text-foreground">{latest.version}</Badge>
+          </TooltipTrigger>
+          {notes.length > 0 && <TooltipPopup portalProps={portal}><ul className="release-notes m-0 list-none p-0 py-0.5 text-xs leading-5">{notes.map(note => <li key={note}>{note}</li>)}</ul></TooltipPopup>}
+        </Tooltip>}
+        {status?.available && latest && <Button size="sm" aria-label={`升级到 ${latest.version}`} loading={running} disabled={running || busy || !status.canUpgrade} onClick={() => { setError(""); setConfirming(true); }}>升级</Button>}
+      </>}
+      {status && <Menu>
+        <MenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="版本操作" disabled={running} />}><EllipsisIcon /></MenuTrigger>
+        <MenuPopup portalProps={portal} align="end">
+          <MenuItem disabled={checking} onClick={() => void check()}><RefreshCwIcon />检查更新</MenuItem>
+          {latest && status.available && <MenuLinkItem href={latest.url} target="_blank" rel="noreferrer"><ExternalLinkIcon />查看更新说明</MenuLinkItem>}
+          {canSkip && <MenuItem disabled={saving} onClick={() => void changeSetting({ skippedVersion: latest!.version })}><BellOffIcon />跳过此版本</MenuItem>}
+        </MenuPopup>
+      </Menu>}
+    </Row>
+    {(detail || (manual && !running)) && <p className="upgrade-detail py-2.5 text-xs text-muted-foreground">{detail}
+      {manual && !running && <> <a className="text-foreground underline-offset-2 hover:underline" href={MANUAL_UPGRADE_GUIDE} target="_blank" rel="noreferrer">查看升级说明</a></>}</p>}
+    {checking && <p className="py-2.5 text-xs text-muted-foreground" role="status">正在检查…</p>}
+    {notice && <p className="upgrade-notice py-2.5 text-xs text-muted-foreground" role="status">{notice}</p>}
+    {recent?.outcome === "upgraded" && recent.version === status?.current && !running
+      && <p className="py-2.5 text-xs text-muted-foreground" role="status">已于 {date(recent.at)} 从 {recent.from ?? "旧版本"} 升级到 {recent.version}；已打开的网页需刷新。</p>}
+    {recent && recent.outcome !== "upgraded" && !running && !error
+      && <p className="py-2.5 text-sm text-destructive-foreground" role="alert">{upgradeOutcomeMessage(recent.outcome, recent, recent.version)}</p>}
+    {(error || status?.checkError) && <p className="py-2.5 text-sm text-destructive-foreground" role="alert">{error || status?.checkError}</p>}
+    {status && <Row label="自动检查更新">
+      <Switch aria-label="自动检查更新" checked={status.autoCheck} disabled={saving || running} onCheckedChange={(autoCheck: boolean) => void changeSetting({ autoCheck })} />
+    </Row>}
   </section>;
 }

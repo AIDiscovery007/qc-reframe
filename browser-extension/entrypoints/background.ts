@@ -206,7 +206,7 @@ export default defineBackground(() => {
   };
   const cli = (action: "check" | "update" | "install") =>
     forward(({ agent }) => [`/cli/${action}${agentQuery(optionalAgent(agent, "无效 Agent"))}`, {}]);
-  const QUERY = /^\/(health|agents(?:\?detect=1)?|models(?:\?agent=[a-z][a-z0-9-]{0,31})?|cli\/status(?:\?agent=[a-z][a-z0-9-]{0,31})?|jobs(?:\/[\w-]+)?|projects(?:\/[\da-f]{64})?)$/;
+  const QUERY = /^\/(health|agents(?:\?detect=1)?|models(?:\?agent=[a-z][a-z0-9-]{0,31})?|cli\/(?:status|account)(?:\?agent=[a-z][a-z0-9-]{0,31})?|jobs(?:\/[\w-]+)?|projects(?:\/[\da-f]{64})?)$/;
 
   const handlers: OperationHandlers = {
     "alchemy:query": (message, context) => message.path === "/health" ? openingHealth() : forward(async ({ path }) => {
@@ -547,6 +547,26 @@ export default defineBackground(() => {
     "alchemy:cli-check": cli("check"),
     "alchemy:cli-update": cli("update"),
     "alchemy:cli-install": cli("install"),
+    // Sign-in fields are checked by the Agent's login manager; only their types and sizes are checked here.
+    "alchemy:cli-login": forward(({ agent, method, provider, apiKey }) => {
+      need(typeof method === "string" && /^[a-zA-Z]{1,20}$/.test(method), "无效登录方式");
+      need(provider === undefined || typeof provider === "string" && /^[a-z0-9-]{1,40}$/.test(provider), "无效登录提供方");
+      need(apiKey === undefined || typeof apiKey === "string" && apiKey.length <= 512, "无效 API Key");
+      return [`/cli/login${agentQuery(optionalAgent(agent, "无效 Agent"))}`, { method, provider, apiKey }];
+    }),
+    "alchemy:cli-login-cancel": forward(({ agent, id }) => {
+      need(isTaskId(id), "无效登录");
+      return [`/cli/login/cancel${agentQuery(optionalAgent(agent, "无效 Agent"))}`, { id }];
+    }),
+    "alchemy:cli-login-code": forward(({ agent, id, code }) => {
+      need(isTaskId(id), "无效登录");
+      need(typeof code === "string" && code.length <= 2048, "无效授权码");
+      return [`/cli/login/code${agentQuery(optionalAgent(agent, "无效 Agent"))}`, { id, code }];
+    }),
+    "alchemy:cli-logout": forward(({ agent, provider }) => {
+      need(provider === undefined || typeof provider === "string" && /^[a-z0-9-]{1,40}$/.test(provider), "无效登录提供方");
+      return [`/cli/logout${agentQuery(optionalAgent(agent, "无效 Agent"))}`, { provider }];
+    }),
     "alchemy:agent-select": forward(({ agent }) => {
       need(isAgentId(agent), "请选择支持的 Agent");
       return ["/agents/select", { agent }];

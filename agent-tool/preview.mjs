@@ -267,7 +267,7 @@ const server = createServer(async (req, res) => {
           projects[0].inputVersions[mode]='new';projects[0].inputRevision=1;data.selection=selection(projects[0]);
         }
         const findJob=(id)=>projects.flatMap(p=>p.jobs).find(j=>j.id===id);
-        const models={verifiedAt:state==='models-new'?undefined:'2026-10-01T00:00:00.000Z',accountLabel:'ChatGPT · 预览',selected:state==='models-new'?null:'preview-vision',reasoningEffort:state==='models-new'?undefined:'medium',models:[{model:'preview-vision',label:'Vision Model',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:['low','medium','high','xhigh'].map(reasoningEffort=>({reasoningEffort})),status:state==='models-new'?'unverified':'verified'},{model:'preview-unavailable',label:'Unavailable Model',defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}],status:'unverified'}]};
+        const models={readAt:new Date(Date.now()-180000).toISOString(),verifiedAt:state==='models-new'?undefined:'2026-10-01T00:00:00.000Z',accountLabel:'ChatGPT · 预览',selected:state==='models-new'?null:'preview-vision',reasoningEffort:state==='models-new'?undefined:'medium',models:[{model:'preview-vision',label:'Vision Model',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:['low','medium','high','xhigh'].map(reasoningEffort=>({reasoningEffort})),status:state==='models-new'?'unverified':'verified'},{model:'preview-unavailable',label:'Unavailable Model',defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}],status:'unverified'}]};
         // Both standalone and chained fixtures use this same synthetic generation lifecycle.
         const startGeneration=async(saved,message,chained=false)=>{
           await new Promise(resolve=>setTimeout(resolve,Math.min(60000,Math.max(0,Number(previewOptions.get('generationStartDelay'))||0))));
@@ -357,11 +357,19 @@ const server = createServer(async (req, res) => {
         const generationHealth=generationReadiness==='magpie'||magpieWorkflow?{generationReady:true,generationModel:magpieWorkflow?imageSettings.configs.magpie.model:'fixture/gpt-image-2',generationProvider:'magpie'}:generationReadiness==='blocked'?{generationReady:false,generationModel:'preview-image',generationProvider:'codex'}:{generationReady:true,generationModel:null,generationProvider:'codex'};
         const agents={selected:'codex',agents:[{id:'codex',label:'Codex',model:'preview-vision'},{id:'pi',label:'Pi',model:'preview/pi-model'}]};
         let piVerificationCount=0, piContextChanged=false;
-        const piModels={verifiedAt:'2026-10-01T00:00:00.000Z',selected:'preview/pi-model',accountLabel:'Pi · 预览',models:[{model:'preview/pi-model',label:'Pi Model',isDefault:true,status:'verified',supportedReasoningEfforts:[]},{model:'preview/pi-draft',label:'Pi Draft Model',status:'unverified',supportedReasoningEfforts:[]}]};
+        const piModels={readAt:new Date(Date.now()-180000).toISOString(),verifiedAt:'2026-10-01T00:00:00.000Z',selected:'preview/pi-model',accountLabel:'Pi · 预览',models:[{model:'preview/pi-model',label:'Pi Model',isDefault:true,status:'verified',supportedReasoningEfforts:[]},{model:'preview/pi-draft',label:'Pi Draft Model',status:'unverified',supportedReasoningEfforts:[]}]};
         let agentSelectFailed=false;
         const cli={detectedAt:new Date().toISOString(),checkedAt:new Date().toISOString(),installed:true,version:'0.100.0',latestVersion:'0.101.0',executable:'/example/bin/codex',source:'npm',canUpdate:true,updateAvailable:true,command:'npm install -g @openai/codex@latest',instructions:{message:'升级后确认 Reframe 使用的 CLI 路径。',loginCommand:"'/example/bin/codex' login"},compatibility:{features:Object.fromEntries(['models','reverse','generation','sessions'].map(key=>[key,{status:'supported'}]))}};
         const piCli={agent:'pi',installed:false,version:null,latestVersion:'0.60.0',executable:null,source:'missing',canInstall:true,canUpdate:false,updateAvailable:false,instructions:{message:'安装 Pi 后重新检测。'}};
         let piInstallFailed=false;
+        // Synthetic sign-in for each Agent's /cli/account; nothing here opens a real login.
+        const loginScenario=previewOptions.get('login');
+        const accounts={
+          codex:{methods:[{id:'chatgpt',kind:'browser',label:'用 ChatGPT 登录'},{id:'device',kind:'device',label:'设备码登录'},{id:'apiKey',kind:'apiKey',label:'使用 API Key'}],account:loginScenario==='out'?{signedIn:false}:{signedIn:true,email:'preview@example.com',label:'ChatGPT · Plus'}},
+          pi:{methods:[{id:'browser',kind:'browser',label:'用浏览器登录'},{id:'device',kind:'device',label:'设备码登录'}],providers:[{id:'openai-codex',label:'OpenAI Codex'},{id:'anthropic',label:'Anthropic'}],account:{signedIn:true,providers:['openai-codex']}},
+        };
+        const loginTimers={};
+        const accountView=agent=>structuredClone({...accounts[agent],agent});
         if(previewOptions.get('agentDetection')==='pi')Object.assign(piCli,{installed:true,version:'0.84.2',executable:'/example/bin/pi',source:'npm',canInstall:false,instructions:{message:'安装或更新后，请重新验证 Pi 模型。'}});
         const cliScenario=previewOptions.get('cli');
         if(cliScenario==='standalone')Object.assign(cli,{source:'standalone',version:'0.159.2',latestVersion:'0.159.2',canUpdate:false,updateAvailable:false,command:'/example/bin/codex update'});
@@ -430,9 +438,8 @@ const server = createServer(async (req, res) => {
             return {ok:true,value:structuredClone(batch)};
           }
           if(message.type.startsWith('alchemy:reminder-')) {
-            const preferences=JSON.parse(localStorage.getItem('preview-reminders')||'{"sound":false,"tone":"calm","volume":30}');
-            if(preferences.tone==='soft')preferences.tone='calm';
-            if(preferences.tone==='bell')preferences.tone='glisten';
+            const preferences=JSON.parse(localStorage.getItem('preview-reminders')||'{"sound":false,"volume":30,"desktop":true,"badge":true}');
+            delete preferences.tone;
             if(message.type==='alchemy:reminder-settings')localStorage.setItem('preview-reminders',JSON.stringify(message.preferences));
             if(message.type==='alchemy:reminder-test')return {error:'界面预览不播放声音；请在实际扩展中试听。'};
             const generation=previewOptions.get('reminderTask')==='image'?job.generations?.[0]:undefined;
@@ -532,7 +539,29 @@ const server = createServer(async (req, res) => {
             data.preferences.token='preview';
           }
           if(message.type==='alchemy:query'&&message.path==='/health'&&(Date.now()<restartingUntil||previewOptions.get('restart')==='offline'))return {error:'无法连接本机服务（预览）'};
+          if(message.type==='alchemy:models-refresh'){globalThis.previewModelRefreshes=(globalThis.previewModelRefreshes||0)+1;models.readAt=piModels.readAt=new Date().toISOString();}
           if(settingsUi==='loading'&&(message.type==='alchemy:models-refresh'||message.type==='alchemy:query'&&['/models','/cli/status'].includes(message.path)))return await new Promise(()=>{});
+          if(message.type==='alchemy:query'&&['/cli/account','/cli/account?agent=pi'].includes(message.path)){if(previewOptions.get('login')==='legacy')return {error:'未找到接口'};return {ok:true,value:accountView(message.path.endsWith('pi')?'pi':'codex')};}
+          if(['alchemy:cli-login','alchemy:cli-login-cancel','alchemy:cli-login-code','alchemy:cli-logout'].includes(message.type)){
+            const agent=message.agent==='pi'?'pi':'codex', state=accounts[agent];
+            await new Promise(resolve=>setTimeout(resolve,150));
+            if(message.type==='alchemy:cli-logout'){
+              if(agent==='pi'){state.account.providers=state.account.providers.filter(id=>id!==message.provider);state.account.signedIn=state.account.providers.length>0;}
+              else state.account={signedIn:false};
+              return {ok:true,value:accountView(agent)};
+            }
+            if(message.type==='alchemy:cli-login-cancel'){clearTimeout(loginTimers[agent]);if(state.login?.id===message.id)state.login={...state.login,status:'cancelled',finishedAt:new Date().toISOString()};return {ok:true,value:accountView(agent)};}
+            if(message.type==='alchemy:cli-login-code')return {ok:true,value:accountView(agent)};
+            const method=state.methods.find(item=>item.id===message.method);
+            if(!method)return {error:'无效登录方式。'};
+            if(method.kind==='apiKey'&&message.apiKey==='bad')return {error:'API Key 无效（预览），请检查后重试。'};
+            if(loginScenario==='fail')return {error:(agent==='pi'?'Pi':'Codex')+' 登录未完成（退出码 1）。请在终端运行 codex login 查看原因。'};
+            const finish=()=>{state.login={...state.login,status:'completed',finishedAt:new Date().toISOString()};state.account=agent==='pi'?{signedIn:true,providers:[...new Set([...(state.account.providers||[]),message.provider])]}:{signedIn:true,...(method.kind==='apiKey'?{label:'API Key'}:{email:'preview@example.com',label:'ChatGPT · Plus'})};};
+            state.login={id:crypto.randomUUID(),method:method.id,...(message.provider?{provider:message.provider}:{}),status:'waiting',startedAt:new Date().toISOString(),
+              ...(method.kind==='device'?{userCode:'PREV-1234',verificationUrl:'https://auth.example.invalid/device'}:method.kind==='browser'?{authUrl:'https://auth.example.invalid/authorize'}:{})};
+            if(method.kind==='apiKey')finish();else loginTimers[agent]=setTimeout(finish,Number(previewOptions.get('loginDelay')||1500));
+            return {ok:true,value:accountView(agent)};
+          }
           if(message.type==='alchemy:query'&&message.path==='/cli/status?agent=pi'){const value=structuredClone(piCli);if(previewOptions.has('agentSettingsRegression'))await new Promise(resolve=>setTimeout(resolve,500));return {ok:true,value};}
           if(['alchemy:cli-check','alchemy:cli-update','alchemy:cli-install'].includes(message.type)&&message.agent==='pi'){
             await new Promise(resolve=>setTimeout(resolve,200));

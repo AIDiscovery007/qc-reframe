@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { reminderTone } from '../../lib/task-reminders';
+import { REMINDER_SOUND } from '../../lib/task-reminders';
 import { isRecord } from '../../lib/unknown-value.ts';
 
 let playing = false;
@@ -9,13 +9,12 @@ browser.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     let audio: HTMLAudioElement | undefined, timeout: ReturnType<typeof setTimeout> | undefined;
     let ownsPlayback = false;
     try {
-      const { volume, tone: toneId }: Record<string, unknown> = isRecord(message.preferences) ? message.preferences : {};
-      const tone = reminderTone(toneId);
-      if (!tone || typeof volume !== 'number' || !Number.isInteger(volume) || volume < 0 || volume > 100) throw new Error('无效提示音');
+      const { volume }: Record<string, unknown> = isRecord(message.preferences) ? message.preferences : {};
+      if (typeof volume !== 'number' || !Number.isInteger(volume) || volume < 0 || volume > 100) throw new Error('无效提示音');
       if (!playing && volume > 0) {
         playing = ownsPlayback = true;
-        audio = new Audio(browser.runtime.getURL(`/sounds/akx/${tone.file}`));
-        audio.volume = volume / 100 * tone.gain;
+        audio = new Audio(browser.runtime.getURL(`/sounds/akx/${REMINDER_SOUND.file}`));
+        audio.volume = volume / 100 * REMINDER_SOUND.gain;
         const player = audio;
         await new Promise<void>((resolve, reject) => {
           timeout = setTimeout(() => reject(new Error('提示音播放超时，请重试试听。')), 10_000);

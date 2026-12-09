@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { access, readFile, realpath, stat } from "node:fs/promises";
-import { constants } from "node:fs";
+import { access, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { accessSync, constants, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { errorMessage } from "./errors.ts";
 import { isRecord, parseJson } from "../lib/unknown-value.ts";
@@ -92,8 +93,52 @@ export function runCliCommand(file: string, args: string[], { env = process.env,
   });
 }
 
+const runnable = (path: string) => {
+  try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; }
+};
+
+/**
+ * The Codex every part of the service starts: `CODEX_BIN`, then `codex` on PATH, then the launcher the official standalone
+ * installer leaves at `~/.local/bin/codex`, which a service started outside a login shell may not have on PATH.
+ */
+export function codexBinary(env: Env = process.env): string {
+  if (env.CODEX_BIN) return env.CODEX_BIN;
+  if ((env.PATH || "").split(delimiter).some(dir => dir && runnable(join(dir, "codex")))) return "codex";
+  const launcher = join(env.HOME || homedir(), ".local/bin/codex");
+  return process.platform !== "win32" && runnable(launcher) ? launcher : "codex";
+}
+
 export async function resolveCodexExecutable(env: Env = process.env) {
-  return resolveExecutable(env.CODEX_BIN || "codex", env);
+  return resolveExecutable(codexBinary(env), env);
+}
+
+/** Where each vendor publishes its standalone installer; the bridge runs nothing else to install a CLI. */
+export const OFFICIAL_INSTALLERS = { codex: "https://chatgpt.com/codex/install.sh", claude: "https://claude.ai/install.sh" } as const;
+
+/**
+ * Downloads a vendor's official installer over https and runs it once with `shell`. A failed download, an unexpected body or
+ * a failed run each stop the install with their own reason; there is no second source. The script's output is not shown.
+ */
+export async function runOfficialInstaller({ label, url, shell, args = [], env, run, fetcher = fetch, signal, timeout, report }: {
+  label: string; url: string; shell: string; args?: string[]; env: Env; run: RunCli; fetcher?: typeof fetch; signal: AbortSignal; timeout?: number;
+  report(progress: UpgradeProgress): void;
+}) {
+  report({ stage: `正在下载 ${label} 官方安装器…` });
+  let script: string;
+  try {
+    const response = await fetcher(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) });
+    if (!response.ok || new URL(response.url || url).protocol !== "https:") throw new Error();
+    script = await response.text();
+  } catch { signal.throwIfAborted(); throw new Error(`无法下载 ${label} 官方安装器，请检查网络后重试。`); }
+  if (!script.startsWith("#!") || script.length > 2_000_000) throw new Error(`${label} 官方安装器内容异常，未执行。`);
+  signal.throwIfAborted();
+  const dir = await mkdtemp(join(tmpdir(), "reframe-installer-"));
+  try {
+    const file = join(dir, "install.sh");
+    await writeFile(file, script, { mode: 0o700 });
+    report({ stage: `正在运行 ${label} 官方安装器…`, changed: true });
+    await run(shell, [file, ...args], { env, signal, timeout, cwd: dir });
+  } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
 export async function resolveExecutable(binary: string, env: Env = process.env): Promise<Located | null> {
@@ -187,7 +232,7 @@ export async function latestRelease(source: string, fetcher: typeof fetch = fetc
  *   older than requested), and `cleanup()`, which runs after models refresh and whose failure is only a warning.
  * - canInstall(installation), when present, lets the manager install a missing CLI through `upgrade` with `install: true`.
  */
-export const codexProduct: CliProduct<Installation> = {
+const codexBase: CliProduct<Installation> = {
   name: "Codex",
   url: "https://developers.openai.com/codex/cli/",
   command: installation => !installation?.manager ? null : installation.source === "standalone" ? `${quote(targetField(installation.executable))} update` : installation.source === "homebrew"
@@ -205,6 +250,23 @@ export const codexProduct: CliProduct<Installation> = {
     } else await run(targetField(target.manager), ["install", "--global", "--prefix", targetField(target.prefix), "@openai/codex@latest", "--registry=https://registry.npmjs.org"], options);
   },
 };
+
+/**
+ * Codex: a missing CLI is installed with the official standalone installer (never with `CODEX_BIN` set, which names a CLI the
+ * user chose); the result must be found as a standalone install, which later updates with `codex update`.
+ */
+export function createCodexProduct({ env = process.env, fetcher = fetch }: { env?: Env; fetcher?: typeof fetch } = {}): CliProduct<Installation> {
+  return {
+    ...codexBase,
+    canInstall: () => process.platform !== "win32" && !env.CODEX_BIN,
+    async upgrade(run, target, options) {
+      if (!options.install) return codexBase.upgrade(run, target, options);
+      await runOfficialInstaller({ label: "Codex", url: OFFICIAL_INSTALLERS.codex, shell: "/bin/sh", run, fetcher, ...options, env: { ...env, CODEX_NON_INTERACTIVE: "1" } });
+      return { matches: installation => installation.installed && installation.source === "standalone" && !!installation.version };
+    },
+  };
+}
+export const codexProduct = createCodexProduct();
 
 /** Without `inspect`, `latest` and `product` the manager manages Codex, whose installation is the base `Installation`. */
 const codexDefaults = { inspect: inspectCodex, latest: latestRelease, product: codexProduct };

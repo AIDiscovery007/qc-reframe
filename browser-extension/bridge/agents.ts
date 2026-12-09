@@ -21,6 +21,7 @@ const unsupported = () => Object.assign(new Error("请选择支持的 Agent。")
  *   { id, label, models, cli?, run, compatibility? }
  * - models: model store ({ busy, selectedModel, list, refresh, start, selection, invalidate, reset, close })
  * - cli: optional CLI manager ({ busy, peek, status, detect, check, update?, install?, close }); `detect` inspects locally only
+ * - login: optional sign-in manager (agent-login.ts): { busy, status, start, submit, cancel, logout, close }
  * - run: runner described in agent.ts (`runAgent`); a failure the user fixes in settings carries `recovery`
  * - compatibility: true when the Agent runs through the Codex app-server and is gated by its compatibility report.
  * `overrides[id]` replaces an Agent's `models` or `cli`, for tests.
@@ -79,7 +80,8 @@ export async function createAgentRegistry({ dataDir, adapters, gateOptions = {} 
     frozen: (settings: { agent?: string } | undefined) => get(settings?.agent ?? LEGACY_AGENT),
     get selected() { return selected; },
     get busy() { return adapters.some(adapter => adapter.models.busy); },
-    get cliBusy() { return adapters.some(adapter => adapter.cli?.busy); },
+    /** An Agent CLI is being installed, updated or signed in or out: its account may change under a task. */
+    get cliBusy() { return adapters.some(adapter => adapter.cli?.busy || adapter.login?.busy); },
     selection(): ModelSelection & { agent: string } { return { ...get().models.selection(), agent: selected }; },
     async select(id: unknown) {
       if (typeof id !== "string") throw unsupported();
@@ -90,7 +92,7 @@ export async function createAgentRegistry({ dataDir, adapters, gateOptions = {} 
       return view();
     },
     close() {
-      for (const adapter of adapters) { adapter.cli?.close?.(); adapter.models.close?.(); }
+      for (const adapter of adapters) { adapter.cli?.close?.(); adapter.login?.close(); adapter.models.close?.(); }
     },
   };
 }

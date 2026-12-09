@@ -9,7 +9,7 @@ export const rules = [
   { id: 'UI-IMAGE-PREVIEW', title: '图片预览入口', kind: 'geometry', surfaces: ['workspace'], sources: [popup + 'ImagePreview.tsx', popup + 'image-preview.css'], intent: '预览按钮贴合实际 contain 图片边缘，图片失败后不提供无效入口。' },
   { id: 'UI-IMAGE-VIEWPORT', title: '图片视口与独立缩放栏', kind: 'interaction', surfaces: ['workspace'], sources: [popup + 'ImageViewer.tsx', popup + 'image-viewer.css', popup + 'ImagePreview.tsx', popup + 'image-preview.css'], intent: '控制行占独立空间，不与图片视口相交；适配完整可见，缩放平移裁剪于视口，工具栏不触发图片手势。' },
   { id: 'UI-EXAMPLE-STATE', title: '生产组件代表状态', kind: 'interaction', surfaces: ['workspace'], sources: [workspace + 'CanvasWorkspace.tsx'], intent: '预览数据驱动真实组件的空态、读取、忙碌、失败、禁用和长文本；不通过改DOM伪造业务状态。' },
-  { id: 'UI-EXAMPLE-KEYBOARD', title: '原生控件与浮层交互', kind: 'interaction', surfaces: ['workspace'], sources: [popup + 'SelectField.tsx', popup + 'InlineHelp.tsx', popup + 'ImagePreview.tsx', 'browser-extension/lib/motion-dialog.ts'], intent: '真实键盘验证原生select、帮助展开、图片缩放、dialog焦点约束、Escape关闭和焦点返回。' },
+  { id: 'UI-EXAMPLE-KEYBOARD', title: '原生控件与浮层交互', kind: 'interaction', surfaces: ['workspace'], sources: [popup + 'SelectField.tsx', popup + 'SettingsCenter.tsx', popup + 'ImagePreview.tsx', 'browser-extension/lib/motion-dialog.ts'], intent: '真实键盘验证设置切换组、图片缩放、dialog焦点约束、Escape关闭和焦点返回。' },
 ];
 
 export const components = [
@@ -18,8 +18,8 @@ export const components = [
   { name: 'GenerationSizeFields', source: popup + 'GenerationSizeFields.tsx', use: '原尺寸位置按生图模型展示预设；保留原始像素意图和历史提交快照，比例渠道独立。' },
   { name: 'ImageGenerationSettings', source: popup + 'ImageGenerationSettings.tsx', use: '设置中的生图渠道、私有凭据及保存反馈。' },
   { name: 'ApiKeySettings', source: popup + 'ApiKeySettings.tsx', use: 'OpenAI 兼容与 Gemini 渠道的多 Key 管理：添加时读取模型目录、刷新、重命名、删除、手动模型，以及按 Key 选模型保存。' },
-  { name: 'AgentCliSettings', source: popup + 'AgentCliSettings.tsx', use: '按管理目标读取CLI状态、安装与更新，不改变逆向Agent，迟到响应按目标隔离。' },
-  { name: 'AgentSettings', source: popup + 'AgentSettings.tsx', use: '设置中的原生 Agent 单选卡片，独立模型与失败保留。' },
+  { name: 'AgentSetup', source: popup + 'settings/AgentSetup.tsx', use: '当前 Agent 的安装、登录与 CLI 版本；一键安装、浏览器/设备码/API Key 登录，迟到响应按目标隔离。' },
+  { name: 'AgentSettings', source: popup + 'settings/AgentSettings.tsx', use: '设置中的逆向 Agent 选择与模型行，选择即验证，失败保留。' },
   { name: 'RuntimeSwitch / ChannelSwitch', source: popup + 'RuntimeSwitch.tsx', use: '底部工具栏设置面板里的配置行；展开 coss Menu（ui/menu.tsx，原样引入，弹层挂进面板），嵌套切换 Agent → 模型 → 强度，或生图渠道（API 渠道再分 Key → 模型）。' },
   { name: 'coss Button / Toggle / Empty / Badge', source: popup + 'ui/button.tsx', use: '所有动作按钮、分段选择（segmented.ts）、空状态与标签；ui/*.tsx 原样取自 coss UI，只改导入路径，经 coss.css 映射到 Lovart token，不另写替代。' },
   { name: 'SelectField', source: popup + 'SelectField.tsx', use: '所有下拉框；保留原生键盘、禁用及 Escape 行为。' },
@@ -28,7 +28,7 @@ export const components = [
   { name: 'CanvasWorkspace', source: workspace + 'CanvasWorkspace.tsx', use: '工作台的输入、提示词和结果节点，并把主操作、更多操作与设置送进画板工具栏的插槽。' },
   { name: 'EditorBoard', source: workspace + 'EditorBoard.tsx', use: '无限画板：节点、连线、平移缩放与自动适配，底部唯一工具栏（选择/平移、设置芯片、主操作与更多菜单）和锚定在工具栏上的设置面板。新增控件放进已有插槽，不另起工具栏。' },
   { name: 'TaskInstruction', source: popup + 'TaskInstruction.tsx', use: '共用任务指令；沿用领域层的提交保护。' },
-  { name: 'InlineHelp', source: popup + 'InlineHelp.tsx', use: '低频文字帮助；错误、费用和禁用原因保持可见。' },
+  { name: 'SettingsCenter', source: popup + 'SettingsCenter.tsx', use: '设置中心：原生 dialog 内的 coss Tabs 五页；每行直接放 coss Switch、ToggleGroup、Select 或 Menu，改动即存，不加说明文字。' },
   { name: 'motion-dialog', source: 'browser-extension/lib/motion-dialog.ts', use: '原生 dialog 的蒙板关闭、忙碌保护与焦点恢复。' },
   { name: 'BoardsView', source: workspace + 'BoardsView.tsx', use: '灵感板列表与详情：运行设置、参考图排序与上传、运行记录与参考/结果对比；状态只在 lib/board-session.ts。' },
 ];
@@ -175,13 +175,13 @@ export const exampleScenarios = [
     ['short', '320px 矮窗口图片预览', 'workspace', { width: 320, height: 360 }, 'input'],
     ['result-short', '矮窗口只读结果预览', 'workspace', { width: 640, height: 360 }, 'result'],
   ].map(([suffix, title, surface, viewport, imageTarget]) => ({ id: `example-image-viewer-${suffix}`, title, surface, path: `/${surface}.html?state=alignment`, viewport, imageTarget, ...(suffix === 'result-short' ? { imageOpenViewport: { width: 640, height: 740 } } : suffix === 'short' ? { imageOpenViewport: { width: 320, height: 740 } } : {}), example: 'image', states: ['keyboard', 'dialog', 'focus', 'geometry', 'zoom', ...(imageTarget === 'input' ? ['rotation'] : ['read-only'])], components: ['ImagePreview / ImageViewer', 'motion-dialog'], steps: `${suffix === 'result-short' ? '先在640×740打开，缩小到640×360验证弹窗，恢复原尺寸再检查焦点返回；' : ''}打开图片预览，检查适配/放大/拖拽与控制栏不交叠；输入图旋转后重新适配，Escape返回入口。` })),
-  { id: 'example-native-controls', title: '原生下拉、帮助与设置弹窗', surface: 'workspace', path: '/workspace.html?state=alignment', viewport: wide, example: 'controls', states: ['keyboard', 'dialog', 'focus'], components: ['SelectField', 'InlineHelp', 'motion-dialog'], steps: '打开设置→界面与动效；键盘改变原生下拉、Escape收起选项、Enter/Space展开帮助，最后Escape关闭设置。' },
+  { id: 'example-native-controls', title: '设置切换组与设置弹窗', surface: 'workspace', path: '/workspace.html?state=alignment', viewport: wide, example: 'controls', states: ['keyboard', 'dialog', 'focus'], components: ['SettingsCenter', 'motion-dialog'], steps: '打开设置→通用；方向键与空格切换减少动效；Tab 不离开弹窗，最后Escape关闭设置并回到入口。' },
   ...['wide', 'narrow', '360', '956', 'loading', 'missing', 'failed', 'custom', 'updating', 'installing'].map(state => ({
     id: `agent-settings-layout-${state}`, title: `模型表单与本机管理 · ${state}`,
     surface: 'workspace', path: `/workspace.html?state=library&settingsUi=${state}&cli=${state}`,
     viewport: state === 'wide' ? wide : { width: state === '956' ? 956 : state === '360' ? 360 : 320, height: state === '956' ? 1034 : 740 }, example: 'agent-settings-layout', settingsUi: state,
     states: [state, 'geometry', ...(['wide', 'narrow'].includes(state) ? ['keyboard', 'focus'] : [])],
-    components: ['AgentSettings', 'AgentCliSettings', 'SelectField'], steps: '检查生产模型表单与CLI管理区的实际尺寸、可读反馈与长路径，分别留存截图；宽窄常态使用真实Space/Enter/Tab，验证卡片、模型验证成功和旧恢复入口焦点。仅合成消息。',
+    components: ['AgentSettings', 'AgentSetup'], steps: '检查生产模型表单与CLI管理区的实际尺寸、可读反馈与长路径，分别留存截图；宽窄常态使用真实Space/Tab，验证 Agent 选择、强度自动验证成功和旧恢复入口焦点。仅合成消息。',
   })),
   ...['wide', 'narrow', 'conflict'].map(flow => ({
     id: `boards-${flow}`, title: `灵感板 · ${{ wide: '宽屏', narrow: '窄屏', conflict: '其他窗口已修改' }[flow]}`, surface: 'workspace',
@@ -205,7 +205,7 @@ export const exampleScenarios = [
     surface: 'workspace', path: `/workspace.html?state=library&agentSettingsRegression=${variant}`,
     viewport: variant === 'narrow' ? { width: 320, height: 740 } : wide, example: 'agent-settings', regression: 'agentSettingsRegression',
     states: ['failed', 'disabled', 'focus', ...(variant === 'narrow' ? ['narrow'] : [])],
-    components: ['AgentSettings', 'AgentCliSettings', 'SelectField'], steps: '自动打开插件模型：验证切换失败保留、独立模型、Pi安装失败重试/更新、模型与CLI互斥、管理目标恢复与迟到响应、重开恢复。仅使用合成消息。',
+    components: ['AgentSettings', 'AgentSetup'], steps: '自动打开模型页：验证切换失败保留、独立模型、Pi安装失败重试/更新、登录与退出、管理目标恢复与迟到响应、重开恢复。仅使用合成消息。',
   })),
 ].map(scenario => ({ ...scenario, rules: [scenario.example === 'image' || scenario.example === 'controls' ? 'UI-EXAMPLE-KEYBOARD' : 'UI-EXAMPLE-STATE', ...(scenario.example === 'image' ? ['UI-IMAGE-VIEWPORT'] : []), ...(['long', 'grid', 'switch'].includes(scenario.example) ? ['UI-LAYOUT-CANVAS'] : [])] }));
 scenarios.push(...exampleScenarios);

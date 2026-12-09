@@ -1,10 +1,10 @@
 import { bad } from "./http.ts";
 
 // What may not run at the same time. Activity is read when an operation starts, never cached:
-// - cliChanging: an Agent CLI is being installed or updated
+// - cliChanging: an Agent CLI is being installed, updated, or signed in or out
 // - verifying: a model is being verified
 // - working: a task, batch, session read or model verification is running
-const CLI = "Agent CLI 正在安装或更新，请等待完成。";
+const CLI = "Agent CLI 正在安装、更新或登录，请等待完成。";
 const VERIFYING = "正在验证模型，请稍候。";
 const WORK = "已有任务或模型验证正在执行，请等待完成或取消。";
 

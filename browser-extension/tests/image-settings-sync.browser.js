@@ -33,6 +33,22 @@ const hold = (matches, before = false) => {
 const health = message => message.type === 'alchemy:query' && message.path === '/health';
 const submitted = () => records.filter(({ message }) => message.type === 'alchemy:generate' || message.type === 'alchemy:batch-start' || message.type === 'alchemy:start' && message.generation);
 const section = () => find('.image-generation-settings');
+const labels = { codex: 'Codex', magpie: 'Magpie', openai: 'OpenAI', gemini: 'Gemini' };
+const chip = provider => section()?.querySelector(`[aria-label="生图渠道"] button[aria-label="${labels[provider]}"]`);
+// The channel the page shows: the pressed chip.
+const shown = () => Object.keys(labels).find(provider => chip(provider)?.getAttribute('aria-pressed') === 'true');
+const chipsReady = () => !!chip('codex') && chip('codex').getAttribute('aria-disabled') !== 'true';
+const busy = () => section()?.querySelector('section[aria-label="生图渠道"]')?.getAttribute('aria-busy') === 'true';
+const modelSelect = () => section()?.querySelector('[aria-label="生图模型"]');
+const selectReady = () => modelSelect() && !modelSelect().disabled && !modelSelect().hasAttribute('data-disabled');
+const chooseModel = async id => {
+  modelSelect().click();
+  await wait(() => modelSelect().getAttribute('aria-expanded') === 'true', '模型菜单应打开');
+  await wait(() => [...document.querySelectorAll('[role="option"]')].some(node => node.textContent.includes(id)), `应列出 ${id}`);
+  [...document.querySelectorAll('[role="option"]')].find(node => node.textContent.includes(id)).click();
+  await wait(() => modelSelect().getAttribute('aria-expanded') === 'false', '模型菜单应关闭');
+};
+const holdSave = () => hold(message => message.type === 'alchemy:image-settings-save', true);
 const generate = () => find('.editor-primary .generate-button');
 const sizes = () => find('#editor-settings .generation-ratio select');
 const isBatch = scenario.endsWith('-batch');
@@ -49,36 +65,36 @@ const assertProvider = provider => {
 // Given a slow device whose commit of the loaded settings yields before React runs its effects, When the user picks a
 // provider in that gap, Then the Magpie catalog check started for the loaded provider cannot keep saving blocked.
 const switchAsSettingsLoad = async (load, provider) => {
-  await wait(() => load.claimed && section()?.querySelector('select'), '设置应开始读取当前渠道');
-  const select = section().querySelector('select'); let slowed = false;
-  select.removeAttribute = function (name) {
-    if (name === 'disabled') { slowed = true; const end = performance.now() + 30; while (performance.now() < end); }
+  await wait(() => load.claimed && chip(provider), '设置应开始读取当前渠道');
+  const target = chip(provider); let slowed = false;
+  target.removeAttribute = function (name) {
+    if (name === 'aria-disabled') { slowed = true; const end = performance.now() + 30; while (performance.now() < end); }
     return Element.prototype.removeAttribute.call(this, name);
   };
   const switched = new Promise(resolve => new MutationObserver((_, observer) => {
-    if (select.disabled) return; observer.disconnect(); fill(select, provider); resolve();
-  }).observe(select, { attributeFilter: ['disabled'] }));
-  load.release(); await switched; delete select.removeAttribute;
+    if (target.getAttribute('aria-disabled') === 'true') return; observer.disconnect(); target.click(); resolve();
+  }).observe(target, { attributeFilter: ['aria-disabled'] }));
+  load.release(); await switched; delete target.removeAttribute;
   assert(slowed, '回归应在设置载入的提交中模拟慢设备');
 };
 const openSettings = async (waitReady = true, switchOnLoad) => {
   const load = switchOnLoad && hold(message => message.type === 'alchemy:image-settings' && !!section());
   find('[aria-label="设置中心"]').click();
   await wait(() => find('.settings-center-nav'), '设置应打开');
-  button('生图渠道', find('.settings-center-nav')).click();
+  button('生图', find('.settings-center-nav')).click();
   if (load) await switchAsSettingsLoad(load, switchOnLoad);
-  await wait(() => section()?.querySelector('select') && (!waitReady || !section().querySelector('select').disabled), '设置应读出当前渠道');
+  // A channel picked while loading is already saving (held by the caller), so its chips stay busy.
+  await wait(() => shown() && (!waitReady || switchOnLoad || chipsReady()), '设置应读出当前渠道');
 };
-const choose = async provider => {
-  // Picking the option already shown fires no change event in a browser, so only a different provider is filled.
-  if (section().querySelector('select').value !== provider) fill(section().querySelector('select'), provider);
+// Picking a channel saves it once its model is known: Codex at once, Magpie when its catalog lists the saved model or the
+// user picks one; an API channel without keys only shows its add-key form. `save` is the hold on that save, if any.
+const choose = async (provider, save) => {
+  if (shown() !== provider) chip(provider).click();
   if (provider === 'magpie') {
-    await wait(() => section().querySelector('[aria-label="生图模型"]') && !section().querySelector('[aria-label="生图模型"]').disabled, 'Magpie 模型目录应加载');
-    fill(section().querySelector('[aria-label="生图模型"]'), 'fixture/gpt-image-2');
+    await wait(() => save?.claimed || selectReady(), 'Magpie 模型目录应加载');
+    if (!save?.claimed) await chooseModel('fixture/gpt-image-2');
   }
-  // An API channel saves a key's model, so without keys it shows the add-key form instead of an enabled save.
   if (provider === 'openai' || provider === 'gemini') await wait(() => section().querySelector('.api-key-add input:not([disabled])'), 'API 渠道应显示添加 Key 表单');
-  else await wait(() => !section().querySelector('.primary-action').disabled, '渠道应允许保存');
 };
 const closeSettings = async () => { find('[aria-label="关闭设置"]').click(); await wait(() => !section(), '设置应关闭'); };
 const assertBlocked = async () => {
@@ -92,18 +108,18 @@ const assertBlocked = async () => {
   }
   await settled(); assert(submitted().length === before, '不可用期间点击不得发出付费提交');
 };
-const save = async (provider, inspectPending = true) => {
-  await choose(provider);
-  const pending = hold(message => message.type === 'alchemy:image-settings-save', true);
-  section().querySelector('.primary-action').click();
-  await wait(() => pending.claimed, '保存请求应发出');
+const save = async (provider, inspectPending = true, pending = holdSave()) => {
+  if (!pending.claimed) await choose(provider, pending);
+  await wait(() => pending.claimed, '选定渠道与模型应立即保存');
+  assert(pending.record.message.settings.provider === provider, '保存所选渠道');
   if (inspectPending) await assertBlocked();
   const refresh = hold(health);
   pending.release();
   await wait(() => refresh.record?.response, '保存后应立即刷新健康状态，不等定时轮询', 3000);
   if (inspectPending) await assertBlocked();
   refresh.release();
-  await wait(() => section()?.textContent.includes(`当前使用：${provider === 'magpie' ? 'Magpie' : 'Codex'}`) && !section().querySelector('.primary-action').disabled, '应完成设置与健康状态同步');
+  await wait(() => pending.record.delivered && shown() === provider && !busy() && chipsReady() && !section().querySelector('[role="alert"]')
+    && (provider !== 'magpie' || section().querySelector('#magpie-model-status')?.textContent === 'Magpie fixture'), '应完成设置与健康状态同步');
   await settled();
 };
 const submit = async provider => {
@@ -154,53 +170,53 @@ const run = async () => {
     await wait(() => stale.record?.response, '旧健康请求应已取样并挂起');
     assert(stale.record.response.value.generationProvider === 'codex', '旧响应确实来自原渠道');
   }
+  // The default path's save may start while settings load (a channel picked in that gap), so it is held from the start.
+  const pending = ['reopen-draft', 'rapid-switch'].includes(scenario) ? undefined : holdSave();
   await openSettings(true, target === 'codex' ? target : undefined);
   if (scenario === 'reopen-draft') {
     // Given an unfinished Magpie save, When the user reopens settings and edits Gemini, Then later sync must preserve the entire draft.
-    await choose('magpie'); const firstSave = hold(message => message.type === 'alchemy:image-settings-save', true);
-    section().querySelector('.primary-action').click(); await wait(() => firstSave.claimed, '首个保存应在落盘前挂起');
+    const firstSave = holdSave(); await choose('magpie', firstSave); await wait(() => firstSave.claimed, '首个保存应在落盘前挂起');
     await closeSettings(); await openSettings(false);
-    await wait(() => section().textContent.includes('当前使用：Codex') && !section().querySelector('select').disabled, '重开应读到原渠道并允许编辑新草稿');
+    await wait(() => shown() === 'codex' && chipsReady(), '重开应读到原渠道并允许编辑新草稿');
     await choose('gemini');
     // The draft is a key being added to Gemini: its name, address and secret stay while the older save lands.
     const draft = { baseUrl: 'https://gemini-draft.example/v1beta', label: 'Gemini 草稿 Key', apiKey: 'fixture-draft-secret' };
     const addForm = () => section().querySelector('.api-key-add');
     await wait(addForm, 'Gemini 应显示添加 Key 表单');
-    fill(addForm().querySelector('input[type="url"]'), draft.baseUrl);
-    fill(addForm().querySelector('input:not([type])'), draft.label);
-    fill(addForm().querySelector('input[type="password"]'), draft.apiKey);
+    const input = name => addForm()?.querySelector(`input[aria-label="${name}"]`);
+    fill(input('地址'), draft.baseUrl);
+    fill(input('名称'), draft.label);
+    fill(input('Key'), draft.apiKey);
     const assertDraft = () => {
-      assert(section().querySelector('select').value === 'gemini', '旧保存完成不得覆盖新编辑的 Gemini 渠道');
-      assert(addForm()?.querySelector('input[type="url"]')?.value === draft.baseUrl, '旧保存完成不得覆盖新编辑的 API 地址');
-      assert(addForm()?.querySelector('input:not([type])')?.value === draft.label, '旧保存完成不得覆盖新编辑的 Key 名称');
-      assert(addForm()?.querySelector('input[type="password"]')?.value === draft.apiKey, '旧保存完成不得清除新编辑的 API Key');
+      assert(shown() === 'gemini', '旧保存完成不得覆盖新编辑的 Gemini 渠道');
+      assert(input('地址')?.value === draft.baseUrl, '旧保存完成不得覆盖新编辑的 API 地址');
+      assert(input('名称')?.value === draft.label, '旧保存完成不得覆盖新编辑的 Key 名称');
+      assert(input('Key')?.value === draft.apiKey, '旧保存完成不得清除新编辑的 API Key');
     };
     await settled(); assertDraft();
     const firstHealth = hold(health); firstSave.release();
     await wait(() => firstHealth.record?.response?.value.generationProvider === 'magpie', '首次保存健康响应应已取样');
     firstHealth.release();
-    await wait(() => section().textContent.includes('当前使用：Magpie') && firstHealth.record.delivered, '已保存渠道与健康响应应更新为 Magpie');
-    await settled(); assertDraft();
+    await wait(() => firstSave.record.delivered && firstHealth.record.delivered, '已保存渠道与健康响应应更新为 Magpie');
+    await settled(); assertProvider('magpie'); assertDraft();
     assert(submitted().length === 0, '保存与草稿同步不得触发生图提交');
     assert(records.filter(record => record.message.type === 'alchemy:image-settings-save').length === 1, '未提交的 Gemini 草稿不得自动保存');
     return;
   }
   if (scenario === 'rapid-switch') {
     // Given a save not yet written, When settings are reopened, Then its eventual saved provider must reach the new panel.
-    await choose('magpie'); const firstSave = hold(message => message.type === 'alchemy:image-settings-save', true);
-    section().querySelector('.primary-action').click(); await wait(() => firstSave.claimed, '首个保存应在落盘前挂起');
+    const firstSave = holdSave(); await choose('magpie', firstSave); await wait(() => firstSave.claimed, '首个保存应在落盘前挂起');
     await closeSettings(); await openSettings(false);
-    await wait(() => section().textContent.includes('当前使用：Codex'), '重开应先读取尚未更改的 Codex');
-    assert(section().querySelector('select').value === 'codex', '首个保存尚未落盘时不能伪装已使用 Magpie');
+    await wait(() => shown() === 'codex' && chipsReady(), '重开应先读取尚未更改的 Codex');
     const firstHealth = hold(health); firstSave.release();
     await wait(() => firstHealth.record?.response?.value.generationProvider === 'magpie', '首次保存健康响应应已取样');
-    await wait(() => section().textContent.includes('当前使用：Magpie') && section().querySelector('select').value === 'magpie', '旧面板发起的保存完成后新面板必须自动显示 Magpie');
+    await wait(() => shown() === 'magpie' && section().querySelector('#magpie-model-status')?.textContent === 'Magpie fixture', '旧面板发起的保存完成后新面板必须自动显示 Magpie');
     await assertBlocked();
     // When another provider is saved before the first health response arrives, Then only the latest response applies.
     await save('codex'); await closeSettings();
     firstHealth.release(); await settled(); assertProvider('codex'); await submit('codex'); return;
   }
-  await save(target); await closeSettings();
+  await save(target, true, pending); await closeSettings();
   if (stale) { stale.release(); await settled(); assert(stale.record.delivered, '旧健康响应应确实送达'); }
   await submit(target);
 };

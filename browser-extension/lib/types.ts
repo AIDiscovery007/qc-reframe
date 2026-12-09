@@ -207,6 +207,8 @@ export type ImageTarget = {
 
 export type ModelCatalog = {
   accountLabel?: string;
+  /** When the service read the list from the CLI; services before 0.12 do not send it. */
+  readAt?: string;
   selected: string | null;
   reasoningEffort?: string;
   verifiedAt?: string;

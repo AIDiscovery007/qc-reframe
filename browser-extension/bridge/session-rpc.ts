@@ -1,4 +1,5 @@
 import { codexRpcError } from "./errors.ts";
+import { codexBinary } from "./cli.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { isRecord, parseJson } from "../lib/unknown-value.ts";
@@ -67,7 +68,7 @@ export function createSessionReader({ cwd, spawnProcess = spawn, requestTimeoutM
   const connect = () => {
     if (connection || closed) return;
     let proc: ChildProcessWithoutNullStreams;
-    try { proc = spawnProcess(process.env.CODEX_BIN || "codex", ["app-server"], { cwd, stdio: ["pipe", "pipe", "pipe"] }); }
+    try { proc = spawnProcess(codexBinary(), ["app-server"], { cwd, stdio: ["pipe", "pipe", "pipe"] }); }
     catch {
       for (const item of queue.splice(0)) { clearTimeout(item.timer); settle(item, failure("无法启动本机 Codex", "CONNECTION_CLOSED")); }
       return;

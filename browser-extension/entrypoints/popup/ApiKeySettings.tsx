@@ -1,127 +1,143 @@
-import { useEffect, useRef, useState } from "react";
-import SelectField from "./SelectField";
-import type { ApiChannelView, ApiImageProvider, ImageSettings } from "../../lib/types";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { EllipsisIcon, PlusIcon } from "lucide-react";
+import type { ApiChannelView, ApiImageProvider, ApiKeyView, ImageSettings } from "../../lib/types";
+import { usePopupPortal } from "./popup-container";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
+import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { Row, Section } from "./settings/rows";
+import { Alert, AlertDescription } from "./ui/alert";
 
-const names: Record<ApiImageProvider, string> = { openai: "OpenAI 兼容", gemini: "Gemini" };
-const help: Record<ApiImageProvider, string> = {
-  openai: "需支持 Images generations / edits 接口。",
-  gemini: "需支持图片输出的 Gemini 模型。",
-};
 const choiceValue = (keyId: string, model: string) => JSON.stringify([keyId, model]);
-const checkedTime = (value: string | null) => value ? new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+type Editing = { keyId: string; kind: "rename" | "model" | "remove"; value: string } | null;
 
 /**
- * One API channel's keys and the model it generates with. Adding a key reads its model list first (nothing is saved if
- * that fails); every key operation is one bridge write, and the selection is saved separately as key + model.
+ * One API channel: the model it generates with (a model of one key) and its keys. Adding a key reads its model list
+ * first (nothing is saved if that fails); every key operation is one bridge write, and choosing a model saves key + model.
  */
-export default function ApiKeySettings({ provider, channel, current, disabled, onKeys, onSave, onChange }: {
+export default function ApiKeySettings({ provider, channel, current, disabled, head, aside, problem, onKeys, onSave, onChange }: {
   provider: ApiImageProvider; channel: ApiChannelView; current: boolean; disabled: boolean;
+  /** Rows shown above the model row (the channel choice), the title's aside and the page's own error. */
+  head: ReactNode; aside: ReactNode; problem: ReactNode;
   onKeys(operation: Record<string, unknown>): Promise<ImageSettings>;
   onSave(settings: Record<string, unknown>): Promise<ImageSettings>;
   onChange(settings: ImageSettings): void;
 }) {
+  const portal = usePopupPortal();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
-  const [baseUrl, setBaseUrl] = useState(channel.defaultBaseUrl);
+  const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [manual, setManual] = useState<Record<string, string>>({});
-  const [renaming, setRenaming] = useState<{ keyId: string; label: string } | null>(null);
-  const [removing, setRemoving] = useState("");
+  const [editing, setEditing] = useState<Editing>(null);
+  // A key operation or save that finishes after the user moved to the other channel must not touch this one's form.
+  const [shown, setShown] = useState(provider);
+  const epoch = useRef(0);
+  if (shown !== provider) {
+    setShown(provider); setBusy(""); setError(""); setAdding(false); setLabel(""); setBaseUrl(""); setApiKey(""); setEditing(null);
+  }
+  useEffect(() => { epoch.current++; }, [provider]);
   const saved = channel.selected ? choiceValue(channel.selected.keyId, channel.selected.model) : "";
-  const [choice, setChoice] = useState(saved);
-  const alive = useRef(true);
-  // The parent mounts one instance per provider (keyed), so a key operation finishing after a switch lands on an unmounted form.
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  // A newly saved choice replaces the one being edited.
-  const [savedShown, setSavedShown] = useState(saved);
-  if (savedShown !== saved) { setSavedShown(saved); setChoice(saved); }
   const locked = disabled || !!busy;
   const selectedKey = channel.keys.find(key => key.id === channel.selected?.keyId);
   const stale = !!channel.selected && !selectedKey?.models.some(model => model.id === channel.selected?.model);
-  const run = async (name: string, write: () => Promise<ImageSettings>, done: string, after?: () => void) => {
+  const run = async (name: string, write: () => Promise<ImageSettings>, after?: () => void) => {
     if (busy) return;
-    setBusy(name); setError(""); setNotice("");
+    const mine = ++epoch.current;
+    setBusy(name); setError("");
     try {
       const value = await write();
-      if (!alive.current) return;
-      onChange(value); after?.(); setNotice(done);
-    } catch (e) { if (alive.current) setError((e as Error).message); }
-    finally { if (alive.current) setBusy(""); }
+      onChange(value);
+      if (mine === epoch.current) after?.();
+    } catch (e) { if (mine === epoch.current) setError((e as Error).message); }
+    finally { if (mine === epoch.current) setBusy(""); }
   };
   const key = (operation: Record<string, unknown>) => onKeys({ provider, ...operation });
-  const add = () => run("add", () => key({ action: "add", label: label.trim(), baseUrl: baseUrl.trim(), apiKey }), "已添加 Key，已读取模型列表。",
-    () => { setLabel(""); setApiKey(""); setBaseUrl(channel.defaultBaseUrl); });
-  const save = () => {
-    if (!choice) return;
+  const add = () => run("add", () => key({ action: "add", label: label.trim(), baseUrl: baseUrl.trim() || channel.defaultBaseUrl, apiKey }),
+    () => { setLabel(""); setApiKey(""); setBaseUrl(""); setAdding(false); });
+  const choose = (choice: string) => {
     const [keyId, model] = JSON.parse(choice) as [string, string];
-    void run("save", () => onSave({ provider, keyId, model }), "已保存，用于之后提交的任务，不会调用模型。");
+    void run("save", () => onSave({ provider, keyId, model }));
+  };
+  const items = [...(stale && channel.selected ? [{ value: saved, label: channel.selected.model }] : []),
+    ...channel.keys.flatMap(item => item.models.map(model => ({ value: choiceValue(item.id, model.id), label: model.id })))];
+  const modelHint = stale ? `已不在「${selectedKey?.label ?? "已删除的 Key"}」的模型列表中，请重选` : !channel.keys.length ? "先添加 Key" : !current || !channel.selected ? "选择模型后生效" : selectedKey?.label;
+  const showForm = adding || !channel.keys.length;
+  const finish = () => setEditing(null);
+  const keyRow = (item: ApiKeyView) => {
+    const edit = editing?.keyId === item.id ? editing : null;
+    if (edit?.kind === "rename" || edit?.kind === "model") return <form key={item.id} className="api-key-item flex items-center gap-2 py-2.5" aria-label={item.label}
+      onSubmit={event => {
+        event.preventDefault();
+        const value = edit.value.trim();
+        if (!value) return;
+        void run(`${edit.kind}:${item.id}`, () => key(edit.kind === "rename" ? { action: "rename", keyId: item.id, label: value } : { action: "add-model", keyId: item.id, model: value }), finish);
+      }}>
+      <Input autoFocus aria-label={edit.kind === "rename" ? "Key 名称" : `为「${item.label}」添加模型 ID`} placeholder={edit.kind === "rename" ? "名称" : "模型 ID"}
+        maxLength={edit.kind === "rename" ? 60 : 256} autoComplete="off" spellCheck={false} value={edit.value} disabled={locked} className="flex-1"
+        onChange={event => setEditing({ ...edit, value: event.target.value })} />
+      <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={finish}>取消</Button>
+      <Button type="submit" size="sm" loading={busy === `${edit.kind}:${item.id}`} disabled={locked || !edit.value.trim()}>{edit.kind === "rename" ? "保存" : "添加"}</Button>
+    </form>;
+    if (edit?.kind === "remove") return <Row key={item.id} className="api-key-item" label={`删除「${item.label}」？`}
+      hint={channel.selected?.keyId === item.id ? "当前选择会被清空，需重新选择模型" : "本机不再保存这个 Key"}>
+      <Button variant="ghost" size="sm" disabled={locked} onClick={finish}>取消</Button>
+      <Button variant="destructive" size="sm" loading={busy === `remove:${item.id}`} disabled={locked}
+        onClick={() => void run(`remove:${item.id}`, () => key({ action: "remove", keyId: item.id }), finish)}>删除</Button>
+    </Row>;
+    const manual = item.models.filter(model => model.source === "manual");
+    return <Row key={item.id} className="api-key-item" label={item.label} hint={busy === `refresh:${item.id}` ? "正在读取…" : <>{item.keyHint} · <Tooltip>
+      <TooltipTrigger render={<span className="api-key-models cursor-default hover:text-foreground" tabIndex={0} />}>{item.models.length} 个模型</TooltipTrigger>
+      <TooltipPopup portalProps={portal}><ul className="m-0 list-none p-0 py-0.5 font-mono text-xs leading-5">{item.models.length ? item.models.map(model => <li key={model.id}>{model.id}{model.source === "manual" ? "（手动）" : ""}</li>) : <li>未读取目录</li>}</ul></TooltipPopup>
+    </Tooltip></>}>
+      <Menu>
+        <MenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${item.label} 更多操作`} disabled={locked} />}><EllipsisIcon /></MenuTrigger>
+        <MenuPopup portalProps={portal} align="end">
+          <MenuItem onClick={() => setEditing({ keyId: item.id, kind: "rename", value: item.label })}>重命名</MenuItem>
+          <MenuItem onClick={() => void run(`refresh:${item.id}`, () => key({ action: "refresh", keyId: item.id }))}>重新读取模型</MenuItem>
+          <MenuItem onClick={() => setEditing({ keyId: item.id, kind: "model", value: "" })}>手动添加模型</MenuItem>
+          {manual.map(model => <MenuItem key={model.id} onClick={() => void run(`remove-model:${item.id}`, () => key({ action: "remove-model", keyId: item.id, model: model.id }))}>移除 {model.id}</MenuItem>)}
+          <MenuSeparator />
+          <MenuItem variant="destructive" onClick={() => setEditing({ keyId: item.id, kind: "remove", value: "" })}>删除</MenuItem>
+        </MenuPopup>
+      </Menu>
+    </Row>;
   };
   return <div className="api-key-settings">
-    <p id="image-api-help" className="fine">{help[provider]} 模型跟随 Key；失败不会自动换 Key 或渠道。</p>
-    <h4>API Key</h4>
-    {!channel.keys.length ? <p className="fine">尚未添加 Key。</p>
-      : <ul className="api-key-list" aria-label={`${names[provider]} API Key`}>
-        {channel.keys.map(item => <li key={item.id} className="api-key-item">
-          <div className="api-key-head">
-            {renaming?.keyId === item.id
-              ? <form className="api-key-inline" onSubmit={event => { event.preventDefault(); void run("rename", () => key({ action: "rename", keyId: item.id, label: renaming.label.trim() }), "已重命名。", () => setRenaming(null)); }}>
-                <input aria-label="Key 名称" required maxLength={60} value={renaming.label} disabled={locked} onChange={event => setRenaming({ keyId: item.id, label: event.target.value })} />
-                <Button type="submit" variant="ghost" size="xs" disabled={locked || !renaming.label.trim()}>保存名称</Button>
-                <Button variant="ghost" size="xs" disabled={locked} onClick={() => setRenaming(null)}>取消</Button>
-              </form>
-              : <strong>{item.label}{channel.selected?.keyId === item.id ? "（已选）" : ""}</strong>}
-            <span className="fine">{item.keyHint} · {item.baseUrl}</span>
-            <span className="fine">{item.models.length} 个模型{item.checkedAt ? ` · 目录读取于 ${checkedTime(item.checkedAt)}` : " · 未读取目录"}</span>
-          </div>
-          <div className="api-key-actions">
-            <Button variant="ghost" size="xs" disabled={locked} onClick={() => void run(`refresh:${item.id}`, () => key({ action: "refresh", keyId: item.id }), `已刷新「${item.label}」的模型列表。`)}>{busy === `refresh:${item.id}` ? "正在读取…" : "刷新模型"}</Button>
-            <Button variant="ghost" size="xs" disabled={locked} onClick={() => { setRenaming({ keyId: item.id, label: item.label }); setRemoving(""); }}>重命名</Button>
-            {removing === item.id
-              ? <>
-                <Button variant="destructive" size="xs" disabled={locked} onClick={() => void run(`remove:${item.id}`, () => key({ action: "remove", keyId: item.id }), `已删除「${item.label}」。`, () => setRemoving(""))}>确认删除</Button>
-                <Button variant="ghost" size="xs" disabled={locked} onClick={() => setRemoving("")}>取消</Button>
-              </>
-              : <Button variant="ghost" size="xs" className="text-destructive-foreground" disabled={locked} onClick={() => { setRemoving(item.id); setRenaming(null); }}>删除</Button>}
-          </div>
-          {removing === item.id && <p className="fine" role="alert">删除后本机不再保存这个 Key{channel.selected?.keyId === item.id ? "，当前选择会被清空，需重新选择模型" : ""}；已提交的任务不受影响。</p>}
-          <details className="api-key-models">
-            <summary>模型（{item.models.length}）</summary>
-            <ul>{item.models.map(model => <li key={model.id}>
-              <code>{model.id}</code>{model.source === "manual" && <> <span className="fine">手动</span>
-                <Button variant="ghost" size="xs" disabled={locked} aria-label={`移除手动模型 ${model.id}`} onClick={() => void run(`remove-model:${item.id}`, () => key({ action: "remove-model", keyId: item.id, model: model.id }), `已移除模型 ${model.id}。`)}>移除</Button></>}
-            </li>)}</ul>
-            <form className="api-key-inline" onSubmit={event => { event.preventDefault(); const model = (manual[item.id] || "").trim(); void run(`add-model:${item.id}`, () => key({ action: "add-model", keyId: item.id, model }), `已添加模型 ${model}。`, () => setManual(value => ({ ...value, [item.id]: "" }))); }}>
-              <input aria-label={`为「${item.label}」手动添加模型 ID`} maxLength={256} autoComplete="off" spellCheck={false} placeholder="手动添加模型 ID" value={manual[item.id] || ""} disabled={locked} onChange={event => setManual(value => ({ ...value, [item.id]: event.target.value }))} />
-              <Button type="submit" variant="ghost" size="xs" disabled={locked || !(manual[item.id] || "").trim()}>添加模型</Button>
-            </form>
-          </details>
-        </li>)}
-      </ul>}
-    <form className="api-key-add" aria-label="添加 API Key" onSubmit={event => { event.preventDefault(); void add(); }}>
-      <h4>添加 Key</h4>
-      <label className="settings-pair-label">名称<input required maxLength={60} autoComplete="off" value={label} disabled={locked} placeholder="例如：主力 Key" onChange={event => setLabel(event.target.value)} /></label>
-      <label className="settings-pair-label">API 地址<input type="url" required maxLength={2000} autoComplete="off" spellCheck={false} value={baseUrl} disabled={locked} aria-describedby="image-api-address-help" onChange={event => setBaseUrl(event.target.value)} /></label>
-      <p id="image-api-address-help" className="fine">含版本路径，如 {channel.defaultBaseUrl}</p>
-      <label className="settings-pair-label">API Key<input type="password" required maxLength={4096} autoComplete="off" spellCheck={false} value={apiKey} disabled={locked} aria-describedby="image-api-key-help" onChange={event => setApiKey(event.target.value)} /></label>
-      <p id="image-api-key-help" className="fine">添加时读取模型列表（不计费）；Key 仅存本机，只显示末四位。</p>
-      <Button type="submit" variant="ghost" size="xs" disabled={locked || !label.trim() || !baseUrl.trim() || !apiKey}>{busy === "add" ? "正在读取模型…" : "读取模型并添加"}</Button>
-    </form>
-    <form className="api-key-select" onSubmit={event => { event.preventDefault(); save(); }}>
-      <SelectField label="生图模型" aria-label="生图模型" aria-describedby="image-api-model-status" aria-invalid={stale} required value={choice} disabled={locked || !channel.keys.length} onChange={event => { setChoice(event.target.value); setNotice(""); }}>
-        <option value="">{channel.keys.length ? "请选择 Key 下的模型" : "请先添加 Key"}</option>
-        {stale && channel.selected && <option value={saved} disabled>{channel.selected.model}（已不在「{selectedKey?.label ?? "已删除的 Key"}」的模型列表中）</option>}
-        {channel.keys.map(item => <optgroup key={item.id} label={item.label}>
-          {item.models.map(model => <option key={model.id} value={choiceValue(item.id, model.id)}>{model.id}</option>)}
-        </optgroup>)}
-      </SelectField>
-      <p id="image-api-model-status" className="fine" role={stale ? "alert" : "status"}>{stale ? "所选模型已不在该 Key 的模型列表中，请重新选择，或为该 Key 手动添加此模型。"
-        : current && channel.selected ? `当前使用「${selectedKey?.label}」· ${channel.selected.model}。` : "生图时提示词和图片发送给该服务，由服务商计费。"}</p>
-      <Button type="submit" className="primary-action" disabled={locked || !choice || (choice === saved && (current || stale))}>{busy === "save" ? "正在保存…" : "保存生图设置"}</Button>
-    </form>
-    <p className="fine" role="status">{notice}</p>
-    {error && <div className="settings-info settings-error" role="alert">{error}</div>}
+    <Section title="生图" aside={aside} label="生图渠道" busy={busy === "save"}>
+      {head}
+      <Row label="模型" hint={<span id="image-api-model-status" role={stale ? "alert" : "status"} className={stale ? "text-destructive-foreground" : undefined}>{modelHint}</span>}>
+        <Select value={saved || null} items={items} disabled={locked || !channel.keys.length} onValueChange={(next: string | null) => { if (next && (next !== saved || !current)) choose(next); }}>
+          <SelectTrigger aria-label="生图模型" aria-invalid={stale} className="w-52 min-w-0"><SelectValue placeholder={channel.keys.length ? "选择模型" : "暂无可选模型"} /></SelectTrigger>
+          <SelectPopup portalProps={portal}>
+            {stale && channel.selected && <SelectItem value={saved} disabled>{channel.selected.model}</SelectItem>}
+            {channel.keys.filter(item => item.models.length).map(item => <SelectGroup key={item.id}>
+              <SelectGroupLabel>{item.label}</SelectGroupLabel>
+              {item.models.map(model => <SelectItem key={model.id} value={choiceValue(item.id, model.id)}>{model.id}</SelectItem>)}
+            </SelectGroup>)}
+          </SelectPopup>
+        </Select>
+      </Row>
+      {problem}
+    </Section>
+    <Section title="API Key" label={`${provider === "openai" ? "OpenAI" : "Gemini"} API Key`} busy={!!busy && busy !== "save"}
+      aside={!showForm && <Button variant="ghost" size="xs" disabled={locked} onClick={() => setAdding(true)}><PlusIcon />添加</Button>}>
+      {channel.keys.map(keyRow)}
+      {showForm && <form className="api-key-add grid gap-2 py-3" aria-label="添加 API Key" onSubmit={event => { event.preventDefault(); if (label.trim() && apiKey) void add(); }}>
+        <div className="flex gap-2">
+          <Input aria-label="名称" placeholder="名称" required maxLength={60} autoComplete="off" value={label} disabled={locked} className="w-32" onChange={event => setLabel(event.target.value)} />
+          <Input aria-label="地址" placeholder="地址（可选）" type="url" maxLength={2000} autoComplete="off" spellCheck={false} value={baseUrl} disabled={locked} className="flex-1" onChange={event => setBaseUrl(event.target.value)} />
+        </div>
+        <Input aria-label="Key" placeholder="Key" type="password" required maxLength={4096} autoComplete="off" spellCheck={false} value={apiKey} disabled={locked} onChange={event => setApiKey(event.target.value)} />
+        <div className="flex justify-end gap-2">
+          {channel.keys.length > 0 && <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={() => setAdding(false)}>取消</Button>}
+          <Button type="submit" size="sm" loading={busy === "add"} disabled={locked || !label.trim() || !apiKey}>添加</Button>
+        </div>
+      </form>}
+      {error && <div className="py-2.5"><Alert variant="error" role="alert"><AlertDescription>{error}</AlertDescription></Alert></div>}
+    </Section>
   </div>;
 }

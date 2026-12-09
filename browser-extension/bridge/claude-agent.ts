@@ -9,6 +9,7 @@ import { taskResources, taskSystemPrompt } from "./skill-resources.ts";
 import { toolServer } from "./reframe-tools.ts";
 import { runAgentProcess, withPrivateFolder, finalText, cliFailure } from "./agent-process.ts";
 import { errorCode } from "./errors.ts";
+import { createLoginManager, runLoginProcess, type LoginDriver } from "./agent-login.ts";
 import { isRecord, parseJson } from "../lib/unknown-value.ts";
 import type { AgentContext, AgentOverride, AgentParts } from "./agent-catalog.ts";
 import type { AgentInputItem, AgentRunOptions, AgentRunResult, ModelCatalog, ModelSelection } from "./types.ts";
@@ -111,10 +112,42 @@ async function messageContent(input: AgentInputItem[], signal?: AbortSignal) {
 const sameModel = (actual: string, expected: string) => actual === expected || (actual.startsWith(`${expected}-`) && /^\d{8}$/.test(actual.slice(expected.length + 1)));
 
 /** Claude Code's model store and its CLI manager, which updates only the native installer's launcher; see agent-catalog.ts. */
-export async function createAgent({ cwd, configDir }: AgentContext, { models, cli }: AgentOverride = {}): Promise<AgentParts> {
+export async function createAgent({ cwd, configDir }: AgentContext, { models, cli, login }: AgentOverride = {}): Promise<AgentParts> {
   const store = models || await createModelStore({ dataDir: configDir, cwd, filename: "claude-model-settings.json", readCatalog: dir => readClaudeCatalog(dir), verify: verifyClaudeModel });
   cli ||= createClaudeCliManager({ onUpdated: () => store.reset() });
-  return { models: store, cli, run: runClaude };
+  return { models: store, cli, run: runClaude, login: login || createLoginManager({ label: "Claude Code", driver: claudeLoginDriver(), onChanged: event => event === "login" ? store.refresh() : store.reset().catch(() => {}) }) };
+}
+
+const LOGIN_FLAGS: Record<string, string> = { claudeai: "--claudeai", console: "--console", sso: "--sso" };
+
+/** Claude Code signs in with its documented `claude auth login`, run in the background; `auth status --json` gives the account. */
+export function claudeLoginDriver({ env = process.env }: { env?: Env } = {}): LoginDriver {
+  const located = async () => {
+    const found = await resolveClaudeExecutable(env);
+    if (!found) throw missing();
+    return found.executable;
+  };
+  const terminal = ({ method }: { method: string }) => `claude auth login ${LOGIN_FLAGS[method] ?? ""}`.trim();
+  return {
+    methods: [{ id: "claudeai", kind: "browser", label: "用 Claude 账号登录" }, { id: "console", kind: "browser", label: "Console 账号（按量计费）" }, { id: "sso", kind: "browser", label: "SSO 登录" }],
+    terminal,
+    async account(signal) {
+      const { stdout } = await invoke({ executable: await located(), args: ["auth", "status", "--json"], cwd: tmpdir(), env, signal, timeoutMs: 15_000, input: "" });
+      let status: unknown;
+      try { status = parseJson(stdout); } catch { throw cliFailure("Claude Code CLI 无法读取登录状态，请更新 CLI 后重试。"); }
+      const fields = fieldsOf(status);
+      const plan = typeof fields.subscriptionType === "string" && fields.subscriptionType ? `Claude ${fields.subscriptionType.charAt(0).toUpperCase()}${fields.subscriptionType.slice(1)}` : null;
+      return { signedIn: fields.loggedIn === true, email: typeof fields.email === "string" ? fields.email : null, label: fields.loggedIn === true ? plan : null };
+    },
+    async login(request, context) {
+      await runLoginProcess({ file: await located(), args: ["auth", "login", LOGIN_FLAGS[request.method] ?? "--claudeai"], env: childEnv(env), cwd: tmpdir(),
+        context, label: "Claude Code", terminal: terminal(request) });
+    },
+    async logout(_request, signal) {
+      const { code } = await invoke({ executable: await located(), args: ["auth", "logout"], cwd: tmpdir(), env, signal, timeoutMs: 30_000, input: "" });
+      if (code) throw new Error("Claude Code 退出登录失败，请在终端运行 claude auth logout。");
+    },
+  };
 }
 
 export async function runClaude({ input = [], schema, signal, onProgress = () => {}, instructions = "", modelSettings, probe = false, env = process.env, session }: AgentRunOptions & { env?: Env }): Promise<AgentRunResult> {

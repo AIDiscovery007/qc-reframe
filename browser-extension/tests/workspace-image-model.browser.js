@@ -52,8 +52,18 @@ const readyModel = async next => {
 };
 const openSettings = async () => {
   find('[aria-label="设置中心"]').click();
-  await wait(() => find('.settings-center-nav'), '设置中心应打开'); button('生图渠道', find('.settings-center-nav')).click();
-  await wait(() => find('.image-generation-settings [aria-label="生图模型"]') && !find('.image-generation-settings [aria-label="生图模型"]').disabled, '设置中心目录应加载');
+  await wait(() => find('.settings-center-nav'), '设置中心应打开'); button('生图', find('.settings-center-nav')).click();
+  await wait(() => settingsModel() && !settingsModel().disabled && !settingsModel().hasAttribute('data-disabled'), '设置中心目录应加载');
+};
+const settingsModel = () => find('.image-generation-settings [aria-label="生图模型"]');
+const modelNames = { [gpt]: 'GPT Image 2', [gemini]: 'Gemini 3 Pro Image' };
+const settingsShows = next => settingsModel().textContent.includes(modelNames[next]) || settingsModel().textContent.includes(next);
+const pickSettingsModel = async next => {
+  settingsModel().click();
+  await wait(() => settingsModel().getAttribute('aria-expanded') === 'true' && document.querySelectorAll('[role="option"]').length, '设置中心模型菜单应打开');
+  const option = [...document.querySelectorAll('[role="option"]')].find(item => item.textContent.includes(modelNames[next]) || item.textContent.includes(next));
+  assert(option, '设置中心应提供目标模型'); option.click();
+  await wait(() => settingsModel().getAttribute('aria-expanded') === 'false', '设置中心模型菜单应关闭');
 };
 const closeSettings = async () => {
   find('[aria-label="关闭设置"]').click(); await wait(() => !find('.image-generation-settings'), '设置中心应关闭');
@@ -97,8 +107,7 @@ const run = async () => {
   if (scenario === 'stale-directory') {
     // Given an old held catalog, When settings save a new model and load a newer catalog, Then releasing the old catalog cannot replace it.
     await wait(() => oldDirectory.record?.response, '旧目录请求应处于在途');
-    await openSettings(); fill(find('.image-generation-settings [aria-label="生图模型"]'), gemini); await settled();
-    find('.image-generation-settings .primary-action').click();
+    await openSettings(); await pickSettingsModel(gemini);
     await wait(() => fields().dataset.sizeProfile === 'gemini', '设置中心保存应刷新工作台模型');
     await closeSettings(); await readyModel(gemini);
     oldDirectory.release(); await wait(() => oldDirectory.record.delivered, '旧目录应已送达'); await settled();
@@ -184,7 +193,7 @@ const run = async () => {
       assert(input.getAttribute('aria-describedby').split(/\s+/).every(id => document.getElementById(id)), '删除提交预览后不得留下悬空描述');
     }
     await openSettings();
-    assert(find('.image-generation-settings [aria-label="生图模型"]').value === next, '设置中心应同步工作台已保存模型');
+    assert(settingsShows(next), '设置中心应同步工作台已保存模型');
     await closeSettings();
   }
   await settled(); assert(saves().length === 2, '两次模型选择只保存两次'); noGeneration();

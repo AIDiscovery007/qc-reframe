@@ -142,31 +142,11 @@ export async function prepareExample(page, scenario) {
     } else if (item.example === 'controls') {
       const trigger = page.getByRole('button', { name: '设置中心', exact: true });
       await trigger.focus(); await trigger.press('Enter');
-      await page.getByRole('button', { name: '界面与动效', exact: true }).click();
-      await page.getByRole('combobox', { name: '减少动态效果', exact: true }).waitFor();
+      await page.getByRole('tab', { name: '通用', exact: true }).click();
+      await page.getByRole('group', { name: '减少动效', exact: true }).waitFor();
     }
   }
   return item;
-}
-
-async function chooseWithKeyboard(page, select) {
-  await select.selectOption('system');
-  const initial = await select.inputValue();
-  await select.focus();
-  for (const key of ['Home', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
-  const selected = await select.inputValue();
-  await page.keyboard.press('Tab'); // Leave the picker without risking dismissal of its surrounding modal.
-  return { initial, selected, changed: selected !== initial && selected === 'reduce' };
-}
-
-async function nativeSelectCapability(page) {
-  // Separate context excludes product handlers, preview data and runner init scripts.
-  const context = await page.context().browser().newContext();
-  try {
-    const control = await context.newPage();
-    await control.setContent('<select><option value="system">System</option><option value="reduce">Reduce</option><option value="full">Full</option></select>');
-    return { ...await chooseWithKeyboard(control, control.locator('select')), platform: await control.evaluate(() => navigator.platform), source: 'isolated plain native select in a separate browser context' };
-  } finally { await context.close(); }
 }
 
 export async function checkExample(page, scenario, capture) {
@@ -330,24 +310,24 @@ export async function checkExample(page, scenario, capture) {
         const fitted = await output.textContent();
         record(parseInt(zoomed) > 100 && fitted === '100%', '.image-viewer-tools', { zoomedAbove100: true, fit: '100%' }, { zoomed, fitted }, 'Keyboard zoom and fit use production ImageViewer controls.');
       } else {
-        const select = page.getByRole('combobox', { name: '减少动态效果', exact: true });
-        const capability = await nativeSelectCapability(page);
-        const keyboard = await chooseWithKeyboard(page, select), keyboardSelection = keyboard.changed;
-        const keyboardCheck = { ruleId, target: 'native select keyboard picker', expected: 'Home + ArrowDown + Enter changes system to reduce', actual: { ...keyboard, capability }, sourceFiles };
-        checks.push({ ...keyboardCheck, status: keyboardSelection ? 'passed' : capability.changed ? 'failed' : 'skipped', message: keyboardSelection ? 'Keyboard changed the production native select from a different initial value.' : capability.changed ? 'The independent native control supports keyboard selection, but the production control did not change.' : 'An independent plain native select also failed this keyboard sequence; OS picker keyboard behavior is unverified on this platform. Picker-specific Escape remains manual.' });
-        // Force a separate change event even when keyboard selection already chose reduce.
-        await select.selectOption('full');
-        await page.waitForFunction(() => document.querySelector('.app')?.dataset.motion === 'full');
-        await select.selectOption('reduce');
-        await page.waitForFunction(() => document.querySelector('.app')?.dataset.motion === 'reduce');
-        const actual = { nativeSelect: await select.evaluate(node => node instanceof HTMLSelectElement), selected: await select.inputValue(), keyboardSelection, motionApplied: await page.locator('.app').getAttribute('data-motion') === 'reduce' };
-        record(actual.nativeSelect && actual.selected === 'reduce' && actual.motionApplied, '.settings-center select', { nativeSelect: true, selected: 'reduce', motionApplied: true }, actual, 'Native select change updates the application motion preference.');
-        const summary = page.locator('.inline-help summary');
-        await summary.focus(); await page.keyboard.press('Enter');
-        const opened = await page.locator('.inline-help').evaluate(node => node.open);
-        await page.keyboard.press('Space');
-        const closed = await page.locator('.inline-help').evaluate(node => !node.open);
-        record(opened && closed, '.inline-help', { enterOpens: true, spaceCloses: true }, { enterOpens: opened, spaceCloses: closed }, 'Native details supports keyboard disclosure without hover.');
+        // 减少动效 is a coss toggle group: arrow keys move between chips, Space presses one, and the choice applies at once.
+        const group = page.getByRole('group', { name: '减少动效', exact: true });
+        const chip = name => group.getByRole('button', { name, exact: true });
+        const motion = () => page.locator('.app').getAttribute('data-motion');
+        if (await chip('跟随系统').getAttribute('aria-pressed') !== 'true') {
+          await chip('跟随系统').click();
+          await page.waitForFunction(() => document.querySelector('[aria-label="减少动效"] [aria-label="跟随系统"]')?.getAttribute('aria-pressed') === 'true');
+        }
+        await chip('跟随系统').focus();
+        await page.keyboard.press('ArrowRight'); await page.keyboard.press('Space');
+        await page.waitForFunction(() => document.querySelector('.app')?.dataset.motion === 'reduce', null, { timeout: 5000 }).catch(() => {});
+        const reduce = { focused: await chip('开').evaluate(node => node === document.activeElement), pressed: await chip('开').getAttribute('aria-pressed'), motion: await motion() };
+        await page.keyboard.press('ArrowRight'); await page.keyboard.press('Space');
+        await page.waitForFunction(() => document.querySelector('.app')?.dataset.motion === 'full', null, { timeout: 5000 }).catch(() => {});
+        const full = { pressed: await chip('关').getAttribute('aria-pressed'), motion: await motion() };
+        const actual = { reduce, full };
+        const expected = { reduce: { focused: true, pressed: 'true', motion: 'reduce' }, full: { pressed: 'true', motion: 'full' } };
+        record(JSON.stringify(actual) === JSON.stringify(expected), '.settings-center [aria-label="减少动效"]', expected, actual, 'Keyboard arrows and Space change the motion toggle group, and the application applies each choice at once.');
       }
       let backgroundControlFocused = false, browserBoundaryStops = 0;
       const stops = await page.locator(selector).locator('button:enabled,select:enabled,input:enabled,summary,[tabindex="0"]').count();
