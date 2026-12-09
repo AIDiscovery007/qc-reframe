@@ -1,0 +1,12 @@
+/* Prototype only: the extension's coss Tailwind setup plus this folder's sources. */
+@import "../../entrypoints/popup/coss.css";
+@import "../../entrypoints/popup/tokens.css";
+@source "./";
+@theme inline {
+  --color-warning: var(--warning);
+  --color-warning-foreground: #b45309;
+  --color-brand: var(--brand);
+  --color-panel: var(--panel);
+}
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 400 14px/22px var(--font); -webkit-font-smoothing: antialiased; }
