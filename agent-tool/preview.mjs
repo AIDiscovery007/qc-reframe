@@ -532,6 +532,7 @@ const server = createServer(async (req, res) => {
             data.preferences.token='preview';
           }
           if(message.type==='alchemy:query'&&message.path==='/health'&&(Date.now()<restartingUntil||previewOptions.get('restart')==='offline'))return {error:'无法连接本机服务（预览）'};
+          if(message.type==='alchemy:models-refresh')globalThis.previewModelRefreshes=(globalThis.previewModelRefreshes||0)+1;
           if(settingsUi==='loading'&&(message.type==='alchemy:models-refresh'||message.type==='alchemy:query'&&['/models','/cli/status'].includes(message.path)))return await new Promise(()=>{});
           if(message.type==='alchemy:query'&&message.path==='/cli/status?agent=pi'){const value=structuredClone(piCli);if(previewOptions.has('agentSettingsRegression'))await new Promise(resolve=>setTimeout(resolve,500));return {ok:true,value};}
           if(['alchemy:cli-check','alchemy:cli-update','alchemy:cli-install'].includes(message.type)&&message.agent==='pi'){

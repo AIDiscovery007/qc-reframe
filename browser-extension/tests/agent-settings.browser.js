@@ -93,7 +93,10 @@ try {
   choose(model(), 'preview/pi-model'); await waitFor(() => model().value === 'preview/pi-model');
   assert(!verified(), '请求失败后切换草稿不能伪造成功');
   primary().click(); await waitFor(verified);
+  // user: Given each Agent's model list was read once, When the user opens settings and switches Agent, Then the saved list is shown without refreshing it.
+  assert(!globalThis.previewModelRefreshes, '打开设置和切换 Agent 不重新刷新模型列表');
   document.querySelector('.model-heading button').click();
+  await waitFor(() => globalThis.previewModelRefreshes === 1);
   await waitFor(() => primary()?.getAttribute('aria-disabled') === 'false' && !verified());
   assert(document.querySelector('.settings-model-feature strong').textContent === '尚未选择模型', '刷新发现账号或CLI上下文失信时清除成功');
   // A recovery link for another Agent's CLI focuses the current CLI and never silently saves that Agent.

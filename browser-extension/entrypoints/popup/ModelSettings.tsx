@@ -1,6 +1,6 @@
 import RecoveryAction from "./RecoveryAction";
 import { pollWhileVisible } from "../../lib/visible-poll";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { query, request } from "../../lib/client";
 import type { ModelCatalog } from "../../lib/types";
 import SelectField from "./SelectField";
@@ -31,17 +31,15 @@ export default function ModelSettings({ serviceBusy, loginCommand, agent, agentL
         ? effort! : model?.defaultReasoningEffort || model?.supportedReasoningEfforts?.[0]?.reasoningEffort || "" };
     });
   };
-  // While the service is busy the catalog is only read, not refreshed; that choice is made once per Agent.
-  const loadCatalog = useEffectEvent(() => serviceBusy ? query<ModelCatalog>(modelPath) : request<ModelCatalog>({ type: "alchemy:models-refresh", agent }));
   useEffect(() => {
     mounted.current = true;
     let cancelled = false;
-    const load = loadCatalog();
-    void load.then((value) => { if (!cancelled) accept(value); }, (e: unknown) => {
+    // The service keeps each Agent's list once read; only 刷新列表 reads it from the CLI again.
+    void query<ModelCatalog>(modelPath).then((value) => { if (!cancelled) accept(value); }, (e: unknown) => {
       if (!cancelled) setError(e instanceof Error ? e.message : String(e));
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { mounted.current = false; cancelled = true; };
-  }, [agent]);
+  }, [modelPath]);
   useEffect(() => { onBusyChange?.(loading || !!verifying); return () => onBusyChange?.(false); }, [loading, verifying, onBusyChange]);
   useEffect(() => {
     if (!verifying) return;
