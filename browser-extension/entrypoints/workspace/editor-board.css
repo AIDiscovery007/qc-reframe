@@ -11,6 +11,16 @@
    opacity hides it meanwhile: a focused control in it (a just-saved input) keeps its focus. */
 .editor-world[data-shown="false"] { opacity: 0; pointer-events: none; }
 .editor-world[data-shown="true"] { opacity: 1; transition: opacity 140ms var(--ease); }
+/* The board's own view changes (a fit after a node arrives or resizes, a reveal, the zoom buttons) ease into place; the
+   user's pan, wheel and drag stay direct (EditorBoard, data-glide). */
+.editor-world[data-shown="true"][data-glide="true"] { transition: opacity 140ms var(--ease), transform 560ms cubic-bezier(.22, 1, .36, 1); }
+/* A node that arrives on a shown board fades and settles in instead of popping; so does its flow line. */
+.editor-world[data-shown="true"] .editor-node { transition: opacity 320ms var(--ease), scale 460ms cubic-bezier(.22, 1, .36, 1); }
+.editor-world[data-shown="true"] .editor-edges path { transition: opacity 320ms var(--ease); }
+@starting-style {
+  .editor-world[data-shown="true"] .editor-node { opacity: 0; scale: .96; }
+  .editor-world[data-shown="true"] .editor-edges path { opacity: 0; }
+}
 .editor-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .editor-edges path { fill: none; stroke: var(--ink-faint); stroke-width: 1.5; }
 .editor-edges circle { fill: var(--ground); stroke: var(--ink-faint); stroke-width: 1.5; }
@@ -99,8 +109,7 @@
 .workspace-app .editor-prompt-card .prompt-draft { min-height: 200px; padding: 8px 10px; border-radius: 8px; background: var(--fill); font-size: 13px; line-height: 20px; resize: none; }
 .workspace-app .editor-prompt-card .prompt-save { position: sticky; bottom: -12px; padding: 8px 0; background: var(--ground); }
 .editor-prompt-empty { margin: 0; color: var(--ink-soft); }
-.editor-shimmer { display: block; height: 96px; margin-bottom: 10px; border-radius: 8px; background: linear-gradient(100deg, var(--fill) 30%, var(--fill-selected) 50%, var(--fill) 70%) 0 0 / 300% 100%; animation: editor-shimmer 1.6s var(--ease) infinite; }
-@keyframes editor-shimmer { to { background-position: -150% 0; } }
+.editor-shimmer { position: relative; display: block; height: 96px; margin-bottom: 10px; overflow: hidden; border-radius: 8px; }
 .editor-resize { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 120ms var(--ease);
   background: linear-gradient(135deg, transparent 52%, var(--ink-faint) 52%, var(--ink-faint) 58%, transparent 58%, transparent 70%, var(--ink-faint) 70%, var(--ink-faint) 76%, transparent 76%); }
 :is(.editor-prompt, .canvas-composer):is(:hover, [data-selected="true"], [data-resizing="true"]) .editor-resize { opacity: 1; }
@@ -184,7 +193,6 @@
 .workspace-app .runtime-switch:disabled { opacity: .5; cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
- .editor-shimmer { animation: none; }
  .editor-settings[popover], .editor-more[popover], .editor-objectbar, .editor-caret-icon, .editor-world { transition: none; }
 }
 .workspace-app[data-motion="reduce"] :is(.editor-settings[popover], .editor-more[popover], .editor-objectbar, .editor-world) { transition: none; }

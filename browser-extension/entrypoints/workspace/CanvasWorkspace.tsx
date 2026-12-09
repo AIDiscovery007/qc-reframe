@@ -11,6 +11,7 @@ import Icon from "../popup/Icon";
 import SelectField from "../popup/SelectField";
 import TaskInstruction from "../popup/TaskInstruction";
 import LoadingPlaceholder from "../popup/LoadingPlaceholder";
+import LoadingEffect from "./LoadingEffect";
 import ImagePreview from "../popup/ImagePreview";
 import { Button } from "../popup/ui/button";
 import { BoardNode, ObjectBar, useBoard, useNodeResize, type BoardSlots } from "./EditorBoard";
@@ -232,7 +233,7 @@ function PromptNode({ ref, stale, running, status, versions, editing, children }
     label={<>提示词{stale && <i className="canvas-stale-dot" role="img" aria-label="提示词待更新" />}{versions && <span className="canvas-versions" data-no-drag>{versions}</span>}</>}>
     {/* A prompt longer than its node scrolls in place: the wheel reads it instead of panning the board. */}
     <div className="editor-prompt-card" data-board-scroll>
-      {children || <p className="editor-prompt-empty" role="status">{running ? <><span className="editor-shimmer" aria-hidden="true" />{status || "正在逆向提示词…"}</> : "逆向后，提示词会出现在这里"}</p>}
+      {children || <p className="editor-prompt-empty" role="status">{running ? <><span className="editor-shimmer" aria-hidden="true"><LoadingEffect /></span>{status || "正在逆向提示词…"}</> : "逆向后，提示词会出现在这里"}</p>}
     </div>
     {grip}
   </BoardNode>;

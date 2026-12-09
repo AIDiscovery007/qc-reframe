@@ -28,12 +28,12 @@ try {
   assert([...count().options].map(option => option.value).join() === '1,2,3,4,5,6,7,8' && count().value === '1', '生图数量应为 1–8，查看单张记录时为 1');
   assert(count().closest('.generation-ratio-fields')?.contains(find('select[aria-label="目标尺寸"], .generation-ratio-fields select')), '生图数量应与目标尺寸同排');
   const before = groups().length;
-  // When the user asks for 3 images, Then one grid of 3 placeholders appears at once, without WebGL.
+  // When the user asks for 3 images, Then one grid of 3 placeholders appears at once, each the soft CSS waiting surface, without canvas.
   setValue(count(), '3');
   generate().click();
   await waitFor(() => cells().length === 3, '提交后应显示 3 格宫格');
   assert(statuses() === 'running,running,running', `3 张应同时生成，实际 ${statuses()}`);
-  assert(cells().every(cell => cell.tagName === 'BUTTON' && cell.querySelector('.static-effect')) && !groups()[0].querySelector('canvas, .generation-effect'), '生成中的格子应是原生按钮与静态占位');
+  assert(cells().every(cell => cell.tagName === 'BUTTON' && cell.querySelector('.loading-effect')) && !groups()[0].querySelector('canvas, .generation-effect'), '生成中的格子应是原生按钮与等待效果，不用 canvas');
   assert(count().disabled, '生成中不能改数量');
   assert(find('[aria-label="取消剩余 3 张"]'), '应只有一个「取消剩余 3 张」');
   assert(groups().length === before + 1 && groups()[0].getAttribute('aria-label').endsWith('的 3 张图片') && groups()[0].querySelector('.editor-node-label').textContent.includes('3 张'), '生成记录应一组一项并标出张数');

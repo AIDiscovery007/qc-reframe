@@ -1,21 +1,45 @@
 /* Generation results on the board: each image cell fills in as it finishes (GenerationGrid), loading effects, and the edit dialog. */
 .workspace-app .generation-cell { position: relative; display: flex; align-items: center; justify-content: center; height: 100%; min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--fill); overflow: hidden; cursor: pointer; }
+/* A cell takes its image's real proportions by easing its width, not by snapping (GenerationGrid). */
+.workspace-app .generation-cell { transition: width 520ms cubic-bezier(.22, 1, .36, 1); }
 .workspace-app .generation-cell:hover:not(:disabled) { outline: 2px solid var(--highlight); outline-offset: -2px; }
 .workspace-app .generation-cell img { width: 100%; height: 100%; object-fit: contain; user-select: none; }
 .workspace-app .generation-cell-pending { position: absolute; inset: 0; }
 .workspace-app .generation-cell-note { padding: 8px 10px; font-size: 12px; line-height: 18px; color: var(--ink-soft); text-align: center; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .workspace-app .generation-cell[data-status="failed"] .generation-cell-note { color: var(--danger-ink); }
-.workspace-app .generation-cell-queued { position: relative; padding: 2px 8px; border-radius: 10px; background: var(--ground); box-shadow: var(--shadow-float); color: var(--ink); }
+.workspace-app .generation-cell-queued { position: relative; z-index: 3; padding: 2px 8px; border-radius: 10px; background: var(--ground); box-shadow: var(--shadow-float); color: var(--ink); }
 
-.workspace-app .loading-effect { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
-.workspace-app .loading-effect canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.workspace-app .loading-effect.static-effect canvas { visibility: hidden; }
-.workspace-app .static-effect { background-color: var(--fill); background-image: repeating-conic-gradient(var(--fill) 0% 25%, transparent 0% 50%), repeating-conic-gradient(var(--fill) 0% 25%, transparent 0% 50%); background-size: 38px 38px, 62px 62px; background-position: 0 0, 17px 11px; }
+/* The one waiting surface (LoadingEffect): a soft light drifting over a quiet fill, and a slow sheen passing across it.
+   Only transform and opacity animate, so the compositor plays it at the display's frame rate; nothing draws an edge. */
+.workspace-app .loading-effect { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; isolation: isolate; border-radius: inherit; background-color: #ececea; }
+.workspace-app .loading-glow { position: absolute; inset: -40%; background:
+  radial-gradient(closest-side, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0)) 22% 26% / 62% 58% no-repeat,
+  radial-gradient(closest-side, rgba(222, 219, 212, .9), rgba(222, 219, 212, 0)) 78% 70% / 70% 66% no-repeat,
+  radial-gradient(closest-side, rgba(250, 249, 246, .85), rgba(250, 249, 246, 0)) 70% 18% / 48% 44% no-repeat,
+  radial-gradient(closest-side, rgba(230, 228, 223, .8), rgba(230, 228, 223, 0)) 24% 82% / 54% 50% no-repeat;
+  animation: loading-drift 7s cubic-bezier(.45, 0, .55, 1) infinite alternate; will-change: transform; }
+.workspace-app .loading-effect::after { content: ""; position: absolute; inset: 0; z-index: 2; background: linear-gradient(105deg, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, .5) 50%, rgba(255, 255, 255, 0) 68%);
+  translate: -100% 0; animation: loading-sheen 2.8s cubic-bezier(.45, 0, .25, 1) infinite; will-change: translate; }
+@keyframes loading-drift {
+  0% { transform: translate3d(-5%, -4%, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(4%, 3%, 0) rotate(9deg) scale(1.08); }
+  100% { transform: translate3d(-2%, 5%, 0) rotate(-7deg) scale(1.03); }
+}
+@keyframes loading-sheen { 0% { translate: -100% 0; } 65%, 100% { translate: 100% 0; } }
+/* A finished image resolves out of a blur where it will stay, then the layer fades over the cell's identical image. */
+.workspace-app .generation-reveal { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain; user-select: none;
+  animation: generation-reveal 1000ms cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes generation-reveal {
+  from { opacity: 0; filter: blur(24px) saturate(.7); transform: scale(1.06); }
+  45% { opacity: 1; }
+  to { opacity: 1; filter: blur(0) saturate(1); transform: none; }
+}
+.workspace-app .generation-effect:not([data-phase="wait"]) :is(.loading-glow), .workspace-app .generation-effect:not([data-phase="wait"])::after { opacity: 0; transition: opacity 600ms ease-out; }
+.workspace-app .generation-effect[data-phase="out"] { opacity: 0; transition: opacity 280ms var(--ease); }
 .workspace-app .loading-placeholder { position: relative; isolation: isolate; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 12px; }
-.workspace-app .loading-placeholder .loading-effect { opacity: .38; }
-.workspace-app .loading-placeholder .loading-label { position: relative; z-index: 1; padding: 4px 10px; border-radius: 8px; background: var(--ground); box-shadow: var(--shadow-float); color: var(--ink-soft); font-size: 12px; line-height: 18px; }
+.workspace-app .loading-placeholder .loading-label { position: relative; z-index: 3; padding: 4px 10px; border-radius: 8px; background: var(--ground); box-shadow: var(--shadow-float); color: var(--ink-soft); font-size: 12px; line-height: 18px; }
 .workspace-app .loading-placeholder:not(:has(.loading-effect)) .loading-label { padding: 0; background: none; }
-.workspace-app .loading-action { position: relative; z-index: 1; }
+.workspace-app .loading-action { position: relative; z-index: 3; }
 
 /* 完整复刻 · 原图编辑 */
 .workspace-app .result-dialog.recreate-edit { width: min(520px, calc(100% - 32px)); overflow: hidden; }

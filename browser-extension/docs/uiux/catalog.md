@@ -88,6 +88,10 @@
 | generation-readiness-workspace-blocked | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationReadinessRegression=blocked&generationDelay=60000 | generationReadinessRegression |
 | page-reload | workspace 1440×1000 | /workspace.html?state=alignment&pageReloadRegression=1 | pageReloadRegression |
 | result-reveal | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&group=4&task=11111111-1111-4111-8111-111111111111&generation=55555555-5555-4555-8555-555555555555&resultRevealRegression=1 | resultRevealRegression |
+| generation-motion-full | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationMotionRegression=full&generationDelay=2500 | generationMotionRegression |
+| generation-motion-failed | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationMotionRegression=failed&generationDelay=2500&failImage=1 | generationMotionRegression |
+| generation-motion-reduce | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationMotionRegression=reduce&generationDelay=2500 | generationMotionRegression |
+| generation-motion-reverse | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationMotionRegression=reverse&generationDelay=2500&reverseDelay=8000 | generationMotionRegression |
 | result-restore | workspace 1440×1000 | /workspace.html?state=alignment&resultRestoreRegression=1&generationImageDelay=1500 | resultRestoreRegression |
 | generation-actions | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200 | generationActionsRegression |
 | recreate-edit-submit | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=submit&generationDelay=1000&generationStartDelay=200 | recreateEditRegression |
@@ -273,11 +277,11 @@
 | --font | "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):31 |
 | --mono | ui-monospace, "SF Mono", Menlo, monospace | :root, :host | [browser-extension/entrypoints/popup/tokens.css](../../../browser-extension/entrypoints/popup/tokens.css):32 |
 | --float | 0 0 0 .5px var(--line-strong), var(--shadow-float) | .editor-board | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):5 |
-| --tile | 320px | .editor-tile | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):31 |
-| --tile | 200px | .editor-group .editor-tile | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):33 |
-| --cols | 1 | .editor-group[data-cols="1"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):34 |
-| --cols | 3 | .editor-group[data-cols="3"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):35 |
-| --cols | 4 | .editor-group[data-cols="4"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):36 |
+| --tile | 320px | .editor-tile | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):41 |
+| --tile | 200px | .editor-group .editor-tile | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):43 |
+| --cols | 1 | .editor-group[data-cols="1"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):44 |
+| --cols | 3 | .editor-group[data-cols="3"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):45 |
+| --cols | 4 | .editor-group[data-cols="4"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):46 |
 | --task-accent | var(--ink) | .task-orchestration | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):3 |
 | --task-accent | var(--success) | .task-orchestration[data-state=success] | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):6 |
 | --workspace-footer-height | 88px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |

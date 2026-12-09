@@ -3,7 +3,7 @@
 // Scenario: user opens a project whose latest version already has a finished image
 //   Given the board shows a completed generation (the recreate version) whose image is still being read
 //   When the workspace waits for that image
-//   Then no pixel placeholder of the generation effect appears, which belongs to running generations only
+//   Then no waiting surface of the generation effect appears, which belongs to running generations only
 //   And the image appears once it is read
 const find = selector => document.querySelector(selector);
 const assert = (value, message) => { if (!value) throw new Error(message); };
@@ -24,7 +24,7 @@ try {
   const pane = () => find('.generated-pane[aria-label="图片生成"]');
   const cell = () => pane()?.querySelector('.generation-cell[data-status="completed"]');
   const read = () => cell()?.parentElement.querySelector('[aria-label="图片操作"] .image-preview-trigger:not(:disabled)') && pane().querySelector('.editor-caption');
-  const placeholder = () => pane()?.querySelector('.static-effect, .loading-effect');
+  const placeholder = () => pane()?.querySelector('.loading-effect');
   let waited = 0, boards = 0;
   while (!read()) {
     if (Date.now() > deadline) throw new Error('生成结果图片应在读取后显示');
@@ -35,9 +35,9 @@ try {
     await frame();
   }
   assert(waited > 0, '应观察到图片读取期间的结果区域');
-  assert(boards === 0, `已完成的结果在读取图片时不应显示生图动效的像素底板，出现 ${boards} 帧`);
+  assert(boards === 0, `已完成的结果在读取图片时不应显示生图等待效果，出现 ${boards} 帧`);
   assert(cell().querySelector('img'), '已完成的结果应显示图片');
-  assert(!placeholder(), '图片显示后不应残留像素底板');
+  assert(!placeholder(), '图片显示后不应残留等待效果');
   document.documentElement.dataset.resultRestoreRegression = 'passed';
   console.info('result restore regression passed');
 } catch (error) {

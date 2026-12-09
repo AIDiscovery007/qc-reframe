@@ -237,9 +237,11 @@ async function runVerify({ scenario: id, scenarioIds, build = true, fault, inspe
       if (interrupted) throw new Error('验证已取消');
       const scenarioStart = performance.now();
       progress(`检查 ${scenario.id}`);
-      const context = await browser.newContext({ viewport: scenario.viewport, locale: 'zh-CN', timezoneId: 'Asia/Taipei', deviceScaleFactor: 1, reducedMotion: 'reduce' });
+      // Scenes run with motion reduced so screenshots are stable; a scene that checks motion itself asks for it (motion: 'full').
+      const motion = scenario.motion === 'full' ? 'full' : 'reduce';
+      const context = await browser.newContext({ viewport: scenario.viewport, locale: 'zh-CN', timezoneId: 'Asia/Taipei', deviceScaleFactor: 1, reducedMotion: motion === 'full' ? 'no-preference' : 'reduce' });
       await context.route('**/*', route => new URL(route.request().url()).origin === preview.url ? route.continue() : route.abort());
-      await context.addInitScript(() => localStorage.setItem('preview-motion-preference', 'reduce'));
+      await context.addInitScript(preference => localStorage.setItem('preview-motion-preference', preference), motion);
       await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
