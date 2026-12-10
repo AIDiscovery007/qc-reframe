@@ -143,7 +143,7 @@ test("release runtime package carries the built extension, service and skill wit
   assert.deepEqual(leaked, []);
   // The service runs its TypeScript sources, but of the extension's lib/ it carries only the rules it shares with the extension.
   assert.deepEqual(entries.filter(entry => entry.startsWith("qc-reframe/lib/")).sort(), ["boards", "channel", "creation-modes", "extension-identity",
-    "generation-groups", "generation-request", "ids", "image-size", "recreate-edit", "release-version", "sprite", "unknown-value"].map(name => `qc-reframe/lib/${name}.ts`));
+    "generation-groups", "generation-request", "ids", "image-size", "recreate-edit", "release-version", "sprite-atlas", "sprite", "unknown-value"].map(name => `qc-reframe/lib/${name}.ts`));
   const unpacked = await mkdtemp(join(tmpdir(), "qc-reframe-unpacked-"));
   try {
     await exec("tar", ["-xzf", archive, "-C", unpacked]);
