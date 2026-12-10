@@ -7,7 +7,7 @@ import sharp from "sharp";
 import { runImageApi } from "../bridge/image-api.ts";
 
 // Synthetic channel and images only: no request leaves this process.
-const BASE = "https://relay.example/v1";
+const BASE = "https://api.apikey.fan/v1";
 const KEY = "sk-test-key";
 const seedream = { provider: "openai", baseUrl: BASE, apiKey: KEY, model: "seedream-5-5" };
 const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#808080" } }).png().toBuffer();
@@ -145,4 +145,20 @@ test("user: Given the reply body is cut off while it is read, When generation fa
     assert.doesNotMatch(error.message, /有效 JSON/);
     return true;
   });
+});
+
+test("user: Given a Seedream model on another OpenAI-compatible gateway, When they generate, Then it keeps the standard synchronous images endpoint", async () => {
+  const { fetchImpl, calls } = gateway([() => json({ data: [{ b64_json: png.toString("base64") }] })]);
+  await generate({ ...seedream, baseUrl: "https://relay.example/v1" }, fetchImpl);
+  assert.deepEqual(calls.map(call => call.url), ["https://relay.example/v1/images/generations"]);
+});
+
+test("user: Given a Seedream task is submitted, When the gateway returns its ID, Then the ID is handed over to be kept before any status read", async () => {
+  const order = [];
+  const { fetchImpl } = gateway([
+    () => json({ task_id: "imgtask_9" }, 202),
+    () => { order.push("poll"); return json({ status: "completed", result: { data: [{ b64_json: png.toString("base64") }] } }); },
+  ]);
+  await generate(seedream, fetchImpl, { onTask: async id => { order.push(`task:${id}`); } });
+  assert.deepEqual(order, ["task:imgtask_9", "poll"]);
 });

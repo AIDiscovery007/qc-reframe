@@ -67,6 +67,8 @@ export type Generation = {
   extension?: ImageFormat;
   revisedPrompt?: string;
   gatewayReportedModel?: string;
+  /** The gateway task a Seedream generation submitted (bridge/image-api.ts), kept so a restart can name it; older records have none. */
+  gatewayTaskId?: string;
   outputSize?: { width: number; height: number };
   resultSavePending?: boolean;
   hidden?: boolean;

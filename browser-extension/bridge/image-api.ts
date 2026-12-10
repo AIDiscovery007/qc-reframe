@@ -139,11 +139,14 @@ function base64Image(data: unknown): Buffer {
 
 
 /**
- * Seedream on an OpenAI-compatible channel runs as a gateway task: submitted once, then its status is read until it ends.
- * A synchronous request has to hold one connection open for the whole generation, which a gateway (its Nginx closes
- * after 60 s) or a proxy on the way may cut while the image is still produced and billed.
+ * Seedream on apikey.fan's OpenAI-compatible endpoint runs as a gateway task: submitted once, then its status is read until it
+ * ends. A synchronous request has to hold one connection open for the whole generation, which the gateway (its Nginx closes
+ * after 60 s) or a proxy on the way may cut while the image is still produced and billed. The task routes are apikey.fan's own
+ * extension of the Images API, so every other gateway keeps the standard synchronous endpoints.
  */
-const asyncTask = (provider: unknown, model: unknown) => provider === 'openai' && typeof model === 'string' && /seedream/i.test(model);
+const TASK_GATEWAY = /(?:^|\.)apikey\.fan$/i;
+const asyncTask = (provider: unknown, model: unknown, base: string) =>
+  provider === 'openai' && typeof model === 'string' && /seedream/i.test(model) && TASK_GATEWAY.test(new URL(base).hostname);
 /** Consecutive status reads lost to the network before the wait fails; a status read never resubmits the task. */
 const STATUS_READ_FAILURES = 3;
 /** The gateway's advice: every 3 s for the first 30 s, then every 5–8 s. */
@@ -160,8 +163,10 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function runImageApi({ settings, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause }: GenerationRequest & {
+export async function runImageApi({ settings, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause, onTask }: GenerationRequest & {
   settings: ImageApiSettings; aspectRatio?: AspectRatio; imageSize?: ImageSize; fetchImpl?: typeof fetch; timeoutMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Told a submitted gateway task's ID before its status is first read, so the caller can keep it past a restart. */
+  onTask?: (taskId: string) => Promise<void> | void;
 }): Promise<GeneratedImage> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -175,10 +180,11 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
   try {
     if (signal?.aborted) cancel();
     controller.signal.throwIfAborted();
-    const magpie = provider === 'magpie', imagesApi = provider !== 'gemini', task = asyncTask(provider, model);
+    const magpie = provider === 'magpie', imagesApi = provider !== 'gemini';
     if (typeof provider !== 'string' || !['openai', 'gemini', 'magpie'].includes(provider) || (!magpie && (typeof apiKey !== 'string' || !apiKey.trim())) || typeof model !== 'string' || !model.trim())
       throw failure('请先在设置中完整配置生图 API');
     const base = magpie ? magpieBaseUrl(baseUrl) : apiEndpoint(baseUrl);
+    const task = asyncTask(provider, model, base);
     if (magpie && aspectRatio !== undefined) throw failure('Magpie 使用像素尺寸，不接受宽高比例');
     if (!validImageSize(imageSize) || (!magpie && imageSize !== undefined)) throw failure('像素尺寸仅用于 Magpie，宽高须为 1–10000 整数且总像素不超过 40000000');
     if (typeof prompt !== 'string' || !prompt.trim() || /\[SUBJECT\]/i.test(prompt)) throw failure('请先补充主体并重新逆向，再生成图片');
@@ -237,6 +243,7 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
       const id = isRecord(submitted) ? submitted.task_id : undefined;
       if (typeof id !== 'string' || !/^[\w.:-]{1,128}$/.test(id)) throw failure('生图 API 未返回有效的任务 ID，请确认该渠道支持 Seedream 异步任务接口');
       taskId = id;
+      await onTask?.(taskId);
       const started = Date.now();
       let misses = 0;
       for (;;) {

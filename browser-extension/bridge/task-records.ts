@@ -58,7 +58,10 @@ export async function createTaskRecords({ dataDir, onCommit }: { dataDir: string
         interrupted = true;
       }
       if (generation.status !== "running") continue;
-      Object.assign(generation, { status: "failed", stage: "生图中断", error: "本机服务已重启，请重新生成图片" });
+      // A submitted gateway task keeps generating, and is billed, without this service: regenerating would pay again.
+      Object.assign(generation, { status: "failed", stage: "生图中断", error: generation.gatewayTaskId
+        ? `本机服务已重启，网关任务 ${generation.gatewayTaskId} 可能仍在生成并已计费，请到 API 控制台的创作记录查看结果，勿重复提交`
+        : "本机服务已重启，请重新生成图片" });
       interrupted = true;
     }
     // Failed recovery writes abort startup; never advertise an uncommitted recovery.

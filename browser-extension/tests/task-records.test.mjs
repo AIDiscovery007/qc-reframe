@@ -112,3 +112,16 @@ test("restart terminates a persisted pending continuation without replaying or d
   assert.equal(restored.generations, undefined);
   assert.deepEqual(JSON.parse(await readFile(join(dir, `${job.id}.json`))), restored);
 });
+
+test("user: Given a service restart while a gateway task was generating, When they see the image, Then it keeps the task ID and warns that regenerating would pay again", async t => {
+  const dir = await directory(t), job = jobFor();
+  job.status = "completed";
+  job.generations = [{ id: "seed", status: "running", gatewayTaskId: "imgtask_restart" }, { id: "plain", status: "running" }];
+  await writeFile(join(dir, `${job.id}.json`), JSON.stringify(job));
+  const records = await createTaskRecords({ dataDir: dir, onCommit: () => {} });
+  const [seed, plain] = records.jobs.get(job.id).generations;
+  assert.equal(seed.status, "failed");
+  assert.equal(seed.gatewayTaskId, "imgtask_restart");
+  assert.match(seed.error, /imgtask_restart[\s\S]*控制台[\s\S]*勿重复/);
+  assert.equal(plain.error, "本机服务已重启，请重新生成图片");
+});

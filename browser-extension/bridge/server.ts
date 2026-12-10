@@ -213,7 +213,12 @@ export async function createBridge({
               const request = { mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
                 signal, modelSettings, onProgress };
               return await (modelSettings.imageProvider
-                ? apiGenerator({ settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize, ...request })
+                ? apiGenerator({ settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize, ...request,
+                  // Keep the submitted task on the record: after a restart it is how the user finds an image already paid for.
+                  onTask: async gatewayTaskId => {
+                    progress({ gatewayTaskId });
+                    await save(job).catch(error => console.error("保存网关任务 ID 失败:", errorMessage(error)));
+                  } })
                 : generator({ session, ...request }));
             } finally { release(); }
           });
