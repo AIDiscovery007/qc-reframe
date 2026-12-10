@@ -4,6 +4,7 @@ import { dirname, join, resolve, relative, delimiter, basename } from 'node:path
 import { fileURLToPath } from 'node:url';
 import { createCliManager, runCliCommand, resolveExecutable, quote, type CliProduct, type Env, type Installation, type Located, type RunCli } from './cli.ts';
 import { errorCode } from './errors.ts';
+import { clearQuarantine } from './quarantine.ts';
 import type { PiVerification } from './pi-agent.ts';
 import { isRecord, parseJson } from '../lib/unknown-value.ts';
 
@@ -152,7 +153,7 @@ async function ownedRelease(root: string, pointer: Pointer | undefined): Promise
  * Pi installs into a private release directory when missing, or updates its proven npm installation in place; App and
  * custom installs keep their own update path. A release becomes active only after its CLI interface and RPC checks pass.
  */
-function piProduct({ env, dataDir, inspect, verify }: { env: Env; dataDir?: string; inspect: () => Promise<PiInstallation>; verify: (options: PiVerification) => Promise<unknown> }): CliProduct<PiInstallation> {
+function piProduct({ env, dataDir, inspect, verify, platform }: { env: Env; dataDir?: string; inspect: () => Promise<PiInstallation>; verify: (options: PiVerification) => Promise<unknown>; platform: NodeJS.Platform }): CliProduct<PiInstallation> {
   /** A field the target of this operation carries: the manager offers it only for a proven installation or runtime. */
   const required = <T>(value: T | null | undefined): T => {
     if (value === null || value === undefined) throw Error('Pi 安装来源已变化，请重新检查。');
@@ -200,6 +201,8 @@ function piProduct({ env, dataDir, inspect, verify }: { env: Env; dataDir?: stri
           signal.throwIfAborted(); report({ changed: true });
           await run(nodePath, target.nativeUpdate ? [executable, 'update', '--self', '--no-approve'] : [required(target.managerResolved || target.manager), ...npmArgs], { env: childEnv, cwd: directory, signal, timeout });
           signal.throwIfAborted();
+          // npm run by a Chrome-started service writes quarantined files, and macOS blocks Pi's native modules among them.
+          await clearQuarantine([join(required(target.prefix), 'lib/node_modules', PACKAGE)], { platform, run, signal });
           report({ stage: '正在验证新版 Pi…' });
           const reported = versionOf(await run(nodePath, [executable, '--version'], { env: childEnv, cwd: directory, signal }));
           const help = await run(nodePath, [executable, '--help', '--offline', '--no-extensions', '--no-skills', '--no-context-files'], { env: childEnv, cwd: directory, signal });
@@ -210,6 +213,7 @@ function piProduct({ env, dataDir, inspect, verify }: { env: Env; dataDir?: stri
         const node = required(target.runtime);
         await run(node.node, [node.npm, ...npmArgs], { env: childEnv, cwd: directory, signal, timeout });
         signal.throwIfAborted();
+        await clearQuarantine([join(directory, 'node_modules')], { platform, run, signal });
         report({ stage: '正在验证新版 Pi…' });
         const entry = candidate = await packageEntry(directory, requested);
         const reported = versionOf(await run(node.node, [entry.executable, '--version'], { env: childEnv, cwd: directory, signal }));
@@ -260,8 +264,8 @@ const runtimeReason = '安装 Pi 需要 Node.js 22.19+ 和 npm，请先更新本
 
 /** Pi's CLI management, on the shared manager; each inspection also records the local Node runtime that could install Pi. */
 export function createPiCliManager({ env = process.env, dataDir, run = runCliCommand, latest = () => latestPiRelease(),
-  inspect = () => inspectPi({ env, dataDir, run }), verify = async (options: PiVerification) => (await import('./pi-agent.ts')).verifyPiInstallation(options), runtime = () => localRuntime(env), onUpdated = async () => {}, now = Date.now }: {
-  env?: Env; dataDir?: string; run?: RunCli; latest?: () => Promise<unknown>; inspect?: () => Promise<PiInstallation>;
+  inspect = () => inspectPi({ env, dataDir, run }), verify = async (options: PiVerification) => (await import('./pi-agent.ts')).verifyPiInstallation(options), runtime = () => localRuntime(env), onUpdated = async () => {}, now = Date.now, platform = process.platform }: {
+  env?: Env; dataDir?: string; run?: RunCli; platform?: NodeJS.Platform; latest?: () => Promise<unknown>; inspect?: () => Promise<PiInstallation>;
   verify?: (options: PiVerification) => Promise<unknown>; runtime?: () => Promise<PiRuntime | null>; onUpdated?: () => Promise<unknown>; now?: () => number;
 } = {}) {
   const inspectWithRuntime = async (): Promise<PiInstallation> => {
@@ -270,5 +274,5 @@ export function createPiCliManager({ env = process.env, dataDir, run = runCliCom
     return { ...installation, runtime: node, ...(unsupported ? { reason: runtimeReason } : {}) };
   };
   const checkedLatest = async () => { const version = await latest(); if (typeof version !== 'string' || !versionOf(version)) throw Error('Pi 版本服务返回了无法识别的版本。'); return version; };
-  return createCliManager({ inspect: inspectWithRuntime, run, latest: checkedLatest, onUpdated, now, product: piProduct({ env, dataDir, inspect, verify }) });
+  return createCliManager({ inspect: inspectWithRuntime, run, latest: checkedLatest, onUpdated, now, product: piProduct({ env, dataDir, inspect, verify, platform }) });
 }
