@@ -179,3 +179,30 @@ test("user: Given a finished Seedream task whose image download breaks, When gen
   });
   assert.equal(calls.filter(call => call.method === "POST").length, 1);
 });
+
+const dropped = code => () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) }); };
+
+test("user: Given the gateway may have accepted a Seedream submission, When its reply is lost, Then they are sent to the console instead of retrying", async () => {
+  const { calls, fetchImpl } = gateway([dropped("ECONNRESET")]);
+  await assert.rejects(generate(seedream, fetchImpl), error => {
+    assert.match(error.message, /提交生图任务：ECONNRESET/);
+    assert.match(error.message, /控制台[\s\S]*勿重复提交/);
+    assert.doesNotMatch(error.message, /重试/);
+    return true;
+  });
+  assert.equal(calls.length, 1);
+});
+
+test("user: Given a Seedream submission still unanswered at the deadline, When the wait ends, Then they are sent to the console instead of retrying", async () => {
+  const hang = (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  await assert.rejects(generate(seedream, hang, { timeoutMs: 20 }), error => {
+    assert.match(error.message, /超时[\s\S]*控制台[\s\S]*勿重复提交/);
+    assert.doesNotMatch(error.message, /重试/);
+    return true;
+  });
+});
+
+test("user: Given the gateway could not be reached at all, When the submission fails, Then they may simply retry", async () => {
+  const { fetchImpl } = gateway([dropped("ECONNREFUSED")]);
+  await assert.rejects(generate(seedream, fetchImpl), /生图 API 连接失败（提交生图任务：ECONNREFUSED），请检查地址和网络后重试/);
+});

@@ -153,6 +153,9 @@ const STATUS_READ_FAILURES = 3;
 const statusDelay = (elapsed: number) => elapsed < 30_000 ? 3000 : 6000;
 const TASK_STATUSES_DONE = ['completed', 'failed', 'indeterminate'];
 const TASK_PENDING = '任务可能仍在网关生成或已完成，请到 API 控制台的创作记录查看，勿重复提交';
+const SUBMIT_UNKNOWN = '网关可能已受理并开始生成，请到 API 控制台的创作记录查看，勿重复提交';
+/** Network failures that happen before a request leaves this machine: the gateway cannot have received the task. */
+const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -176,13 +179,15 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
   const { provider, baseUrl, apiKey, model } = { ...settings };
   // The stage a connection failure is reported against, and the gateway task once one is submitted.
   let stage = '等待响应', taskId: string | undefined;
+  // A task submission that was sent but whose reply never arrived may still have been accepted, and billed, by the gateway.
+  let submitted = false;
   const withTask = (message: string) => taskId ? `${message}（网关任务 ID：${taskId}）` : message;
   // Once a task is submitted, a failure here does not stop it: it may still finish, and be billed, on the gateway. Unless the
   // gateway itself settled the task, the user is sent to look it up rather than to retry, which would pay for a new task.
   const afterSubmit = (message: string) => withTask(`${message.replace(/[，,]?\s*(?:请检查地址和网络后重试|请稍后重试)/g, '')}，${TASK_PENDING}`);
   const connectionFailure = (error: unknown) => {
-    const message = `生图 API 连接失败（${stage}：${networkCause(error, apiKey)}）`;
-    return failure(taskId ? afterSubmit(message) : `${message}，请检查地址和网络后重试`);
+    const cause = networkCause(error, apiKey), message = `生图 API 连接失败（${stage}：${cause}）`;
+    return failure(taskId ? afterSubmit(message) : submitted && !NOT_SENT.has(cause) ? `${message}，${SUBMIT_UNKNOWN}` : `${message}，请检查地址和网络后重试`);
   };
   try {
     if (signal?.aborted) cancel();
@@ -246,8 +251,9 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     if (task) {
       onProgress?.({ stage: '正在提交生图任务…' });
       stage = '提交生图任务';
-      const submitted = await responseJson(await fetchImpl(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers, body }), apiKey);
-      const id = isRecord(submitted) ? submitted.task_id : undefined;
+      submitted = true;
+      const accepted = await responseJson(await fetchImpl(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers, body }), apiKey);
+      const id = isRecord(accepted) ? accepted.task_id : undefined;
       if (typeof id !== 'string' || !/^[\w.:-]{1,128}$/.test(id)) throw failure('生图 API 未返回有效的任务 ID，请确认该渠道支持 Seedream 异步任务接口');
       taskId = id;
       await onTask?.(taskId);
@@ -301,7 +307,8 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
       revisedPrompt: typeof item?.revised_prompt === 'string' ? (typeof apiKey === 'string' && apiKey ? item.revised_prompt.replaceAll(apiKey, '[已隐藏]') : item.revised_prompt).slice(0, 100_000) : undefined };
   } catch (error) {
     if (signal?.aborted) throw Object.assign(new Error('生图已取消'), { name: 'AbortError' });
-    if (controller.signal.aborted) throw failure(taskId ? withTask(`生图 API 任务等待超时，${TASK_PENDING}`) : '生图 API 请求超时，请稍后重试');
+    if (controller.signal.aborted) throw failure(taskId ? withTask(`生图 API 任务等待超时，${TASK_PENDING}`)
+      : submitted ? `生图 API 任务提交等待超时，${SUBMIT_UNKNOWN}` : '生图 API 请求超时，请稍后重试');
     if ((error as SafeFailure).imageApiSafe || (error as SafeFailure).magpieSafe)
       throw taskId && !(error as { taskSettled?: boolean }).taskSettled ? failure(afterSubmit((error as Error).message)) : error;
     throw connectionFailure(error);
