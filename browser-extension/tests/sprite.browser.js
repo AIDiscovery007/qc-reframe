@@ -1,7 +1,8 @@
-// Build + preview, then /workspace.html?state=alignment&mode=sprite&spriteRegression=wide&reverseDelay=300&generationDelay=1000&spriteFailures=anchor,2&spriteSheetFailures=1
+// Build + preview, then /workspace.html?state=alignment&mode=sprite&spriteRegression=wide&reverseDelay=300&generationDelay=1000&spriteFailures=anchor,2&spriteSheetFailures=1&spriteImageFailures=1
 // Synthetic preview of the built React UI; public messages only, never a model call.
 // Cases: wide (逆向并生图 makes the 定稿帧 at 1440px), narrow (仅逆向, then 生成定稿帧, at 360px).
 // spriteFailures=anchor,2: the first 定稿帧 and the first try of frame index 2 fail. spriteSheetFailures=1: the first sheet read fails.
+// spriteImageFailures=1: the first read of a sprite image (the new 定稿帧) fails.
 const find = selector => document.querySelector(selector);
 const assert = (value, message) => { if (!value) throw new Error(message); };
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -112,6 +113,19 @@ try {
   named(anchorBar(), '重生成').click();
   await waitFor(() => of('alchemy:generate').length === generatesBefore + 1, '重生成应提交新的定稿帧');
   assert(of('alchemy:generate').at(-1).spriteFrame === 'anchor' && of('alchemy:generate').at(-1).id === job.id, '重生成只请求定稿帧');
+
+  // Given the new 定稿帧's image read fails, Then it says so, does not read again by itself, and only the user's 重新读取
+  // reads that same image again; no new generation is asked for.
+  await waitFor(() => anchor()?.textContent.includes('图片读取失败') && named(anchor(), '重新读取'), '定稿帧图片读取失败应提示并可重新读取');
+  const readsBefore = of('alchemy:generation-image').length, generatesBeforeReread = of('alchemy:generate').length;
+  await delay(500);
+  assert(of('alchemy:generation-image').length === readsBefore, '图片读取失败后不能自动重读');
+  named(anchor(), '重新读取').click();
+  await waitFor(() => anchor().querySelector('img') && !anchor().textContent.includes('图片读取失败'), '重新读取后应显示定稿帧');
+  assert(of('alchemy:generation-image').length === readsBefore + 1, '重新读取只读取一次');
+  const reread = of('alchemy:generation-image').at(-1);
+  assert(reread.id === job.id && reread.generationId === (await spriteJob()).generations.filter(item => item.spriteFrame === 'anchor' && item.status === 'completed').at(-1)?.id, '重新读取应读同一张定稿帧');
+  assert(of('alchemy:generate').length === generatesBeforeReread, '重新读取不能重新生成');
   await waitFor(() => anchor().querySelector('img') && named(anchorBar(), '确认并出帧') && !named(anchorBar(), '确认并出帧').disabled, '新定稿帧完成后应可确认');
   assert(!anchor().querySelector('[role="alert"]'), '成功的定稿帧不应保留失败提示');
   assert(!strip()?.querySelector('[data-sprite-frame]'), '确认定稿帧之前不出帧');

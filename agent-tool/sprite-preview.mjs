@@ -2,12 +2,14 @@
 // the Agent's sprite skill and the sheet from the bridge (lib/sprite-sheet.ts); this preview never calls a model.
 //   spriteFailures=anchor,2     the first 定稿帧 and the first try of frame index 2 fail (any frame indices, comma-separated)
 //   spriteSheetFailures=N       the first N sheet reads fail
+//   spriteImageFailures=N       the first N sprite image reads fail
 //   generationDelay=ms          how long each image takes (shared with the other paths)
 // Frames are drawn in the page on a transparent canvas, so the strip, playground and export show real pixels.
 
 export const spriteSetup = `
   const spriteFailing=new Set((previewOptions.get('spriteFailures')||'').split(',').map(item=>item.trim()).filter(Boolean).map(item=>item==='anchor'?'anchor':Number(item)));
   let spriteSheetFailures=Math.max(0,Number(previewOptions.get('spriteSheetFailures'))||0);
+  let spriteImageFailures=Math.max(0,Number(previewOptions.get('spriteImageFailures'))||0);
   const spriteImages=new Map();
   const spriteCell={w:64,h:96};
   const spritePoses=['预备','起势','发力','高点','回落','收势','余韵','站定'];
@@ -110,6 +112,8 @@ export const spriteMessages = `
             if(spriteSheetFailures>0){spriteSheetFailures--;return {error:'预览：精灵表读取失败'};}
             return await spriteSheet(saved);
           }
-          if(message.type==='alchemy:generation-image'&&spriteImages.has(message.generationId))
+          if(message.type==='alchemy:generation-image'&&spriteImages.has(message.generationId)) {
+            if(spriteImageFailures>0){spriteImageFailures--;return {error:'预览：图片读取失败'};}
             return {ok:true,value:{image:spriteImages.get(message.generationId),path:'/example/QC-Reframe/'+message.generationId+'-sprite.png',width:spriteCell.w,height:spriteCell.h}};
+          }
 `;
