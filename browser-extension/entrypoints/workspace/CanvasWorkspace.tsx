@@ -197,7 +197,8 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
     </div>
     {slots.inputSettings && createPortal(<>
       <SelectField label="逆向模式" aria-label="逆向模式" value={mode} disabled={modeDisabled || uploading} onChange={event => { setSettings(false); onMode(event.target.value as Mode); }}>
-        {(Object.keys(modes) as Mode[]).map(key => <option key={key} value={key}>{modes[key]}</option>)}
+        {/* 互动精灵的画布节点在画布 PR（F）中接入，届时再列出。 */}
+        {(Object.keys(modes) as Mode[]).filter(key => key !== "sprite").map(key => <option key={key} value={key}>{modes[key]}</option>)}
       </SelectField>
       {mode === "reenact" && <SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="主体入画，画风取自主体图" value={variant} disabled={locked}
         onChange={event => void saveInput((_, adopted) => onVariant(event.target.value as ReenactVariant, adopted))}>

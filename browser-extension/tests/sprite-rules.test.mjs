@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { CREATION_MODES, LIMITS, MODE_LABELS, SPRITE_VIEW_LABELS, admitInput, admitSpriteSettings, isCreationMode, reverseIntent, subjectShape, takesSubject } from "../lib/creation-modes.ts";
+import { parseSpritePlan, spriteFrameOf } from "../lib/sprite.ts";
+
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+const settings = { view: "platformer", action: "收伞甩水", frameCount: 4 };
+const frame = (name, contact = "ground") => ({ name, poseZh: `${name} 姿态`, poseEn: `${name} pose`, durationMs: 100, contact });
+const plan = (overrides = {}) => ({
+  title: "撑伞的邮差",
+  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身" },
+  style: { zh: "厚涂 Q 版", en: "chunky painted chibi" },
+  anchorPrompt: { zh: "中立站姿全身", en: "neutral standing full body" },
+  frames: [frame("ready"), frame("shake"), frame("spin", "air"), frame("settle")],
+  negativePrompt: "地面, 投影",
+  uncertainties: [],
+  ...overrides,
+});
+
+test("user sees 互动精灵 as its own path that takes no subject image", () => {
+  assert.ok(isCreationMode("sprite"));
+  assert.ok(CREATION_MODES.includes("sprite"));
+  assert.equal(MODE_LABELS.sprite, "互动精灵");
+  assert.equal(takesSubject("sprite"), false);
+  assert.equal(subjectShape("sprite", true), "none");
+  assert.equal(reverseIntent("sprite"), "sprite");
+  assert.deepEqual(SPRITE_VIEW_LABELS, { platformer: "横版", isometric: "等距", "top-down": "俯视" });
+  assert.deepEqual(LIMITS.sprite.frames, { min: 4, max: 8 });
+});
+
+test("user starts a sprite reverse with a view, an action and a frame count; the snapshot keeps trimmed settings", () => {
+  // Given a photo and sprite settings with stray spaces, When the reverse request is admitted, Then the admitted snapshot carries the trimmed settings and no instruction is required.
+  const admitted = admitInput("sprite", { sprite: { view: "isometric", action: "  滑板急停 ", frameCount: 6, style: " 像素风 " } }, { stage: "reverse" });
+  assert.equal(admitted.shape, "none");
+  assert.deepEqual(admitted.sprite, { view: "isometric", action: "滑板急停", frameCount: 6, style: "像素风" });
+  assert.equal(admitted.instruction, undefined);
+  // An empty style is dropped rather than kept as "".
+  assert.deepEqual(admitInput("sprite", { sprite: { ...settings, style: "  " } }, { stage: "reverse" }).sprite, settings);
+});
+
+test("user cannot start a sprite reverse with missing or invalid settings", () => {
+  // Given each broken setting, When the reverse request is admitted, Then it is refused with the rule in the user's words and status 400.
+  const refuse = (body, message) => assert.throws(() => admitInput("sprite", body, { stage: "reverse" }), error => error.status === 400 && message.test(error.message));
+  refuse({}, /互动精灵需要精灵设置/);
+  refuse({ sprite: "jump" }, /精灵设置无效/);
+  refuse({ sprite: { ...settings, view: "side" } }, /精灵视角无效/);
+  refuse({ sprite: { ...settings, action: "   " } }, /互动精灵需要动作/);
+  refuse({ sprite: { ...settings, action: "跳".repeat(LIMITS.sprite.action + 1) } }, /动作最多 200 字符/);
+  for (const frameCount of [3, 9, 4.5, "6", undefined]) refuse({ sprite: { ...settings, frameCount } }, /帧数须为 4–8 的整数/);
+  refuse({ sprite: { ...settings, style: 7 } }, /画风倾向必须是文本/);
+  refuse({ sprite: { ...settings, style: "风".repeat(LIMITS.sprite.style + 1) } }, /画风倾向最多 500 字符/);
+  refuse({ sprite: settings, subjectImage: PNG }, /互动精灵不接受主体图/);
+});
+
+test("user's sprite draft saves partial settings as typed, but never a wrong value", () => {
+  // Given a half-filled sprite draft, When it is saved, Then the filled fields are kept as typed; When a field holds a wrong value, Then the draft is refused.
+  assert.deepEqual(admitSpriteSettings({ view: "top-down", action: " 打喷嚏 " }, { draft: true }), { view: "top-down", action: " 打喷嚏 " });
+  assert.deepEqual(admitInput("sprite", { instruction: "", sprite: { frameCount: 5 } }, { stage: "input" }).sprite, { frameCount: 5 });
+  assert.throws(() => admitSpriteSettings({ view: "side" }, { draft: true }), /精灵视角无效/);
+  assert.throws(() => admitSpriteSettings({ frameCount: 12 }, { draft: true }), /帧数须为 4–8 的整数/);
+});
+
+test("user of another path cannot send sprite settings", () => {
+  // Given a style reverse request carrying sprite settings, When it is admitted, Then it is refused instead of silently dropping them.
+  assert.throws(() => admitInput("recreate", { sprite: settings }, { stage: "reverse" }), error => error.status === 400 && /完整复刻不接受精灵设置/.test(error.message));
+  assert.equal(admitInput("recreate", {}, { stage: "reverse" }).sprite, undefined);
+});
+
+test("user's sprite plan from the Agent is read into the frames the settings asked for", () => {
+  // Given an Agent plan with padded text and extra fields, When it is parsed against the settings, Then only known fields remain, trimmed.
+  const parsed = parseSpritePlan({ ...plan({ title: "  撑伞的邮差 " }), extra: true }, settings);
+  assert.equal(parsed.title, "撑伞的邮差");
+  assert.equal(parsed.extra, undefined);
+  assert.deepEqual(parsed.frames.map(item => [item.name, item.contact, item.durationMs]), [["ready", "ground", 100], ["shake", "ground", 100], ["spin", "air", 100], ["settle", "ground", 100]]);
+  assert.deepEqual(parsed.character.palette, ["#1f3a5f", "#c0392b"]);
+});
+
+test("user gets an explicit failure when the Agent's sprite plan breaks a rule", () => {
+  // Given each broken plan, When it is parsed, Then parsing fails with the broken rule named, never a partly usable plan.
+  const refuse = (value, message) => assert.throws(() => parseSpritePlan(value, settings), message);
+  refuse("not a plan", /精灵计划无效/);
+  refuse(plan({ title: " " }), /精灵计划缺少标题/);
+  refuse(plan({ character: { ...plan().character, anchorsEn: [] } }), /精灵计划缺少角色锚点/);
+  refuse(plan({ character: { ...plan().character, palette: ["red"] } }), /精灵计划配色无效/);
+  refuse(plan({ style: { zh: "厚涂", en: "" } }), /精灵计划缺少画风/);
+  refuse(plan({ anchorPrompt: { zh: "", en: "x" } }), /精灵计划缺少定稿帧提示词/);
+  refuse(plan({ frames: plan().frames.slice(0, 3) }), /精灵计划帧数与设置不符（应为 4 帧）/);
+  refuse(plan({ frames: [frame("ready"), frame("ready"), frame("spin"), frame("settle")] }), /帧名称无效或重复/);
+  refuse(plan({ frames: [frame("Ready Pose"), frame("b"), frame("c"), frame("d")] }), /帧名称无效或重复/);
+  refuse(plan({ frames: [frame("a"), { ...frame("b"), poseEn: " " }, frame("c"), frame("d")] }), /第 2 帧缺少姿态/);
+  refuse(plan({ frames: [frame("a"), frame("b"), { ...frame("c"), durationMs: 20 }, frame("d")] }), /第 3 帧时长无效/);
+  refuse(plan({ frames: [frame("a"), frame("b"), frame("c"), { ...frame("d"), contact: "wall" }] }), /第 4 帧接地状态无效/);
+  refuse(plan({ anchorPrompt: { zh: "中立站姿", en: "a [subject] standing" } }), /精灵计划含未替换的 \[SUBJECT\]/);
+  refuse(plan({ uncertainties: "none" }), /精灵计划无效/);
+});
+
+test("user's old generations without a sprite frame keep their meaning", () => {
+  // Given generations written before sprites and sprite frames, When their sprite frame is read, Then old and malformed ones have none and sprite ones keep theirs.
+  assert.equal(spriteFrameOf({ id: "old" }), undefined);
+  assert.equal(spriteFrameOf({ spriteFrame: "anchor" }), "anchor");
+  assert.equal(spriteFrameOf({ spriteFrame: 3 }), 3);
+  for (const spriteFrame of [-1, 1.5, "3", null, "idle"]) assert.equal(spriteFrameOf({ spriteFrame }), undefined);
+});

@@ -19,7 +19,8 @@ export type ApiChannelView = { defaultBaseUrl: string; keys: ApiKeyView[]; selec
 export type ImageSettings = { provider: ImageProvider; configs: Record<ApiImageProvider, ApiChannelView> & { magpie?: { baseUrl: string; model: string } } };
 
 export type { Mode, ReenactVariant } from "./creation-modes.ts";
-import type { Mode, ReenactVariant } from "./creation-modes.ts";
+import type { Mode, ReenactVariant, SpriteSettings } from "./creation-modes.ts";
+import type { SpriteFrame, SpritePlan } from "./sprite.ts";
 export type MultiSubject = { id: string; subjectImage: string; role: string; detail: string };
 export type SavedSubject = Omit<MultiSubject, "subjectImage"> & { subjectAsset: string };
 export type SubjectInput = {
@@ -60,6 +61,8 @@ export type Result = {
   uncertainties: string[];
   /** 完整复刻逆向扫描出的可编辑元素；旧版本或其他模式没有。 */
   editProfile?: EditProfile;
+  /** 互动精灵的分帧计划（lib/sprite.ts）；其他路径与旧记录没有。 */
+  sprite?: SpritePlan;
 };
 export type Job = {
   agent?: AgentId;
@@ -73,6 +76,8 @@ export type Job = {
   subjectAsset?: string;
   mode: Mode;
   instruction?: string;
+  /** 互动精灵任务冻结的精灵设置；其他路径与旧记录没有。 */
+  sprite?: SpriteSettings;
   status: "running" | "completed" | "failed" | "cancelled";
   stage: string;
   createdAt: string;
@@ -151,6 +156,8 @@ export type BoardRunPreview = { revision: number; mode: BoardMode; direction?: "
 export type ProjectSubject = { asset: string; label: string; image: string };
 export type MagpieModels = { version: string; models: { id: string; name: string; inputImages: boolean }[] };
 export type Generation = {
+  /** 互动精灵的定稿帧（"anchor"）或帧序号；其他生成与旧记录没有，读取用 lib/sprite.ts spriteFrameOf。 */
+  spriteFrame?: SpriteFrame;
   /** One of `size` images accepted together (lib/generation-groups.ts); a single image has none. */
   group?: { id: string; size: number; index: number };
   submittedImageSize?: ImageSize | null;
