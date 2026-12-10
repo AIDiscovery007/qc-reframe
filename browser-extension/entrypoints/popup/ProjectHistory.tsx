@@ -1,6 +1,6 @@
 import { showMotionDialog } from "../../lib/motion-dialog";
 import { createPortal } from "react-dom";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Batch, ProjectSummary } from "../../lib/types";
 import BatchRecreate from "./BatchRecreate";
 import AddToBoard from "../workspace/AddToBoard";
@@ -13,6 +13,9 @@ import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem, Pagi
 import { ChevronLeftIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, ImagePlusIcon } from "lucide-react";
 import { pageWindow } from "../../lib/page-window";
 import { segment } from "./segmented";
+
+// Matches the squeeze transition in project-library.css.
+const squeezeMs = 320;
 
 export default function ProjectHistory({ generationModel, projects, busy, onOpen, onDelete, searchTarget, page, total, pageSize, search, status, loading, loadError, onPage, onSearch, onStatus, onRetry, showHidden, hiddenProjectIds, onSetHidden, batchDisabled = false, pixelSize = false, onTasks, onOpenBoard }: {
   generationModel?: string; batchDisabled?: boolean; pixelSize?: boolean; onTasks?(): void;
@@ -118,23 +121,21 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   const selectAllBox = <input ref={selectAll} className="project-checkbox" type="checkbox" aria-label="选择本页" title="选择本页"
     checked={!!eligible.length && pageChecked === eligible.length} disabled={unavailable || !eligible.length}
     onChange={(event) => setSelected(previous => [...previous.filter(project => !eligible.some(item => item.id === project.id)), ...event.target.checked ? eligible : []])} />;
-  // Checked projects put the batch actions beside the pager, whose page numbers and labels collapse in place (CSS) so the island
-  // always hugs its buttons; on each switch the island also gives a short transform-only jelly wobble.
+  // Checked projects put the batch actions beside the pager. It is all layout, never transforms: the batch island grows from zero
+  // width while the pager's other page numbers and labels collapse in place, on the same curve, so the dock squeezes smoothly.
+  // Unchecking keeps the island mounted (inert, last count) while it shrinks back to nothing, then removes it.
   const compact = !!checked.length;
-  const pagerShell = useRef<HTMLDivElement>(null);
-  const wasCompact = useRef(compact);
-  useLayoutEffect(() => {
-    if (wasCompact.current === compact) return;
-    wasCompact.current = compact;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    pagerShell.current?.animate([
-      { transform: "scale(1, 1)" },
-      { transform: compact ? "scale(0.96, 1.06)" : "scale(1.03, 0.94)", offset: 0.35 },
-      { transform: compact ? "scale(1.02, 0.97)" : "scale(0.99, 1.03)", offset: 0.7 },
-      { transform: "scale(1, 1)" },
-    ], { duration: 460, easing: "ease-out" });
-  }, [compact]);
-  const countLabel = <><span className="project-batch-wide">已选 </span><span className="history-selection-count">{checked.length}</span></>;
+  const [barShown, setBarShown] = useState(compact);
+  const [barCount, setBarCount] = useState(checked.length);
+  if (compact && !barShown) setBarShown(true);
+  if (compact && barCount !== checked.length) setBarCount(checked.length);
+  const leaving = barShown && !compact;
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(() => setBarShown(false), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : squeezeMs);
+    return () => clearTimeout(timer);
+  }, [leaving]);
+  const countLabel = <><span className="project-batch-wide">已选 </span><span className="history-selection-count">{compact ? checked.length : barCount}</span></>;
   const items = visible.map((project) => <ProjectItem key={project.id} project={project} row={listView} disabled={unavailable} selected={isChecked(project.id)}
     onSelect={() => isChecked(project.id) ? drop([project.id]) : setSelected(previous => [...previous, project])}
     onOpen={() => onOpen(project)} onSetHidden={() => void setHidden(!project.hidden, [project])} onDelete={() => confirm([project])} />);
@@ -178,8 +179,8 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     </Table>
       : <div className={listView ? "workspace-project-list" : "workspace-project-grid"} role="list" aria-label="项目" aria-busy={loading} data-loading={loading}>{items}</div>}
     </div>
-    {(paged || compact) && <div className="project-dock">
-      {paged && <div ref={pagerShell} className="project-pager-shell"><Pagination className="project-pagination w-fit" aria-label="项目分页">
+    {(paged || barShown) && <div className="project-dock">
+      {paged && <div className="project-pager-shell"><Pagination className="project-pagination w-fit" aria-label="项目分页">
       <PaginationContent>
         <PaginationItem><Button variant="ghost" size="sm" aria-label="上一页" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}><ChevronLeftIcon /><span className="project-pager-label max-sm:hidden" data-collapsed={compact || undefined}>上一页</span></Button></PaginationItem>
         {pageWindow(page, pages).map((slot, index) => <PaginationItem key={slot === "gap" ? `gap-${index}` : slot} className="project-pager-slot"
@@ -188,7 +189,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
         <PaginationItem><Button variant="ghost" size="sm" aria-label="下一页" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}><span className="project-pager-label max-sm:hidden" data-collapsed={compact || undefined}>下一页</span><ChevronRightIcon /></Button></PaginationItem>
       </PaginationContent>
     </Pagination></div>}
-    {compact && <div className="project-batch-bar" role="toolbar" aria-label="批量操作">
+    {barShown && <div className="project-batch-bar" data-leaving={leaving || undefined} inert={leaving} aria-hidden={leaving || undefined} role="toolbar" aria-label="批量操作">
       {listView ? <span className="project-batch-count">{countLabel}</span> : <label className="project-batch-count">{selectAllBox}{countLabel}</label>}
       <Button size="sm" className="primary-action" aria-label="批量完整复刻" disabled={unavailable || batchDisabled} onClick={() => setBatchProjects([...checked])}>
         <span><span className="project-batch-wide">批量完整</span>复刻</span></Button>

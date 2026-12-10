@@ -1,17 +1,23 @@
 /* Project library: Lovart's project grid — 12-radius covers, the title 13/20 at 500 below, meta in soft ink.
    Selection is a 2px ink ring, never a tint. */
 .workspace-body[data-history="true"] .workspace-editor main { display: flex; padding: 0; overflow: clip; }
-.workspace-project-library { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.workspace-project-library { position: relative; container: project-library / inline-size; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 /* Bottom dock: the pager and, once projects are checked, the batch actions float side by side, centred 16px off the library's
    bottom; the scroller reserves room so the last row clears them. */
-.workspace-project-library .project-dock { position: absolute; z-index: 3; inset-inline: 0; bottom: 16px; display: flex; flex-wrap: wrap-reverse; justify-content: center; align-items: center; gap: 8px;
+.workspace-project-library .project-dock { position: absolute; z-index: 3; inset-inline: 0; bottom: 16px; display: flex; justify-content: center; align-items: center; gap: 0;
   width: fit-content; max-width: calc(100% - 24px); margin-inline: auto; }
 .project-pager-shell, .project-batch-bar { flex: none; padding: 4px; border-radius: 12px; background: var(--ground); box-shadow: var(--shadow-float), 0 0 0 1px var(--line); }
 /* Compact pager: other page numbers and the 上一页/下一页 labels collapse to zero width in place, so the island shrinks with its
-   content on every frame (no empty stretch); negative margins swallow the flex gaps they leave. */
-.project-pager-shell { display: flex; transform-origin: right center; interpolate-size: allow-keywords; }
-.project-pager-slot, .project-pager-label { width: auto; overflow: clip; overflow-clip-margin: 4px;
-  transition: width 320ms cubic-bezier(0.2, 0.8, 0.2, 1), margin 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease; }
+   content on every frame (no empty stretch); negative margins swallow the flex gaps they leave.
+   min-width: 0 matters: a label is a flex item of its button, and overflow: clip does not drop its automatic minimum (the text
+   width), so without it the label stays full width while the button narrows and pushes the arrow icon out of the island. */
+.project-pager-shell { display: flex; interpolate-size: allow-keywords; }
+.project-pager-slot, .project-pager-label { width: auto; min-width: 0; overflow: clip; overflow-clip-margin: 4px;
+  transition: width 320ms var(--project-squeeze), margin 320ms var(--project-squeeze), opacity 200ms ease; }
+/* Collapsing items fade out fast with no clip margin, and expanding ones fade in once they have room, so no half-clipped glyph
+   shows mid-squeeze. */
+.project-pager-slot:not([data-collapsed]), .project-pager-label:not([data-collapsed]) { transition-delay: 0s, 0s, 100ms; }
+.project-pager-slot[data-collapsed], .project-pager-label[data-collapsed] { overflow-clip-margin: 0; transition-duration: 320ms, 320ms, 100ms; }
 .project-pager-slot[data-collapsed] { width: 0; margin-inline-end: -4px; opacity: 0; }
 .project-pager-label[data-collapsed] { width: 0; margin-inline: -3px; opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .project-pager-slot, .project-pager-label { transition: none; } }
@@ -25,23 +31,27 @@
 .workspace-project-search { width: 200px; }
 .workspace-app .workspace-project-search { height: 32px; border-color: transparent; background: var(--fill); }
 
-/* Batch actions: checked projects call up an island to the pager's right (or alone in its place), so nothing above it moves;
-   it springs in like jelly and its text actions stay transparent. */
-.project-batch-bar { display: flex; align-items: center; gap: 2px; min-width: 0; white-space: nowrap; transform-origin: left center;
-  animation: project-batch-in 520ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-@keyframes project-batch-in {
-  0% { opacity: 0; transform: scale(0.6, 0.9); }
-  45% { opacity: 1; transform: scale(1.06, 0.94); }
-  72% { transform: scale(0.98, 1.03); }
-  100% { transform: scale(1, 1); }
-}
-@media (prefers-reduced-motion: reduce) { .project-batch-bar { animation: none; } }
+/* Batch actions: checked projects call up an island to the pager's right (or alone in its place), so nothing above it moves.
+   It grows from zero width (clipping its row, revealed left to right) while the pager collapses on the same curve, and shrinks
+   back to zero before ProjectHistory removes it; the 8px gap grows with it, so the centred dock never jumps. */
+.workspace-project-library { --project-squeeze: cubic-bezier(0.2, 0.8, 0.2, 1); }
+.project-batch-bar { display: flex; align-items: center; gap: 2px; min-width: 0; margin-inline-start: 8px; overflow: clip; white-space: nowrap;
+  interpolate-size: allow-keywords; transition: width 320ms var(--project-squeeze), margin 320ms var(--project-squeeze), padding 320ms var(--project-squeeze), opacity 200ms ease; }
+@starting-style { .project-batch-bar { width: 0; margin-inline-start: 0; padding-inline: 0; opacity: 0; } }
+.project-batch-bar[data-leaving] { width: 0; margin-inline-start: 0; padding-inline: 0; opacity: 0; }
+.project-dock > .project-batch-bar:only-child { margin-inline-start: 0; }
+@media (prefers-reduced-motion: reduce) { .project-batch-bar { transition: none; } }
 .project-batch-bar > button { flex: none; }
 .project-batch-bar > .primary-action { margin-inline: 4px; }
 .project-batch-count { display: inline-flex; align-items: center; gap: 8px; padding-inline: 8px 4px; color: var(--ink-soft); font-size: 13px; }
 .project-batch-count .history-selection-count { color: var(--ink); font-variant-numeric: tabular-nums; }
-/* Phones: icon-sized actions and the shortest labels; if both islands still do not fit, the batch actions wrap above the pager. */
-@media (max-width: 640px) { .project-batch-wide { display: none; } .project-batch-bar { gap: 0; } .project-batch-count { padding-inline: 6px 2px; } }
+/* Sized by the library, not the viewport: below 640px the actions drop to icons and the shortest labels; below 400px there is no
+   room for both islands on one row, so the batch actions stack just above the pager and only grow sideways in place. */
+@container project-library (max-width: 640px) { .project-batch-wide { display: none; } .project-batch-bar { gap: 0; } .project-batch-count { padding-inline: 6px 2px; } }
+@container project-library (max-width: 400px) {
+  .project-dock { flex-direction: column-reverse; gap: 8px; }
+  .project-dock > .project-batch-bar, .project-dock > .project-batch-bar[data-leaving] { margin-inline-start: 0; }
+}
 .workspace-project-library .history-notice:empty { display: none; }
 .workspace-project-library .history-notice:not(:empty) { margin-bottom: 16px; }
 

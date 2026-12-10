@@ -140,27 +140,48 @@ async function checkProjectPagination(page, directory, item) {
   await settled();
   const fullButtons = await pageButtons();
   const first = await boxes.first().getAttribute('aria-label');
-  // user: Given the pager animating between full and compact, Then on every frame the island hugs its buttons — no empty stretch.
-  const hugFrames = () => page.evaluate(async () => {
-    const shell = document.querySelector('.project-pager-shell'), list = shell.querySelector('ul'), gaps = [], widths = new Set();
-    const box = document.querySelector('[aria-label^="选择项目："]');
-    box.click();
+  // user: Given the pager animating between full and compact, When the batch actions come or go, Then every frame is a smooth
+  // squeeze: the batch island grows from (or shrinks to) nothing, the pager narrows (or widens) in step, its buttons never spill
+  // out of it, it never stretches empty, and nothing jumps.
+  const frames = () => page.evaluate(async () => {
+    const shell = document.querySelector('.project-pager-shell'), list = shell.querySelector('ul'), out = [];
+    const sample = () => {
+      const pager = shell.getBoundingClientRect(), buttons = list.getBoundingClientRect(), bar = document.querySelector('.project-batch-bar')?.getBoundingClientRect();
+      // Every visible pager control and its icon, so an arrow pushed out of its own button is caught too.
+      const controls = [...list.querySelectorAll('button')].filter(button => !button.closest('[data-collapsed]'))
+        .flatMap(button => [button, ...button.querySelectorAll('svg')]).map(node => node.getBoundingClientRect());
+      const spill = Math.max(0, ...controls.map(rect => Math.max(pager.left + 4 - rect.left, rect.right - (pager.right - 4))));
+      const arrows = [...list.querySelectorAll('[aria-label="上一页"], [aria-label="下一页"]')]
+        .map(button => [button.getBoundingClientRect(), button.querySelector('svg').getBoundingClientRect()]);
+      const iconOut = Math.max(0, ...arrows.map(([button, icon]) => Math.max(button.left - icon.left, icon.right - button.right)));
+      out.push({ left: pager.left, right: pager.right, width: pager.width, listLeft: buttons.left, listRight: buttons.right, listWidth: buttons.width, bar: bar ? bar.width : 0, spill, iconOut });
+    };
+    document.querySelector('[aria-label^="选择项目："]').click();
     const end = performance.now() + 800;
-    while (performance.now() < end) {
-      await new Promise(requestAnimationFrame);
-      gaps.push(Math.round(shell.getBoundingClientRect().width - list.getBoundingClientRect().width));
-      widths.add(Math.round(list.getBoundingClientRect().width));
-    }
-    return { gaps, steps: widths.size, motion: !matchMedia('(prefers-reduced-motion: reduce)').matches };
+    while (performance.now() < end) { await new Promise(requestAnimationFrame); sample(); }
+    return { out, motion: !matchMedia('(prefers-reduced-motion: reduce)').matches };
   });
-  const squeeze = await hugFrames();
+  const squeeze = await frames();
   await bar.waitFor();
   await page.waitForTimeout(200);
-  const restore = await hugFrames();
+  const restore = await frames();
   await bar.waitFor({ state: 'detached' });
   await page.waitForTimeout(200);
-  if (squeeze.motion) record('动效开启时分页宽度逐帧收缩与复原，而非跳变', squeeze.steps > 3 && restore.steps > 3);
-  record('收缩与复原的每一帧分页浮岛都贴合按钮，无空白拉长', [...squeeze.gaps, ...restore.gaps].every(gap => gap <= 10));
+  const all = [...squeeze.out, ...restore.out];
+  const monotone = (values, direction) => values.every((value, index) => !index || (value - values[index - 1]) * direction >= -0.5);
+  record('收缩与复原的每一帧分页浮岛都贴合按钮，无空白拉长', all.every(frame => frame.width - frame.listWidth <= 10));
+  record('收缩与复原的每一帧分页按钮都不溢出浮岛', all.every(frame => frame.listLeft >= frame.left - 0.5 && frame.listRight <= frame.right + 0.5));
+  // user: Given the pager squeezing, Then on every frame each arrow icon stays inside its own button and every control inside the island.
+  record('收缩与复原的每一帧翻页箭头都留在自己的按钮内', all.every(frame => frame.iconOut <= 0.5));
+  record('收缩与复原的每一帧翻页按钮和图标都不越出浮岛', all.every(frame => frame.spill <= 0.5));
+  if (squeeze.motion) {
+    const finalBar = squeeze.out.at(-1).bar;
+    record('动效开启时批量操作从无到有地展开，而非整块弹出', squeeze.out[0].bar <= finalBar * 0.4 && monotone(squeeze.out.map(frame => frame.bar), 1));
+    record('动效开启时分页随之逐帧收窄，取消后逐帧复原', monotone(squeeze.out.map(frame => frame.listWidth), -1) && monotone(restore.out.map(frame => frame.listWidth), 1)
+      && new Set(squeeze.out.map(frame => Math.round(frame.listWidth))).size > 3 && new Set(restore.out.map(frame => Math.round(frame.listWidth))).size > 3);
+    record('动效开启时取消勾选后批量操作逐帧收回再消失', restore.out[0].bar >= finalBar * 0.6 && monotone(restore.out.map(frame => frame.bar), -1));
+    record('动效开启时分页位置逐帧连续，无跳帧', all.every((frame, index) => !index || index === squeeze.out.length || Math.abs(frame.left - all[index - 1].left) <= 40));
+  }
   await boxes.first().check();
   await bar.waitFor();
   await page.waitForTimeout(700);
@@ -171,8 +192,8 @@ async function checkProjectPagination(page, directory, item) {
     const library = document.querySelector('.workspace-project-library').getBoundingClientRect();
     // Narrow screens without room for both put the batch actions on their own row just above the pager.
     const beside = Math.abs(bar.top + bar.height / 2 - (pager.top + pager.height / 2)) <= 2 && bar.left >= pager.right && bar.left - pager.right <= 12;
-    const above = innerWidth <= 650 && bar.bottom <= pager.top && pager.top - bar.bottom <= 12;
-    return (beside || above) && (innerWidth <= 650 || beside) && pager.left >= library.left && bar.right <= library.right && bar.width > pager.width;
+    const above = library.width <= 400 && bar.bottom <= pager.top && pager.top - bar.bottom <= 12;
+    return (beside || above) && (library.width <= 400 || beside) && pager.left >= library.left && bar.right <= library.right && bar.width > pager.width;
   }));
   await page.screenshot({ path: join(directory, `${item.id}-selecting.png`) });
   await nav.getByRole('button', { name: '下一页' }).click();
