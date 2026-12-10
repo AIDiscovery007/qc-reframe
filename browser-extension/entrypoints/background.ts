@@ -4,7 +4,8 @@ import { browser } from "wxt/browser";
 import { createServiceConnection } from "../lib/service-connection";
 import { createHandoffStore } from "../lib/handoff-store";
 import { handoffContext, imageTarget, isRecord, need, validEditRequest } from "../lib/message-validation";
-import { admitInput, admitReference, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.ts";
+import { admitInput, admitReference, admitSpriteSettings, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.ts";
+import { admitSpriteFrameRequest } from "../lib/sprite.ts";
 import { admitAutoGeneration, admitGenerationCount, admitGenerationRequest } from "../lib/generation-request.ts";
 import { isImageAsset, isProjectId, isRequestId, isTaskId } from "../lib/ids.ts";
 import { admitBoardName, admitBoardProjects, admitBoardSettings, admitBoardSubjectList, MAX_BOARD_SUBJECTS } from "../lib/boards.ts";
@@ -156,7 +157,8 @@ export default defineBackground(() => {
       // Recreation and sessions use only the reference, so subject inputs are dropped rather than refused.
       if (!takesSubject(mode)) reenact = undefined;
       // Admit what the local service will receive, in its own words, so malformed inputs stay on this side.
-      admitInput(mode, { instruction, reenact, sessionIds, referenceIndex }, { stage: "reverse" });
+      admitInput(mode, { instruction, reenact, sessionIds, referenceIndex, sprite: message.sprite }, { stage: "reverse" });
+      const sprite = mode === "sprite" ? admitSpriteSettings(message.sprite) : undefined;
       if (mode === "multi-reenact" && isRecord(reenact)) reenact = { subjects: subjectFields(reenact.subjects), basePrompt: reenact.basePrompt };
       const current = projectId ? await projectReference(projectId, stored.preferences?.token || "") : undefined;
       if (inputRevision !== undefined && current && inputRevision !== (current.inputRevision || 0))
@@ -168,7 +170,7 @@ export default defineBackground(() => {
         throw new Error("所选图片已变化，请重试");
       const job = await bridge<Job>("/jobs", stored.preferences?.token || "", {
         image: selection.image,
-        mode, sessionIds, referenceIndex, generation,
+        mode, sessionIds, referenceIndex, generation, sprite,
         sourceUrl: selection.sourceUrl,
         capture: selection.capture,
         instruction,
@@ -385,7 +387,7 @@ export default defineBackground(() => {
         const next = await bridge<Selection>(`/projects/${projectId}/input`, await token(), {
           expectedRevision, referenceJobId: message.referenceJobId, image: message.image, mode,
           referenceIndex: message.referenceIndex, instruction: message.instruction, subjectImage: message.subjectImage, subjects: message.subjects, sessionIds: message.sessionIds,
-          variant: message.variant,
+          variant: message.variant, sprite: message.sprite,
         }, signal);
         try {
           const latest = (await browser.storage.local.get<{ selection?: Selection }>("selection")).selection;
@@ -416,6 +418,14 @@ export default defineBackground(() => {
     "alchemy:generate": async message => {
       const { id, subjectImage, edit: editRequest } = message;
       need(isTaskId(id), "无效任务");
+      // 互动精灵 asks for its 定稿帧, every planned frame or one frame; the job's plan and photo decide the rest.
+      if (message.spriteFrame !== undefined) {
+        const spriteFrame = admitSpriteFrameRequest(message.spriteFrame);
+        need(["count", "aspectRatio", "imageSize", "subjectImage", "subjects", "edit"].every(key => message[key] === undefined),
+          "精灵帧只能按计划生成，不能指定张数、尺寸、主体或编辑");
+        const { language } = admitGenerationRequest({ language: message.language });
+        return waking(bridge(`/jobs/${id}/generations`, await token(), { spriteFrame, language }));
+      }
       const options = admitGenerationRequest(message);
       const count = admitGenerationCount(message.count);
       if (subjectImage !== undefined) {
@@ -432,6 +442,14 @@ export default defineBackground(() => {
       const edit = editRequest && { changes: editRequest.changes.map(({ id, value }) => ({ id, value })), ...(editRequest.note !== undefined ? { note: editRequest.note } : {}) };
       return waking(bridge(`/jobs/${id}/generations`, await token(), { ...options, ...(count > 1 ? { count } : {}), subjectImage, subjects, ...(edit ? { edit } : {}) }));
     },
+    "alchemy:sprite-anchor": async ({ id, generationId }) => {
+      need(isTaskId(id) && isTaskId(generationId), "无效定稿帧");
+      return bridge(`/jobs/${id}/sprite/anchor`, await token(), { generationId });
+    },
+    "alchemy:sprite-sheet": forward(({ id }) => {
+      need(isTaskId(id), "无效任务");
+      return [`/jobs/${id}/sprite/sheet`];
+    }),
     "alchemy:save-generation": async ({ jobId, generationId }) => {
       need(isTaskId(jobId) && isTaskId(generationId), "无效生图记录");
       return waking(bridge(`/jobs/${jobId}/generations/${generationId}/save`, await token(), {}));

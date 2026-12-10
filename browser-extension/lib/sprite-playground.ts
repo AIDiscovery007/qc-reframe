@@ -136,3 +136,41 @@ export function stepFrame(state: PlaygroundState, direction: 1 | -1): Playground
   // Park at the frame's midpoint so the lift shows that frame's height.
   return atActionTime({ ...state, paused: true }, startOf(state, frame) + durationOf(state, frame) / 2);
 }
+
+/** One sheet cell as the playground draws it: its size and its pivot as fractions of that size. */
+export type PlaygroundCell = { readonly w: number; readonly h: number; readonly pivot: { readonly x: number; readonly y: number } };
+/** Where to draw the current frame's pivot on the stage, lift included, and the one scale the whole sheet is drawn at. */
+export type PlaygroundPlacement = { x: number; y: number; scale: number };
+
+/** How much of the largest fit the character takes, leaving the stage room to walk. */
+const PLAYGROUND_FILL = 0.85;
+/** The platformer's ground sits this share of the stage height above the bottom edge, when the frame leaves room. */
+const PLAYGROUND_FLOOR = 0.06;
+
+/**
+ * Places the current frame so the whole of every frame stays on the stage, for either facing and at every jump height.
+ * One scale serves the whole sheet: it fits the widest reach either side of the pivots, the tallest reach above and below
+ * them, and the jump height above whenever a frame is in the air. Pixel art keeps whole-pixel scaling when it fits at 1×
+ * or more. The playground's x and y are mapped into the range where the frame stays inside; the platformer stands on a
+ * ground near the bottom.
+ */
+export function playgroundPlacement(state: PlaygroundState, cells: readonly PlaygroundCell[], { pixelArt }: { pixelArt: boolean }): PlaygroundPlacement {
+  if (cells.length !== state.frames.length) throw new Error(`精灵图集有 ${cells.length} 帧，试玩需要 ${state.frames.length} 帧`);
+  cells.forEach(({ w, h, pivot }: Partial<PlaygroundCell>, index) => {
+    if (!isPositive(w) || !isPositive(h) || !Number.isFinite(pivot?.x) || !Number.isFinite(pivot?.y)) throw new Error(`第 ${index + 1} 帧尺寸或锚点无效`);
+  });
+  const { width, height } = state.bounds;
+  // Reach from the pivot in sheet pixels; sideways it covers either facing.
+  const side = Math.max(...cells.map(({ w, pivot }) => Math.max(pivot.x, 1 - pivot.x) * w));
+  const above = Math.max(0, ...cells.map(({ h, pivot }) => pivot.y * h));
+  const below = Math.max(0, ...cells.map(({ h, pivot }) => (1 - pivot.y) * h));
+  const reserve = state.frames.some(frame => frame.contact === "air") ? state.jumpHeight : 0;
+  const fit = Math.min(width / (2 * side), (height - reserve) / (above + below));
+  if (!(fit > 0)) throw new Error("试玩画布放不下精灵帧");
+  const scale = pixelArt && fit >= 1 ? Math.max(1, Math.floor(fit * PLAYGROUND_FILL)) : fit * PLAYGROUND_FILL;
+  const left = side * scale, right = width - side * scale;
+  const top = reserve + above * scale, bottom = height - below * scale;
+  const x = left + state.x / width * (right - left);
+  const ground = state.view === "platformer" ? Math.max(top, bottom - height * PLAYGROUND_FLOOR) : top + state.y / height * (bottom - top);
+  return { x, y: ground - state.lift, scale };
+}

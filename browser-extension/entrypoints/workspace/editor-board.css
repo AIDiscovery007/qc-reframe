@@ -193,6 +193,57 @@
 .workspace-app .runtime-switch:hover:not(:disabled), .workspace-app .runtime-switch[data-popup-open] { background: var(--fill-selected); }
 .workspace-app .runtime-switch:disabled { opacity: .5; cursor: default; }
 
+/* 互动精灵 (SpriteNodes): settings in the prompt's column, then 定稿帧 → 帧 → 试玩. Transparent frames sit on a checkerboard. */
+:is(.sprite-stage, .sprite-tile-image, .sprite-canvas)[data-background="checker"] { background: repeating-conic-gradient(#e7e7e7 0 25%, var(--ground) 0 50%) 0 0 / 16px 16px; }
+.sprite-canvas[data-background="light"] { background: var(--panel); }
+.sprite-canvas[data-background="dark"] { background: #1f1f1f; }
+.sprite-settings { width: 320px; display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); font-size: 13px; }
+.sprite-settings[data-selected="true"], .sprite-node[data-selected="true"] { box-shadow: 0 0 0 2px var(--highlight); }
+.sprite-views, .sprite-chips, .sprite-backgrounds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sprite-field { display: grid; gap: 4px; min-width: 0; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
+.workspace-app .sprite-field input { height: 30px; min-height: 0; padding: 0 8px; border: 0; border-radius: 8px; background: var(--fill); color: var(--ink); font-size: 13px; }
+.sprite-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: end; gap: 8px; }
+.sprite-row .select-field { display: grid; gap: 4px; margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
+.workspace-app .sprite-chip { height: 24px; padding: 0 8px; border: 0; border-radius: 999px; background: var(--fill); color: var(--ink-soft); font-size: 12px; transition: background-color 150ms var(--ease); }
+.workspace-app .sprite-chip:hover:not(:disabled), .workspace-app .sprite-chip[aria-pressed="true"] { background: var(--fill-selected); color: var(--ink); }
+.sprite-examples { position: absolute; top: calc(100% + 8px); left: 0; z-index: 3; width: 100%; display: grid; gap: 2px; padding: 8px; border-radius: 12px; background: var(--ground); box-shadow: var(--shadow-pop); }
+.sprite-examples-head { display: flex; align-items: center; justify-content: space-between; padding: 0 0 4px 6px; }
+.workspace-app .sprite-example { display: grid; gap: 2px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; font-size: 13px; }
+.workspace-app .sprite-example:hover, .workspace-app .sprite-example:focus-visible { background: var(--fill-hover); }
+.sprite-example > span { color: var(--ink-soft); font-size: 12px; }
+.sprite-node { display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: var(--fill); font-size: 13px; }
+.sprite-anchor { width: 260px; }
+.sprite-stage { position: relative; height: 300px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; }
+.sprite-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; -webkit-user-drag: none; }
+.sprite-stage > .loading-placeholder { width: 100%; height: 100%; }
+.sprite-stage-status { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: var(--ground); color: var(--ink-soft); font-size: 11px; }
+.sprite-empty { margin: 0; padding: 12px; color: var(--ink-soft); font-size: 12px; line-height: 18px; text-align: center; }
+.sprite-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--danger-ink); font-size: 12px; line-height: 18px; }
+.sprite-badge { padding: 0 6px; border-radius: 6px; background: var(--fill-selected); color: var(--ink); font-size: 11px; }
+/* Frames and the playground keep their full height from the first paint: the board places a node once, so growing would run into the node below. */
+.sprite-frames { width: 540px; max-width: calc(100vw - 48px); min-height: 264px; grid-template-rows: auto 1fr; }
+.sprite-frames > .sprite-empty { align-self: center; }
+.sprite-strip-tools { display: flex; gap: 4px; }
+.sprite-strip { display: flex; gap: 8px; margin: 0; padding: 0 0 4px; overflow-x: auto; overscroll-behavior: contain; list-style: none; }
+.sprite-tile { flex: none; width: 108px; display: grid; gap: 4px; font-size: 12px; line-height: 16px; }
+.sprite-tile-image { position: relative; height: 144px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; }
+.sprite-tile-image > img { grid-area: 1 / 1; max-width: 100%; max-height: 100%; object-fit: contain; -webkit-user-drag: none; }
+.sprite-tile-image > .sprite-onion { opacity: .35; }
+.sprite-tile-image > .loading-placeholder { width: 100%; height: 100%; }
+.sprite-tile[data-status="failed"] > .sprite-tile-image { box-shadow: inset 0 0 0 1px var(--danger); }
+.sprite-tile-name { overflow: hidden; color: var(--ink-soft); text-overflow: ellipsis; white-space: nowrap; }
+.sprite-tile-error { color: var(--danger-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sprite-wait, .sprite-image-error { color: var(--ink-faint); font-size: 12px; }
+.sprite-image-error { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.sprite-play { width: 340px; min-height: 328px; align-content: center; }
+.sprite-playground { display: grid; gap: 8px; }
+.sprite-canvas { display: block; width: 320px; height: 240px; border-radius: 8px; }
+.sprite-canvas:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
+.sprite-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sprite-controls .select-field { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ink-soft); font-size: 12px; }
+.sprite-controls .select-control { width: 96px; }
+.sprite-node > .loading-placeholder { height: 240px; }
+
 @media (prefers-reduced-motion: reduce) {
  .editor-settings[popover], .editor-more[popover], .editor-objectbar, .editor-caret-icon, .editor-world { transition: none; }
 }

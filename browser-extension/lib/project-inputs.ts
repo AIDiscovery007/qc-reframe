@@ -4,6 +4,7 @@ import { adaptDefaultInstruction } from "./task-instruction.ts";
 import type { SurfaceFacts, SurfaceState, SurfaceStore } from "./surface-store";
 import { isRecord } from "./unknown-value.ts";
 import type { Mode, MultiSubject, Project, ReenactVariant, Selection } from "./types";
+import type { SpriteSettings } from "./creation-modes.ts";
 
 type Request = <T>(message: Record<string, unknown>) => Promise<T>;
 
@@ -56,7 +57,9 @@ export function restoreJobReference(store: SurfaceStore, io: { request: Request 
  */
 export type InputChange = {
   image?: string; instruction?: string; subjectImage?: string; subjects?: MultiSubject[];
-  sessionIds?: string[]; referenceIndex?: number; variant?: ReenactVariant; onSaved?: () => void;
+  sessionIds?: string[]; referenceIndex?: number; variant?: ReenactVariant; sprite?: Partial<SpriteSettings>; onSaved?: () => void;
+  /** Saves without marking the surface busy, so the form being edited stays usable. */
+  quiet?: boolean;
 };
 export type InputActionsIo = {
   request: Request;
@@ -66,6 +69,8 @@ export type InputActionsIo = {
 };
 
 const REFUSED = "当前无法修改图片，请稍后重试";
+/** How long 互动精灵 settings wait after the last edit before they are saved. */
+const SPRITE_SAVE_DELAY = 400;
 
 /**
  * Every change to the open project's durable input. A save reports its failure only while the user still sees
@@ -81,6 +86,8 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
   };
 
   const refused = () => facts().blocked || io.inputWriter.pending || !facts().selection?.projectId;
+  /** Whether the save in flight committed into the shown input; undefined while none runs. */
+  let inFlight: Promise<boolean> | undefined;
 
   const save = async (mode: Mode, change: InputChange = {}) => {
     const { selection } = facts();
@@ -89,25 +96,54 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
     const image = "image" in change ? change.image : context.image;
     const subjectImage = change.subjectImage ?? context.subjectImage, subjects = change.subjects ?? context.subjects;
     const variant = change.variant ?? context.variant;
+    // 互动精灵 always saves its settings beside any other change, so replacing the photo keeps them.
+    const sprite = mode === "sprite" ? change.sprite ?? context.sprite : undefined;
     // The count is the images actually sent, matching the bridge's own image order.
     const shape = subjectShape(mode, !!subjectImage);
     const subjectCount = shape === "many" ? subjects.length : shape === "one" && subjectImage ? 1 : 0;
     const referenceIndex = Math.min(change.referenceIndex ?? context.referenceIndex, subjectCount);
     const instruction = adaptDefaultInstruction(change.instruction ?? context.instruction, mode, subjectCount, referenceIndex, variant);
     const sessionIds = mode === "session" ? change.sessionIds ?? context.sessions.map(item => item.id) : undefined;
-    store.update({ busy: true });
+    if (!change.quiet) store.update({ busy: true });
     try {
-      await io.inputWriter.save({ selection, mode, referenceJobId: context.job?.id, image, instruction, subjectImage, subjects,
-        sessionIds, referenceIndex, variant }, next => {
+      const saving = io.inputWriter.save({ selection, mode, referenceJobId: context.job?.id, image, instruction, subjectImage, subjects,
+        sessionIds, referenceIndex, variant, sprite }, next => {
         store.selectionRevision.current++;
         store.dispatch({ type: "adopt", selection: next, savedMode: mode });
-        store.update(({ refreshNonce }) => ({ selection: next, error: "", refreshNonce: refreshNonce + 1, view: "editor" }));
+        // A quiet save answers while the user may have moved on to another view; only a save they waited on brings them back.
+        store.update(({ refreshNonce }) => ({ selection: next, error: "", refreshNonce: refreshNonce + 1, ...change.quiet ? {} : { view: "editor" as const } }));
         change.onSaved?.();
       });
+      // A save the user left before it answered is not committed here, so it counts as not settled into this input.
+      const outcome = saving.then(next => next !== undefined, () => false);
+      inFlight = outcome;
+      void outcome.then(() => { if (inFlight === outcome) inFlight = undefined; });
+      await saving;
     } catch (error) {
       if (shown()) setError((error as Error).message);
       throw error;
-    } finally { store.update({ busy: false }); }
+    } finally { if (!change.quiet) store.update({ busy: false }); }
+  };
+
+  // 互动精灵 settings are kept as a draft at once and saved to the project shortly after the last edit.
+  // One save runs at a time; a save that finds another running waits for it, then saves the latest draft.
+  let spriteTimer: ReturnType<typeof setTimeout> | undefined;
+  const flushSprite = () => {
+    spriteTimer = undefined;
+    const { selection, contextFor } = facts(), context = contextFor("sprite");
+    const draft = store.getState().creation.sprites?.[context.draftKey];
+    if (!draft || !selection?.projectId) return;
+    if (io.inputWriter.pending) { spriteTimer = setTimeout(flushSprite, SPRITE_SAVE_DELAY); return; }
+    // While the surface refuses input the draft stays local; the next edit or the start carries it.
+    if (facts().blocked) return;
+    // A failed save is reported by save itself; the draft stays and the next edit saves it again.
+    save("sprite", { sprite: draft, quiet: true }).catch(() => {});
+  };
+  const changeSprite = (patch: Partial<SpriteSettings>) => {
+    const context = facts().contextFor("sprite");
+    store.dispatch({ type: "sprite", key: context.key, version: context.job?.id || "new", sprite: { ...context.sprite, ...patch } });
+    if (spriteTimer) clearTimeout(spriteTimer);
+    spriteTimer = setTimeout(flushSprite, SPRITE_SAVE_DELAY);
   };
 
   /** Saves for an action no caller awaits: a refusal is reported here, a later failure by save itself. */
@@ -135,6 +171,12 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
 
   return {
     save,
+    /**
+     * Resolves once the input save in flight, if any, has answered: true when it committed (or none ran), false when it
+     * failed or was left behind. A start waits on it so it is made from the input revision that save produced.
+     */
+    settled: (): Promise<boolean> => inFlight ?? Promise.resolve(true),
+    changeSprite,
     uploadReference,
     async rotateReference(image: string, onSaved?: () => void) {
       const { mode, context } = facts();

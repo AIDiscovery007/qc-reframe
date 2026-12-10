@@ -78,6 +78,8 @@ export const uiOperations = {
   "alchemy:start": connected,
   "alchemy:save-prompt": page,
   "alchemy:generate": page,
+  "alchemy:sprite-anchor": page,
+  "alchemy:sprite-sheet": page,
   "alchemy:save-generation": page,
   "alchemy:generation-cancel": page,
   "alchemy:generation-delete": page,

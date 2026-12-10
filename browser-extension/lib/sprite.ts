@@ -1,6 +1,7 @@
 // 互动精灵（sprite）的规则：Agent 产出的分帧计划如何受理，生成记录属于哪一帧。纯计算，不依赖 Node 或浏览器 API。
 // 计划不合规时整份拒绝（status 400），不返回部分可用的计划；旧记录缺字段时含义不变。
-import { LIMITS, type Fields, type SpriteSettings } from "./creation-modes.ts";
+import { isDeleted } from "./generation-groups.ts";
+import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, type Fields, type SpriteSettings, type SpriteView } from "./creation-modes.ts";
 
 export type SpriteContact = "ground" | "air";
 /** 计划中的一帧：英文短名、中英文姿态、播放时长，以及该帧是否接地（air 的高度由试玩物理给出）。 */
@@ -122,4 +123,134 @@ export function spritePrompt(plan: SpritePlan, frame: SpriteFrame, language: "zh
     ? "透明背景：只画这一个角色，不被画布边缘裁切；无地面、无投影、无场景、无其他物体。"
     : "Transparent background: only this one character, not cropped by the canvas edge; no ground, no shadow, no scenery, no other objects.";
   return { prompt: [pose, identity, look, transparent].join("\n"), negativePrompt: plan.negativePrompt };
+}
+
+/**
+ * Where the 定稿帧 stands: none yet, the latest run's state, or the one confirmed for the frames. `error` only when failed;
+ * `savePending` (only when true) when that failed run made its image but could not save it, so a retry saves it instead.
+ */
+export type SpriteAnchorProgress =
+  | { status: "none" }
+  | { status: "running" | "completed" | "confirmed" | "cancelled"; generationId: string }
+  | { status: "failed"; generationId: string; error?: string; savePending?: true };
+/** A cancelled run is over and made no image, like a failed one. */
+export type SpriteFrameStatus = "waiting" | "running" | "completed" | "failed" | "cancelled";
+/**
+ * One planned frame: its latest run (`generationId`, `status`, `error`, and `savePending` only when that run made an image
+ * it could not save) and its latest finished image (`completedId`).
+ */
+export type SpriteFrameProgress = {
+  index: number; name: string; durationMs: number; contact: SpriteContact;
+  status: SpriteFrameStatus; generationId?: string; completedId?: string; error?: string; savePending?: true;
+};
+export type SpriteProgress = { anchor: SpriteAnchorProgress; frames: SpriteFrameProgress[]; missing: number; ready: boolean };
+
+type SpriteGeneration = { id: string; status?: string; error?: string; spriteFrame?: unknown; deletedAt?: string; resultSavePending?: boolean };
+type SpriteJob = { mode?: unknown; spriteAnchor?: unknown; result?: { sprite?: Pick<SpritePlan, "frames"> }; generations?: readonly SpriteGeneration[] };
+
+const runStatus = (status: unknown): Exclude<SpriteFrameStatus, "waiting"> =>
+  status === "completed" || status === "failed" || status === "cancelled" ? status : "running";
+const savePending = (run: SpriteGeneration | undefined) => run?.resultSavePending === true ? { savePending: true as const } : {};
+
+/**
+ * Read a sprite task's progress from its plan and generation records, in the order they were made (the latest last).
+ * Returns undefined for any other path or before the plan exists. Records the path does not own are ignored, and so are
+ * deleted ones: a deleted run counts as never made, as when the service packs the sheet.
+ * The sheet is `ready` only once the 定稿帧 is confirmed and every planned frame has a finished image.
+ */
+export function spriteProgress(job: SpriteJob | undefined): SpriteProgress | undefined {
+  const plan = job?.mode === "sprite" ? job.result?.sprite : undefined;
+  if (!plan || !Array.isArray(plan.frames)) return undefined;
+  const runs = new Map<SpriteFrame, SpriteGeneration[]>();
+  for (const generation of job?.generations || []) {
+    const frame = spriteFrameOf(generation);
+    if (frame === undefined || (frame !== "anchor" && frame >= plan.frames.length) || isDeleted(generation)) continue;
+    runs.set(frame, [...runs.get(frame) || [], generation]);
+  }
+  const latest = (frame: SpriteFrame) => runs.get(frame)?.at(-1);
+  const confirmed = typeof job?.spriteAnchor === "string" && job.spriteAnchor ? job.spriteAnchor : undefined;
+  const lastAnchor = latest("anchor");
+  const anchorStatus = lastAnchor && runStatus(lastAnchor.status);
+  const anchor: SpriteAnchorProgress = confirmed ? { status: "confirmed", generationId: confirmed }
+    : !lastAnchor || !anchorStatus ? { status: "none" }
+    : anchorStatus === "failed" ? { status: "failed", generationId: lastAnchor.id, ...(lastAnchor.error ? { error: lastAnchor.error } : {}), ...savePending(lastAnchor) }
+    : { status: anchorStatus, generationId: lastAnchor.id };
+  const frames = plan.frames.map(({ name, durationMs, contact }, index): SpriteFrameProgress => {
+    const last = latest(index), status = last ? runStatus(last.status) : "waiting";
+    const completedId = runs.get(index)?.findLast(item => item.status === "completed")?.id;
+    return { index, name, durationMs, contact, status, generationId: last?.id, completedId, error: status === "failed" ? last?.error : undefined,
+      ...status === "failed" ? savePending(last) : {} };
+  });
+  const missing = frames.filter(item => !item.completedId).length;
+  return { anchor, frames, missing, ready: anchor.status === "confirmed" && missing === 0 };
+}
+
+const UNSAFE_NAME = /[\\/:*?"<>|\p{Cc}]+/gu;
+const NAME_LENGTH = 60;
+
+/** The exported sheet and atlas file names, after the task title; an unusable title falls back to "sprite". */
+export function spriteExportNames(title: unknown): { sheet: string; atlas: string } {
+  const cleaned = typeof title === "string" ? title.replace(UNSAFE_NAME, " ").replace(/\s+/g, " ") : "";
+  const trimmed = [...cleaned.replace(/^[.\s]+/, "")].slice(0, NAME_LENGTH).join("").trim();
+  const base = trimmed || "sprite";
+  return { sheet: `${base}-sheet.png`, atlas: `${base}-atlas.json` };
+}
+
+/** A pixel-art style is drawn without smoothing, so its pixels stay square. */
+export const spritePixelArt = (settings: Pick<SpriteSettings, "style"> | undefined): boolean => /像素|pixel/i.test(settings?.style || "");
+
+/** Specific, fresh actions for the examples drawer; each is complete sprite settings the path accepts unchanged. */
+export const SPRITE_EXAMPLES: readonly Readonly<SpriteSettings>[] = Object.freeze([
+  Object.freeze({ view: "platformer", action: "收伞甩水", frameCount: 6 } as const),
+  Object.freeze({ view: "platformer", action: "滑板急停", frameCount: 6, style: "像素风" } as const),
+  Object.freeze({ view: "isometric", action: "打喷嚏后揉鼻子", frameCount: 5 } as const),
+  Object.freeze({ view: "platformer", action: "被风吹掉帽子回头抓", frameCount: 8 } as const),
+  Object.freeze({ view: "top-down", action: "低头系鞋带后起身", frameCount: 6 } as const),
+  Object.freeze({ view: "isometric", action: "接住落下的苹果咬一口", frameCount: 7, style: "16 位像素" } as const),
+]);
+
+/** The settings form as shown: every field present, a blank style kept as "". */
+export type SpriteDraft = { view: SpriteView; action: string; frameCount: number; style: string };
+/** What a new sprite form starts from: side view, no action yet, six frames, no style. */
+export const SPRITE_DEFAULTS: Readonly<SpriteDraft> = Object.freeze({ view: "platformer", action: "", frameCount: 6, style: "" });
+
+/** A saved draft or frozen settings over the defaults; fields of the wrong type are shown as the default. */
+export function spriteDraft(value: Partial<SpriteSettings> | undefined): SpriteDraft {
+  const { view, action, frameCount, style } = value || {};
+  return {
+    view: SPRITE_VIEWS.some(item => item === view) ? view! : SPRITE_DEFAULTS.view,
+    action: typeof action === "string" ? action : SPRITE_DEFAULTS.action,
+    frameCount: typeof frameCount === "number" && Number.isFinite(frameCount) ? frameCount : SPRITE_DEFAULTS.frameCount,
+    style: typeof style === "string" ? style : SPRITE_DEFAULTS.style,
+  };
+}
+
+/** Why the shown settings cannot start a sprite yet, in the user's words; undefined when they can. */
+export function spriteSettingsProblem(draft: SpriteDraft): string | undefined {
+  try { admitSpriteSettings(draft); return undefined; }
+  catch (error) { return (error as Error).message; }
+}
+
+/** The frame a sprite generation asks for: the 定稿帧, every planned frame at once, or one frame by index. */
+export type SpriteFrameRequest = SpriteFrame | "all";
+/** Admit the frame a sprite generation names; throws (status 400) 精灵帧序号无效 on anything else. Whether an index is in the plan is checked later. */
+export function admitSpriteFrameRequest(value: unknown): SpriteFrameRequest {
+  if (value === "all") return value;
+  const frame = spriteFrameOf({ spriteFrame: value });
+  if (frame === undefined) throw fail("精灵帧序号无效");
+  return frame;
+}
+
+/** The message that recovers one sprite run: an image made but not saved is saved, anything else is drawn again. */
+export type SpriteRetryMessage =
+  | { type: "alchemy:save-generation"; jobId: string; generationId: string }
+  | { type: "alchemy:generate"; id: string; spriteFrame: SpriteFrame; language: "zh" | "en" };
+/**
+ * How to retry `frame` given its latest run. The service refuses a new generation while an image waits to be saved, so a
+ * run with `savePending` is only ever saved again, never redrawn.
+ */
+export function spriteRetry(jobId: string, frame: SpriteFrame, run: { generationId?: string; savePending?: boolean }, language: "zh" | "en"): SpriteRetryMessage {
+  return run.savePending && run.generationId
+    ? { type: "alchemy:save-generation", jobId, generationId: run.generationId }
+    : { type: "alchemy:generate", id: jobId, spriteFrame: frame, language };
 }

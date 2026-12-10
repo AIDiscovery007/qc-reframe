@@ -126,7 +126,7 @@ export function createCreationSurface(io: CreationSurfaceIo) {
     setSubjectAvailable(key: string, available: boolean) {
       store.update(({ subjectUnavailable }) => ({ subjectUnavailable: { ...subjectUnavailable, [key]: !available } }));
     },
-    reverse: (generate = false) => { void submitReverse(store, io, generate); },
+    reverse: (generate = false) => { void submitReverse(store, { request, settled: inputs.settled }, generate); },
     cancel: () => canceller(store.derived().job),
     /** Records a job snapshot the user's action returned (cancel, retry, generation). */
     updateJob: (job: Job) => store.recordJob(job),

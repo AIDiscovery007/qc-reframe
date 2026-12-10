@@ -15,14 +15,19 @@ import LoadingEffect from "./LoadingEffect";
 import ImagePreview from "../popup/ImagePreview";
 import { Button } from "../popup/ui/button";
 import { BoardNode, ObjectBar, useBoard, useNodeResize, type BoardSlots } from "./EditorBoard";
+import { SpriteSettingsNode } from "./SpriteNodes";
+import type { SpriteDraft } from "../../lib/sprite.ts";
+import type { SpriteSettings } from "../../lib/creation-modes.ts";
 
 /** The input and prompt nodes of the editor board, and the reverse actions they put on its toolbar. */
-export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, errorSource, stale, hasPrompt, promptEditing, versions, prompt, slots, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions }: {
+export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contextKey, mode, image, subjectImage, subjects, referenceIndex, onImageOrder, selected, onSelect, instruction, disabled, modeDisabled, reverseDisabled, running, continuous, submitting, cancelling, status, error, errorTaskId, errorSource, stale, hasPrompt, promptEditing, versions, prompt, slots, onMode, variant = "template", onVariant, onInstruction, onSubject, onAvailability, onSubjects, onReference, onReferenceRotate, onSwap, onReverse, onGenerate, chainDisabled, onCancel, onRetryReference, sessionTitle, onSessions, sprite, onSprite }: {
   revealPrompt?: number; onPromptRevealed?(): void; contextKey: string; mode: Mode; image?: string; subjectImage: string; subjects: MultiSubject[]; selected: string; onSelect(id: string): void;
   referenceIndex: number; onImageOrder(referenceIndex: number, subjects: MultiSubject[], onSaved?: () => void): Promise<void>;
   instruction: string; disabled: boolean; modeDisabled: boolean; reverseDisabled: boolean; running: boolean; continuous: boolean; submitting: boolean; cancelling: boolean;
   status?: string; error?: string; errorTaskId?: string; errorSource?: RecoverySource; stale: boolean; hasPrompt: boolean; promptEditing: boolean;
   sessionTitle?: string; onSessions?(): void;
+  /** 互动精灵's settings as shown, and their edits; the settings node replaces the instruction and prompt nodes. */
+  sprite?: SpriteDraft; onSprite?(patch: Partial<SpriteSettings>): void;
   versions: ReactNode; prompt: ReactNode; slots: BoardSlots;
   onMode(mode: Mode): void; variant?: ReenactVariant; onVariant(variant: ReenactVariant, onSaved?: () => void): void | Promise<void>;
   onInstruction(value: string): void; onSubject(image: string, onSaved?: () => void): void | Promise<void>; onAvailability(available: boolean): void;
@@ -115,7 +120,9 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
   const drop = (id: string, event: React.DragEvent) => { event.preventDefault(); event.stopPropagation(); target.current = id; void readFiles([...event.dataTransfer.files]); };
 
   // The toolbar's main button and caret: one action at a time, the rest behind the caret.
-  const place = primaryPlacement({ hasPrompt, running, continuous });
+  // 互动精灵 has no prompt to generate from: its chain stays the main action, and a new run plans afresh.
+  const promptShown = hasPrompt && mode !== "sprite";
+  const place = primaryPlacement({ hasPrompt: promptShown, running, continuous });
   // On the toolbar an action is a solid button; behind the caret it is a menu row.
   // An action that changes slot is a new button; if it held focus, its new button (or, behind the closed caret, the main
   // action) takes focus over, so starting or cancelling from the keyboard never leaves focus on the page body.
@@ -141,7 +148,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
   const action = (where: "main" | "more" | "none", name: string, button: (variant: "default" | "ghost", name: string) => ReactNode) =>
     where !== "none" && slots[where] ? createPortal(button(where === "main" ? "default" : "ghost", name), slots[where]) : null;
   const reverseButton = (variant: "default" | "ghost", name: string) => <Button data-action={name} variant={variant} className={variant === "ghost" ? "canvas-generate justify-start" : "canvas-generate"} data-ready={!running} disabled={!running && !submitting && (reverseDisabled || uploading)} aria-disabled={running ? cancelling : reverseDisabled || uploading} aria-busy={running && !continuous}
-    onClick={running ? cancelling ? undefined : onCancel : reverseDisabled || uploading ? undefined : onReverse}><Icon name={running ? "stop" : hasPrompt ? "retry" : "edit"} />{running ? cancelling ? "正在取消…" : "取消提示词" : hasPrompt ? "更新提示词" : "仅逆向"}</Button>;
+    onClick={running ? cancelling ? undefined : onCancel : reverseDisabled || uploading ? undefined : onReverse}><Icon name={running ? "stop" : promptShown ? "retry" : "edit"} />{running ? cancelling ? "正在取消…" : "取消提示词" : promptShown ? "更新提示词" : "仅逆向"}</Button>;
   const chainButton = (variant: "default" | "ghost", name: string) => <Button data-action={name} variant={variant} className={variant === "ghost" ? "canvas-generate justify-start" : "canvas-generate"} disabled={!running && !submitting && (chainDisabled || uploading)} aria-disabled={running ? cancelling : chainDisabled || uploading} aria-busy={running && continuous}
     onClick={running ? cancelling ? undefined : onCancel : chainDisabled || uploading ? undefined : onGenerate}><Icon name={running ? "stop" : "image"} />{running ? cancelling ? "正在取消…" : "取消流程" : "逆向并生图"}</Button>;
 
@@ -149,6 +156,7 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
   const framed = count > 1;
   const inputLabel = `${framed ? `输入 · ${imageIds.length} 张` : referenceLabel(mode)} · ${modes[mode]}`;
   const message = uploadError || error || (uploading ? "正在读取图片…" : status || (stale ? "提示词待更新" : ""));
+  const messageBar = message && <div className="canvas-composer-bar"><span data-reminder-task={!uploadError && error ? errorTaskId : undefined} className={uploadError || error ? "canvas-error" : ""} role={uploadError || error ? "alert" : "status"} title={message}>{message}<RecoveryAction error={uploadError || error} source={uploadError ? undefined : errorSource} />{onRetryReference && <Button variant="ghost" size="xs" onClick={onRetryReference}>重试</Button>}</span></div>;
 
   return <section className="canvas-workspace" aria-label={`${modes[mode]}工作区`}>
     <div className="editor-lead">
@@ -186,19 +194,20 @@ export default function CanvasWorkspace({ revealPrompt, onPromptRevealed, contex
           {mode === "multi-reenact" && <div className="editor-tile"><button type="button" className="editor-add" disabled={locked || subjects.length >= LIMITS.subjects.max} aria-label="添加主体图" onClick={() => choose("add")}><Icon name="plus" />添加主体</button></div>}
           {mode === "session" && <div className="editor-tile"><button type="button" className="editor-add session-entry" aria-label="选择对话会话" aria-haspopup="dialog" disabled={locked} onClick={onSessions} title={sessionTitle || "选择对话会话"}><Icon name={sessionTitle ? "check" : "plus"} /><span>{sessionTitle || "选择对话会话"}</span></button></div>}
         </BoardNode>
-        <NoteNode>
+        {mode !== "sprite" && <NoteNode>
           <TaskInstruction value={instruction} disabled={disabled || uploading || promptEditing} onChange={onInstruction} />
-          {message && <div className="canvas-composer-bar"><span data-reminder-task={!uploadError && error ? errorTaskId : undefined} className={uploadError || error ? "canvas-error" : ""} role={uploadError || error ? "alert" : "status"} title={message}>{message}<RecoveryAction error={uploadError || error} source={uploadError ? undefined : errorSource} />{onRetryReference && <Button variant="ghost" size="xs" onClick={onRetryReference}>重试</Button>}</span></div>}
-        </NoteNode>
+          {messageBar}
+        </NoteNode>}
       </div>
       <div className="editor-column editor-prompt-column">
-        <PromptNode ref={promptNode} stale={stale} running={running && !continuous} status={status} versions={versions} editing={promptEditing}>{hasPrompt ? prompt : null}</PromptNode>
+        {mode === "sprite" && sprite && onSprite
+          ? <SpriteSettingsNode value={sprite} disabled={disabled || uploading || running} versions={versions} message={messageBar} onChange={onSprite} />
+          : <PromptNode ref={promptNode} stale={stale} running={running && !continuous} status={status} versions={versions} editing={promptEditing}>{hasPrompt ? prompt : null}</PromptNode>}
       </div>
     </div>
     {slots.inputSettings && createPortal(<>
       <SelectField label="逆向模式" aria-label="逆向模式" value={mode} disabled={modeDisabled || uploading} onChange={event => { setSettings(false); onMode(event.target.value as Mode); }}>
-        {/* 互动精灵的画布节点在画布 PR（F）中接入，届时再列出。 */}
-        {(Object.keys(modes) as Mode[]).filter(key => key !== "sprite").map(key => <option key={key} value={key}>{modes[key]}</option>)}
+        {(Object.keys(modes) as Mode[]).map(key => <option key={key} value={key}>{modes[key]}</option>)}
       </SelectField>
       {mode === "reenact" && <SelectField label="生成方式" aria-label="生成方式" className="reenact-variant" title="主体入画，画风取自主体图" value={variant} disabled={locked}
         onChange={event => void saveInput((_, adopted) => onVariant(event.target.value as ReenactVariant, adopted))}>

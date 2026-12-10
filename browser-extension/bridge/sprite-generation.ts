@@ -2,7 +2,7 @@
 // 计划只读任务冻结的 `result.sprite`；没有计划的任务明确失败，不退回通用提示词。生成受理（generation-admission.ts）、
 // 执行（server.ts launchGeneration）与路由（routes/jobs.ts）只调用这里。
 import { MODE_LABELS } from "../lib/creation-modes.ts";
-import { spriteFrameOf, spritePrompt, type SpriteFrame, type SpritePlan } from "../lib/sprite.ts";
+import { admitSpriteFrameRequest, spriteFrameOf, spriteProgress, spritePrompt, type SpriteFrame, type SpritePlan } from "../lib/sprite.ts";
 import { createGenerationQueue } from "./generation-queue.ts";
 import { packSpriteSheet } from "./sprite-sheet.ts";
 import { bad } from "./http.ts";
@@ -27,7 +27,8 @@ const REFUSED: [key: string, label: string][] = [["count", "张数"], ["aspectRa
  * The frame a generation request names, checked against the task's path before anything is read or reserved.
  * Other paths: undefined, and a request naming a frame is refused (`${label}不接受精灵帧`).
  * 互动精灵: refuses a count, an aspect ratio, a pixel size, an edit or subject images; the automatic generation after a reverse is the
- * anchor; a manual one must name "anchor", "all" or a non-negative integer index (checked against the plan later).
+ * anchor; a manual one names its frame as lib/sprite.ts admitSpriteFrameRequest admits it ("anchor", "all" or an index;
+ * whether the index is in the plan is checked later).
  * Throws `Error` with `status: 400`.
  */
 export function admitSpriteRequest(mode: Mode, body: Fields, automatic = false): SpriteRequest | undefined {
@@ -40,11 +41,8 @@ export function admitSpriteRequest(mode: Mode, body: Fields, automatic = false):
     if (body.spriteFrame !== undefined) throw bad("逆向后自动生图只生成定稿帧");
     return "anchor";
   }
-  const value = body.spriteFrame;
-  if (value === undefined) throw bad("互动精灵需要指定生成的帧");
-  if (value === "anchor" || value === "all") return value;
-  if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
-  throw bad("精灵帧序号无效");
+  if (body.spriteFrame === undefined) throw bad("互动精灵需要指定生成的帧");
+  return admitSpriteFrameRequest(body.spriteFrame);
 }
 
 function planOf(result: ReverseResult | undefined): SpritePlan {
@@ -106,19 +104,20 @@ export async function confirmSpriteAnchor(job: Job, generationId: unknown, save:
 /**
  * Packs the confirmed anchor and each plan frame's latest finished image into one transparent sheet and atlas
  * (bridge/sprite-sheet.ts), with the plan's names, durations and contacts. `sources` names the generations used.
+ * Which image each frame uses, and whether the sheet is ready, is lib/sprite.ts spriteProgress's reading, the one the
+ * canvas shows (a deleted image counts as never made); this only resolves the images to files.
  * 400 for another path; 409 without a plan, before the anchor is confirmed, while a frame has no finished image
- * (还有 N 帧未完成), or when an image cannot be packed.
+ * (还有 N 帧未完成), or when an image cannot be packed; 404 when a chosen image is gone.
  */
 export async function packSpriteJob(job: Job, images: Pick<ImageStore, "read">): Promise<{ atlas: SpriteAtlas; sheet: string; sources: { anchor: string; frames: string[] } }> {
   if (job.mode !== "sprite") throw bad("不是互动精灵任务");
   const plan = planOf(job.result);
   const anchor = confirmedAnchor(job);
-  const latest = plan.frames.map((_, index) => job.generations?.findLast(item =>
-    spriteFrameOf(item) === index && item.status === "completed" && !item.deletedAt && typeof item.imageAsset === "string"));
-  const missing = latest.filter(item => !item).length;
-  if (missing) throw bad(`还有 ${missing} 帧未完成`, 409);
-  const frames = latest as (Generation & { imageAsset: string })[];
-  const read = async ({ imageAsset }: { imageAsset: string }) => {
+  const progress = spriteProgress(job)!;
+  if (!progress.ready) throw bad(`还有 ${progress.missing} 帧未完成`, 409);
+  const frames = progress.frames.map(({ completedId }) => job.generations!.find(item => item.id === completedId)!);
+  const read = async ({ imageAsset }: { imageAsset?: string }) => {
+    if (typeof imageAsset !== "string") throw bad("生成图片已不存在，请重新生成该帧", 404);
     try { return await images.read(imageAsset); }
     catch (error) { if (errorCode(error) === "ENOENT") throw bad("生成图片已不存在，请重新生成该帧", 404); throw error; }
   };

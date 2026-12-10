@@ -87,8 +87,10 @@ const finite = (value: number) => Number.isFinite(value) && value > 0 ? value : 
 
 function layOut(ids: string[], sizes: Map<string, Size>, direction: FlowDirection): Record<string, Point> {
   const size = (id: string) => sizes.get(id) ?? { width: 0, height: 0 };
-  const inputs = ["input", "note"].filter(id => ids.includes(id)), hasPrompt = ids.includes("prompt");
-  const outputs = ids.filter(id => !inputs.includes(id) && id !== "prompt"), prompt = size("prompt");
+  // The lead after the inputs: the prompt, or 互动精灵's settings, which take the prompt's place.
+  const lead = ids.includes("prompt") ? "prompt" : ids.includes("sprite-settings") ? "sprite-settings" : undefined, hasPrompt = !!lead;
+  const inputs = ["input", "note"].filter(id => ids.includes(id));
+  const outputs = ids.filter(id => !inputs.includes(id) && id !== lead), prompt = lead ? size(lead) : { width: 0, height: 0 };
   const sum = (list: string[], side: keyof Size, gap: number) => list.reduce((total, id) => total + size(id)[side], 0) + Math.max(0, list.length - 1) * gap;
   const most = (list: string[], side: keyof Size) => Math.max(0, ...list.map(id => size(id)[side]));
   const placed: Record<string, Point> = {};
@@ -99,7 +101,7 @@ function layOut(ids: string[], sizes: Map<string, Size>, direction: FlowDirectio
     let y = leadTop + (leadHeight - columnHeight) / 2;
     for (const id of inputs) { placed[id] = { x: WIDE.left, y }; y += size(id).height + STACK; }
     let x = WIDE.left + (inputs.length ? columnWidth + COLUMN : 0);
-    if (hasPrompt) { placed.prompt = { x, y: leadTop + (leadHeight - prompt.height) / 2 }; x += prompt.width + COLUMN; }
+    if (lead) { placed[lead] = { x, y: leadTop + (leadHeight - prompt.height) / 2 }; x += prompt.width + COLUMN; }
     y = WIDE.top + (height - outputsHeight) / 2;
     for (const id of outputs) { placed[id] = { x, y }; y += size(id).height + STACK; }
     return placed;
@@ -110,7 +112,7 @@ function layOut(ids: string[], sizes: Map<string, Size>, direction: FlowDirectio
   const width = Math.max(leadWidth, most(outputs, "width")), left = NARROW.side + (width - leadWidth) / 2;
   let x = left + (leadWidth - rowWidth) / 2;
   for (const id of inputs) { placed[id] = { x, y: NARROW.top }; x += size(id).width + NARROW.row; }
-  if (hasPrompt) placed.prompt = { x: left + (leadWidth - prompt.width) / 2, y: NARROW.top + leadHeight - prompt.height };
+  if (lead) placed[lead] = { x: left + (leadWidth - prompt.width) / 2, y: NARROW.top + leadHeight - prompt.height };
   let y = NARROW.top + leadHeight + NARROW.flow;
   for (const id of outputs) { placed[id] = { x: NARROW.side + (width - size(id).width) / 2, y }; y += size(id).height + STACK; }
   return placed;

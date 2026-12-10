@@ -203,7 +203,9 @@ export default function EditorBoard({ scope, onSlots, models, children }: {
     const box = (element: Element) => { const rect = element.getBoundingClientRect(); return { x: (rect.left - origin.left) / k, y: (rect.top - origin.top) / k, width: rect.width / k, height: rect.height / k }; };
     const nodes = [...root.querySelectorAll<HTMLElement>("[data-board-node]")].map(element => ({ id: element.dataset.boardNode!, box: box(element.querySelector("[data-board-port]") || element) }));
     const find = (id: string) => nodes.find(node => node.id === id)?.box;
-    const input = find("input"), prompt = find("prompt"), outputs = nodes.filter(node => node.id.startsWith("output:")).map(node => node.box);
+    // 互动精灵's settings take the prompt's place; its 定稿帧, frames and playground follow it like outputs.
+    const input = find("input"), prompt = find("prompt") || find("sprite-settings");
+    const outputs = nodes.filter(node => node.id.startsWith("output:") || (node.id.startsWith("sprite-") && node.id !== "sprite-settings")).map(node => node.box);
     // A narrow board lays the flow out downwards; its lines then run from bottom edges to top edges.
     const { direction } = local;
     type Box = { x: number; y: number; width: number; height: number };
