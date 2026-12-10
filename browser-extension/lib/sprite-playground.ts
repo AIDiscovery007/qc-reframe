@@ -1,13 +1,13 @@
 // Pure playback state machine for the sprite playground: the canvas only draws what this returns.
+import { LIMITS, SPRITE_VIEWS, type SpriteView } from "./creation-modes.ts";
+import type { SpriteContact } from "./sprite.ts";
 
-export type PlaygroundView = "platformer" | "isometric" | "top-down";
-export type FrameContact = "ground" | "air";
 export type PlaygroundPhase = "idle" | "move" | "action";
-export type PlaygroundFrame = { readonly durationMs: number; readonly contact: FrameContact };
+export type PlaygroundFrame = { readonly durationMs: number; readonly contact: SpriteContact };
 export type PlaygroundKeys = { left?: boolean; right?: boolean; up?: boolean; down?: boolean; action?: boolean };
 
 export type PlaygroundOptions = {
-  view: PlaygroundView;
+  view: SpriteView;
   frames: readonly PlaygroundFrame[];
   bounds: { width: number; height: number };
   speed?: number;
@@ -15,7 +15,7 @@ export type PlaygroundOptions = {
 };
 
 export type PlaygroundState = {
-  readonly view: PlaygroundView;
+  readonly view: SpriteView;
   readonly frames: readonly PlaygroundFrame[];
   readonly bounds: { readonly width: number; readonly height: number };
   readonly speed: number;
@@ -32,18 +32,18 @@ export type PlaygroundState = {
   readonly fps: number | undefined;
 };
 
-const views: readonly PlaygroundView[] = ["platformer", "isometric", "top-down"];
 const isPositive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
 export function createPlayground({ view, frames, bounds, speed = 180, jumpHeight = 120 }: PlaygroundOptions): PlaygroundState {
+  const { min, max } = LIMITS.sprite.durationMs;
   if (!Array.isArray(frames) || frames.length === 0) throw new Error("精灵没有可播放的帧");
   const checked = frames.map((frame, index): PlaygroundFrame => {
     const { durationMs, contact } = (frame ?? {}) as Partial<Record<keyof PlaygroundFrame, unknown>>;
-    if (typeof durationMs !== "number" || !Number.isInteger(durationMs) || durationMs < 40 || durationMs > 2000) throw new Error(`第 ${index + 1} 帧时长无效`);
+    if (typeof durationMs !== "number" || !Number.isInteger(durationMs) || durationMs < min || durationMs > max) throw new Error(`第 ${index + 1} 帧时长无效`);
     if (contact !== "ground" && contact !== "air") throw new Error(`第 ${index + 1} 帧接地状态无效`);
     return { durationMs, contact };
   });
-  if (!views.includes(view)) throw new Error("试玩视角无效");
+  if (!SPRITE_VIEWS.includes(view)) throw new Error("试玩视角无效");
   if (!isPositive(bounds?.width) || !isPositive(bounds?.height)) throw new Error("试玩画布尺寸须为正数");
   if (!isPositive(speed)) throw new Error("移动速度须为正数");
   if (!isPositive(jumpHeight)) throw new Error("跳跃高度须为正数");
