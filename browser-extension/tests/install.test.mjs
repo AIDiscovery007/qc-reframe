@@ -6,7 +6,7 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } f
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { endianness, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBridge } from "../bridge/server.ts";
 import { EXTENSION_ID } from "../lib/extension-identity.ts";
@@ -141,6 +141,19 @@ for (const registration of ["foreign", "empty", "invalid"]) test(`user cannot ov
     await assert.rejects(f.run(command, "codex"), error => /其他|另一|属于|冲突/.test(error.stderr));
     assert.equal(await readFile(path, "utf8"), foreign);
   }
+});
+
+test("user: Given setup runs under npm again on each in-app upgrade, When the launcher is registered, Then its PATH keeps the shell's directories once and none of npm's script directories", { skip: process.platform === "win32" }, async t => {
+  // Given the PATH an upgrade's `npm run setup` sees: npm's script directories, prepended on top of an earlier run's, and repeats.
+  const f = await installation(t, true);
+  const npmDirs = [join(f.installRoot, "node_modules/.bin"), join(f.dir, "node_modules/.bin"), "/opt/node/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin"];
+  f.env.PATH = [...npmDirs, "/opt/homebrew/bin", ...npmDirs, "/usr/bin", "/opt/homebrew/bin", "/bin"].join(delimiter);
+  f.env.ALCHEMY_EXTENSION_ID = "b".repeat(32);
+  // When setup registers the launcher.
+  await f.run("native-install", "codex");
+  const launcher = await readFile(JSON.parse(await readFile(registrationPath(f.env, "codex"), "utf8")).path, "utf8");
+  // Then the PATH it starts the service with is the shell's own, in order, once each.
+  assert.match(launcher, new RegExp(`'PATH=${["/opt/homebrew/bin", "/usr/bin", "/bin"].join(delimiter)}'`));
 });
 
 test("user opens concurrent windows and the registered launcher starts one service without CLI probes", { skip: process.platform === "win32" }, async t => {
@@ -355,6 +368,24 @@ test("user installing the release runtime package gets runtime dependencies with
   // When setup runs, Then npm only installs runtime dependencies, without dev tools or install scripts.
   await f.run("setup");
   assert.deepEqual(await f.npmCalls(), [["ci", "--omit=dev", "--ignore-scripts"]]);
+});
+
+test("user upgrading from the extension on macOS gets the dependencies npm just installed released from Chrome's quarantine", { skip: process.platform !== "darwin" && "needs macOS xattr" }, async t => {
+  // Given a release installation whose npm, started under Chrome, writes a quarantined native module, and a tagged data file.
+  const f = await setupWithStubbedNpm(t, { prebuilt: true });
+  const native = join(f.installRoot, "lib/fresh-native.node"), photo = join(f.dir, "images/photo.png");
+  await mkdir(dirname(photo), { recursive: true });
+  await writeFile(photo, "");
+  await exec("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0081;6b1a2219;Chrome;", photo]);
+  await writeFile(f.env.npm_execpath, `const { writeFileSync } = require("node:fs"), { execFileSync } = require("node:child_process");
+writeFileSync(${JSON.stringify(native)}, "native");
+execFileSync("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0081;6b1a2219;Chrome;", ${JSON.stringify(native)}]);\n`);
+  // When setup runs.
+  await f.run("setup");
+  // Then the new module carries no quarantine tag, and the user's data keeps its own.
+  const tag = async path => (await exec("/usr/bin/xattr", ["-p", "com.apple.quarantine", path]).catch(() => ({ stdout: "" }))).stdout.trim();
+  assert.equal(await tag(native), "");
+  assert.equal(await tag(photo), "0081;6b1a2219;Chrome;");
 });
 
 test("user setting up from a source checkout still installs and builds", { skip: process.platform === "win32" }, async t => {

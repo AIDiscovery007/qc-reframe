@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { codexBinary, createCliManager, createCodexProduct, inspectCodex, OFFICIAL_INSTALLERS } from "../bridge/cli.ts";
 import { createClaudeCliManager } from "../bridge/claude-cli.ts";
+import { createPiCliManager } from "../bridge/pi-cli.ts";
 
 // Synthetic installers only: the "official installer" each test serves writes a fake CLI into a temporary home.
 async function home(t) {
@@ -121,4 +122,89 @@ test("user: Given Claude Code is not installed, When the user installs it, Then 
   assert.equal(after.source, "standalone");
   assert.equal(after.executable, join(dir, ".local/bin/claude"));
   assert.equal(refreshed, 1);
+});
+
+test("user: Given Codex installed with npm on macOS, When the user upgrades it from settings, Then the new package is released from Chrome's quarantine before anything runs it", async () => {
+  // Given an npm Codex whose vendor binary has no notarized signature, upgraded by a service Chrome started.
+  const target = { installed: true, version: "0.100.0", executable: "/opt/p/bin/codex", source: "npm", manager: "/opt/p/bin/npm", prefix: "/opt/p", managerEnv: {} };
+  const options = { env: {}, signal: new AbortController().signal, timeout: 1000, requested: "0.101.0", install: false, report() {} };
+  for (const platform of ["darwin", "linux"]) {
+    const calls = [];
+    // When the upgrade runs.
+    await createCodexProduct({ platform }).upgrade(async (file, args) => { calls.push([file, ...args]); return ""; }, target, options);
+    // Then on macOS npm's package folder is cleared right after npm, and Linux has no such step.
+    assert.deepEqual(calls.map(call => call.slice(0, 2)), [["/opt/p/bin/npm", "install"], ...(platform === "darwin" ? [["/usr/bin/xattr", "-s"]] : [])]);
+    if (platform === "darwin") assert.deepEqual(calls[1].slice(-2), ["com.apple.quarantine", "/opt/p/lib/node_modules/@openai/codex"]);
+  }
+  // And when macOS refuses, the upgrade fails with the reason instead of leaving a CLI Gatekeeper blocks.
+  const refused = async file => { if (file === "/usr/bin/xattr") throw Object.assign(new Error("failed"), { stderr: "Operation not permitted" }); return ""; };
+  await assert.rejects(createCodexProduct({ platform: "darwin" }).upgrade(refused, target, options), /无法解除 macOS 隔离标记.*Operation not permitted/);
+});
+
+/** What npm leaves after installing Pi into a prefix: the package with its `pi` bin and a native module macOS would block. */
+async function piPackage(prefix, version) {
+  const root = join(prefix, "node_modules/@earendil-works/pi-coding-agent");
+  await mkdir(join(root, "dist"), { recursive: true });
+  await writeFile(join(root, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent", version, bin: { pi: "dist/cli.js" } }));
+  await writeFile(join(root, "dist/cli.js"), "", { mode: 0o755 });
+}
+const piHelp = "--mode --print --no-tools --no-session --no-extensions --no-skills --no-prompt-templates --no-context-files --no-themes --no-approve --offline --system-prompt --append-system-prompt --extension --tools --model --provider --thinking rpc";
+
+test("user: Given Pi is missing on macOS, When the user installs it from settings, Then npm's files are released from Chrome's quarantine before Pi first runs, or the install fails with the reason", { skip: process.platform === "win32" }, async t => {
+  for (const refuse of [false, true]) {
+    // Given no Pi and a supported local Node, installed by a service Chrome started.
+    const dir = await home(t), dataDir = join(dir, "data"), env = { HOME: dir, PATH: "" }, calls = [];
+    const run = async (file, args) => {
+      calls.push([file, ...args]);
+      if (file === "/usr/bin/xattr" && refuse) throw Object.assign(new Error("failed"), { stderr: "Operation not permitted" });
+      if (args[1] === "install") await piPackage(args[args.indexOf("--prefix") + 1], "1.2.3");
+      if (args[1] === "--version") return "1.2.3";
+      if (args[1] === "--help") return piHelp;
+      return "";
+    };
+    const manager = createPiCliManager({ env, dataDir, run, platform: "darwin", latest: async () => "1.2.3", verify: async () => {},
+      runtime: async () => ({ node: "/fake/node", npm: "/fake/npm-cli.js", version: "22.19.0" }) });
+    await manager.check();
+    // When the user installs Pi.
+    await manager.install();
+    const operation = await settled(manager);
+    const steps = calls.map(call => call[0] === "/usr/bin/xattr" ? "xattr" : call[2] === "install" ? "npm" : call[2]);
+    if (!refuse) {
+      // Then the release's node_modules is cleared right after npm and before Pi's first run.
+      assert.equal(operation.status, "completed", operation.error);
+      assert.deepEqual(steps.slice(0, 3), ["npm", "xattr", "--version"]);
+      assert.match(calls[1].at(-1), /\/runtime\/cli\/pi\/release-[^/]+\/node_modules$/);
+    } else {
+      // Then a refusal fails the install with the reason, Pi never runs, and nothing is activated.
+      assert.equal(operation.status, "failed");
+      assert.match(operation.error, /无法解除 macOS 隔离标记.*Operation not permitted/);
+      assert.deepEqual(steps, ["npm", "xattr"]);
+      assert.equal((await manager.detect()).installed, false);
+    }
+  }
+});
+
+test("user: Given Pi installed with npm on macOS, When the user updates it from settings, Then npm's Pi package is released from Chrome's quarantine before the new Pi runs", { skip: process.platform === "win32" }, async t => {
+  // Given a proven npm installation of Pi 1.0.0 under a global prefix.
+  const dir = await home(t), prefix = join(dir, "prefix"), env = { HOME: dir, PATH: "" }, calls = [];
+  let version = "1.0.0";
+  const target = { installed: true, version: "1.0.0", executable: join(prefix, "bin/pi"), resolved: join(prefix, "lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
+    source: "npm", manager: join(prefix, "bin/npm"), managerResolved: "/fake/npm-cli.js", node: "/fake/node", nodeResolved: "/fake/node", managerEnv: { PATH: "" }, prefix, nativeUpdate: false, npmPrefixVerified: true };
+  const run = async (file, args) => {
+    calls.push([file, ...args]);
+    if (args[1] === "install") version = "1.2.3";
+    if (args[1] === "--version") return version;
+    if (args[1] === "--help") return piHelp;
+    return "";
+  };
+  const manager = createPiCliManager({ env, dataDir: join(dir, "data"), run, platform: "darwin", latest: async () => "1.2.3", verify: async () => {},
+    inspect: async () => ({ ...target, version }), runtime: async () => ({ node: "/fake/node", npm: "/fake/npm-cli.js", version: "22.19.0" }) });
+  // When the user updates Pi.
+  await manager.update();
+  const operation = await settled(manager);
+  // Then the package folder npm rewrote is cleared before the new Pi reports its version.
+  assert.equal(operation.status, "completed", operation.error);
+  const steps = calls.map(call => call[0] === "/usr/bin/xattr" ? "xattr" : call[2] === "install" ? "npm" : call[2]);
+  assert.deepEqual(steps.slice(0, 3), ["npm", "xattr", "--version"]);
+  assert.equal(calls[1].at(-1), join(prefix, "lib/node_modules/@earendil-works/pi-coding-agent"));
 });

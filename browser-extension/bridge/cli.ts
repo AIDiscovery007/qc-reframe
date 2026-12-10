@@ -4,6 +4,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { errorMessage } from "./errors.ts";
+import { clearQuarantine } from "./quarantine.ts";
 import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
 export type Env = NodeJS.ProcessEnv;
@@ -255,12 +256,18 @@ const codexBase: CliProduct<Installation> = {
  * Codex: a missing CLI is installed with the official standalone installer (never with `CODEX_BIN` set, which names a CLI the
  * user chose); the result must be found as a standalone install, which later updates with `codex update`.
  */
-export function createCodexProduct({ env = process.env, fetcher = fetch }: { env?: Env; fetcher?: typeof fetch } = {}): CliProduct<Installation> {
+export function createCodexProduct({ env = process.env, fetcher = fetch, platform = process.platform }: { env?: Env; fetcher?: typeof fetch; platform?: NodeJS.Platform } = {}): CliProduct<Installation> {
   return {
     ...codexBase,
     canInstall: () => process.platform !== "win32" && !env.CODEX_BIN,
     async upgrade(run, target, options) {
-      if (!options.install) return codexBase.upgrade(run, target, options);
+      if (!options.install) {
+        await codexBase.upgrade(run, target, options);
+        // npm's Codex binary has no notarized signature, and npm run by this service writes it quarantined; the notarized
+        // standalone build and Homebrew's cask are left as their own updaters made them.
+        if (target.source === "npm") await clearQuarantine([join(targetField(target.prefix), "lib/node_modules/@openai/codex")], { platform, run, signal: options.signal });
+        return;
+      }
       await runOfficialInstaller({ label: "Codex", url: OFFICIAL_INSTALLERS.codex, shell: "/bin/sh", run, fetcher, ...options, env: { ...env, CODEX_NON_INTERACTIVE: "1" } });
       return { matches: installation => installation.installed && installation.source === "standalone" && !!installation.version };
     },

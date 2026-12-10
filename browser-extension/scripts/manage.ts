@@ -11,6 +11,7 @@ import { storagePaths, ensureStorage, migrateStorage, moveLegacyFile, readStored
 import { connectionOrigins } from "../bridge/connection.ts";
 import { channels, serviceChannel } from "../lib/channel.ts";
 import { createServiceControl, runtimeKeys } from "./service-control.ts";
+import { clearInstallationQuarantine } from "../bridge/quarantine.ts";
 import { registerInstalledLaunchers, registerLauncher, serveNative } from "./native-host.ts";
 import { errorCode, errorMessage } from "../bridge/errors.ts";
 import { isRecord, parseJson } from "../lib/unknown-value.ts";
@@ -286,6 +287,8 @@ async function main() {
       const run = spawnSync(process.execPath, [process.env.npm_execpath, ...args], { cwd: root, env, stdio: "inherit" });
       if (run.status !== 0) throw new Error(`npm ${args.join(" ")} 失败，请修复后重试。`);
     }
+    // An in-app upgrade runs this setup under Chrome, which quarantines what npm writes; macOS would then block sharp.
+    if (prebuilt) await clearInstallationQuarantine({ root, dataDir });
     await ensureStorage(dataDir);
     await moveLegacyFile(join(dataDir, "runtime.json"), configFile);
     await writeFile(`${configFile}.tmp`, JSON.stringify(Object.fromEntries(runtimeKeys.map(key => [key, env[key]])), null, 2) + "\n", { mode: 0o600 });

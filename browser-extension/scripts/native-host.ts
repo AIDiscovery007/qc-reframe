@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { endianness, homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { connectionOrigins } from "../bridge/connection.ts";
 import { channels, type Channel } from "../lib/channel.ts";
 import { errorCode, errorMessage } from "../bridge/errors.ts";
 import { launcherKeys } from "./service-control.ts";
 import { isRecord, parseJson } from "../lib/unknown-value.ts";
 
+/**
+ * The shell's PATH without what `npm run` prepends (every `node_modules/.bin` and its node-gyp-bin), once each. Setup runs under
+ * npm, and an in-app upgrade runs it again from a service whose PATH a previous setup recorded, so the prefix would pile up.
+ */
+const shellPath = (path: string) => [...new Set(path.split(delimiter).filter(dir => dir && !/[\\/]node_modules[\\/]\.bin$|[\\/]node-gyp-bin$/.test(dir)))].join(delimiter);
 const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
 
 async function existingFile(path: string): Promise<string | undefined> {
@@ -91,7 +96,9 @@ export async function registerLauncher({ root, dataDir, port, env, uninstall, br
   const packageJson = parseJson(await readFile(join(root, "package.json"), "utf8"));
   if (!isRecord(manifest) || manifest.version !== (isRecord(packageJson) ? packageJson.version : undefined)) throw new Error(`扩展构建与当前版本不同，请先运行 ${channel.commands.setup}。`);
   const origins = [...connectionOrigins(env.ALCHEMY_EXTENSION_ID, channel)].map(origin => `${origin}/`);
-  const fixed = { ...Object.fromEntries(launcherKeys.filter(key => typeof env[key] === "string").map(key => [key, env[key]])), ALCHEMY_DATA_DIR: dataDir, ALCHEMY_PORT: String(port),
+  const kept = Object.fromEntries(launcherKeys.filter(key => typeof env[key] === "string").map(key => [key, env[key]]));
+  if (typeof env.PATH === "string") kept.PATH = shellPath(env.PATH);
+  const fixed = { ...kept, ALCHEMY_DATA_DIR: dataDir, ALCHEMY_PORT: String(port),
     // Only the dev launcher names its channel; the release launcher keeps its earlier form.
     ...(channel.name === "release" ? {} : { ALCHEMY_CHANNEL: channel.name }) };
   const command = ["/usr/bin/env", "-i", ...Object.entries(fixed).map(([key, value]) => `${key}=${value}`), process.execPath, join(root, "scripts/manage.ts"), "native-host", JSON.stringify(origins)];
