@@ -70,7 +70,7 @@ test("user: Given a project title, When the sprite is exported, Then the sheet a
     const { sheet, atlas } = spriteExportNames(title);
     const base = sheet.slice(0, -"-sheet.png".length);
     assert.ok(sheet.endsWith("-sheet.png") && atlas === `${base}-atlas.json`, title);
-    assert.doesNotMatch(base, /[\\/:*?"<>|\u0000-\u001f]/, title);
+    assert.ok(![...base].some(char => char < " " || '\\/:*?"<>|'.includes(char)), title);
     assert.doesNotMatch(base, /^[.\s]|\s$/, title);
   }
   assert.match(spriteExportNames('雨天 / 小猫: "收伞"?').sheet, /雨天.*小猫.*收伞/);
