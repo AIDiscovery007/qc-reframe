@@ -39,7 +39,7 @@
 .gallery-empty .ui-icon { width: 32px; height: 32px; color: var(--ink-faint); }
 
 /* Preview: image on black 4% beside a 280px white column of facts. */
-.gallery-preview { width: min(1120px, 94vw); height: min(760px, 90dvh); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 16px; background: var(--ground); box-shadow: var(--shadow-pop); overflow: hidden; }
+.gallery-preview { width: min(1120px, 94vw); height: min(760px, 90dvh); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; border-radius: 16px; background: var(--ground); box-shadow: var(--shadow-pop); overflow: hidden; }
 .gallery-preview .preview-layout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 280px; height: 100%; }
 .gallery-preview .preview-close { z-index: 1; top: 12px; right: 12px; }
 .gallery-preview .preview-art { min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 32px; background: var(--fill); }

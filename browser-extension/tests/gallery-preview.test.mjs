@@ -79,3 +79,10 @@ test('only an original image element carries a reminder ID; late closed loads ca
   await Promise.resolve();
   assert.equal(pending.writes.includes('late-original'), false);
 });
+
+test('user: Given the gallery under the global margin reset When a work opens in preview Then the modal is centered, not pinned top-left', async () => {
+  const css = await readFile(new URL('../entrypoints/workspace/gallery.css', import.meta.url), 'utf8');
+  const rule = css.match(/^\.gallery-preview\s*\{([^}]*)\}/m)?.[1] ?? '';
+  // Tailwind preflight sets margin: 0 on every element; a native modal centers only through margin: auto.
+  assert.match(rule, /(^|;)\s*margin:\s*auto\s*;/);
+});
