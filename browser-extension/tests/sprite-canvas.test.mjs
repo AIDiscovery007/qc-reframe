@@ -56,6 +56,23 @@ test("user: Given every frame finished after a confirmed anchor, When the canvas
   assert.equal(spriteProgress(job(generations)).ready, false, "frames without a confirmed anchor are not a sheet");
 });
 
+test("user: Given images they deleted, When the canvas reads the task, Then a deleted run counts as never made, so the sheet waits for that frame", () => {
+  const deleted = { deletedAt: "2026-12-10T01:00:00Z" };
+  assert.deepEqual(spriteProgress(job([generation("1", "anchor"), generation("2", "anchor", "completed", deleted)])).anchor, { status: "completed", generationId: "1" });
+  assert.deepEqual(spriteProgress(job([generation("1", "anchor", "completed", deleted)])).anchor, { status: "none" });
+  const generations = [generation("1", "anchor"), generation("3", 0), generation("4", 1, "completed", deleted), generation("5", 2), generation("6", 2, "completed", deleted)];
+  const progress = spriteProgress(job(generations, { spriteAnchor: "1" }));
+  assert.deepEqual(progress.frames.map(({ status, generationId, completedId }) => ({ status, generationId, completedId })), [
+    { status: "completed", generationId: "3", completedId: "3" },
+    { status: "waiting", generationId: undefined, completedId: undefined },
+    { status: "completed", generationId: "5", completedId: "5" },
+  ]);
+  assert.equal(progress.missing, 1);
+  assert.equal(progress.ready, false, "the service will not pack a deleted image, so the canvas must not offer the sheet");
+  const restored = generations.map(item => ({ ...item, deletedAt: undefined }));
+  assert.equal(spriteProgress(job(restored, { spriteAnchor: "1" })).ready, true, "restoring the image makes the sheet ready again");
+});
+
 test("user: Given records the sprite path does not own, When the canvas reads them, Then they are ignored and a task without a plan has no progress", () => {
   const progress = spriteProgress(job([generation("1", undefined), generation("2", 7), generation("3", "2"), generation("4", 1.5)]));
   assert.deepEqual(progress.anchor, { status: "none" });
