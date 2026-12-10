@@ -79,3 +79,33 @@ test('user: Given a sprite settings save that fails, When they had started the r
   assert.equal(f.state.error, '项目输入保存失败');
   assert.equal(f.state.busy, false, 'the surface is usable again');
 });
+
+test('user: Given sprite settings saving quietly, When they open another page before the save answers or before it goes out, Then the settings are saved and they stay on that page', async t => {
+  const f = await openSprite(t);
+  // The save is in flight when they open 作品画廊.
+  f.surface.store.update({ view: 'gallery', error: '' });
+  f.service.answerSave.resolve({ ...selection, inputRevision: 2, inputs: { sprite: { sprite: { ...settings, action: '原地跳跃' } } }, inputVersions: { sprite: 'new' } });
+  await settle();
+  assert.equal(f.state.view, 'gallery', 'a quiet save does not send them back to the editor');
+  assert.equal(f.state.selection.inputRevision, 2, 'the saved input is adopted');
+  // Back in the editor they edit again and open 灵感板 before the edit's save goes out.
+  f.surface.store.update({ view: 'editor', error: '' });
+  f.surface.inputs.changeSprite({ action: '转身挥手' });
+  f.surface.store.update({ view: 'boards', error: '' });
+  t.mock.timers.tick(400); await settle();
+  assert.equal(f.service.saves.length, 2, 'the edit is still saved');
+  assert.equal(f.service.saves[1].sprite.action, '转身挥手');
+  f.service.answerSave.resolve({ ...selection, inputRevision: 3, inputs: { sprite: { sprite: { ...settings, action: '转身挥手' } } }, inputVersions: { sprite: 'new' } });
+  await settle();
+  assert.equal(f.state.view, 'boards', 'the debounced save leaves them on 灵感板');
+  assert.equal(f.state.selection.inputRevision, 3);
+});
+
+test('user: Given a quiet sprite save that fails while they are on another page, Then they stay on that page and the failure is reported', async t => {
+  const f = await openSprite(t);
+  f.surface.store.update({ view: 'history', error: '' });
+  f.service.answerSave.reject(new Error('项目输入保存失败'));
+  await settle();
+  assert.equal(f.state.view, 'history', 'a failed save leaves them on 全部项目');
+  assert.equal(f.state.error, '项目输入保存失败');
+});
