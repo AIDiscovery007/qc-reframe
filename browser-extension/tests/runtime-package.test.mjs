@@ -135,7 +135,7 @@ test("release runtime package carries the built extension, service and skill wit
   // Then it has everything setup, start and the launcher read, under one top-level folder.
   for (const required of ["runtime-package.json", "package.json", "package-lock.json", ".output/chrome-mv3/manifest.json",
     "bridge/server.ts", "scripts/manage.ts", "scripts/native-host.ts", "scripts/install.sh", "lib/extension-identity.ts",
-    "lib/image-size.ts", ".agents/skills/alchemy/SKILL.md", "docs/INSTALL_WITH_CODEX.md"])
+    "lib/image-size.ts", ".agents/skills/alchemy/SKILL.md", ".agents/skills/sprite/SKILL.md", "docs/INSTALL_WITH_CODEX.md"])
     assert.ok(entries.includes(`qc-reframe/${required}`), `missing ${required}`);
   assert.ok(entries.every(entry => entry === "qc-reframe" || entry.startsWith("qc-reframe/")));
   // And no sources, tests, build tools, keys, dependencies or local data.
