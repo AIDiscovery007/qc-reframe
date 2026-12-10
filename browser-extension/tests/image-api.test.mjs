@@ -105,6 +105,8 @@ test("user: Given status reads keep failing, When they give up, Then the error n
     assert.match(error.message, /查询生图任务/);
     assert.match(error.message, /ECONNRESET/);
     assert.match(error.message, /imgtask_6/);
+    assert.match(error.message, /控制台[\s\S]*勿重复提交/);
+    assert.doesNotMatch(error.message, /重试/);
     return true;
   });
   assert.equal(calls.length, 4, "three failed status reads, then an explicit failure");
@@ -161,4 +163,19 @@ test("user: Given a Seedream task is submitted, When the gateway returns its ID,
   ]);
   await generate(seedream, fetchImpl, { onTask: async id => { order.push(`task:${id}`); } });
   assert.deepEqual(order, ["task:imgtask_9", "poll"]);
+});
+
+test("user: Given a finished Seedream task whose image download breaks, When generation fails, Then they are sent to the console for that task instead of retrying", async () => {
+  const { calls, fetchImpl } = gateway([
+    () => json({ task_id: "imgtask_dl" }, 202),
+    () => json({ status: "completed", result: { data: [{ url: IMAGE_URL }] } }),
+    () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) }); },
+  ]);
+  await assert.rejects(generate(seedream, fetchImpl), error => {
+    assert.match(error.message, /下载生成图片：ECONNRESET/);
+    assert.match(error.message, /控制台[\s\S]*勿重复提交[\s\S]*imgtask_dl/);
+    assert.doesNotMatch(error.message, /重试/);
+    return true;
+  });
+  assert.equal(calls.filter(call => call.method === "POST").length, 1);
 });
