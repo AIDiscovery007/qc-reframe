@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPlayground, setFps, setPaused, stepFrame, stepPlayground } from "../lib/sprite-playground.ts";
+import { createPlayground, playgroundPlacement, setFps, setPaused, stepFrame, stepPlayground } from "../lib/sprite-playground.ts";
 
 const bounds = { width: 800, height: 400 };
 const ground = (durationMs = 100) => ({ durationMs, contact: "ground" });
@@ -145,4 +145,44 @@ test("user gets an explicit failure for a playground that cannot play", () => {
   assert.throws(() => createPlayground({ view: "side", frames, bounds }), /试玩视角无效/);
   assert.throws(() => setFps(createPlayground({ view: "platformer", frames, bounds }), 0), /帧率须为 1–60/);
   assert.throws(() => setFps(createPlayground({ view: "platformer", frames, bounds }), 61), /帧率须为 1–60/);
+});
+
+test("user: Given a sheet whose pivots sit at the feet, When the playground draws it in any view while the character walks to every edge and jumps, Then the whole frame stays on the stage at one usable size", () => {
+  const stage = { width: 320, height: 240 };
+  const sheets = [
+    { pixelArt: false, cells: [0.94, 0.9, 0.9, 0.94].map((y, i) => ({ w: 256, h: 320, pivot: { x: i === 1 ? 0.45 : 0.5, y } })) },
+    { pixelArt: true, cells: Array.from({ length: 4 }, () => ({ w: 32, h: 48, pivot: { x: 0.5, y: 1 } })) },
+  ];
+  for (const view of ["platformer", "isometric", "top-down"]) for (const { pixelArt, cells } of sheets) {
+    const label = `${view}${pixelArt ? " pixel" : ""}`;
+    let state = createPlayground({ view, frames: [ground(), air(150), air(150), ground()], bounds: stage });
+    const seen = [state];
+    const hold = (keys, ms) => { for (let left = ms; left > 0; left -= 20) { state = stepPlayground(state, keys, 20); seen.push(state); } };
+    const jump = keys => { state = stepPlayground(state, { ...keys, action: true }, 0); seen.push(state); hold(keys, 700); };
+    jump({});
+    hold({ up: true, left: true }, 3000); jump({ up: true, left: true });
+    hold({ down: true, right: true }, 3000); jump({ down: true, right: true });
+    hold({ up: true, right: true }, 3000); hold({ down: true, left: true }, 3000);
+    assert.ok(seen.some(item => item.lift > state.jumpHeight * 0.95), `${label}: the jump reaches its apex`);
+    const scales = new Set();
+    for (const item of seen) {
+      const at = playgroundPlacement(item, cells, { pixelArt }), cell = cells[item.frame];
+      scales.add(at.scale);
+      const left = at.x - (item.facing === 1 ? cell.pivot.x : 1 - cell.pivot.x) * cell.w * at.scale, right = left + cell.w * at.scale;
+      const top = at.y - cell.pivot.y * cell.h * at.scale, bottom = top + cell.h * at.scale;
+      assert.ok(left >= -0.5 && right <= stage.width + 0.5 && top >= -0.5 && bottom <= stage.height + 0.5,
+        `${label}: frame ${item.frame} at (${item.x}, ${item.y}) lift ${item.lift} is drawn over ${[left, top, right, bottom].map(Math.round)}`);
+    }
+    assert.equal(scales.size, 1, `${label}: every frame and position is drawn at one size`);
+    const [scale] = scales;
+    assert.ok(cells[0].h * scale >= stage.height / 3, `${label}: the character is drawn ${cells[0].h * scale}px tall`);
+    if (pixelArt) assert.ok(Number.isInteger(scale), `${label}: pixel art keeps whole-pixel scaling, got ${scale}`);
+    // Walking still moves the character on the stage.
+    const place = keys => playgroundPlacement(run(createPlayground({ view, frames: [ground(), air(150), air(150), ground()], bounds: stage }), keys, 3000, 20), cells, { pixelArt });
+    assert.ok(place({ left: true }).x < place({ right: true }).x, `${label}: left and right move apart`);
+    if (view !== "platformer") assert.ok(place({ up: true }).y < place({ down: true }).y, `${label}: up and down move apart`);
+  }
+  // Failure path: a sheet whose cells do not match the playground's frames is refused, not drawn from the wrong cell.
+  const state = createPlayground({ view: "platformer", frames: [ground(), ground()], bounds: stage });
+  assert.throws(() => playgroundPlacement(state, sheets[0].cells.slice(0, 1), { pixelArt: false }), /帧/);
 });
