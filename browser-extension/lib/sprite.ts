@@ -1,5 +1,6 @@
 // 互动精灵（sprite）的规则：Agent 产出的分帧计划如何受理，生成记录属于哪一帧。纯计算，不依赖 Node 或浏览器 API。
 // 计划不合规时整份拒绝（status 400），不返回部分可用的计划；旧记录缺字段时含义不变。
+import { isDeleted } from "./generation-groups.ts";
 import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, type Fields, type SpriteSettings, type SpriteView } from "./creation-modes.ts";
 
 export type SpriteContact = "ground" | "air";
@@ -137,7 +138,7 @@ export type SpriteFrameProgress = {
 };
 export type SpriteProgress = { anchor: SpriteAnchorProgress; frames: SpriteFrameProgress[]; missing: number; ready: boolean };
 
-type SpriteGeneration = { id: string; status?: string; error?: string; spriteFrame?: unknown };
+type SpriteGeneration = { id: string; status?: string; error?: string; spriteFrame?: unknown; deletedAt?: string };
 type SpriteJob = { mode?: unknown; spriteAnchor?: unknown; result?: { sprite?: Pick<SpritePlan, "frames"> }; generations?: readonly SpriteGeneration[] };
 
 const runStatus = (status: unknown): Exclude<SpriteFrameStatus, "waiting"> =>
@@ -145,7 +146,8 @@ const runStatus = (status: unknown): Exclude<SpriteFrameStatus, "waiting"> =>
 
 /**
  * Read a sprite task's progress from its plan and generation records, in the order they were made (the latest last).
- * Returns undefined for any other path or before the plan exists. Records the path does not own are ignored.
+ * Returns undefined for any other path or before the plan exists. Records the path does not own are ignored, and so are
+ * deleted ones: a deleted run counts as never made, as when the service packs the sheet.
  * The sheet is `ready` only once the 定稿帧 is confirmed and every planned frame has a finished image.
  */
 export function spriteProgress(job: SpriteJob | undefined): SpriteProgress | undefined {
@@ -154,7 +156,7 @@ export function spriteProgress(job: SpriteJob | undefined): SpriteProgress | und
   const runs = new Map<SpriteFrame, SpriteGeneration[]>();
   for (const generation of job?.generations || []) {
     const frame = spriteFrameOf(generation);
-    if (frame === undefined || (frame !== "anchor" && frame >= plan.frames.length)) continue;
+    if (frame === undefined || (frame !== "anchor" && frame >= plan.frames.length) || isDeleted(generation)) continue;
     runs.set(frame, [...runs.get(frame) || [], generation]);
   }
   const latest = (frame: SpriteFrame) => runs.get(frame)?.at(-1);
@@ -222,10 +224,10 @@ export function spriteSettingsProblem(draft: SpriteDraft): string | undefined {
 
 /** The frame a sprite generation asks for: the 定稿帧, every planned frame at once, or one frame by index. */
 export type SpriteFrameRequest = SpriteFrame | "all";
-/** Admit the frame a sprite generation names; throws (status 400) on anything else. */
+/** Admit the frame a sprite generation names; throws (status 400) 精灵帧序号无效 on anything else. Whether an index is in the plan is checked later. */
 export function admitSpriteFrameRequest(value: unknown): SpriteFrameRequest {
   if (value === "all") return value;
   const frame = spriteFrameOf({ spriteFrame: value });
-  if (frame === undefined) throw fail("精灵帧无效");
+  if (frame === undefined) throw fail("精灵帧序号无效");
   return frame;
 }
