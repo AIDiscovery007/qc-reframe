@@ -63,12 +63,20 @@ export function creationContext(state: CreationState, action: CreationAction): C
       // A save replaces only its working draft; an externally refreshed input invalidates project drafts.
       const key = savedMode && versionKey(id, savedMode, selection.inputVersions?.[savedMode]);
       const discard = (name: string) => savedMode ? name === key : newer && ownedBy(name, id);
+      // A save keeps the sprite draft as typed; a newer input saved elsewhere replaces it.
+      const sprites = without(state.sprites || {}, name => !savedMode && newer && ownedBy(name, id));
+      // A save that moves its lane to another version (a confirmed job to "new") moves the draft typed meanwhile with it,
+      // so the form keeps the newer edit and the next save finds it under the version now shown.
+      if (savedMode) {
+        const from = versionKey(id, savedMode, state.versions[creationKey(id, savedMode)]), to = key as string;
+        const draft = sprites[from];
+        if (from !== to && draft) { sprites[to] = draft; delete sprites[from]; }
+      }
       return { ...state,
         inputRevisions: { ...state.inputRevisions, [id]: selection.inputRevision || 0 },
         versions: newer || savedMode ? { ...state.versions, ...versionKeys(id, selection.inputVersions || {}) } : state.versions,
         instructions: without(state.instructions, discard),
-        // A save keeps the sprite draft as typed; a newer input saved elsewhere replaces it.
-        sprites: without(state.sprites || {}, name => !savedMode && newer && ownedBy(name, id)),
+        sprites,
       };
     }
     case "delete": {

@@ -125,24 +125,32 @@ export function spritePrompt(plan: SpritePlan, frame: SpriteFrame, language: "zh
   return { prompt: [pose, identity, look, transparent].join("\n"), negativePrompt: plan.negativePrompt };
 }
 
-/** Where the 定稿帧 stands: none yet, the latest run's state, or the one confirmed for the frames. `error` only when failed. */
+/**
+ * Where the 定稿帧 stands: none yet, the latest run's state, or the one confirmed for the frames. `error` only when failed;
+ * `savePending` (only when true) when that failed run made its image but could not save it, so a retry saves it instead.
+ */
 export type SpriteAnchorProgress =
   | { status: "none" }
-  | { status: "running" | "completed" | "confirmed"; generationId: string }
-  | { status: "failed"; generationId: string; error?: string };
-export type SpriteFrameStatus = "waiting" | "running" | "completed" | "failed";
-/** One planned frame: its latest run (`generationId`, `status`, `error`) and its latest finished image (`completedId`). */
+  | { status: "running" | "completed" | "confirmed" | "cancelled"; generationId: string }
+  | { status: "failed"; generationId: string; error?: string; savePending?: true };
+/** A cancelled run is over and made no image, like a failed one. */
+export type SpriteFrameStatus = "waiting" | "running" | "completed" | "failed" | "cancelled";
+/**
+ * One planned frame: its latest run (`generationId`, `status`, `error`, and `savePending` only when that run made an image
+ * it could not save) and its latest finished image (`completedId`).
+ */
 export type SpriteFrameProgress = {
   index: number; name: string; durationMs: number; contact: SpriteContact;
-  status: SpriteFrameStatus; generationId?: string; completedId?: string; error?: string;
+  status: SpriteFrameStatus; generationId?: string; completedId?: string; error?: string; savePending?: true;
 };
 export type SpriteProgress = { anchor: SpriteAnchorProgress; frames: SpriteFrameProgress[]; missing: number; ready: boolean };
 
-type SpriteGeneration = { id: string; status?: string; error?: string; spriteFrame?: unknown; deletedAt?: string };
+type SpriteGeneration = { id: string; status?: string; error?: string; spriteFrame?: unknown; deletedAt?: string; resultSavePending?: boolean };
 type SpriteJob = { mode?: unknown; spriteAnchor?: unknown; result?: { sprite?: Pick<SpritePlan, "frames"> }; generations?: readonly SpriteGeneration[] };
 
 const runStatus = (status: unknown): Exclude<SpriteFrameStatus, "waiting"> =>
-  status === "completed" ? "completed" : status === "failed" ? "failed" : "running";
+  status === "completed" || status === "failed" || status === "cancelled" ? status : "running";
+const savePending = (run: SpriteGeneration | undefined) => run?.resultSavePending === true ? { savePending: true as const } : {};
 
 /**
  * Read a sprite task's progress from its plan and generation records, in the order they were made (the latest last).
@@ -165,12 +173,13 @@ export function spriteProgress(job: SpriteJob | undefined): SpriteProgress | und
   const anchorStatus = lastAnchor && runStatus(lastAnchor.status);
   const anchor: SpriteAnchorProgress = confirmed ? { status: "confirmed", generationId: confirmed }
     : !lastAnchor || !anchorStatus ? { status: "none" }
-    : anchorStatus === "failed" ? { status: "failed", generationId: lastAnchor.id, ...(lastAnchor.error ? { error: lastAnchor.error } : {}) }
+    : anchorStatus === "failed" ? { status: "failed", generationId: lastAnchor.id, ...(lastAnchor.error ? { error: lastAnchor.error } : {}), ...savePending(lastAnchor) }
     : { status: anchorStatus, generationId: lastAnchor.id };
   const frames = plan.frames.map(({ name, durationMs, contact }, index): SpriteFrameProgress => {
     const last = latest(index), status = last ? runStatus(last.status) : "waiting";
     const completedId = runs.get(index)?.findLast(item => item.status === "completed")?.id;
-    return { index, name, durationMs, contact, status, generationId: last?.id, completedId, error: status === "failed" ? last?.error : undefined };
+    return { index, name, durationMs, contact, status, generationId: last?.id, completedId, error: status === "failed" ? last?.error : undefined,
+      ...status === "failed" ? savePending(last) : {} };
   });
   const missing = frames.filter(item => !item.completedId).length;
   return { anchor, frames, missing, ready: anchor.status === "confirmed" && missing === 0 };
@@ -230,4 +239,18 @@ export function admitSpriteFrameRequest(value: unknown): SpriteFrameRequest {
   const frame = spriteFrameOf({ spriteFrame: value });
   if (frame === undefined) throw fail("精灵帧序号无效");
   return frame;
+}
+
+/** The message that recovers one sprite run: an image made but not saved is saved, anything else is drawn again. */
+export type SpriteRetryMessage =
+  | { type: "alchemy:save-generation"; jobId: string; generationId: string }
+  | { type: "alchemy:generate"; id: string; spriteFrame: SpriteFrame; language: "zh" | "en" };
+/**
+ * How to retry `frame` given its latest run. The service refuses a new generation while an image waits to be saved, so a
+ * run with `savePending` is only ever saved again, never redrawn.
+ */
+export function spriteRetry(jobId: string, frame: SpriteFrame, run: { generationId?: string; savePending?: boolean }, language: "zh" | "en"): SpriteRetryMessage {
+  return run.savePending && run.generationId
+    ? { type: "alchemy:save-generation", jobId, generationId: run.generationId }
+    : { type: "alchemy:generate", id: jobId, spriteFrame: frame, language };
 }

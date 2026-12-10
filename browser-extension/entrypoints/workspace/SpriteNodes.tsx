@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LIMITS, SPRITE_VIEW_LABELS, SPRITE_VIEWS, type SpriteSettings, type SpriteView } from "../../lib/creation-modes.ts";
-import { SPRITE_EXAMPLES, spriteExportNames, spritePixelArt, spriteProgress, type SpriteDraft, type SpriteFrameRequest } from "../../lib/sprite.ts";
+import { SPRITE_EXAMPLES, spriteExportNames, spritePixelArt, spriteProgress, spriteRetry, type SpriteDraft, type SpriteFrame, type SpriteFrameRequest } from "../../lib/sprite.ts";
+import { isDeleted } from "../../lib/generation-groups.ts";
 import { atlasForSheet, readSpriteAtlas, type SpriteAtlasPlayback } from "../../lib/sprite-atlas.ts";
 import { createPlayground, setFps, setPaused, stepFrame, stepPlayground, type PlaygroundKeys, type PlaygroundState } from "../../lib/sprite-playground.ts";
 import { request } from "../../lib/client";
@@ -137,6 +138,10 @@ export default function SpriteBoard({ job, lang, disabled, onJob }: {
   const generate = (spriteFrame: SpriteFrameRequest) => run(`frame:${spriteFrame}`, async () => {
     record(await request({ type: "alchemy:generate", id: job!.id, spriteFrame, language: lang }));
   });
+  // A run whose image was made but not saved is saved again; any other is drawn again. Shares the frame's lock.
+  const retry = (frame: SpriteFrame, last: { generationId?: string; savePending?: boolean }) => run(`frame:${frame}`, async () => {
+    record(await request(spriteRetry(job!.id, frame, last, lang)));
+  });
   // Confirming fixes the 定稿帧 the frames follow, then asks for every planned frame.
   const confirm = (generationId: string) => run("confirm", async () => {
     record(await request({ type: "alchemy:sprite-anchor", id: job!.id, generationId }));
@@ -144,8 +149,10 @@ export default function SpriteBoard({ job, lang, disabled, onJob }: {
   });
 
   const anchor = progress?.anchor;
-  const completedAnchor = job?.generations?.findLast(item => item.spriteFrame === "anchor" && item.status === "completed")?.id;
-  const shownAnchor = anchor && anchor.status !== "none" && anchor.status !== "failed" && anchor.status !== "running" ? anchor.generationId : completedAnchor;
+  const completedAnchor = job?.generations?.findLast(item => item.spriteFrame === "anchor" && item.status === "completed" && !isDeleted(item))?.id;
+  // A failed, cancelled or running latest run has no image of its own: the latest finished 定稿帧 stays in view.
+  const shownAnchor = anchor?.status === "completed" || anchor?.status === "confirmed" ? anchor.generationId : completedAnchor;
+  const anchorRun: { generationId?: string; savePending?: boolean } = anchor?.status === "failed" ? anchor : {};
   const confirmed = anchor?.status === "confirmed";
   const anchorRunning = anchor?.status === "running" || busy.includes("frame:anchor");
   const framesRunning = !!progress?.frames.some(frame => frame.status === "running");
@@ -158,22 +165,24 @@ export default function SpriteBoard({ job, lang, disabled, onJob }: {
         {!progress ? <p className="sprite-empty" role="status">逆向后先出一张定稿帧，确认后再出各帧</p>
           : shownAnchor ? <SpriteImage jobId={job!.id} generationId={shownAnchor} alt="定稿帧" />
           : anchorRunning ? <LoadingPlaceholder>正在生成定稿帧…</LoadingPlaceholder>
-          : anchor?.status === "none" ? <Button disabled={disabled || anchorRunning} onClick={() => void generate("anchor")}><Icon name="image" />生成定稿帧</Button>
+          : anchor?.status === "none" || anchor?.status === "cancelled" ? <Button disabled={disabled || anchorRunning} onClick={() => void generate("anchor")}><Icon name="image" />生成定稿帧</Button>
           : null}
         {shownAnchor && anchorRunning && <span className="sprite-stage-status" role="status">正在重新生成…</span>}
       </div>
-      {anchor?.status === "failed" && <p className="sprite-alert" role="alert">{anchor.error || "定稿帧生成失败"}，可重新生成</p>}
+      {anchor?.status === "failed" && <p className="sprite-alert" role="alert">{anchor.error || "定稿帧生成失败"}，{anchor.savePending ? "可重试保存" : "可重新生成"}</p>}
+      {anchor?.status === "cancelled" && <p className="sprite-empty" role="status">定稿帧已取消，可重新生成</p>}
       {shownError && <p className="sprite-alert" role="alert">{shownError}</p>}
-      {progress && anchor?.status !== "none" && !confirmed && <ObjectBar label="定稿帧操作" shown={board.selected === "sprite-anchor" || anchor?.status === "completed" || anchor?.status === "failed"}>
+      {progress && anchor?.status !== "none" && !confirmed && <ObjectBar label="定稿帧操作" shown={board.selected === "sprite-anchor" || anchor?.status === "completed" || anchor?.status === "failed" || anchor?.status === "cancelled"}>
         <Button variant="ghost" size="xs" disabled={disabled || anchor?.status !== "completed" || busy.includes("confirm")}
           onClick={() => anchor?.status === "completed" && void confirm(anchor.generationId)}><Icon name="check" />确认并出帧</Button>
-        <Button variant="ghost" size="xs" disabled={disabled || anchorRunning || busy.includes("confirm")} onClick={() => void generate("anchor")}><Icon name="retry" />重生成</Button>
+        <Button variant="ghost" size="xs" disabled={disabled || anchorRunning || busy.includes("confirm")} onClick={() => void retry("anchor", anchorRun)}><Icon name="retry" />{anchorRun.savePending ? "重试保存" : "重生成"}</Button>
       </ObjectBar>}
     </BoardNode>
     <BoardNode id="sprite-frames" className="sprite-node sprite-frames" label={<>帧{planned ? ` · ${planned}` : ""}{progress && confirmed && <span className="sprite-badge">{planned! - progress.missing}/{planned}</span>}</>}>
       <div className="sprite-strip-tools" data-no-drag>
         <Button variant="ghost" size="xs" aria-pressed={onion} disabled={!confirmed} onClick={() => setOnion(!onion)}><Icon name="compare" />洋葱皮</Button>
-        {confirmed && nothingRan && !framesRunning && <Button variant="ghost" size="xs" disabled={disabled || busy.includes("frame:all")} onClick={() => void generate("all")}><Icon name="image" />生成全部帧</Button>}
+        {/* The service takes no new generation while an image waits to be saved, so the whole set waits for that save. */}
+        {confirmed && nothingRan && !framesRunning && !progress?.frames.some(frame => frame.savePending) && <Button variant="ghost" size="xs" disabled={disabled || busy.includes("frame:all")} onClick={() => void generate("all")}><Icon name="image" />生成全部帧</Button>}
       </div>
       {!progress || !confirmed ? <p className="sprite-empty" role="status">确认定稿帧后，按计划逐帧生成</p>
         : <ol className="sprite-strip" data-onion={onion} data-board-scroll>
@@ -183,12 +192,14 @@ export default function SpriteBoard({ job, lang, disabled, onJob }: {
               <div className="sprite-tile-image" data-background="checker">
                 {onion && previous && <SpriteImage className="sprite-onion" jobId={job!.id} generationId={previous} alt="" />}
                 {frame.completedId ? <SpriteImage jobId={job!.id} generationId={frame.completedId} alt={`第 ${index + 1} 帧 ${frame.name}`} />
-                  : frame.status === "running" ? <LoadingPlaceholder>生成中</LoadingPlaceholder> : frame.status === "waiting" ? <span className="sprite-wait">待生成</span> : null}
+                  : frame.status === "running" ? <LoadingPlaceholder>生成中</LoadingPlaceholder> : frame.status === "waiting" ? <span className="sprite-wait">待生成</span>
+                  : frame.status === "cancelled" ? <span className="sprite-wait">已取消</span> : null}
               </div>
               <span className="sprite-tile-name" title={frame.name}>{index + 1} · {frame.name}</span>
-              {frame.status === "failed" && <>
-                <span className="sprite-tile-error" title={frame.error}>{frame.error || "生成失败"}</span>
-                <Button variant="ghost" size="xs" aria-label={`重试第 ${index + 1} 帧`} disabled={disabled || busy.includes(`frame:${frame.index}`)} onClick={() => void generate(frame.index)}><Icon name="retry" />重试</Button>
+              {(frame.status === "failed" || frame.status === "cancelled") && <>
+                {frame.status === "failed" && <span className="sprite-tile-error" title={frame.error}>{frame.error || "生成失败"}</span>}
+                <Button variant="ghost" size="xs" aria-label={`${frame.savePending ? "重试保存" : "重试"}第 ${index + 1} 帧`} disabled={disabled || busy.includes(`frame:${frame.index}`)}
+                  onClick={() => void retry(frame.index, frame)}><Icon name="retry" />{frame.savePending ? "重试保存" : "重试"}</Button>
               </>}
             </li>;
           })}
