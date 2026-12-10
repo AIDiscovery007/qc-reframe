@@ -54,13 +54,34 @@ async function refusalReason(response: Response, apiKey: unknown): Promise<strin
       chunks.push(read.value);
     }
     const body = JSON.parse(Buffer.concat(chunks, length).toString('utf8')) as { error?: unknown; message?: unknown } | null;
-    const nested = body?.error && typeof body.error === 'object' ? (body.error as { message?: unknown }).message : undefined;
-    const reason = [nested, body?.error, body?.message].find((value): value is string => typeof value === 'string' && value.trim() !== '');
-    if (!reason) return '';
-    const masked = typeof apiKey === 'string' && apiKey ? reason.replaceAll(apiKey, '[已隐藏]') : reason;
-    const text = masked.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim();
-    return text.length > REASON_CHARS ? `${text.slice(0, REASON_CHARS)}…` : text;
+    return errorText(body, apiKey);
   } catch { return ''; } finally { await reader.cancel().catch(() => {}); }
+}
+
+/** The `error.message` / `error` / `message` string of a provider's error object, cleaned for the user; '' when there is none. */
+function errorText(body: unknown, apiKey: unknown): string {
+  if (typeof body === 'string') return cleanReason(body, apiKey);
+  if (!isRecord(body)) return '';
+  const nested = isRecord(body.error) ? body.error.message : undefined;
+  const reason = [nested, body.error, body.message].find((value): value is string => typeof value === 'string' && value.trim() !== '');
+  return reason ? cleanReason(reason, apiKey) : '';
+}
+
+/** Text from a provider or the network for the user: the key masked, control and line-separator characters gone, cut to `limit`. */
+function cleanReason(reason: string, apiKey: unknown, limit = REASON_CHARS): string {
+  const masked = typeof apiKey === 'string' && apiKey ? reason.replaceAll(apiKey, '[已隐藏]') : reason;
+  const text = masked.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+/** Why a connection failed: the first system or undici error code along the cause chain, else the innermost message. */
+function networkCause(error: unknown, apiKey: unknown): string {
+  let message = '';
+  for (let current: unknown = error, depth = 0; isRecord(current) && depth < 5; current = current.cause, depth++) {
+    if (typeof current.code === 'string' && /^[A-Z][A-Z0-9_]{1,40}$/.test(current.code)) return current.code;
+    if (typeof current.message === 'string' && current.message.trim()) message = current.message;
+  }
+  return cleanReason(message, apiKey, 80) || '未知原因';
 }
 
 /** A response's body within `limit`; a refusal throws with its status, plus the API's own reason when `apiKey` is given. */
@@ -86,6 +107,15 @@ async function responseBytes(response: Response, limit: number, refusal?: { apiK
   return Buffer.concat(chunks, length);
 }
 
+/**
+ * A provider's JSON reply. A body that breaks off while it is read is a connection failure (the caller names the stage);
+ * only a body read whole that does not parse is invalid JSON.
+ */
+async function responseJson(response: Response, apiKey: unknown): Promise<unknown> {
+  const bytes = await responseBytes(response, MAX_RESPONSE_BYTES, { apiKey });
+  try { return parseJson(bytes.toString('utf8')); } catch { throw failure('生图 API 返回的响应不是有效 JSON'); }
+}
+
 /** The image a provider reply carries: the Images API's first `data` entry, or Gemini's first non-thought inline image. */
 function replyImage(reply: unknown, imagesApi: boolean): Record<string, unknown> | undefined {
   if (!isRecord(reply)) return undefined;
@@ -107,18 +137,45 @@ function base64Image(data: unknown): Buffer {
   return Buffer.from(data, 'base64');
 }
 
-export async function runImageApi({ settings, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000 }: GenerationRequest & {
-  settings: ImageApiSettings; aspectRatio?: AspectRatio; imageSize?: ImageSize; fetchImpl?: typeof fetch; timeoutMs?: number;
+
+/**
+ * Seedream on an OpenAI-compatible channel runs as a gateway task: submitted once, then its status is read until it ends.
+ * A synchronous request has to hold one connection open for the whole generation, which a gateway (its Nginx closes
+ * after 60 s) or a proxy on the way may cut while the image is still produced and billed.
+ */
+const asyncTask = (provider: unknown, model: unknown) => provider === 'openai' && typeof model === 'string' && /seedream/i.test(model);
+/** Consecutive status reads lost to the network before the wait fails; a status read never resubmits the task. */
+const STATUS_READ_FAILURES = 3;
+/** The gateway's advice: every 3 s for the first 30 s, then every 5–8 s. */
+const statusDelay = (elapsed: number) => elapsed < 30_000 ? 3000 : 6000;
+const TASK_STATUSES_DONE = ['completed', 'failed', 'indeterminate'];
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const aborted = () => new DOMException('等待已中止', 'AbortError');
+    if (signal.aborted) { reject(aborted()); return; }
+    const stop = () => { clearTimeout(timer); reject(aborted()); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
+export async function runImageApi({ settings, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause }: GenerationRequest & {
+  settings: ImageApiSettings; aspectRatio?: AspectRatio; imageSize?: ImageSize; fetchImpl?: typeof fetch; timeoutMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<void>;
 }): Promise<GeneratedImage> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   const timer = setTimeout(cancel, timeoutMs);
   signal?.addEventListener('abort', cancel, { once: true });
+  const { provider, baseUrl, apiKey, model } = { ...settings };
+  // The stage a connection failure is reported against, and the gateway task once one is submitted.
+  let stage = '等待响应', taskId: string | undefined;
+  const withTask = (message: string) => taskId ? `${message}（网关任务 ID：${taskId}）` : message;
+  const connectionFailure = (error: unknown) => failure(withTask(`生图 API 连接失败（${stage}：${networkCause(error, apiKey)}），请检查地址和网络后重试`));
   try {
     if (signal?.aborted) cancel();
     controller.signal.throwIfAborted();
-    const { provider, baseUrl, apiKey, model } = { ...settings };
-    const magpie = provider === 'magpie', imagesApi = provider !== 'gemini';
+    const magpie = provider === 'magpie', imagesApi = provider !== 'gemini', task = asyncTask(provider, model);
     if (typeof provider !== 'string' || !['openai', 'gemini', 'magpie'].includes(provider) || (!magpie && (typeof apiKey !== 'string' || !apiKey.trim())) || typeof model !== 'string' || !model.trim())
       throw failure('请先在设置中完整配置生图 API');
     const base = magpie ? magpieBaseUrl(baseUrl) : apiEndpoint(baseUrl);
@@ -154,7 +211,7 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     controller.signal.throwIfAborted();
     let url: string, body: FormData | string, headers: Record<string, string>;
     if (imagesApi) {
-      url = `${base}/images/${images.length ? 'edits' : 'generations'}`;
+      url = `${base}/images/${images.length ? 'edits' : 'generations'}${task ? '/async' : ''}`;
       headers = magpie ? { ...magpieHeaders } : { Authorization: `Bearer ${String(apiKey)}` };
       if (images.length) {
         const form = body = new FormData();
@@ -170,16 +227,50 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
       body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text }, ...images.map(({ bytes, extension }) => ({ inlineData: { mimeType: `image/${extension}`, data: bytes.toString('base64') } }))] }],
         generationConfig: { responseModalities: ['TEXT', 'IMAGE'], ...(aspectRatio ? { imageConfig: { aspectRatio: imageRatio } } : {}) } });
     }
-    onProgress?.({ stage: '正在请求生图 API…' });
     controller.signal.throwIfAborted();
-    const response = await fetchImpl(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers, body });
     // Provider JSON: only the fields read below are used, each checked first.
     let data: unknown;
-    try { data = parseJson((await responseBytes(response, MAX_RESPONSE_BYTES, { apiKey })).toString('utf8')); }
-    catch (error) { if ((error as SafeFailure).imageApiSafe) throw error; throw failure('生图 API 返回的响应不是有效 JSON'); }
+    if (task) {
+      onProgress?.({ stage: '正在提交生图任务…' });
+      stage = '提交生图任务';
+      const submitted = await responseJson(await fetchImpl(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers, body }), apiKey);
+      const id = isRecord(submitted) ? submitted.task_id : undefined;
+      if (typeof id !== 'string' || !/^[\w.:-]{1,128}$/.test(id)) throw failure('生图 API 未返回有效的任务 ID，请确认该渠道支持 Seedream 异步任务接口');
+      taskId = id;
+      const started = Date.now();
+      let misses = 0;
+      for (;;) {
+        onProgress?.({ stage: `网关生成中（任务 ${taskId}）…` });
+        await wait(statusDelay(Date.now() - started), controller.signal);
+        controller.signal.throwIfAborted();
+        stage = '查询生图任务';
+        let status: unknown;
+        try {
+          status = await responseJson(await fetchImpl(`${base}/images/tasks/${encodeURIComponent(taskId)}`, { redirect: 'error', signal: controller.signal, headers: { Authorization: `Bearer ${String(apiKey)}` } }), apiKey);
+          misses = 0;
+        } catch (error) {
+          if (controller.signal.aborted || (error as SafeFailure).imageApiSafe || ++misses >= STATUS_READ_FAILURES) throw error;
+          continue;
+        }
+        const state = isRecord(status) ? status.status : undefined;
+        if (typeof state !== 'string' || !TASK_STATUSES_DONE.includes(state)) continue;
+        if (state === 'failed') {
+          const reason = isRecord(status) ? errorText({ error: status.error }, apiKey) : '';
+          throw failure(withTask(`生图 API 任务失败${reason ? `：${reason}` : ''}`));
+        }
+        if (state === 'indeterminate') throw failure(withTask('生图 API 任务结果未知（网关状态 indeterminate），请到 API 控制台的创作记录确认，勿重复提交'));
+        data = isRecord(status) ? status.result : undefined;
+        break;
+      }
+    } else {
+      onProgress?.({ stage: '正在请求生图 API…' });
+      const response = await fetchImpl(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers, body });
+      stage = '读取响应';
+      data = await responseJson(response, apiKey);
+    }
     controller.signal.throwIfAborted();
     const item = replyImage(data, imagesApi);
-    if (!item) throw failure('生图 API 未返回图片，请检查模型是否支持生图或调整触发安全限制的提示词');
+    if (!item) throw failure(withTask('生图 API 未返回图片，请检查模型是否支持生图或调整触发安全限制的提示词'));
     let bytes: Buffer;
     if (imagesApi && !item.b64_json && item.url) {
       let download: URL;
@@ -187,16 +278,18 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
       if (download.protocol !== 'https:' || download.username || download.password) throw failure('生图 API 图片地址须使用无凭据 HTTPS');
       onProgress?.({ stage: '正在下载生成图片…' });
       controller.signal.throwIfAborted();
+      stage = '下载生成图片';
       bytes = await responseBytes(await fetchImpl(download.href, { redirect: 'error', signal: controller.signal }), MAX_IMAGE_BYTES);
     } else bytes = base64Image(imagesApi ? item.b64_json : item.data);
     const output = await imageResult(bytes);
     controller.signal.throwIfAborted();
-    return { ...output, ...(magpie && isRecord(data) && typeof data.model === 'string' ? { gatewayReportedModel: data.model.replace(/[\p{Cc}\u2028\u2029]/gu, '').slice(0, 256) } : {}),
+    return { ...output, ...(magpie && isRecord(data) && typeof data.model === 'string' ? { gatewayReportedModel: data.model.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '').slice(0, 256) } : {}),
       revisedPrompt: typeof item?.revised_prompt === 'string' ? (typeof apiKey === 'string' && apiKey ? item.revised_prompt.replaceAll(apiKey, '[已隐藏]') : item.revised_prompt).slice(0, 100_000) : undefined };
   } catch (error) {
     if (signal?.aborted) throw Object.assign(new Error('生图已取消'), { name: 'AbortError' });
-    if (controller.signal.aborted) throw failure('生图 API 请求超时，请稍后重试');
-    if ((error as SafeFailure).imageApiSafe || (error as SafeFailure).magpieSafe) throw error;
-    throw failure('生图 API 连接失败，请检查地址和网络后重试');
+    if (controller.signal.aborted) throw failure(taskId ? withTask('生图 API 任务等待超时，任务可能仍在网关生成，请到 API 控制台的创作记录查看，勿重复提交') : '生图 API 请求超时，请稍后重试');
+    if ((error as SafeFailure).imageApiSafe || (error as SafeFailure).magpieSafe)
+      throw taskId && !(error as Error).message.includes(taskId) ? failure(withTask((error as Error).message)) : error;
+    throw connectionFailure(error);
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel); }
 }
