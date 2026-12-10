@@ -89,23 +89,33 @@ function readImage(jobId: string, generationId: string) {
   }
   return read;
 }
+/**
+ * Reads one sprite image. A failed read stays failed until the user asks for it again (`reread`): nothing reads by itself,
+ * and a reread reads the same image once more, never generating it again.
+ */
 function useImage(jobId: string, generationId?: string) {
-  const [shown, setShown] = useState<{ key: string; src?: string; error?: string }>();
+  const [shown, setShown] = useState<{ key: string; attempt: number; src?: string; error?: string }>();
+  const [attempt, setAttempt] = useState(0);
   const key = generationId ? `${jobId}:${generationId}` : "";
   useEffect(() => {
     if (!generationId) return;
     let live = true;
-    readImage(jobId, generationId).then(src => { if (live) setShown({ key, src }); }, error => { if (live) setShown({ key, error: errorText(error) }); });
+    readImage(jobId, generationId).then(src => { if (live) setShown({ key, attempt, src }); },
+      error => { if (live) setShown({ key, attempt, error: errorText(error) }); });
     return () => { live = false; };
-  }, [jobId, generationId, key]);
-  return shown?.key === key ? shown : undefined;
+  }, [jobId, generationId, key, attempt]);
+  const current = shown?.key === key ? shown : undefined;
+  return { ...current, rereading: !!current?.error && current.attempt !== attempt, reread: () => setAttempt(value => value + 1) };
 }
 
 function SpriteImage({ jobId, generationId, alt, className = "" }: { jobId: string; generationId?: string; alt: string; className?: string }) {
   const image = useImage(jobId, generationId);
   if (!generationId) return null;
-  if (image?.error) return <span className="sprite-image-error" title={image.error}>图片读取失败</span>;
-  return image?.src ? <img className={className} src={image.src} alt={alt} draggable={false} /> : null;
+  if (image.error) return <span className="sprite-image-error" data-no-drag>
+    <span title={image.error}>图片读取失败</span>
+    <Button variant="ghost" size="xs" disabled={image.rereading} onClick={image.reread}><Icon name="retry" />重新读取</Button>
+  </span>;
+  return image.src ? <img className={className} src={image.src} alt={alt} draggable={false} /> : null;
 }
 
 type SheetRead = { sheet: string; atlas: unknown; image: HTMLImageElement; playback: SpriteAtlasPlayback };

@@ -234,6 +234,7 @@
 .sprite-tile-name { overflow: hidden; color: var(--ink-soft); text-overflow: ellipsis; white-space: nowrap; }
 .sprite-tile-error { color: var(--danger-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sprite-wait, .sprite-image-error { color: var(--ink-faint); font-size: 12px; }
+.sprite-image-error { display: grid; justify-items: center; gap: 4px; text-align: center; }
 .sprite-play { width: 340px; min-height: 328px; align-content: center; }
 .sprite-playground { display: grid; gap: 8px; }
 .sprite-canvas { display: block; width: 320px; height: 240px; border-radius: 8px; }
