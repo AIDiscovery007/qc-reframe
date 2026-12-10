@@ -110,7 +110,8 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
         sessionIds, referenceIndex, variant, sprite }, next => {
         store.selectionRevision.current++;
         store.dispatch({ type: "adopt", selection: next, savedMode: mode });
-        store.update(({ refreshNonce }) => ({ selection: next, error: "", refreshNonce: refreshNonce + 1, view: "editor" }));
+        // A quiet save answers while the user may have moved on to another view; only a save they waited on brings them back.
+        store.update(({ refreshNonce }) => ({ selection: next, error: "", refreshNonce: refreshNonce + 1, ...change.quiet ? {} : { view: "editor" as const } }));
         change.onSaved?.();
       });
       // A save the user left before it answered is not committed here, so it counts as not settled into this input.
