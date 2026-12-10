@@ -1,7 +1,8 @@
 // The sprite sheet's atlas: TexturePacker JSON-Hash with one animation, as PixiJS reads it.
-// Shared by the bridge (which writes it) and the extension (which plays it), so it uses no runtime imports.
+// Shared by the bridge (which writes it) and the extension (which plays it), so it uses no Node APIs.
+import { LIMITS } from "./creation-modes.ts";
+import type { SpriteContact } from "./sprite.ts";
 
-export type SpriteContact = "ground" | "air";
 export type SpriteRect = { x: number; y: number; w: number; h: number };
 export type SpriteSize = { w: number; h: number };
 export type SpritePivot = { x: number; y: number };
@@ -28,8 +29,6 @@ export type SpriteAtlasPlayback = {
   size: SpriteSize;
   frames: { name: string; frame: SpriteRect; durationMs: number; contact: SpriteContact; pivot: SpritePivot }[];
 };
-
-export const spriteFrameDurationRange = { min: 40, max: 2000 } as const;
 
 function invalid(detail: string): never {
   throw new Error(`精灵 atlas 无效：${detail}`);
@@ -75,7 +74,8 @@ export function readSpriteAtlas(value: unknown): SpriteAtlasPlayback {
     if (!count(x, 0) || !count(y, 0) || !count(w, 1) || !count(h, 1)) invalid(`帧「${name}」的 frame 须为非负整数`);
     if (x + w > size.w || y + h > size.h) invalid(`帧「${name}」超出精灵表`);
     const duration = own(entry, "duration");
-    if (!count(duration, spriteFrameDurationRange.min) || duration > spriteFrameDurationRange.max) invalid(`帧「${name}」的时长须为 ${spriteFrameDurationRange.min}–${spriteFrameDurationRange.max} 毫秒整数`);
+    const { min, max } = LIMITS.sprite.durationMs;
+    if (!count(duration, min) || duration > max) invalid(`帧「${name}」的时长须为 ${min}–${max} 毫秒整数`);
     const contact = own(entry, "contact");
     if (contact !== "ground" && contact !== "air") invalid(`帧「${name}」的 contact 须为 ground 或 air`);
     const pivot = record(own(entry, "pivot"), `帧「${name}」的 pivot `);

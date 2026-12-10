@@ -1,5 +1,7 @@
 import sharp from "sharp";
-import { spriteFrameDurationRange, type SpriteAtlas, type SpriteAtlasFrame, type SpriteContact } from "../lib/sprite-atlas.ts";
+import { LIMITS } from "../lib/creation-modes.ts";
+import type { SpriteContact } from "../lib/sprite.ts";
+import type { SpriteAtlas, SpriteAtlasFrame } from "../lib/sprite-atlas.ts";
 
 // Packs generated sprite frames into one sheet. The channels return native alpha: nothing here cuts out,
 // thresholds or rewrites alpha. Content is judged by alpha >= 128; the crop box by alpha > 0.
@@ -144,7 +146,7 @@ function checkRequest(frames: SpriteFrameInput[], anchorHeight: number, padding:
     if (typeof frame.name !== "string" || frame.name.length === 0) throw requestError(`${label}缺少名称`);
     if (names.has(frame.name)) throw requestError(`${label}名称「${frame.name}」重复`);
     names.add(frame.name);
-    const { min, max } = spriteFrameDurationRange;
+    const { min, max } = LIMITS.sprite.durationMs;
     if (!Number.isInteger(frame.durationMs) || frame.durationMs < min || frame.durationMs > max) throw requestError(`${label}「${frame.name}」时长须为 ${min}–${max} 毫秒`);
     if (frame.contact !== "ground" && frame.contact !== "air") throw requestError(`${label}「${frame.name}」contact 须为 ground 或 air`);
   }
