@@ -153,7 +153,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
           subjectError = errorMessage(error);
         }
       }
-      json(200, { id: job.id, jobId: job.id, projectId: job.projectId, referenceIndex: readSnapshot(latestSubjects || latestSubject || job).referenceIndex, image, sourceUrl: job.sourceUrl, capture: job.capture, instruction: readSnapshot(job).instruction, ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}), reenact, subjectError, generationSubjectImage });
+      json(200, { id: job.id, jobId: job.id, projectId: job.projectId, referenceIndex: readSnapshot(latestSubjects || latestSubject || job).referenceIndex, image, sourceUrl: job.sourceUrl, capture: job.capture, instruction: readSnapshot(job).instruction, ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}), ...(job.sprite ? { sprite: job.sprite } : {}), reenact, subjectError, generationSubjectImage });
       return true;
     }
     if (req.method === "POST" && idMatch[2] === "/cancel") {

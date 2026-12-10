@@ -32,7 +32,9 @@ export type SubjectInput = {
 export type Preferences = { token: string; mode: Mode };
 export type ProjectInput = {
   referenceIndex?: number;
-  sessions?: SessionSummary[]; instruction: string; subjectError?: string; subjectImage?: string; subjects?: MultiSubject[]; variant?: "figure" };
+  sessions?: SessionSummary[]; instruction: string; subjectError?: string; subjectImage?: string; subjects?: MultiSubject[]; variant?: "figure";
+  /** 互动精灵的精灵设置，草稿可半填；其他路径与旧记录没有。 */
+  sprite?: Partial<SpriteSettings> };
 export type Selection = {
   referenceIndex?: number;
   id: string;
