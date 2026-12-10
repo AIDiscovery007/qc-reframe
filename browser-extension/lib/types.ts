@@ -86,6 +86,8 @@ export type Job = {
   sourceUrl: string;
   capture: "original" | "screenshot";
   result?: Result;
+  /** 互动精灵已确认的定稿帧（那次生成的 id）；旧记录与未确认的任务没有。 */
+  spriteAnchor?: string;
   error?: string;
   /** The settings section the service recorded for `error`; absent on older failures, which recover by their text. */
   recovery?: string;

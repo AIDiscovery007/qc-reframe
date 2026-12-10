@@ -229,10 +229,14 @@ export function reverseIntent(mode: unknown, { hasSubject = false, variant }: { 
 
 /**
  * What a generation attaches, as each channel checks it again where it runs; returns the problem in the user's words, or undefined.
- * `reference` and `subject` say whether each is attached; `subjectPaths` are a subject list's files and `subjects` its entries.
+ * `reference` and `subject` say whether each is attached; `subjectPaths` are a subject list's files and `subjects` its entries;
+ * `anchor` is a 互动精灵 frame's confirmed anchor image, attached before the photo.
  */
-export function attachmentProblem(mode: unknown, { reference, subject, subjectPaths, subjects }: { reference?: unknown; subject?: unknown; subjectPaths?: readonly unknown[]; subjects?: readonly unknown[] }): string | undefined {
+export function attachmentProblem(mode: unknown, { reference, subject, subjectPaths, subjects, anchor }: { reference?: unknown; subject?: unknown; subjectPaths?: readonly unknown[]; subjects?: readonly unknown[]; anchor?: unknown }): string | undefined {
   const anySubject = !!(subject || subjectPaths || subjects);
+  // 互动精灵：定稿帧只附在它自己的分帧生成上，照片（参考图）每次都要附。
+  if (anchor !== undefined && mode !== "sprite") return "只有互动精灵的分帧生成附带定稿帧";
+  if (mode === "sprite" && !reference) return "互动精灵缺少照片";
   if (mode === "session" && (!reference || anySubject)) return "会话创作需要一张风格参考图，不接受主体图";
   if (mode === "recreate" && anySubject) return "完整复刻不接受主体图";
   if (mode === "sprite" && anySubject) return "互动精灵不接受主体图";

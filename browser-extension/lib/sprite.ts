@@ -93,3 +93,33 @@ export function spriteFrameOf(generation: { spriteFrame?: unknown } | undefined)
   if (value === "anchor") return value;
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < LIMITS.sprite.frames.max ? value : undefined;
 }
+
+/** 互动精灵随附图片的分工：定稿帧只用照片（图 1）；分帧生成先附定稿帧（图 1）再附照片（图 2）。各生图通道共用。 */
+export const SPRITE_IMAGE_ROLES = {
+  anchor: "图 1 为用户的照片，角色身份以它为准。",
+  frame: "图 1 为已确认的定稿帧，角色外形、比例、画风与配色以它为准；图 2 为用户的照片，仅用于核对角色身份。",
+} as const;
+
+/**
+ * The prompt one sprite image is drawn from (docs/plans/sprite.md §3.2): the plan's anchor stance for "anchor", else that
+ * frame's own pose, in place; every prompt carries the identity anchors, the style and the transparent-background rule.
+ * The negative prompt is the plan's. Throws (status 400) for a frame outside the plan.
+ */
+export function spritePrompt(plan: SpritePlan, frame: SpriteFrame, language: "zh" | "en"): { prompt: string; negativePrompt: string } {
+  if (frame !== "anchor" && (typeof frame !== "number" || !Number.isInteger(frame) || frame < 0 || frame >= plan.frames.length)) throw fail("精灵帧序号无效");
+  const zh = language === "zh";
+  const { character, style } = plan;
+  const pose = frame === "anchor"
+    ? zh ? `${plan.anchorPrompt.zh}。单个角色，中立姿态，全身完整入画。` : `${plan.anchorPrompt.en}. A single character in a neutral stance, full body in frame.`
+    : zh ? `同一角色的动画第 ${frame + 1} 帧，原地动画（角色不发生位移）：${plan.frames[frame]!.poseZh}。机位、朝向与比例与图中已确认的角色一致，全身完整入画。`
+      : `Frame ${frame + 1} of the same character's animation, in place (the character does not travel): ${plan.frames[frame]!.poseEn}. Keep the camera, facing and proportions of the confirmed character; full body in frame.`;
+  const identity = zh
+    ? `角色身份锚点：${character.anchorsZh.join("；")}。${character.proportion ? `比例：${character.proportion}。` : ""}配色：${character.palette.join("、")}。`
+    // The plan writes its proportion once, in Chinese, so only the Chinese prompt carries it.
+    : `Identity anchors: ${character.anchorsEn.join("; ")}. Palette: ${character.palette.join(", ")}.`;
+  const look = zh ? `画风：${style.zh}。` : `Style: ${style.en}.`;
+  const transparent = zh
+    ? "透明背景：只画这一个角色，不被画布边缘裁切；无地面、无投影、无场景、无其他物体。"
+    : "Transparent background: only this one character, not cropped by the canvas edge; no ground, no shadow, no scenery, no other objects.";
+  return { prompt: [pose, identity, look, transparent].join("\n"), negativePrompt: plan.negativePrompt };
+}

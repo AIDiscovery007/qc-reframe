@@ -6,7 +6,8 @@ import { admitGenerationCount } from "../lib/generation-request.ts";
 import { referenceRatio } from "./reference-ratio.ts";
 import { validateGenerationOptions } from "./generation-preparation.ts";
 import { bad, decodeImage, decodeSubjects } from "./http.ts";
-import { errorStatus } from "./errors.ts";
+import { errorCode, errorStatus } from "./errors.ts";
+import { admitSpriteRequest, planSpriteImages, type SpriteImage } from "./sprite-generation.ts";
 import type { Fields } from "../lib/creation-modes.ts";
 import type { EditSnapshot } from "../lib/recreate-edit.ts";
 import type { GenerationPreparation, PreparedGeneration } from "./generation-preparation.ts";
@@ -19,6 +20,8 @@ export type GenerationRecord = {
   count: number; language: PromptLanguage; prompt: string; negativePrompt: string; edit?: EditSnapshot; aspectRatio?: AspectRatio; referenceAspectRatio?: AspectRatio;
   modelSettings: GenerationSettings; sizeSnapshot?: SizeSnapshot; imageSize?: ImageSize; referenceIndex: number; imagePath?: string;
   subject?: { asset: string; extension?: ImageFormat } | ImageBytes; subjects?: (SavedSubject | DecodedSubject)[];
+  /** 互动精灵: one image per entry (`count` of them), each with its own frame and prompt; frames carry the confirmed anchor's file. */
+  sprite?: { images: SpriteImage[]; anchorPath?: string };
 };
 export type GenerationOptions = {
   modelSettings?: GenerationSettings; sizeSnapshot?: SizeSnapshot; promptResult?: ReverseResult; automatic?: boolean; count?: number; followReference?: boolean; signal?: AbortSignal;
@@ -52,9 +55,11 @@ const referenceRatioText = (language: PromptLanguage, edit: EditSnapshot | undef
  * - `referenceIndex`, `imagePath?`: the reference's place among the subjects, and its file unless a plain 完整复刻 sends text only
  * - `subject?`: `{ asset, extension }` for the job's stored subject, else `{ bytes, extension }` sent now (a legacy file has no asset)
  * - `subjects?`: `{ id, role, detail, subjectAsset }` for the job's stored list, else `{ id, role, detail, bytes, extension }` sent now
+ * - `sprite?`: a 互动精灵 generation (bridge/sprite-generation.ts): the anchor, or frames drawn from the confirmed anchor
+ *   (`anchorPath`); `count` is how many images, `prompt`/`negativePrompt` are the first image's, `imagePath` is the photo.
  */
 export function createGenerationAdmission({ images, runtime, generation, gate }: {
-  images: Pick<ImageStore, "load" | "loadSubjects">; runtime: { has(id: string): boolean }; generation: Pick<GenerationPreparation, "prepare" | "check">; gate: Pick<ServiceGate, "assert">;
+  images: Pick<ImageStore, "load" | "loadSubjects" | "read" | "path">; runtime: { has(id: string): boolean }; generation: Pick<GenerationPreparation, "prepare" | "check">; gate: Pick<ServiceGate, "assert">;
 }) {
   return {
     async admit(job: Job, body: Fields, { modelSettings: frozenSettings, sizeSnapshot: frozenSize, promptResult = job.result, automatic = false, count: automaticCount, followReference = false, signal }: GenerationOptions = {}): Promise<GenerationRecord> {
@@ -63,7 +68,32 @@ export function createGenerationAdmission({ images, runtime, generation, gate }:
       admitGeneration(job.mode, !!job.reenact);
       if (!automatic && job.autoGeneration?.status === "pending") throw bad("这条提示词正在准备自动生图，请等待完成或取消", 409);
       gate.assert("task");
-      if (job.generations?.some(item => item.status === "running" || runtime.has(item.id)))
+      const running = (item: { id: string; status: string }) => item.status === "running" || runtime.has(item.id);
+      const spriteRequest = admitSpriteRequest(job.mode, body, automatic);
+      if (spriteRequest !== undefined) {
+        // 互动精灵: frames of one task draw side by side; which may start is the sprite rule's, not the one-run-at-a-time rule below.
+        const { language } = validateGenerationOptions(body);
+        const { images: sprites, anchor } = planSpriteImages(job, spriteRequest, { language, promptResult, running });
+        let anchorPath: string | undefined;
+        if (anchor) {
+          try { await images.read(anchor.imageAsset); }
+          catch (error) { if (errorCode(error) === "ENOENT") throw bad("已确认的定稿帧图片已不存在", 409); throw error; }
+          anchorPath = images.path(anchor.imageAsset);
+        }
+        const { modelSettings, sizeSnapshot }: PreparedGeneration = await generation.prepare(body, {
+          frozen: frozenSettings ? { modelSettings: frozenSettings, sizeSnapshot: frozenSize } : undefined, signal,
+        });
+        const imageSize = sizeSnapshot?.submittedImageSize || undefined;
+        const imagePath = (await images.load(job)).path;
+        await generation.check(modelSettings, signal);
+        const [first] = sprites as [SpriteImage];
+        return {
+          count: sprites.length, language, prompt: first.prompt, negativePrompt: first.negativePrompt,
+          modelSettings, ...(sizeSnapshot ? { sizeSnapshot } : {}), ...(imageSize ? { imageSize } : {}),
+          referenceIndex: 0, imagePath, sprite: { images: sprites, ...(anchorPath ? { anchorPath } : {}) },
+        };
+      }
+      if (job.generations?.some(running))
         throw bad("这条提示词仍在生图，请等待完成或取消", 409);
       const { aspectRatio, language } = validateGenerationOptions(body);
       const count = automatic ? admitGenerationCount(automaticCount) : admitGenerationCount(body.count);
