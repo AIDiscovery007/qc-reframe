@@ -3,6 +3,7 @@ import { magpieBaseUrl, magpieHeaders } from './magpie.ts';
 import { readFile, stat } from 'node:fs/promises';
 import sharp from 'sharp';
 import { attachmentProblem, orderImages } from '../lib/creation-modes.ts';
+import { SPRITE_IMAGE_ROLES } from '../lib/sprite.ts';
 import type { AspectRatio, GeneratedImage, GenerationRequest, ImageFormat, ImageSize } from './types.ts';
 import { isRecord, parseJson } from '../lib/unknown-value.ts';
 
@@ -17,6 +18,11 @@ const ERROR_BODY_BYTES = 16 * 1024;
 const REASON_CHARS = 200;
 const RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 const failure = (message: string) => Object.assign(new Error(message), { imageApiSafe: true });
+/**
+ * 互动精灵 asks the Images API (OpenAI-compatible, Seedream tasks and Magpie) for native alpha; transparency needs PNG.
+ * Gemini takes no field for it (some gateways refuse an output mime type), so there it rides on the prompt alone.
+ */
+const TRANSPARENT = { background: 'transparent', output_format: 'png' } as const;
 
 /** A generation or catalog API address: HTTPS, or HTTP on loopback, without credentials, query or fragment. */
 export function apiEndpoint(baseUrl: unknown): string {
@@ -167,7 +173,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function runImageApi({ settings, mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause, onTask }: GenerationRequest & {
+export async function runImageApi({ settings, mode, imagePath, anchorPath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause, onTask }: GenerationRequest & {
   settings: ImageApiSettings; aspectRatio?: AspectRatio; imageSize?: ImageSize; fetchImpl?: typeof fetch; timeoutMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Told a submitted gateway task's ID before its status is first read, so the caller can keep it past a restart. */
   onTask?: (taskId: string) => Promise<void> | void;
@@ -202,13 +208,17 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
     if (typeof prompt !== 'string' || !prompt.trim() || /\[SUBJECT\]/i.test(prompt)) throw failure('请先补充主体并重新逆向，再生成图片');
     if (aspectRatio && (!Number.isInteger(aspectRatio.width) || !Number.isInteger(aspectRatio.height) || aspectRatio.width < 1 || aspectRatio.height < 1 || aspectRatio.width > 10000 || aspectRatio.height > 10000))
       throw failure('生图宽高比例无效');
-    const attachment = attachmentProblem(mode, { reference: imagePath, subject: subjectImagePath, subjectPaths: subjectImagePaths, subjects });
+    const attachment = attachmentProblem(mode, { reference: imagePath, subject: subjectImagePath, subjectPaths: subjectImagePaths, subjects, anchor: anchorPath });
     if (attachment) throw failure(attachment);
-    // 完整复刻：文生图不附图；原图编辑只附原图作为编辑底图。
-    const order = mode === 'recreate' ? { images: imagePath ? [imagePath] : [], subjectNumbers: [], referenceIndex: 0 } : orderImages(imagePath, subjectImagePaths || (subjectImagePath ? [subjectImagePath] : []), referenceIndex);
+    // 完整复刻：文生图不附图；原图编辑只附原图作为编辑底图。互动精灵：分帧为「定稿帧、照片」，定稿帧本身只附照片。
+    const sprite = mode === 'sprite';
+    const order = mode === 'recreate' ? { images: imagePath ? [imagePath] : [], subjectNumbers: [], referenceIndex: 0 }
+      : sprite ? { images: [...(anchorPath ? [anchorPath] : []), ...(imagePath ? [imagePath] : [])], subjectNumbers: [], referenceIndex: 0 }
+      : orderImages(imagePath, subjectImagePaths || (subjectImagePath ? [subjectImagePath] : []), referenceIndex);
     let text = `${prompt}${negativePrompt ? `\n\n排除项 / Negative prompt:\n${negativePrompt}` : ''}`;
     if (order.images.length) {
-      text += mode === 'recreate' ? '\n图 1 为待编辑的原图，只按提示词修改指定内容。'
+      text += sprite ? (anchorPath ? `\n${SPRITE_IMAGE_ROLES.frame}` : `\n${SPRITE_IMAGE_ROLES.anchor}`)
+        : mode === 'recreate' ? '\n图 1 为待编辑的原图，只按提示词修改指定内容。'
         : mode === 'session' ? '\n图 1 仅为风格参考，创作内容以提示词为准。'
         : !order.subjectNumbers.length ? '\n图 1 为参考图，各图保留项与迁移项以提示词为准。'
         : `\n图 ${order.referenceIndex + 1} 为参考模板；${order.subjectNumbers.map(number => `图 ${number}`).join('、')} 为主体。各图保留项与迁移项以提示词为准。`;
@@ -234,10 +244,11 @@ export async function runImageApi({ settings, mode, imagePath, subjectImagePath,
       if (images.length) {
         const form = body = new FormData();
         form.set('model', model); form.set('prompt', text); form.set('n', '1'); if (size) form.set('size', size);
+        if (sprite) for (const [key, value] of Object.entries(TRANSPARENT)) form.set(key, value);
         images.forEach(({ bytes, extension }, index) => form.append('image[]', new Blob([new Uint8Array(bytes)], { type: `image/${extension}` }), `image-${index + 1}.${extension}`));
       } else {
         headers['Content-Type'] = 'application/json';
-        body = JSON.stringify({ model, prompt: text, n: 1, ...(size ? { size } : {}) });
+        body = JSON.stringify({ model, prompt: text, n: 1, ...(size ? { size } : {}), ...(sprite ? TRANSPARENT : {}) });
       }
     } else {
       url = `${base}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`;

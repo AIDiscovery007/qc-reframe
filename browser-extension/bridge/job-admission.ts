@@ -6,6 +6,7 @@ import { requestedImageSize } from "../lib/image-size.ts";
 import { admitAutoGeneration, type GenerationRequest } from "../lib/generation-request.ts";
 import { isProjectId } from "../lib/ids.ts";
 import { validateGenerationOptions } from "./generation-preparation.ts";
+import { admitSpriteRequest } from "./sprite-generation.ts";
 import { referenceRatio } from "./reference-ratio.ts";
 import { projectIdFor } from "./projects.ts";
 import { sessionIds } from "./sessions.ts";
@@ -108,6 +109,8 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
       if (body.generation !== undefined) {
         const requested = admitAutoGeneration(body.generation);
         admitGeneration(body.mode, !!body.reenact);
+        // 互动精灵's automatic generation is the anchor at the plan's framing: a framing option is refused now, not after the reverse.
+        if (body.mode === "sprite") admitSpriteRequest("sprite", requested, true);
         autoGeneration = await freezeGeneration(requested, undefined, signal);
       }
       const { bytes, extension } = decodeImage(body.image);

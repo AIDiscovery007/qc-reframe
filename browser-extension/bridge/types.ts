@@ -121,6 +121,8 @@ export type Job = {
   reenact?: { basePrompt?: string; subjects?: SavedSubject[]; variant?: ReenactVariant };
   sessionContext?: SessionContext;
   result?: ReverseResult;
+  /** 互动精灵已确认的定稿帧（那次生成的 id）；分帧生成都以它为准。旧记录与未确认的任务没有。 */
+  spriteAnchor?: string;
   autoGeneration?: AutoGeneration;
   generations?: Generation[];
   /** The batch that started this job, while the job is one of its items. */
@@ -281,6 +283,8 @@ export type AgentRun = (options: AgentRunOptions) => Promise<AgentRunResult>;
 export type GenerationRequest = {
   mode: Mode;
   imagePath?: string;
+  /** 互动精灵分帧生成附带的已确认定稿帧（图 1，照片随后）；只有互动精灵分帧生成有。 */
+  anchorPath?: string;
   subjectImagePath?: string;
   subjectImagePaths?: string[];
   subjects?: Pick<SavedSubject, "id" | "role" | "detail">[];
