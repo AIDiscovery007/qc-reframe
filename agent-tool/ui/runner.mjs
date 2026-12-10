@@ -64,6 +64,11 @@ async function checkBatchToolbar(page, directory, item) {
     }
     for (const view of ['卡片视图', '列表视图']) {
       await page.getByRole('button', { name: view, exact: true }).click();
+      // user: Given the project library is open, When it switches to either view, Then the library fills the main column instead of shrinking to its content.
+      record(`${hidden ? '含隐藏' : '可见'} / ${view} 项目库占满主区宽度`, await page.evaluate(() => {
+        const library = document.querySelector('.workspace-project-library').getBoundingClientRect(), body = document.querySelector('.workspace-body').getBoundingClientRect();
+        return Math.abs(library.width - body.width) < 1;
+      }));
       await all.uncheck();
       let baseline;
       for (const count of [0, 1, 10, 24, 0]) {
