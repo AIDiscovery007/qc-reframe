@@ -13,6 +13,8 @@ import { createTaskRecords } from "./task-records.ts";
 import { createTaskRuntime } from "./task-runtime.ts";
 import { createGenerationOutputs } from "./generation-output.ts";
 import { createGenerationQueue } from "./generation-queue.ts";
+import { createSpriteSlots } from "./sprite-generation.ts";
+import { admitSpriteFrame } from "./sprite-sheet.ts";
 import { withAgentSession } from "./agent-gate.ts";
 import { QUEUED_STAGE } from "../lib/generation-groups.ts";
 import { createServer } from "node:http";
@@ -62,7 +64,7 @@ import type { Batch, BatchItem, Generation, GenerationSettings, Job, ReverseResu
 
 /** Test seams and the identity this service runs under; production passes only channel, allowShutdown, restart and restartId. */
 export type BridgeOptions = {
-  dataDir?: string; extensionId?: string; channel?: Channel; skillPath?: string;
+  dataDir?: string; extensionId?: string; channel?: Channel; skillPath?: string; spriteSkillPath?: string;
   agent?: typeof runAgent; generator?: typeof runGeneration; generationContext?: typeof readGenerationSettings;
   apiGenerator?: typeof runImageApi; magpieInspector?: typeof inspectMagpie; imageCatalog?: ImageCatalogReader; allowShutdown?: boolean;
   restart?: typeof prepareRestart; restartId?: string; imageAction?: typeof openGeneratedImage;
@@ -86,6 +88,8 @@ export async function createBridge({
     process.env.ALCHEMY_SKILL_PATH ||
       join(root, ".agents/skills/alchemy/SKILL.md"),
   ),
+  // 互动精灵的规划技能随本机服务发布；缺失时任务明确失败，不改用 alchemy。
+  spriteSkillPath = resolve(join(root, ".agents/skills/sprite/SKILL.md")),
   agent = runAgent,
   generator = runGeneration,
   generationContext = readGenerationSettings,
@@ -155,6 +159,7 @@ export async function createBridge({
   const runtime = createTaskRuntime<GenerationSettings & { agent?: string }>({ save, onProgress: job => projects.updateJob(job),
     onIdle: async () => { scheduler.kick(); await imageCollection.onIdle(); }, onFailure: (settings, error) => settings?.imageProvider || settings?.codexGeneration ? Promise.resolve() : agents.frozen(settings).models.invalidate(settings, error) });
   const generationQueue = createGenerationQueue();
+  const spriteSlots = createSpriteSlots();
   const generationOutputs = createGenerationOutputs(images, { directory: join(dataDir, "generation-outputs"), recordsDir: paths.records });
   let mutationTail: Promise<void> = Promise.resolve();
   const acquireMutation = async (): Promise<() => void> => {
@@ -169,20 +174,22 @@ export async function createBridge({
   // Each call waits for a slot in the service's generation queue at `priority`, a Codex image first for a Codex session too;
   // an image that has to wait shows QUEUED_STAGE.
   const launchGeneration = async (job: Job, record: GenerationRecord, { automatic = false, signal, priority = "interactive" }: { automatic?: boolean; signal?: AbortSignal; priority?: GenerationPriority } = {}) => {
-    const { modelSettings, sizeSnapshot, imageSize, language, prompt, negativePrompt, aspectRatio, referenceAspectRatio, edit, imagePath, referenceIndex, count = 1 } = record;
+    const { modelSettings, sizeSnapshot, imageSize, language, prompt, negativePrompt, aspectRatio, referenceAspectRatio, edit, imagePath, referenceIndex, sprite, count = 1 } = record;
     const subjectAsset = record.subject && ("asset" in record.subject ? record.subject.asset : await images.put(record.subject));
     const subjectImagePath = subjectAsset ? images.path(subjectAsset) : undefined;
     const subjects = record.subjects && await images.putSubjects(record.subjects);
     const subjectImagePaths = subjects?.map((item) => images.path(item.subjectAsset));
     signal?.throwIfAborted();
     const createdAt = new Date().toISOString();
-    const group = count > 1 ? { id: randomUUID(), size: count } : undefined;
+    // 互动精灵 frames are separate images of one sheet, each retried on its own, so they never form a group.
+    const group = count > 1 && !sprite ? { id: randomUUID(), size: count } : undefined;
     const connecting = modelSettings.imageProvider ? "正在连接生图 API…" : "正在连接 Codex 生图…";
-    const free = generationQueue.free(priority);
+    const free = sprite ? Math.min(generationQueue.free(priority), spriteSlots.free(job.id)) : generationQueue.free(priority);
     const launched = Array.from({ length: count }, (_, index) => {
       const id = randomUUID();
       const controller = runtime.reserve(id, job.projectId);
-      const next: Generation = { id, ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), ...(modelSettings.keyId ? { keyId: modelSettings.keyId, keyLabel: modelSettings.keyLabel } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt, negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
+      const image = sprite?.images[index];
+      const next: Generation = { id, ...(image ? { spriteFrame: image.spriteFrame } : {}), ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), ...(modelSettings.keyId ? { keyId: modelSettings.keyId, keyLabel: modelSettings.keyLabel } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt: image?.prompt ?? prompt, negativePrompt: image?.negativePrompt ?? negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
       return { next, controller };
     });
     job.generations ||= [];
@@ -202,33 +209,40 @@ export async function createBridge({
         onSaveFailure: () => { if (next.status !== "cancelled") generationOutputs.markPending(next); },
         onSettled: () => generationOutputs.settled(next),
         execute: async ({ signal, progress }) => {
-          // A Codex image first waits for a Codex session, then for a generation slot: an image waiting for a session holds no
-          // slot, so a manual image goes ahead of waiting batch images in both.
-          const output = await withAgentSession({ gate: modelSettings.imageProvider ? undefined : agents.gate("codex"), priority, signal,
-            onProgress: progress, waiting: () => QUEUED_STAGE, connecting }, async ({ session, onProgress }) => {
-            if (!generationQueue.free(priority)) onProgress({ stage: QUEUED_STAGE });
-            const release = await generationQueue.acquire(priority, signal);
-            try {
-              if (next.stage === QUEUED_STAGE) onProgress({ stage: connecting });
-              const request = { mode: job.mode, imagePath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt: next.negativePrompt,
-                signal, modelSettings, onProgress };
-              return await (modelSettings.imageProvider
-                ? apiGenerator({ settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize, ...request,
-                  // Keep the submitted task on the record: after a restart it is how the user finds an image already paid for.
-                  onTask: async gatewayTaskId => {
-                    progress({ gatewayTaskId });
-                    await save(job).catch(error => console.error("保存网关任务 ID 失败:", errorMessage(error)));
-                  } })
-                : generator({ session, ...request }));
-            } finally { release(); }
-          });
-          signal.throwIfAborted();
-          if (!["png", "jpeg", "webp"].includes(output.extension)) throw new Error("生图返回了不支持的文件格式");
-          generationOutputs.remember(next, output);
-          const saved = { id: next.id, provider: next.provider };
-          try { await generationOutputs.write(saved, job.id); }
-          catch (error) { if (next.status === "running") generationOutputs.markPending(next); throw error; }
-          return saved;
+          // A 互动精灵 image first waits for one of its task's frame slots (bridge/sprite-generation.ts), holding nothing else.
+          if (sprite && !spriteSlots.free(job.id)) progress({ stage: QUEUED_STAGE });
+          const releaseFrame = sprite ? await spriteSlots.acquire(job.id, signal) : undefined;
+          try {
+            // A Codex image first waits for a Codex session, then for a generation slot: an image waiting for a session holds no
+            // slot, so a manual image goes ahead of waiting batch images in both.
+            const output = await withAgentSession({ gate: modelSettings.imageProvider ? undefined : agents.gate("codex"), priority, signal,
+              onProgress: progress, waiting: () => QUEUED_STAGE, connecting }, async ({ session, onProgress }) => {
+              if (!generationQueue.free(priority)) onProgress({ stage: QUEUED_STAGE });
+              const release = await generationQueue.acquire(priority, signal);
+              try {
+                if (next.stage === QUEUED_STAGE) onProgress({ stage: connecting });
+                const request = { mode: job.mode, imagePath, ...(sprite?.anchorPath ? { anchorPath: sprite.anchorPath } : {}), subjectImagePath, subjectImagePaths, subjects, referenceIndex,
+                  prompt: next.prompt, negativePrompt: next.negativePrompt, signal, modelSettings, onProgress };
+                return await (modelSettings.imageProvider
+                  ? apiGenerator({ settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize, ...request,
+                    // Keep the submitted task on the record: after a restart it is how the user finds an image already paid for.
+                    onTask: async gatewayTaskId => {
+                      progress({ gatewayTaskId });
+                      await save(job).catch(error => console.error("保存网关任务 ID 失败:", errorMessage(error)));
+                    } })
+                  : generator({ session, ...request }));
+              } finally { release(); }
+            });
+            signal.throwIfAborted();
+            if (!["png", "jpeg", "webp"].includes(output.extension)) throw new Error("生图返回了不支持的文件格式");
+            // A sprite image the sheet cannot use (no transparency, cropped, more than one figure) fails with the check's reason.
+            if (sprite) await admitSpriteFrame(output.bytes);
+            generationOutputs.remember(next, output);
+            const saved = { id: next.id, provider: next.provider };
+            try { await generationOutputs.write(saved, job.id); }
+            catch (error) { if (next.status === "running") generationOutputs.markPending(next); throw error; }
+            return saved;
+          } finally { releaseFrame?.(); }
         },
       });
     }
@@ -292,6 +306,7 @@ export async function createBridge({
       capture: record.capture,
       ...(record.instruction !== undefined ? { instruction: record.instruction } : {}),
       ...(reenact ? { reenact } : {}),
+      ...(record.sprite ? { sprite: structuredClone(record.sprite) } : {}),
       ...(autoGeneration ? { autoGeneration: { ...autoGeneration.options, ...structuredClone(autoGeneration.sizeSnapshot), provider: autoGeneration.modelSettings.imageProvider || "codex", status: "pending" } } : {}),
       ...(selectedSessions ? { sessionContext: { sources: selectedSessions } } : {}),
       ...(record.batchId ? { batchId: record.batchId } : {}),
@@ -335,7 +350,8 @@ export async function createBridge({
         const result = await agent({ run: adapter.run, gate: agents.gate(adapter.id), priority: job.batchId ? "batch" : "interactive", sessionContext, imagePath, subjectImagePath,
           subjectImagePaths: reenact?.subjects?.map((item) => images.path(item.subjectAsset)),
           subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, variant: reenact?.variant, instruction: job.instruction,
-          mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress });
+          ...(job.sprite ? { sprite: structuredClone(job.sprite) } : {}),
+          mode: job.mode, skillPath: job.mode === "sprite" ? spriteSkillPath : skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress });
         promptSnapshot = structuredClone(result);
         return { result };
       },
@@ -355,7 +371,7 @@ export async function createBridge({
   const boards = await createBoardStore(join(paths.records, 'boards.json'));
   const generation = createGenerationPreparation({ imageSettings, generationContext, gate, magpieInspector, requireFeature });
   const generationAdmission = createGenerationAdmission({ images, runtime, generation, gate });
-  const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions: sessionStore, gate, skillPath, batchGenerationSettings });
+  const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions: sessionStore, gate, skillPath, spriteSkillPath, batchGenerationSettings });
   const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, boards, generationOutputs, jobs, acquireMutation });
   const batchAdmission = createBatchAdmission({
     batches, projects, jobs, runtime, agents, gate, images, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,

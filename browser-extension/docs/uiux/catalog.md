@@ -98,6 +98,8 @@
 | generation-motion-reverse | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationMotionRegression=reverse&generationDelay=2500&reverseDelay=8000 | generationMotionRegression |
 | board-stacking | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&group=4&task=11111111-1111-4111-8111-111111111111&generation=55555555-5555-4555-8555-555555555555&boardStackingRegression=1 | boardStackingRegression |
 | result-restore | workspace 1440×1000 | /workspace.html?state=alignment&resultRestoreRegression=1&generationImageDelay=1500 | resultRestoreRegression |
+| sprite-wide | workspace 1440×1000 | /workspace.html?state=alignment&mode=sprite&spriteRegression=wide&reverseDelay=300&generationDelay=1000&spriteFailures=anchor,2&spriteSheetFailures=1&spriteImageFailures=1 | spriteRegression |
+| sprite-narrow | workspace 360×740 | /workspace.html?state=alignment&mode=sprite&spriteRegression=narrow&reverseDelay=300&generationDelay=1000&spriteFailures=anchor,2&spriteSheetFailures=1&spriteImageFailures=1 | spriteRegression |
 | generation-actions | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200 | generationActionsRegression |
 | recreate-edit-submit | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=submit&generationDelay=1000&generationStartDelay=200 | recreateEditRegression |
 | recreate-edit-failed | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=failed&generationDelay=1000&generationStartDelay=200&generationStart=failed | recreateEditRegression |

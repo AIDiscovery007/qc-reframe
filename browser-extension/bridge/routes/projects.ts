@@ -128,7 +128,7 @@ export async function projectRoutes(request: RouteRequest, app: App): Promise<bo
     const admitted = admitInput(mode, body, { stage: "input", reference: { bytes: image?.bytes.length ?? (await images.read(project.imageAsset ?? "")).length, entering: !!image } });
     if (!isCreationMode(mode)) throw bad("无效逆向模式");
     if (referenceJobId !== undefined && (typeof referenceJobId !== "string" || jobs.get(referenceJobId)?.projectId !== project.id)) throw bad("历史参考图不属于当前项目");
-    const input: ProjectInput = { instruction: admitted.instruction, ...(admitted.variant ? { variant: admitted.variant } : {}) };
+    const input: ProjectInput = { instruction: admitted.instruction, ...(admitted.variant ? { variant: admitted.variant } : {}), ...(admitted.sprite ? { sprite: admitted.sprite } : {}) };
     if (mode === "session") {
       gate.assert("agent");
       const ids = sessionIds(body.sessionIds ?? []);

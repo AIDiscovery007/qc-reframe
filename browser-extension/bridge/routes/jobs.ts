@@ -4,6 +4,7 @@ import { bad, readBody } from "../http.ts";
 import { readSnapshot } from "../../lib/creation-modes.ts";
 import { groupMembers, removalProblem } from "../../lib/generation-groups.ts";
 import { errorCode, errorMessage, errorStatus } from "../errors.ts";
+import { confirmSpriteAnchor, packSpriteJob } from "../sprite-generation.ts";
 import type { Job } from "../types.ts";
 import type { App, RouteRequest } from "./context.ts";
 
@@ -92,7 +93,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
         if (Object.keys(await readBody(req)).length) throw bad("删除与撤销不接受其他参数");
         const members = groupMembers(job.generations, generation);
         if (action === "delete") {
-          const problem = removalProblem(members, { saving: members.some(item => runtime.has(item.id)) });
+          const problem = removalProblem(members, { saving: members.some(item => runtime.has(item.id)), spriteAnchor: job.spriteAnchor });
           if (problem) throw bad(problem, 409);
         }
         const before = members.map(item => item.deletedAt), deletedAt = new Date().toISOString();
@@ -116,6 +117,22 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
     await startGeneration(job, await readBody(req), { signal: submission.signal });
     json(202, job);
     return true;
+  }
+  // 互动精灵: confirm the anchor every frame starts from; pack the confirmed anchor and finished frames into a sheet.
+  const spriteMatch = /^\/jobs\/([\da-f-]{36})\/sprite\/(anchor|sheet)$/.exec(path);
+  if (spriteMatch) {
+    const job = jobs.get(spriteMatch[1] ?? "");
+    if (!job) throw bad("任务不存在", 404);
+    if (req.method === "POST" && spriteMatch[2] === "anchor") {
+      json(200, await confirmSpriteAnchor(job, (await readBody(req)).generationId, save));
+      return true;
+    }
+    if (req.method === "GET" && spriteMatch[2] === "sheet") {
+      validateQuery([]);
+      json(200, await packSpriteJob(job, images));
+      return true;
+    }
+    throw bad("Not found", 404);
   }
   const idMatch = /^\/jobs\/([\da-f-]{36})(\/(?:cancel|reference))?$/.exec(path);
   if (idMatch) {
@@ -153,7 +170,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
           subjectError = errorMessage(error);
         }
       }
-      json(200, { id: job.id, jobId: job.id, projectId: job.projectId, referenceIndex: readSnapshot(latestSubjects || latestSubject || job).referenceIndex, image, sourceUrl: job.sourceUrl, capture: job.capture, instruction: readSnapshot(job).instruction, ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}), reenact, subjectError, generationSubjectImage });
+      json(200, { id: job.id, jobId: job.id, projectId: job.projectId, referenceIndex: readSnapshot(latestSubjects || latestSubject || job).referenceIndex, image, sourceUrl: job.sourceUrl, capture: job.capture, instruction: readSnapshot(job).instruction, ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}), ...(job.sprite ? { sprite: job.sprite } : {}), reenact, subjectError, generationSubjectImage });
       return true;
     }
     if (req.method === "POST" && idMatch[2] === "/cancel") {

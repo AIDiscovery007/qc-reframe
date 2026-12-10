@@ -1,5 +1,6 @@
 import { adaptDefaultInstruction } from "./task-instruction.ts";
-import { subjectShape } from "./creation-modes.ts";
+import { subjectShape, type SpriteSettings } from "./creation-modes.ts";
+import { spriteDraft } from "./sprite.ts";
 import type { Mode, MultiSubject, Project, ReenactVariant, Selection } from "./types.ts";
 
 /** Working inputs belong to a project, mode and prompt version. Job references stay immutable. */
@@ -9,6 +10,8 @@ export type CreationState = {
   /** The shown version of each `project:mode` lane. */
   versions: Record<string, string>;
   inputRevisions: Record<string, number>;
+  /** Unsaved 互动精灵 settings, keyed like instructions; dropped once saved unchanged. */
+  sprites?: Record<string, Partial<SpriteSettings>>;
 };
 export const emptyCreationState: CreationState = {
   instructions: {}, versions: {}, inputRevisions: {},
@@ -28,6 +31,7 @@ export type CreationAction =
   | { type: "revision"; projectId: string; revision: number }
   | { type: "select"; key: string; version: string }
   | { type: "edit"; key: string; version: string; instruction: string }
+  | { type: "sprite"; key: string; version: string; sprite?: Partial<SpriteSettings> }
   | { type: "adopt"; selection: Selection; savedMode?: Mode }
   | { type: "delete"; projectIds: string[] };
 
@@ -48,21 +52,36 @@ export function creationContext(state: CreationState, action: CreationAction): C
       const draftKey = `${action.key}:${action.version}`;
       return { ...state, versions: { ...state.versions, [action.key]: action.version }, instructions: { ...state.instructions, [draftKey]: action.instruction } };
     }
+    case "sprite": {
+      const draftKey = `${action.key}:${action.version}`, sprites = { ...state.sprites };
+      if (action.sprite) sprites[draftKey] = action.sprite; else delete sprites[draftKey];
+      return { ...state, versions: { ...state.versions, [action.key]: action.version }, sprites };
+    }
     case "adopt": {
       const { selection, savedMode } = action, id = selection.projectId!;
       const newer = (selection.inputRevision || 0) > (state.inputRevisions[id] ?? 0);
       // A save replaces only its working draft; an externally refreshed input invalidates project drafts.
       const key = savedMode && versionKey(id, savedMode, selection.inputVersions?.[savedMode]);
       const discard = (name: string) => savedMode ? name === key : newer && ownedBy(name, id);
+      // A save keeps the sprite draft as typed; a newer input saved elsewhere replaces it.
+      const sprites = without(state.sprites || {}, name => !savedMode && newer && ownedBy(name, id));
+      // A save that moves its lane to another version (a confirmed job to "new") moves the draft typed meanwhile with it,
+      // so the form keeps the newer edit and the next save finds it under the version now shown.
+      if (savedMode) {
+        const from = versionKey(id, savedMode, state.versions[creationKey(id, savedMode)]), to = key as string;
+        const draft = sprites[from];
+        if (from !== to && draft) { sprites[to] = draft; delete sprites[from]; }
+      }
       return { ...state,
         inputRevisions: { ...state.inputRevisions, [id]: selection.inputRevision || 0 },
         versions: newer || savedMode ? { ...state.versions, ...versionKeys(id, selection.inputVersions || {}) } : state.versions,
         instructions: without(state.instructions, discard),
+        sprites,
       };
     }
     case "delete": {
       const discard = (key: string) => action.projectIds.some(id => ownedBy(key, id));
-      return { instructions: without(state.instructions, discard), versions: without(state.versions, discard),
+      return { instructions: without(state.instructions, discard), versions: without(state.versions, discard), sprites: without(state.sprites || {}, discard),
         inputRevisions: without(state.inputRevisions, id => action.projectIds.includes(id)) };
     }
   }
@@ -97,13 +116,16 @@ export function resolveCreation(state: CreationState, selection: Selection | und
     const saved = savedSubjects[index];
     return !saved || item.id !== saved.id || item.subjectImage !== saved.subjectImage || item.role !== saved.role || item.detail !== saved.detail;
   }) || instructionStale);
-  return { key, draftKey, jobs, job, input, subjectImage, subjectError, subjects, referenceIndex, variant, variantStale, instruction, instructionStale, orderStale, multiStale,
+  // 互动精灵: the unsaved draft, else the saved input, else the version's frozen settings, over the defaults.
+  const sprite = spriteDraft(state.sprites?.[draftKey] ?? input?.sprite ?? job?.sprite);
+  return { key, draftKey, jobs, job, input, sprite, subjectImage, subjectError, subjects, referenceIndex, variant, variantStale, instruction, instructionStale, orderStale, multiStale,
     sessions: input?.sessions ?? job?.sessionContext?.sources ?? [], image: job ? reference?.image : selection?.image };
 }
 
 type InputSave = {
   selection: Selection; mode: Mode; referenceJobId?: string; image?: string; instruction: string;
   subjectImage?: string; subjects?: MultiSubject[]; sessionIds?: string[]; referenceIndex?: number; variant?: ReenactVariant;
+  sprite?: Partial<SpriteSettings>;
 };
 
 /** One writer owns the in-flight input commit. Navigation invalidates delivery, never the durable write. */
@@ -117,11 +139,12 @@ export function createInputWriter(send: (message: Record<string, unknown>) => Pr
       const started = scope();
       pending = true;
       try {
-        const { selection, mode, referenceJobId, image, instruction, subjectImage, subjects, sessionIds, referenceIndex, variant } = input;
+        const { selection, mode, referenceJobId, image, instruction, subjectImage, subjects, sessionIds, referenceIndex, variant, sprite } = input;
         const next = await send({ type: "alchemy:update-project-input", projectId: selection.projectId,
           expectedRevision: selection.inputRevision || 0, referenceJobId, image, mode, instruction, referenceIndex,
           ...(mode === "session" ? { sessionIds } : mode === "multi-reenact" ? { subjects } : mode !== "recreate" ? { subjectImage } : {}),
           ...(mode === "reenact" && variant === "figure" ? { variant } : {}),
+          ...(mode === "sprite" && sprite ? { sprite } : {}),
         });
         const current = scope();
         if (started.context !== current.context || started.revision !== current.revision) return;

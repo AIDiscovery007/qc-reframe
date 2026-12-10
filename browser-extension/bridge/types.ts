@@ -1,10 +1,11 @@
 // The service's durable records and the values passed between its modules. Types only: Node erases this file's imports.
 // A record read from disk is checked where it is loaded (task-records.ts, projects.ts, batches.ts, boards.ts) before it is used as one of these.
 import type { BoardMode, BoardSettings } from "../lib/boards.ts";
-import type { AdmittedSubject, ImageFormat, Mode, ReenactVariant, SubjectRole } from "../lib/creation-modes.ts";
+import type { AdmittedSubject, ImageFormat, Mode, ReenactVariant, SpriteSettings, SubjectRole } from "../lib/creation-modes.ts";
 import type { PromptLanguage } from "../lib/generation-request.ts";
 import type { ImageSize } from "../lib/image-size.ts";
 import type { EditProfile, EditSnapshot } from "../lib/recreate-edit.ts";
+import type { SpriteFrame, SpritePlan } from "../lib/sprite.ts";
 
 export type { ImageFormat, ImageSize, Mode, PromptLanguage, ReenactVariant };
 export type AspectRatio = { width: number; height: number };
@@ -31,10 +32,14 @@ export type ReverseResult = {
   negativePrompt: string;
   uncertainties: string[];
   editProfile?: EditProfile;
+  /** 互动精灵的分帧计划（lib/sprite.ts parseSpritePlan）；其他路径与旧记录没有。 */
+  sprite?: SpritePlan;
 };
 
 export type Generation = {
   id: string;
+  /** 互动精灵的定稿帧（"anchor"）或帧序号；其他生成与旧记录没有，读取用 lib/sprite.ts spriteFrameOf。 */
+  spriteFrame?: SpriteFrame;
   group?: { id: string; size: number; index: number };
   status: TaskStatus;
   stage: string;
@@ -106,6 +111,8 @@ export type Job = {
   threadId?: string;
   instruction?: string;
   variant?: ReenactVariant;
+  /** 互动精灵任务冻结的精灵设置；其他路径与旧记录没有。 */
+  sprite?: SpriteSettings;
   referenceIndex?: number;
   imageAsset?: string;
   subjectAsset?: string;
@@ -114,6 +121,8 @@ export type Job = {
   reenact?: { basePrompt?: string; subjects?: SavedSubject[]; variant?: ReenactVariant };
   sessionContext?: SessionContext;
   result?: ReverseResult;
+  /** 互动精灵已确认的定稿帧（那次生成的 id）；分帧生成都以它为准。旧记录与未确认的任务没有。 */
+  spriteAnchor?: string;
   autoGeneration?: AutoGeneration;
   generations?: Generation[];
   /** The batch that started this job, while the job is one of its items. */
@@ -133,6 +142,8 @@ export type ProjectInput = {
   subjects?: SavedSubject[];
   sessions?: SessionSource[];
   variant?: ReenactVariant;
+  /** 互动精灵的精灵设置：草稿按输入原样保存（可半填），由任务带回时是冻结的设置；其他路径与旧记录没有。 */
+  sprite?: Partial<SpriteSettings>;
 };
 
 export type Project = {
@@ -272,6 +283,8 @@ export type AgentRun = (options: AgentRunOptions) => Promise<AgentRunResult>;
 export type GenerationRequest = {
   mode: Mode;
   imagePath?: string;
+  /** 互动精灵分帧生成附带的已确认定稿帧（图 1，照片随后）；只有互动精灵分帧生成有。 */
+  anchorPath?: string;
   subjectImagePath?: string;
   subjectImagePaths?: string[];
   subjects?: Pick<SavedSubject, "id" | "role" | "detail">[];

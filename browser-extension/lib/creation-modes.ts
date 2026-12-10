@@ -1,8 +1,8 @@
-// 创作路径 Creation Mode：五条路径各自接受哪些输入、上限、图序，以及旧记录缺字段时的解释。
+// 创作路径 Creation Mode：六条路径各自接受哪些输入、上限、图序，以及旧记录缺字段时的解释。
 // UI、扩展后台、本机服务与合成预览共用这一份规则；本文件只做纯计算，不依赖 Node 或浏览器 API，也不导入其他文件（预览把它整份嵌入脚本）。
 // 图片的 data URL 格式在此识别与受理、按 base64 长度计算字节数；文件头由解码方（bridge/http.ts decodeImage）检查。
 
-export type Mode = "style" | "recreate" | "reenact" | "multi-reenact" | "session";
+export type Mode = "style" | "recreate" | "reenact" | "multi-reenact" | "session" | "sprite";
 /** 主体重演的生成方式：template 为主体进入模板画面（缺省，旧记录同此），figure 为身材重建（画风与外观取主体图）。只存 figure，缺省即 template。 */
 export type ReenactVariant = "template" | "figure";
 export type SubjectShape = "none" | "one" | "many";
@@ -18,14 +18,19 @@ export type Admitted = {
   subjectImage?: string;
   subjects?: AdmittedSubject[];
   variant?: "figure";
+  sprite?: Partial<SpriteSettings>;
 };
 export type Snapshot = { subjectCount: number; referenceIndex: number; instruction?: string; variant?: ReenactVariant };
 export type ImageFormat = "png" | "jpeg" | "webp";
-export type ReverseIntent = "session" | "multi" | "figure" | "reenact" | "paired" | "recreate" | "style";
+export type ReverseIntent = "session" | "multi" | "figure" | "reenact" | "paired" | "recreate" | "style" | "sprite";
 /** An unvalidated request or stored record; every field is checked before use. */
 export type Fields = Record<string, unknown>;
+/** 互动精灵的视角：横版、等距、俯视。 */
+export type SpriteView = "platformer" | "isometric" | "top-down";
+/** 互动精灵的设置快照：视角、动作、帧数与可缺省的画风倾向。 */
+export type SpriteSettings = { view: SpriteView; action: string; frameCount: number; style?: string };
 
-export const CREATION_MODES: readonly Mode[] = Object.freeze(["style", "recreate", "reenact", "multi-reenact", "session"]);
+export const CREATION_MODES: readonly Mode[] = Object.freeze(["style", "recreate", "reenact", "multi-reenact", "session", "sprite"]);
 
 const MB = 1024 * 1024;
 export const LIMITS = Object.freeze({
@@ -39,6 +44,7 @@ export const LIMITS = Object.freeze({
   instruction: 20000,
   detail: 2000,
   roles: Object.freeze<SubjectRole[]>(["自动", "人物", "物品", "服饰", "场景", "细节"]),
+  sprite: Object.freeze({ frames: Object.freeze({ min: 4, max: 8 }), action: 200, style: 500, durationMs: Object.freeze({ min: 40, max: 2000 }) }),
 });
 
 const UPLOAD_TYPES = Object.freeze(["image/png", "image/jpeg", "image/webp"]);
@@ -48,12 +54,15 @@ export function uploadProblem(file: { type: string; size: number }): string {
 }
 
 /** 用户可见的路径名，按选择器顺序。 */
-export const MODE_LABELS: Readonly<Record<Mode, string>> = Object.freeze({ style: "提取风格", recreate: "完整复刻", reenact: "主体重演", "multi-reenact": "多图重演", session: "会话创作" });
+export const MODE_LABELS: Readonly<Record<Mode, string>> = Object.freeze({ style: "提取风格", recreate: "完整复刻", reenact: "主体重演", "multi-reenact": "多图重演", session: "会话创作", sprite: "互动精灵" });
 /** 主体重演的生成方式，缺省在前；记录里只保存 figure。 */
 export const VARIANT_LABELS: Readonly<Record<ReenactVariant, string>> = Object.freeze({ template: "主体进入模板画面", figure: "身材重建" });
+/** 互动精灵的视角，按选择器顺序。 */
+export const SPRITE_VIEWS: readonly SpriteView[] = Object.freeze(["platformer", "isometric", "top-down"]);
+export const SPRITE_VIEW_LABELS: Readonly<Record<SpriteView, string>> = Object.freeze({ platformer: "横版", isometric: "等距", "top-down": "俯视" });
 
-// 每条路径的主体形态：none 不接受主体，optional 可选一张，one 需要一张，many 需要一组；只有会话创作接受会话。
-const SUBJECTS: Record<Mode, "none" | "optional" | "one" | "many"> = { style: "optional", recreate: "none", reenact: "one", "multi-reenact": "many", session: "none" };
+// 每条路径的主体形态：none 不接受主体，optional 可选一张，one 需要一张，many 需要一组；只有会话创作接受会话。互动精灵以项目参考图（用户的照片）为角色来源，不收主体图。
+const SUBJECTS: Record<Mode, "none" | "optional" | "one" | "many"> = { style: "optional", recreate: "none", reenact: "one", "multi-reenact": "many", session: "none", sprite: "none" };
 
 const fail = (message: string) => Object.assign(new Error(message), { status: 400 });
 const sent = (value: unknown) => value !== undefined;
@@ -104,7 +113,7 @@ export function subjectShape(mode: unknown, hasSubject: boolean): SubjectShape {
   return kind === "optional" ? (hasSubject ? "one" : "none") : kind;
 }
 
-/** 路径是否接受主体图：完整复刻与会话创作只用参考图，其余路径可带或需要主体。 */
+/** 路径是否接受主体图：完整复刻、会话创作与互动精灵只用参考图，其余路径可带或需要主体。 */
 export const takesSubject = (mode: unknown): boolean => isCreationMode(mode) && SUBJECTS[mode] !== "none";
 
 /** 提取风格不带主体逆向时只得到通用风格提示词：可以复制，不能生图。 */
@@ -156,8 +165,9 @@ export function admitSubjects(subjects: unknown, { min = LIMITS.subjects.min, pe
   return admitted.map(({ id, role, detail, subjectImage }) => ({ id, role, detail: detail.trim(), subjectImage: subjectImage as string }));
 }
 
-/** 参考图的称呼：主体进入其画面的路径称参考模板，其余称参考图。 */
-export const referenceLabel = (mode: unknown): "参考图" | "参考模板" => mode === "reenact" || mode === "multi-reenact" ? "参考模板" : "参考图";
+/** 参考图的称呼：主体进入其画面的路径称参考模板，互动精灵从中取角色故称照片，其余称参考图。 */
+export const referenceLabel = (mode: unknown): "参考图" | "参考模板" | "照片" =>
+  mode === "reenact" || mode === "multi-reenact" ? "参考模板" : mode === "sprite" ? "照片" : "参考图";
 
 /** 生成方式只属于主体重演；缺省为主体进入模板画面。 */
 export const acceptsVariant = (mode: unknown, value: unknown): boolean => value === undefined || (value === "figure" && mode === "reenact");
@@ -167,8 +177,47 @@ export function admitVariant(mode: unknown, value: unknown): void {
   if (!acceptsVariant(mode, value)) throw fail("生成方式无效，仅主体重演可选身材重建");
 }
 
+const isSpriteView = (value: unknown): value is SpriteView => SPRITE_VIEWS.some(view => view === value);
+
 /**
- * 逆向按哪种意图分析图片：会话创作、多图重演、身材重建、主体重演、提取风格带主体（保留结构只换画法）、完整复刻、通用风格。
+ * 互动精灵的设置，在逆向请求与保存的输入里同一套规则。每条规则一句拒绝（status 400），不丢弃、不改写错误的值。
+ * - 逆向（缺省）：视角、动作、帧数必填；画风倾向可缺省。返回只含已知字段，文本去掉首尾空白，空的画风倾向不保留。
+ * - 草稿 `draft`：保存半填的表单，每个字段都可缺省，已填的字段原样保留（不去空白，动作可为空），但填了错误的值同样拒绝。
+ */
+export function admitSpriteSettings(value: unknown, options?: { draft?: false }): SpriteSettings;
+export function admitSpriteSettings(value: unknown, options: { draft: boolean }): Partial<SpriteSettings>;
+export function admitSpriteSettings(value: unknown, { draft = false }: { draft?: boolean } = {}): Partial<SpriteSettings> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw fail("精灵设置无效");
+  const { view, action, frameCount, style } = value as Fields;
+  const { frames, action: actionMax, style: styleMax } = LIMITS.sprite;
+  if ((!draft || view !== undefined) && !isSpriteView(view)) throw fail("精灵视角无效");
+  if (!draft || action !== undefined) {
+    if (typeof action !== "string" || (!draft && !action.trim())) throw fail("互动精灵需要动作");
+    if ((draft ? action : action.trim()).length > actionMax) throw fail(`动作最多 ${actionMax} 字符`);
+  }
+  if ((!draft || frameCount !== undefined) && (typeof frameCount !== "number" || !Number.isInteger(frameCount) || frameCount < frames.min || frameCount > frames.max))
+    throw fail(`帧数须为 ${frames.min}–${frames.max} 的整数`);
+  if (style !== undefined) {
+    if (typeof style !== "string") throw fail("画风倾向必须是文本");
+    if ((draft ? style : style.trim()).length > styleMax) throw fail(`画风倾向最多 ${styleMax} 字符`);
+  }
+  // The checks above narrowed every present field to its admitted type.
+  const typed = value as Partial<SpriteSettings>;
+  if (draft) return {
+    ...(view !== undefined ? { view: typed.view } : {}), ...(action !== undefined ? { action: typed.action } : {}),
+    ...(frameCount !== undefined ? { frameCount: typed.frameCount } : {}), ...(style !== undefined ? { style: typed.style } : {}),
+  };
+  const trimmedStyle = typed.style?.trim();
+  return { view: typed.view, action: (action as string).trim(), frameCount: typed.frameCount, ...(trimmedStyle ? { style: trimmedStyle } : {}) };
+}
+
+/** 两份精灵设置（可为草稿）是否相同：逐字段比较，不看字段顺序；都缺省也算相同。 */
+export function sameSpriteSettings(a: Partial<SpriteSettings> | undefined, b: Partial<SpriteSettings> | undefined): boolean {
+  return (["view", "action", "frameCount", "style"] as const).every(key => a?.[key] === b?.[key]);
+}
+
+/**
+ * 逆向按哪种意图分析图片：会话创作、多图重演、身材重建、主体重演、提取风格带主体（保留结构只换画法）、完整复刻、通用风格、互动精灵。
  * Agent adapter 按这个名称取图注；新增路径或生成方式只改这里和图注表。
  */
 export function reverseIntent(mode: unknown, { hasSubject = false, variant }: { hasSubject?: boolean; variant?: unknown } = {}): ReverseIntent {
@@ -181,12 +230,17 @@ export function reverseIntent(mode: unknown, { hasSubject = false, variant }: { 
 
 /**
  * What a generation attaches, as each channel checks it again where it runs; returns the problem in the user's words, or undefined.
- * `reference` and `subject` say whether each is attached; `subjectPaths` are a subject list's files and `subjects` its entries.
+ * `reference` and `subject` say whether each is attached; `subjectPaths` are a subject list's files and `subjects` its entries;
+ * `anchor` is a 互动精灵 frame's confirmed anchor image, attached before the photo.
  */
-export function attachmentProblem(mode: unknown, { reference, subject, subjectPaths, subjects }: { reference?: unknown; subject?: unknown; subjectPaths?: readonly unknown[]; subjects?: readonly unknown[] }): string | undefined {
+export function attachmentProblem(mode: unknown, { reference, subject, subjectPaths, subjects, anchor }: { reference?: unknown; subject?: unknown; subjectPaths?: readonly unknown[]; subjects?: readonly unknown[]; anchor?: unknown }): string | undefined {
   const anySubject = !!(subject || subjectPaths || subjects);
+  // 互动精灵：定稿帧只附在它自己的分帧生成上，照片（参考图）每次都要附。
+  if (anchor !== undefined && mode !== "sprite") return "只有互动精灵的分帧生成附带定稿帧";
+  if (mode === "sprite" && !reference) return "互动精灵缺少照片";
   if (mode === "session" && (!reference || anySubject)) return "会话创作需要一张风格参考图，不接受主体图";
   if (mode === "recreate" && anySubject) return "完整复刻不接受主体图";
+  if (mode === "sprite" && anySubject) return "互动精灵不接受主体图";
   if (subjectPaths && (!reference || subjectPaths.length < LIMITS.subjects.min || subjectPaths.length > LIMITS.subjects.max || subjectPaths.length !== subjects?.length))
     return "多图任务缺少主体图快照";
   return undefined;
@@ -194,6 +248,7 @@ export function attachmentProblem(mode: unknown, { reference, subject, subjectPa
 
 // Each stage receives its own request shape; read the fields this module rules on.
 type RequestFields = {
+  sprite?: unknown; offersSprite?: boolean;
   instruction?: unknown; instructionNull?: boolean; instructionRequired?: boolean; subjectImage?: unknown; subjects?: unknown; variant?: unknown;
   hasSubject: boolean; offersSubject: boolean; offersSessions: boolean; offersSingle: boolean; offersMany: boolean; offersEdit: boolean; draft?: boolean;
 };
@@ -201,6 +256,7 @@ type RequestFields = {
 function requestFields(stage: AdmissionStage, body: Fields): RequestFields {
   const reenact = fieldsOf(body.reenact);
   if (stage === "reverse") return {
+    sprite: body.sprite, offersSprite: sent(body.sprite),
     instruction: body.instruction ?? reenact.basePrompt, instructionNull: body.instruction === null,
     subjectImage: reenact.subjectImage, subjects: reenact.subjects, variant: reenact.variant,
     hasSubject: sent(body.reenact), offersSubject: sent(body.reenact) || sent(body.subjectImage) || sent(body.subjects),
@@ -209,6 +265,7 @@ function requestFields(stage: AdmissionStage, body: Fields): RequestFields {
   if (stage === "input") {
     const subjectImage = body.subjectImage === "" ? undefined : body.subjectImage;
     return {
+      sprite: body.sprite, offersSprite: sent(body.sprite),
       instruction: body.instruction, instructionRequired: true, subjectImage, subjects: body.subjects, variant: body.variant,
       hasSubject: sent(subjectImage), offersSubject: sent(subjectImage) || sent(body.subjects),
       offersSessions: sent(body.sessionIds), offersSingle: sent(body.subjectImage), offersMany: sent(body.subjects), offersEdit: false, draft: true,
@@ -224,8 +281,11 @@ function requestFields(stage: AdmissionStage, body: Fields): RequestFields {
 
 /**
  * Admit one request for a path at a stage, before anything is stored or any Agent runs.
- * - stage "input": a saved draft (POST /projects/:id/input); nothing is required, the instruction is kept as typed.
- * - stage "reverse": a reverse request (POST /jobs); legacy `reenact.basePrompt` counts as the instruction, which is trimmed.
+ * - stage "input": a saved draft (POST /projects/:id/input); the instruction is required as text except for 互动精灵, and it and the
+ *   sprite settings are kept as typed.
+ * - stage "reverse": a reverse request (POST /jobs); legacy `reenact.basePrompt` counts as the instruction, which is trimmed;
+ *   互动精灵 requires its sprite settings and needs no instruction.
+ * Only 互动精灵 takes `sprite` settings; any other path that sends them is refused, never stripped.
  * - stage "generate": the inputs a generation attaches. `stored` is how many subject images the job kept for its path (0, 1 or its list);
  *   they stand in when none are sent and, like a stored reference, are not rechecked.
  * `reference.entering` is true only when the reference is new to the project; stored references are not rechecked.
@@ -245,8 +305,16 @@ export function admitInput(mode: unknown, body: Fields | undefined, { stage, ref
   if (mode !== "session" && fields.offersSessions) throw fail(`${label}不接受会话输入`);
   if (mode !== "recreate" && fields.offersEdit) throw fail(`${label}不支持原图编辑`);
   admitVariant(mode, fields.variant);
+  if (mode !== "sprite" && fields.offersSprite) throw fail(`${label}不接受精灵设置`);
+  let sprite: Partial<SpriteSettings> | undefined;
+  if (mode === "sprite" && stage === "reverse") {
+    if (!fields.offersSprite) throw fail("互动精灵需要精灵设置");
+    sprite = admitSpriteSettings(fields.sprite);
+  } else if (mode === "sprite" && fields.offersSprite) sprite = admitSpriteSettings(fields.sprite, { draft: true });
 
-  if (fields.instructionNull || (fields.instructionRequired || sent(fields.instruction)) && typeof fields.instruction !== "string") throw fail("任务指令必须是文本");
+  // 互动精灵的草稿只存精灵设置，不要求任务指令；送了指令仍须是文本。
+  const instructionRequired = fields.instructionRequired && mode !== "sprite";
+  if (fields.instructionNull || (instructionRequired || sent(fields.instruction)) && typeof fields.instruction !== "string") throw fail("任务指令必须是文本");
   let instruction = typeof fields.instruction === "string" ? fields.instruction : undefined;
   if (instruction !== undefined && instruction.length > LIMITS.instruction) throw fail(`任务指令最多 ${LIMITS.instruction} 字符`);
   if (stage === "reverse") instruction = instruction?.trim();
@@ -272,6 +340,7 @@ export function admitInput(mode: unknown, body: Fields | undefined, { stage, ref
     ...(instruction !== undefined ? { instruction } : {}),
     ...(subjectImage !== undefined ? { subjectImage } : {}),
     ...(subjects ? { subjects } : {}),
+    ...(sprite ? { sprite } : {}),
     // admitVariant above accepts no variant but figure.
     ...(fields.variant ? { variant: "figure" as const } : {}),
   };
