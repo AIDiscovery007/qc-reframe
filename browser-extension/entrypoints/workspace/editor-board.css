@@ -194,8 +194,8 @@
 .workspace-app .runtime-switch:disabled { opacity: .5; cursor: default; }
 
 /* 互动精灵 (SpriteNodes): settings in the prompt's column, then 定稿帧 → 帧 → 试玩. Transparent frames sit on a checkerboard. */
-:is(.sprite-stage, .sprite-tile-image, .sprite-canvas)[data-background="checker"] { background: repeating-conic-gradient(#e7e7e7 0 25%, #ffffff 0 50%) 0 0 / 16px 16px; }
-.sprite-canvas[data-background="light"] { background: #f5f5f5; }
+:is(.sprite-stage, .sprite-tile-image, .sprite-canvas)[data-background="checker"] { background: repeating-conic-gradient(#e7e7e7 0 25%, var(--ground) 0 50%) 0 0 / 16px 16px; }
+.sprite-canvas[data-background="light"] { background: var(--panel); }
 .sprite-canvas[data-background="dark"] { background: #1f1f1f; }
 .sprite-settings { width: 320px; display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); font-size: 13px; }
 .sprite-settings[data-selected="true"], .sprite-node[data-selected="true"] { box-shadow: 0 0 0 2px var(--highlight); }
