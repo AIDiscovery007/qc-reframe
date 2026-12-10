@@ -292,6 +292,7 @@
 | --cols | 1 | .editor-group[data-cols="1"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):45 |
 | --cols | 3 | .editor-group[data-cols="3"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):46 |
 | --cols | 4 | .editor-group[data-cols="4"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):47 |
+| --project-squeeze | cubic-bezier(0.2, 0.8, 0.2, 1) | .workspace-project-library | [browser-extension/entrypoints/workspace/project-library.css](../../../browser-extension/entrypoints/workspace/project-library.css):37 |
 | --task-accent | var(--ink) | .task-orchestration | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):3 |
 | --task-accent | var(--success) | .task-orchestration[data-state=success] | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):6 |
 | --workspace-footer-height | 88px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
