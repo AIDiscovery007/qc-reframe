@@ -45,6 +45,55 @@ async function startPreview(directory, children) {
   return { child, url };
 }
 
+// user: Given a library longer than one page, When the list scrolls, Then the pager floats centred at the library's bottom, never covers the last row, and its page numbers navigate.
+async function checkProjectPagination(page, directory, item) {
+  const checks = [];
+  const record = (target, actual) => checks.push({ ruleId: 'UI-BEHAVIOR', target, expected: true, actual, status: actual ? 'passed' : 'failed' });
+  await page.getByRole('button', { name: '全部项目', exact: true }).click();
+  await page.getByRole('button', { name: '列表视图', exact: true }).click();
+  const nav = page.getByRole('navigation', { name: '项目分页' });
+  await nav.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const measure = () => page.evaluate(() => {
+    const nav = document.querySelector('nav[aria-label="项目分页"]').getBoundingClientRect();
+    const library = document.querySelector('.workspace-project-library').getBoundingClientRect();
+    const content = document.querySelector('.workspace-library-content');
+    const box = content.getBoundingClientRect(), last = [...content.querySelectorAll('.workspace-project-card')].at(-1).getBoundingClientRect();
+    const controls = [...document.querySelectorAll('nav[aria-label="项目分页"] :is(a,button)')];
+    return {
+      nav: [nav.left, nav.top, nav.width, nav.height],
+      hugs: Math.abs(nav.width - document.querySelector('nav[aria-label="项目分页"] > ul').getBoundingClientRect().width - 8) < 1,
+      bottomGap: library.bottom - nav.bottom,
+      centred: Math.abs((nav.left + nav.right) / 2 - (box.left + box.right) / 2) < 1,
+      inside: nav.left >= box.left && nav.right <= box.right,
+      clearOfLast: last.bottom <= nav.top - 8,
+      singleLine: controls.every(element => element.scrollWidth <= element.clientWidth + 1 && element.getBoundingClientRect().height <= 40),
+      noOverflow: document.documentElement.scrollWidth <= innerWidth,
+    };
+  });
+  const top = await measure();
+  record('分页浮在项目库底部 12–32px 处', top.bottomGap >= 12 && top.bottomGap <= 32);
+  record('分页在内容区内水平居中', top.centred && top.inside);
+  record('分页浮岛宽度贴合按钮', top.hugs);
+  record('分页按钮单行且页面不横向溢出', top.singleLine && top.noOverflow);
+  await page.evaluate(async () => { const content = document.querySelector('.workspace-library-content'); content.scrollTop = content.scrollHeight; await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });
+  const bottom = await measure();
+  record('滚动后分页位置不变', bottom.nav.every((value, index) => Math.abs(value - top.nav[index]) < 1));
+  record('滚到底时最后一项不被分页遮挡', bottom.clearOfLast);
+  const path = join(directory, `${item.id}-bottom.png`);
+  await page.screenshot({ path });
+  item.evidence.pagination = path;
+  const current = () => nav.locator('[aria-current="page"]').textContent();
+  record('第 1 页时上一页不可用', await nav.getByRole('button', { name: '上一页' }).isDisabled() && await current() === '1');
+  await nav.getByRole('button', { name: '第 2 页' }).click();
+  await nav.locator('[aria-current="page"]', { hasText: '2' }).waitFor();
+  record('点击页码跳到该页', await current() === '2');
+  await nav.getByRole('button', { name: '下一页' }).click();
+  await nav.locator('[aria-current="page"]', { hasText: '3' }).waitFor();
+  record('最后一页时下一页不可用', await nav.getByRole('button', { name: '下一页' }).isDisabled());
+  return checks;
+}
+
 async function checkBatchToolbar(page, directory, item) {
   const checks = [], samples = [];
   const record = (target, actual) => checks.push({ ruleId: 'UI-BEHAVIOR', target, expected: true, actual, status: actual ? 'passed' : 'failed' });
@@ -263,6 +312,8 @@ async function runVerify({ scenario: id, scenarioIds, build = true, fault, inspe
             await page.screenshot({ path });
             (item.evidence.settings ||= {})[label] = path;
           }));
+        } else if (scenario.projectPagination) {
+          item.checks.push(...await checkProjectPagination(page, directory, item));
         } else if (scenario.batchToolbar) {
           item.checks.push(...await checkBatchToolbar(page, directory, item));
         } else if (scenario.batchKeyboard) {

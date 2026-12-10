@@ -8,6 +8,9 @@ import ProjectItem from "./ProjectItem";
 import Icon from "./Icon";
 import { Button } from "./ui/button";
 import { Toggle } from "./ui/toggle";
+import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem, PaginationLink } from "./ui/pagination";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { pageWindow } from "../../lib/page-window";
 import { segment } from "./segmented";
 
 export default function ProjectHistory({ generationModel, projects, busy, onOpen, onDelete, searchTarget, page, total, pageSize, search, status, loading, loadError, onPage, onSearch, onStatus, onRetry, showHidden, hiddenProjectIds, onSetHidden, batchDisabled = false, pixelSize = false, onTasks, onOpenBoard }: {
@@ -43,7 +46,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   const taskButton = useRef<HTMLButtonElement>(null);
   const restoreBatchFocus = useRef(false);
   const visible = projects;
-  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const pages = Math.max(1, Math.ceil(total / pageSize)), paged = pages > 1 || page > 1;
   const unavailable = busy || loading || !!loadError;
   const listView = view === "list";
   const selectable = managing;
@@ -143,7 +146,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
       </div>
     </div>}
     </div>
-    <div className="workspace-library-content" tabIndex={0} role="region" aria-label="项目内容">
+    <div className="workspace-library-content" data-paged={paged || undefined} tabIndex={0} role="region" aria-label="项目内容">
     <p className="history-notice" role="status">{notice}</p>
     {batchStarted && onTasks && <Button variant="ghost" size="xs" ref={taskButton} onClick={onTasks}>查看任务</Button>}
     {addedBoard && onOpenBoard && <Button variant="ghost" size="xs" onClick={() => onOpenBoard(addedBoard)}>打开灵感板</Button>}
@@ -152,13 +155,16 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     {!loading && !loadError && !visible.length && !!search.trim() && <p className="muted">{status ? "没有匹配的待逆向项目。" : "没有匹配的项目。"}</p>}
     <div className="project-page-status" role="status" aria-live="polite">{loading ? `正在读取第 ${page} 页…` : loadError ? "项目读取失败" : total ? `共 ${total} 个${status ? "待逆向" : ""}项目` : ""}</div>
     {loadError && <div className="error" role="alert">{loadError}<Button variant="ghost" size="xs" onClick={onRetry}>重试</Button></div>}
-    {(pages > 1 || page > 1) && <nav className="project-pagination" aria-label="项目分页">
-      <Button variant="outline" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
-      <span aria-live="polite">{page} / {pages}</span>
-      <Button variant="outline" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}>下一页</Button>
-    </nav>}
     <div className={listView ? "workspace-project-list" : "workspace-project-grid"} role="list" aria-label="项目" aria-busy={loading} data-loading={loading}>{items}</div>
     </div>
+    {paged && <Pagination className="project-pagination w-fit" aria-label="项目分页">
+      <PaginationContent>
+        <PaginationItem><Button variant="ghost" size="sm" aria-label="上一页" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}><ChevronLeftIcon /><span className="max-sm:hidden">上一页</span></Button></PaginationItem>
+        {pageWindow(page, pages).map((slot, index) => <PaginationItem key={slot === "gap" ? `gap-${index}` : slot}>{slot === "gap" ? <PaginationEllipsis />
+          : <PaginationLink isActive={slot === page} aria-label={`第 ${slot} 页`} render={<Button type="button" variant={slot === page ? "outline" : "ghost"} size="icon-sm" disabled={busy && slot !== page} onClick={() => { if (slot !== page) onPage(slot); }} />}>{slot}</PaginationLink>}</PaginationItem>)}
+        <PaginationItem><Button variant="ghost" size="sm" aria-label="下一页" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}><span className="max-sm:hidden">下一页</span><ChevronRightIcon /></Button></PaginationItem>
+      </PaginationContent>
+    </Pagination>}
     {boardProjects && <AddToBoard projectIds={boardProjects} onClose={() => setBoardProjects(undefined)} onAdded={(board, added) => {
       setBoardProjects(undefined); setSelected([]); setAddedBoard(board.id);
       setNotice(added ? `已把 ${added} 张参考图加入灵感板「${board.name}」` : `所选项目已在灵感板「${board.name}」里`);

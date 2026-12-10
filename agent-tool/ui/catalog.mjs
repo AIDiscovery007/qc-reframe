@@ -53,6 +53,10 @@ export const scenarios = [
     id: `batch-toolbar-${width}`, surface: 'workspace', path: '/workspace.html?state=library&count=24',
     viewport: { width, height: 1034 }, regression: 'batchToolbar', batchToolbar: true, rules: [],
   })),
+  ...[360, 1440].map(width => ({
+    id: `project-pagination-${width}`, surface: 'workspace', path: '/workspace.html?state=library&count=61',
+    viewport: { width, height: 800 }, regression: 'projectPagination', projectPagination: true, rules: [],
+  })),
   ...['mixed', 'retry', 'late', 'narrow', 'keyboard', 'history', 'hidden', 'all-accepted', 'preflight-hidden', 'retry-hidden'].map(flow => ({
     id: `batch-recreate-${flow}`, surface: 'workspace',
     path: `/workspace.html?state=library&count=4&batchRecreateRegression=${flow}${['late', 'preflight-hidden'].includes(flow) ? '&batchPreviewDelay=1500' : ''}`,
