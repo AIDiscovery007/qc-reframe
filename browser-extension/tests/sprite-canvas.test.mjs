@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spriteProgress, spriteExportNames, spritePixelArt, SPRITE_EXAMPLES } from "../lib/sprite.ts";
+import { spriteProgress, spriteRetry, spriteExportNames, spritePixelArt, SPRITE_EXAMPLES } from "../lib/sprite.ts";
+import { creationContext, emptyCreationState, resolveCreation } from "../lib/creation-context.ts";
 import { admitSpriteSettings, referenceLabel } from "../lib/creation-modes.ts";
 
 // The canvas reads a sprite task's progress from one place: which anchor is shown or confirmed, what each planned frame
@@ -115,4 +116,54 @@ test("user: Given a sprite style, When the playground draws it, Then only a pixe
 test("user: Given the sprite path, When the canvas names its input image, Then it is the photo, and the other paths keep their names", () => {
   assert.equal(referenceLabel("sprite"), "照片");
   assert.equal(referenceLabel("recreate"), "参考图");
+});
+
+test("user: Given a sprite run they cancelled, When the canvas reads it, Then it is cancelled rather than still drawing, so the anchor can be redrawn and the frame retried", () => {
+  assert.deepEqual(spriteProgress(job([generation("1", "anchor", "cancelled")])).anchor, { status: "cancelled", generationId: "1" });
+  const progress = spriteProgress(job([
+    generation("1", "anchor"), generation("2", 0), generation("3", 1, "cancelled"), generation("4", 0, "cancelled"),
+  ], { spriteAnchor: "1" }));
+  assert.deepEqual(progress.frames.map(({ status, generationId, completedId }) => [status, generationId, completedId]),
+    [["cancelled", "4", "2"], ["cancelled", "3", undefined], ["waiting", undefined, undefined]]);
+  assert.equal(progress.missing, 2, "a cancelled run makes no image; an earlier finished one still counts");
+  assert.equal(progress.ready, false);
+  assert.deepEqual(spriteRetry("job", 1, progress.frames[1], "zh"), { type: "alchemy:generate", id: "job", spriteFrame: 1, language: "zh" });
+});
+
+test("user: Given an image that was made but could not be saved, When they retry it, Then the canvas saves that image instead of asking the model again", () => {
+  const unsaved = { error: "图片已生成但保存失败，请检查数据目录后重试保存", resultSavePending: true };
+  const anchorOnly = spriteProgress(job([generation("1", "anchor", "failed", unsaved)]));
+  assert.deepEqual(anchorOnly.anchor, { status: "failed", generationId: "1", error: unsaved.error, savePending: true });
+  assert.deepEqual(spriteRetry("job", "anchor", anchorOnly.anchor, "zh"), { type: "alchemy:save-generation", jobId: "job", generationId: "1" });
+  const progress = spriteProgress(job([
+    generation("1", "anchor"), generation("2", 0, "failed", unsaved), generation("3", 1, "failed", { error: "通道超时" }),
+  ], { spriteAnchor: "1" }));
+  assert.equal(progress.frames[0].savePending, true);
+  assert.deepEqual(spriteRetry("job", 0, progress.frames[0], "en"), { type: "alchemy:save-generation", jobId: "job", generationId: "2" });
+  // A run that failed before any image existed is drawn again.
+  assert.equal(progress.frames[1].savePending, undefined);
+  assert.deepEqual(spriteRetry("job", 1, progress.frames[1], "en"), { type: "alchemy:generate", id: "job", spriteFrame: 1, language: "en" });
+  assert.deepEqual(spriteRetry("job", "anchor", { status: "failed", generationId: "9" }, "en"), { type: "alchemy:generate", id: "job", spriteFrame: "anchor", language: "en" });
+});
+
+test("user: Given they edit sprite settings while the previous edit is still saving, When that save turns the settings into a new version, Then the newer edit stays on the form and is the draft saved next", () => {
+  const saved = { view: "platformer", action: "收伞后甩水", frameCount: 6, style: "" };
+  const project = { id: "p1", jobs: [{ id: "job1", mode: "sprite", sprite: saved, result: { sprite: plan } }] };
+  const before = { id: "img", projectId: "p1", inputRevision: 1, inputVersions: { sprite: "job1" }, inputs: { sprite: { sprite: saved } } };
+  let state = creationContext(emptyCreationState, { type: "views", views: { p1: { versions: { sprite: "job1" }, inputRevision: 1 } } });
+  assert.equal(resolveCreation(state, before, project, {}, "sprite", "").draftKey, "p1:sprite:job1");
+  const first = { ...saved, action: "原地跳跃" }, second = { ...first, style: "16 位像素" };
+  state = creationContext(state, { type: "sprite", key: "p1:sprite", version: "job1", sprite: first });
+  // The first edit is saving when the second one is typed.
+  state = creationContext(state, { type: "sprite", key: "p1:sprite", version: "job1", sprite: second });
+  const after = { ...before, inputRevision: 2, inputVersions: { sprite: "new" }, inputs: { sprite: { sprite: first } } };
+  const adopted = creationContext(state, { type: "adopt", selection: after, savedMode: "sprite" });
+  const shown = resolveCreation(adopted, after, project, {}, "sprite", "");
+  assert.equal(shown.draftKey, "p1:sprite:new");
+  assert.deepEqual(shown.sprite, second);
+  assert.deepEqual(adopted.sprites[shown.draftKey], second, "the save that follows finds the newer edit under the shown version");
+  // Settings saved from elsewhere still replace the local draft.
+  const elsewhere = { ...after, inputRevision: 3, inputs: { sprite: { sprite: { ...first, frameCount: 8 } } } };
+  const refreshed = creationContext(adopted, { type: "adopt", selection: elsewhere });
+  assert.deepEqual(resolveCreation(refreshed, elsewhere, project, {}, "sprite", "").sprite, { ...first, frameCount: 8 });
 });
