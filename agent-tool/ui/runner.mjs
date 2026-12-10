@@ -79,10 +79,7 @@ async function checkProjectTable(page) {
   record('表格占满内容区宽度且操作列贴右', plain.fills && plain.actionsAtEnd);
   record('字段分列铺开：来源列起点在表宽 40% 之后', plain.spread);
   record('每行单行显示且不横向溢出', plain.oneLine && plain.noOverflow);
-  await page.getByRole('button', { name: '批量管理', exact: true }).click();
-  const managing = await measure();
-  record('批量管理时首列为勾选框，行仍单行', managing.checkboxes && managing.oneLine && managing.noOverflow);
-  await page.getByRole('button', { name: '完成管理', exact: true }).click();
+  record('首列是常驻勾选框，表头可全选本页', plain.checkboxes && await table.getByRole('checkbox', { name: '选择本页', exact: true }).isVisible());
   return checks;
 }
 
@@ -96,7 +93,7 @@ async function checkProjectPagination(page, directory, item) {
   await nav.waitFor();
   await page.evaluate(() => document.fonts.ready);
   const measure = () => page.evaluate(() => {
-    const nav = document.querySelector('nav[aria-label="项目分页"]').getBoundingClientRect();
+    const nav = document.querySelector('nav[aria-label="项目分页"]').closest('.project-pager-shell').getBoundingClientRect();
     const library = document.querySelector('.workspace-project-library').getBoundingClientRect();
     const content = document.querySelector('.workspace-library-content');
     const box = content.getBoundingClientRect(), last = [...content.querySelectorAll('.workspace-project-card, .workspace-project-row')].at(-1).getBoundingClientRect();
@@ -132,17 +129,67 @@ async function checkProjectPagination(page, directory, item) {
   await nav.getByRole('button', { name: '下一页' }).click();
   await nav.locator('[aria-current="page"]', { hasText: '3' }).waitFor();
   record('最后一页时下一页不可用', await nav.getByRole('button', { name: '下一页' }).isDisabled());
+  // user: Given a paged library, When projects are checked, Then the batch actions sit beside the pager on its right and the
+  // pager shrinks to its arrows and current page; paging keeps earlier checks and counts across pages; unchecking restores the pager.
+  const boxes = page.getByRole('checkbox', { name: /^选择项目：/ });
+  const bar = page.getByRole('toolbar', { name: '批量操作' });
+  const settled = () => page.locator('.project-page-status', { hasText: '正在读取' }).waitFor({ state: 'detached' });
+  const pageButtons = () => nav.getByRole('button', { name: /^第 \d+ 页$/ }).count();
+  await nav.getByRole('button', { name: '第 1 页' }).click();
+  await nav.locator('[aria-current="page"]', { hasText: '1' }).waitFor();
+  await settled();
+  const fullButtons = await pageButtons();
+  const first = await boxes.first().getAttribute('aria-label');
+  await boxes.first().check();
+  await bar.waitFor();
+  await page.waitForTimeout(700);
+  record('勾选后分页收缩为箭头和当前页码', await pageButtons() === 1 && await nav.locator('[aria-current="page"]').textContent() === '1'
+    && await nav.getByRole('button', { name: '下一页' }).isEnabled());
+  record('批量操作与分页同一行并排在右侧（窄屏放不下时叠在分页上方）', await page.evaluate(() => {
+    const bar = document.querySelector('[role="toolbar"][aria-label="批量操作"]').getBoundingClientRect(), pager = document.querySelector('nav[aria-label="项目分页"]').closest('.project-pager-shell').getBoundingClientRect();
+    const library = document.querySelector('.workspace-project-library').getBoundingClientRect();
+    // Narrow screens without room for both put the batch actions on their own row just above the pager.
+    const beside = Math.abs(bar.top + bar.height / 2 - (pager.top + pager.height / 2)) <= 2 && bar.left >= pager.right && bar.left - pager.right <= 12;
+    const above = innerWidth <= 650 && bar.bottom <= pager.top && pager.top - bar.bottom <= 12;
+    return (beside || above) && (innerWidth <= 650 || beside) && pager.left >= library.left && bar.right <= library.right && bar.width > pager.width;
+  }));
+  await page.screenshot({ path: join(directory, `${item.id}-selecting.png`) });
+  await nav.getByRole('button', { name: '下一页' }).click();
+  await nav.locator('[aria-current="page"]', { hasText: '2' }).waitFor();
+  await settled();
+  await boxes.first().check();
+  record('跨页选择累计计数', (await bar.locator('.history-selection-count').textContent()).trim() === '2');
+  await nav.getByRole('button', { name: '上一页' }).click();
+  await nav.locator('[aria-current="page"]', { hasText: '1' }).waitFor();
+  await settled();
+  record('回到原页时之前的勾选仍在', await page.getByRole('checkbox', { name: first, exact: true }).isChecked());
+  await page.getByRole('checkbox', { name: first, exact: true }).uncheck();
+  await nav.getByRole('button', { name: '下一页' }).click();
+  await nav.locator('[aria-current="page"]', { hasText: '2' }).waitFor();
+  await settled();
+  await boxes.first().uncheck();
+  await bar.waitFor({ state: 'detached' });
+  await page.waitForTimeout(700);
+  record('全部取消后分页复原', await pageButtons() === fullButtons);
+  await boxes.first().check();
+  await page.getByRole('button', { name: '待逆向', exact: true }).click();
+  await bar.waitFor({ state: 'detached' });
+  record('切换筛选会清空选择', await page.locator('[aria-label^="选择项目："]:checked').count() === 0);
+  await page.getByRole('button', { name: '全部', exact: true }).click();
   return checks;
 }
 
+// user: Given the project library, Then every project shows its checkbox with no 批量管理 entry; When projects are checked,
+// Then the batch actions float over the library's bottom without moving the toolbar, content or rows, and they leave when nothing is checked.
 async function checkBatchToolbar(page, directory, item) {
   const checks = [], samples = [];
   const record = (target, actual) => checks.push({ ruleId: 'UI-BEHAVIOR', target, expected: true, actual, status: actual ? 'passed' : 'failed' });
   await page.getByRole('button', { name: '全部项目', exact: true }).click();
-  await page.getByRole('button', { name: '批量管理', exact: true }).click();
   await page.evaluate(() => document.fonts.ready);
+  record('没有“批量管理”入口', await page.getByRole('button', { name: /批量管理|完成管理/ }).count() === 0);
   const all = page.getByRole('checkbox', { name: '选择本页', exact: true });
   const boxes = page.getByRole('checkbox', { name: /^选择项目：/ });
+  const bar = page.getByRole('toolbar', { name: '批量操作' });
   for (const hidden of [false, true]) {
     if (hidden) {
       await page.evaluate(async () => {
@@ -150,7 +197,7 @@ async function checkBatchToolbar(page, directory, item) {
         await chrome.runtime.sendMessage({ type: 'alchemy:set-project-hidden', ids: [projects[0].id], hidden: true });
       });
       await page.getByRole('button', { name: '包含隐藏项目', exact: true }).filter({ visible: true }).click();
-      await page.getByRole('button', { name: '恢复所选', exact: true }).waitFor();
+      await page.locator('.workspace-library-content').getByText(/已隐藏/).first().waitFor();
     }
     for (const view of ['卡片视图', '列表视图']) {
       await page.getByRole('button', { name: view, exact: true }).click();
@@ -159,42 +206,41 @@ async function checkBatchToolbar(page, directory, item) {
         const library = document.querySelector('.workspace-project-library').getBoundingClientRect(), body = document.querySelector('.workspace-body').getBoundingClientRect();
         return Math.abs(library.width - body.width) < 1;
       }));
-      await all.uncheck();
       let baseline;
       for (const count of [0, 1, 10, 24, 0]) {
         if (count === 24) await all.check();
-        else if (!count) await all.uncheck();
+        else if (!count) { if (await page.locator('[aria-label^="选择项目："]:checked').count()) await all.click(); } // In card view the bar, and its 选择本页, leave once nothing is checked.
         else for (let index = 0; index < count; index++) await boxes.nth(index).check();
         await page.evaluate(async () => { document.querySelector('.workspace-library-content').scrollTop = 0; await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });
-        const sample = await page.locator('.history-toolbar').evaluate(node => {
+        const sample = await page.evaluate(() => {
           const rect = element => { const r = element.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
-          const controls = [...node.querySelectorAll('label,button')];
-          const texts = controls.map(element => {
-            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), lines = [];
-            while (walker.nextNode()) if (walker.currentNode.textContent.trim()) {
-              const range = document.createRange(); range.selectNodeContents(walker.currentNode);
-              lines.push(...[...range.getClientRects()].map(r => r.y));
-            }
-            return new Set(lines.map(y => Math.round(y))).size <= 1;
-          });
+          const node = document.querySelector('[role="toolbar"][aria-label="批量操作"]');
+          const boxes = [...document.querySelectorAll('[aria-label^="选择项目："]')];
+          const controls = node ? [...node.querySelectorAll('label,button')] : [];
+          const lines = element => { const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), ys = []; while (walker.nextNode()) if (walker.currentNode.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(walker.currentNode); ys.push(...[...range.getClientRects()].map(r => Math.round(r.y))); } return new Set(ys).size; };
+          const library = document.querySelector('.workspace-project-library').getBoundingClientRect(), box = node?.getBoundingClientRect();
           return {
-            geometry: [...rect(node), ...rect(document.querySelector('.workspace-library-content')), ...controls.flatMap(rect)],
-            singleLine: texts.every(Boolean),
-            contained: controls.every(element => { const r = element.getBoundingClientRect(), bar = node.getBoundingClientRect(); return r.left >= bar.left - 1 && r.right <= bar.right + 1 && element.scrollWidth <= element.clientWidth + 1; }),
-            transparent: [...node.querySelectorAll('.history-management-actions button:not(.primary-action)')].every(element => getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)'),
+            bar: !!node,
+            boxesShown: boxes.length > 0 && boxes.every(element => element.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
+            geometry: [...rect(document.querySelector('.workspace-library-controls')), ...rect(document.querySelector('.workspace-library-content')), ...boxes.slice(0, 3).flatMap(rect)],
+            singleLine: !node || controls.every(element => lines(element) <= 1) && box.height <= 48,
+            floating: !node || getComputedStyle(node.closest('.project-dock') || node).position === 'absolute' && box.left >= library.left && box.right <= library.right && library.bottom - box.bottom >= 12 && library.bottom - box.bottom <= 32,
+            contained: controls.every(element => { const r = element.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1 && element.scrollWidth <= element.clientWidth + 1; }),
+            transparent: node ? [...node.querySelectorAll('button:not(.primary-action)')].every(element => getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)') : true,
             noOverflow: document.documentElement.scrollWidth <= innerWidth,
             checked: document.querySelectorAll('[aria-label^="选择项目："]:checked').length,
           };
         });
         baseline ||= sample.geometry;
         const label = `${hidden ? '含隐藏' : '可见'} / ${view} / ${count}项`;
-        record(label + ' 选择准确', sample.checked === count);
-        record(label + ' 文字完整单行且动作不溢出', sample.singleLine && sample.contained && sample.noOverflow);
+        record(label + ' 复选框默认可见且选择准确', sample.boxesShown && sample.checked === count);
+        record(label + (count ? ' 批量操作浮现于底部' : ' 未选择时无批量操作'), sample.bar === !!count && sample.floating);
+        record(label + ' 批量操作单行且不溢出', sample.singleLine && sample.contained && sample.noOverflow);
         record(label + ' 文字动作无填充底色', sample.transparent);
-        record(label + ' 选择不移动操作栏、按钮和内容区', sample.geometry.every((value, index) => Math.abs(value - baseline[index]) < 1));
+        record(label + ' 选择不移动工具栏、内容区和项目', sample.geometry.every((value, index) => Math.abs(value - baseline[index]) < 1));
         samples.push({ label, ...sample });
-        if (view === '卡片视图' && [0, 24].includes(count)) {
-          const key = `${hidden ? 'hidden' : 'visible'}-${count}`;
+        if ([0, 24].includes(count)) {
+          const key = `${hidden ? 'hidden' : 'visible'}-${view === '卡片视图' ? 'grid' : 'list'}-${count}`;
           const path = join(directory, `${item.id}-${key}.png`);
           await page.screenshot({ path });
           (item.evidence.toolbar ||= {})[key] = path;
@@ -202,6 +248,7 @@ async function checkBatchToolbar(page, directory, item) {
       }
     }
   }
+  record('全部取消后批量操作消失', await bar.count() === 0);
   await boxes.first().focus(); await page.keyboard.press('Space');
   const hide = page.getByRole('button', { name: '隐藏所选', exact: true });
   // A second visible project enables the hide action without changing any real data.
@@ -216,7 +263,8 @@ async function checkBatchToolbar(page, directory, item) {
 async function checkBatchKeyboard(page, screenshot, allAccepted) {
   const activate = async locator => { await locator.focus(); await page.keyboard.press('Enter'); };
   await activate(page.getByRole('button', { name: '全部项目', exact: true }));
-  await activate(page.getByRole('button', { name: '批量管理', exact: true }));
+  await page.getByRole('checkbox', { name: /^选择项目：/ }).first().focus();
+  await page.keyboard.press('Space');
   await page.getByRole('checkbox', { name: '选择本页', exact: true }).focus();
   await page.keyboard.press('Space');
   const trigger = page.getByRole('button', { name: '批量完整复刻', exact: true });

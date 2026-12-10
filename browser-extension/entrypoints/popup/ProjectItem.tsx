@@ -8,10 +8,9 @@ import { TableCell, TableRow } from "./ui/table";
 
 const updatedFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-export default function ProjectItem({ project, disabled, selected, onSelect, onDelete, onOpen, onSetHidden, selectable = true, row = false }: {
+export default function ProjectItem({ project, disabled, selected, onSelect, onDelete, onOpen, onSetHidden, row = false }: {
   project: ProjectSummary; disabled: boolean; selected: boolean;
   onSelect(): void; onDelete(): void; onOpen(): void; onSetHidden(): void;
-  selectable?: boolean;
   /** Render as a row of the list view's table instead of a card. */
   row?: boolean;
 }) {
@@ -39,7 +38,7 @@ export default function ProjectItem({ project, disabled, selected, onSelect, onD
     aria-label={`${project.hidden ? "恢复" : "隐藏"}项目：${project.title}`}>{project.hidden ? "恢复" : "隐藏"}</Button>;
   let source = "上传参考图";
   try { source = new URL(project.sourceUrl).hostname.replace(/^www\./, "") || source; } catch { /* Local uploads have no website. */ }
-  const checkbox = selectable && <input className="project-checkbox" type="checkbox" checked={selected} disabled={disabled}
+  const checkbox = <input className="project-checkbox" type="checkbox" checked={selected} disabled={disabled}
     aria-label={`选择项目：${project.title}`} title="选择项目" onChange={onSelect} />;
   const actions = <>
     {visibilityButton}
@@ -50,7 +49,7 @@ export default function ProjectItem({ project, disabled, selected, onSelect, onD
     const state = project.busy ? "busy" : project.jobCount ? "done" : "new";
     const status = `${project.busy ? "进行中" : project.jobCount ? `${project.jobCount} 次逆向` : "待逆向"}${project.hidden ? " · 已隐藏" : ""}`;
     return <TableRow ref={element as React.Ref<HTMLTableRowElement>} className="workspace-project-row" data-state={selected ? "selected" : undefined}>
-      {checkbox && <TableCell className="workspace-project-select">{checkbox}</TableCell>}
+      <TableCell className="workspace-project-select">{checkbox}</TableCell>
       <TableCell className="workspace-project-name">
         <button className="workspace-project-open" disabled={disabled} onClick={onOpen} aria-label={`打开项目：${project.title}`}>
           <span className="workspace-project-cover" aria-hidden="true">{image && <img src={image} alt="" decoding="async" />}</span>

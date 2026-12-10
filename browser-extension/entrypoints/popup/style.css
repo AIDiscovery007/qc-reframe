@@ -114,9 +114,6 @@ dialog::backdrop { background: var(--scrim); }
 .segmented { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--fill); }
 .project-status-filter { margin-bottom: 16px; }
 .project-page-status { min-height: 20px; color: var(--ink-soft); font-size: 12px; }
-.history-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0; }
-.history-toolbar label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-.history-management-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .history-notice { color: var(--ink-soft); font-size: 12px; }
 .delete-project-name { display: block; overflow-wrap: anywhere; }
 

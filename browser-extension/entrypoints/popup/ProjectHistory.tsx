@@ -1,6 +1,6 @@
 import { showMotionDialog } from "../../lib/motion-dialog";
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Batch, ProjectSummary } from "../../lib/types";
 import BatchRecreate from "./BatchRecreate";
 import AddToBoard from "../workspace/AddToBoard";
@@ -10,7 +10,7 @@ import Icon from "./Icon";
 import { Button } from "./ui/button";
 import { Toggle } from "./ui/toggle";
 import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem, PaginationLink } from "./ui/pagination";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, ImagePlusIcon } from "lucide-react";
 import { pageWindow } from "../../lib/page-window";
 import { segment } from "./segmented";
 
@@ -26,12 +26,12 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   showHidden: boolean; hiddenProjectIds: string[]; onSetHidden(ids: string[], hidden: boolean): Promise<string[]>;
   searchTarget?: HTMLElement | null;
 }) {
-  const [managing, setManaging] = useState(false);
   const [view, setView] = useState<"grid" | "list">(() => {
     try { return localStorage.getItem("reframe:project-view") === "list" ? "list" : "grid"; }
     catch { return "grid"; }
   });
-  const [selected, setSelected] = useState<string[]>([]);
+  // Checked projects across pages: paging keeps them; another search, filter or hidden scope clears them.
+  const [selected, setSelected] = useState<ProjectSummary[]>([]);
   const [batchProjects, setBatchProjects] = useState<ProjectSummary[]>();
   const [batchStarted, setBatchStarted] = useState(false);
   const [boardProjects, setBoardProjects] = useState<string[]>();
@@ -50,18 +50,17 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   const pages = Math.max(1, Math.ceil(total / pageSize)), paged = pages > 1 || page > 1;
   const unavailable = busy || loading || !!loadError;
   const listView = view === "list";
-  const selectable = managing;
   const changeView = (value: "grid" | "list") => {
     setView(value);
-    if (selected.length) setManaging(true);
     try { localStorage.setItem("reframe:project-view", value); }
     catch { /* Keep switching available when browser storage is unavailable. */ }
   };
-  // Another page, search, filter or hidden scope starts without a selection, notice or open batch.
+  // Another page starts without a notice or open batch; another search, filter or hidden scope also drops the selection.
   const [listing, setListing] = useState({ page, search, status, showHidden });
   if (listing.page !== page || listing.search !== search || listing.status !== status || listing.showHidden !== showHidden) {
+    if (listing.search !== search || listing.status !== status || listing.showHidden !== showHidden) setSelected([]);
     setListing({ page, search, status, showHidden });
-    setSelected([]); setNotice(""); setBatchProjects(undefined); setBatchStarted(false); setAddedBoard(undefined);
+    setNotice(""); setBatchProjects(undefined); setBatchStarted(false); setAddedBoard(undefined);
   }
   useEffect(() => {
     if (batchProjects || !restoreBatchFocus.current) return;
@@ -69,10 +68,14 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     (taskButton.current || heading.current)?.focus({ preventScroll: true });
   }, [batchProjects, batchStarted]);
   const eligible = visible;
-  const checked = eligible.filter((project) => selected.includes(project.id));
+  // A checked project on this page uses its fresh summary (busy, hidden); others keep the one from when they were checked.
+  const checked = selected.map(project => visible.find(item => item.id === project.id) || project);
+  const isChecked = (id: string) => selected.some(project => project.id === id);
+  const pageChecked = eligible.filter(project => isChecked(project.id)).length;
+  const drop = (ids: string[]) => setSelected(previous => previous.filter(project => !ids.includes(project.id)));
   useEffect(() => {
-    if (selectAll.current) selectAll.current.indeterminate = checked.length > 0 && checked.length < eligible.length;
-  }, [checked.length, eligible.length]);
+    if (selectAll.current) selectAll.current.indeterminate = pageChecked > 0 && pageChecked < eligible.length;
+  }, [pageChecked, eligible.length]);
   useEffect(() => {
     if (!pending.length) return;
     const closeDialog = showMotionDialog(dialog.current!);
@@ -83,7 +86,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   const started = (batch: Batch) => {
     restoreBatchFocus.current = true;
     const accepted = batch.items.filter(item => item.status !== "rejected").map(item => item.projectId);
-    setSelected(ids => ids.filter(id => !accepted.includes(id)));
+    drop(accepted);
     setNotice(`已受理 ${accepted.length} 个项目`);
     setError(batch.items.filter(item => item.status === "rejected" && (showHidden || !hiddenProjectIds.includes(item.projectId))).map(item => `${item.title}：${item.error || "未受理"}`).join("；"));
     setBatchStarted(accepted.length > 0);
@@ -93,7 +96,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   const remove = async () => {
     try {
       await onDelete(pending.map((project) => project.id));
-      setSelected((ids) => ids.filter((id) => !pending.some((project) => project.id === id)));
+      drop(pending.map(project => project.id));
       setNotice(`已删除 ${pending.length} 个项目`);
       dialog.current?.close();
       setPending([]);
@@ -106,14 +109,36 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     const ids = items.filter(project => !!project.hidden !== hidden).map(project => project.id);
     try {
       const updated = await onSetHidden(ids, hidden);
-      setSelected(previous => previous.filter(id => !updated.includes(id)));
+      drop(updated);
       const remaining = ids.filter(id => !updated.includes(id)).length;
       if (remaining) setError(`还有 ${remaining} 个项目未更新，请重试。`);
     } catch (error) { setError((error as Error).message); }
     finally { setVisibilityAction(undefined); }
   };
-  const items = visible.map((project) => <ProjectItem key={project.id} project={project} selectable={selectable} row={listView} disabled={unavailable} selected={checked.some((item) => item.id === project.id)}
-    onSelect={() => setSelected((ids) => ids.includes(project.id) ? ids.filter((id) => id !== project.id) : [...ids, project.id])}
+  const selectAllBox = <input ref={selectAll} className="project-checkbox" type="checkbox" aria-label="选择本页" title="选择本页"
+    checked={!!eligible.length && pageChecked === eligible.length} disabled={unavailable || !eligible.length}
+    onChange={(event) => setSelected(previous => [...previous.filter(project => !eligible.some(item => item.id === project.id)), ...event.target.checked ? eligible : []])} />;
+  // Checked projects put the batch actions beside the pager, which shrinks to its arrows and current page; the width change springs like jelly.
+  const compact = !!checked.length;
+  const pagerShell = useRef<HTMLDivElement>(null);
+  const pagerWidth = useRef(0);
+  useLayoutEffect(() => {
+    const shell = pagerShell.current;
+    if (!shell) { pagerWidth.current = 0; return; }
+    const from = pagerWidth.current, to = shell.offsetWidth;
+    pagerWidth.current = to;
+    if (!from || from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const overshoot = (to - from) * 0.14;
+    shell.animate([
+      { width: `${from}px`, transform: "scale(1, 1)" },
+      { width: `${to + overshoot}px`, transform: "scale(1, 0.92)", offset: 0.45 },
+      { width: `${to - overshoot * 0.4}px`, transform: "scale(1, 1.04)", offset: 0.72 },
+      { width: `${to}px`, transform: "scale(1, 1)" },
+    ], { duration: 520, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  }, [compact, paged, page, pages]);
+  const countLabel = <><span className="project-batch-wide">已选 </span><span className="history-selection-count">{checked.length}</span></>;
+  const items = visible.map((project) => <ProjectItem key={project.id} project={project} row={listView} disabled={unavailable} selected={isChecked(project.id)}
+    onSelect={() => isChecked(project.id) ? drop([project.id]) : setSelected(previous => [...previous, project])}
     onOpen={() => onOpen(project)} onSetHidden={() => void setHidden(!project.hidden, [project])} onDelete={() => confirm([project])} />);
   const searchInput = <input className="workspace-project-search" aria-label="搜索项目" type="search" value={search} maxLength={200} placeholder={status ? "搜索待逆向项目" : "搜索全部项目"} disabled={busy}
         onChange={(event) => { onSearch(event.target.value); setSelected([]); }} />;
@@ -131,23 +156,10 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
         <Toggle size="sm" className={segment} aria-label="卡片视图" pressed={view === "grid"} onClick={() => changeView("grid")}><Icon name="grid" />卡片</Toggle>
         <Toggle size="sm" className={segment} aria-label="列表视图" pressed={view === "list"} onClick={() => changeView("list")}><Icon name="list" />列表</Toggle>
       </div>
-      {!!projects.length && <Button variant="ghost" size="xs" disabled={busy} aria-pressed={managing} onClick={() => { setManaging(!managing); setSelected([]); }}>{managing ? "完成管理" : "批量管理"}</Button>}</div>
-    </div>
-    {!!projects.length && selectable && <div className="history-toolbar">
-      <label><input ref={selectAll} className="project-checkbox" type="checkbox" checked={!!eligible.length && checked.length === eligible.length}
-        disabled={unavailable || !eligible.length} onChange={(event) => setSelected(event.target.checked ? eligible.map((project) => project.id) : [])} />选择本页</label>
-      <div className="history-management-actions">
-      <Button className="primary-action" disabled={unavailable || batchDisabled || !checked.length} onClick={() => setBatchProjects([...checked])}>批量完整复刻</Button>
-      <Button variant="ghost" size="xs" disabled={unavailable || !checked.length} onClick={() => { setNotice(""); setAddedBoard(undefined); setBoardProjects(checked.map(project => project.id)); }}>加入灵感板</Button>
-      <Button variant="ghost" size="xs" aria-busy={visibilityAction === true || undefined} disabled={unavailable || !checked.some(project => !project.hidden)} onClick={() => void setHidden(true)}>隐藏所选</Button>
-      {showHidden && <Button variant="ghost" size="xs" aria-busy={visibilityAction === false || undefined} disabled={unavailable || !checked.some(project => project.hidden)} onClick={() => void setHidden(false)}>恢复所选</Button>}
-      <Button variant="ghost" size="xs" className="text-destructive-foreground" disabled={unavailable || !checked.length || checked.some(project => project.busy)} onClick={() => confirm(checked)}>
-        <Icon name="trash" />删除所选<span className="history-selection-count">({checked.length})</span>
-      </Button>
       </div>
-    </div>}
     </div>
-    <div className="workspace-library-content" data-paged={paged || undefined} tabIndex={0} role="region" aria-label="项目内容">
+    </div>
+    <div className="workspace-library-content" data-paged={paged || !!checked.length || undefined} tabIndex={0} role="region" aria-label="项目内容">
     <p className="history-notice" role="status">{notice}</p>
     {batchStarted && onTasks && <Button variant="ghost" size="xs" ref={taskButton} onClick={onTasks}>查看任务</Button>}
     {addedBoard && onOpenBoard && <Button variant="ghost" size="xs" onClick={() => onOpenBoard(addedBoard)}>打开灵感板</Button>}
@@ -157,10 +169,10 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     <div className="project-page-status" role="status" aria-live="polite">{loading ? `正在读取第 ${page} 页…` : loadError ? "项目读取失败" : total ? `共 ${total} 个${status ? "待逆向" : ""}项目` : ""}</div>
     {loadError && <div className="error" role="alert">{loadError}<Button variant="ghost" size="xs" onClick={onRetry}>重试</Button></div>}
     {listView && !!items.length ? <Table className="workspace-project-table" aria-label="项目" aria-busy={loading} data-loading={loading}>
-      <colgroup>{selectable && <col className="workspace-project-select" />}<col /><col className="workspace-project-source" /><col className="workspace-project-status" />
+      <colgroup><col className="workspace-project-select" /><col /><col className="workspace-project-source" /><col className="workspace-project-status" />
         <col className="workspace-project-time" /><col className="workspace-project-row-actions" /></colgroup>
       <TableHeader><TableRow>
-        {selectable && <TableHead className="workspace-project-select" aria-label="选择" />}
+        <TableHead className="workspace-project-select">{selectAllBox}</TableHead>
         <TableHead>项目</TableHead><TableHead className="workspace-project-source">来源</TableHead><TableHead className="workspace-project-status">状态</TableHead>
         <TableHead className="workspace-project-time">更新时间</TableHead><TableHead className="workspace-project-row-actions" aria-label="操作" />
       </TableRow></TableHeader>
@@ -168,14 +180,29 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     </Table>
       : <div className={listView ? "workspace-project-list" : "workspace-project-grid"} role="list" aria-label="项目" aria-busy={loading} data-loading={loading}>{items}</div>}
     </div>
-    {paged && <Pagination className="project-pagination w-fit" aria-label="项目分页">
+    {(paged || compact) && <div className="project-dock">
+      {paged && <div ref={pagerShell} className="project-pager-shell"><Pagination className="project-pagination w-fit" aria-label="项目分页">
       <PaginationContent>
-        <PaginationItem><Button variant="ghost" size="sm" aria-label="上一页" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}><ChevronLeftIcon /><span className="max-sm:hidden">上一页</span></Button></PaginationItem>
-        {pageWindow(page, pages).map((slot, index) => <PaginationItem key={slot === "gap" ? `gap-${index}` : slot}>{slot === "gap" ? <PaginationEllipsis />
+        <PaginationItem><Button variant="ghost" size="sm" aria-label="上一页" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}><ChevronLeftIcon />{!compact && <span className="max-sm:hidden">上一页</span>}</Button></PaginationItem>
+        {(compact ? [page] : pageWindow(page, pages)).map((slot, index) => <PaginationItem key={slot === "gap" ? `gap-${index}` : slot}>{slot === "gap" ? <PaginationEllipsis />
           : <PaginationLink isActive={slot === page} aria-label={`第 ${slot} 页`} render={<Button type="button" variant={slot === page ? "outline" : "ghost"} size="icon-sm" disabled={busy && slot !== page} onClick={() => { if (slot !== page) onPage(slot); }} />}>{slot}</PaginationLink>}</PaginationItem>)}
-        <PaginationItem><Button variant="ghost" size="sm" aria-label="下一页" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}><span className="max-sm:hidden">下一页</span><ChevronRightIcon /></Button></PaginationItem>
+        <PaginationItem><Button variant="ghost" size="sm" aria-label="下一页" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}>{!compact && <span className="max-sm:hidden">下一页</span>}<ChevronRightIcon /></Button></PaginationItem>
       </PaginationContent>
-    </Pagination>}
+    </Pagination></div>}
+    {compact && <div className="project-batch-bar" role="toolbar" aria-label="批量操作">
+      {listView ? <span className="project-batch-count">{countLabel}</span> : <label className="project-batch-count">{selectAllBox}{countLabel}</label>}
+      <Button size="sm" className="primary-action" aria-label="批量完整复刻" disabled={unavailable || batchDisabled} onClick={() => setBatchProjects([...checked])}>
+        <span><span className="project-batch-wide">批量完整</span>复刻</span></Button>
+      <Button variant="ghost" size="sm" aria-label="加入灵感板" disabled={unavailable} onClick={() => { setNotice(""); setAddedBoard(undefined); setBoardProjects(checked.map(project => project.id)); }}>
+        <ImagePlusIcon /><span className="project-batch-wide">加入灵感板</span></Button>
+      <Button variant="ghost" size="sm" aria-label="隐藏所选" aria-busy={visibilityAction === true || undefined} disabled={unavailable || !checked.some(project => !project.hidden)} onClick={() => void setHidden(true)}>
+        <EyeOffIcon /><span className="project-batch-wide">隐藏</span></Button>
+      {showHidden && <Button variant="ghost" size="sm" aria-label="恢复所选" aria-busy={visibilityAction === false || undefined} disabled={unavailable || !checked.some(project => project.hidden)} onClick={() => void setHidden(false)}>
+        <EyeIcon /><span className="project-batch-wide">恢复</span></Button>}
+      <Button variant="ghost" size="sm" aria-label="删除所选" className="text-destructive-foreground" disabled={unavailable || checked.some(project => project.busy)} onClick={() => confirm(checked)}>
+        <Icon name="trash" /><span className="project-batch-wide">删除</span></Button>
+    </div>}
+    </div>}
     {boardProjects && <AddToBoard projectIds={boardProjects} onClose={() => setBoardProjects(undefined)} onAdded={(board, added) => {
       setBoardProjects(undefined); setSelected([]); setAddedBoard(board.id);
       setNotice(added ? `已把 ${added} 张参考图加入灵感板「${board.name}」` : `所选项目已在灵感板「${board.name}」里`);

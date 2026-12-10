@@ -55,7 +55,7 @@ export async function checkGenerationReadiness(page, scenario) {
   }
   await update({ generationModel: 'preview-image' });
   await page.getByRole('button', { name: '全部项目', exact: true }).click();
-  await page.getByRole('button', { name: '批量管理', exact: true }).click();
+  await page.getByRole('checkbox', { name: /^选择项目：/ }).first().check();
   await page.getByRole('checkbox', { name: '选择本页', exact: true }).check();
   const batch = page.getByRole('button', { name: '批量完整复刻', exact: true });
   for (const [label, patch, , disabled] of cases) {
