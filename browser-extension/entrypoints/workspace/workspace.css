@@ -55,7 +55,7 @@
 .workspace-app .hint { margin-top: 8px; }
 
 .workspace-body { flex: 1; min-height: 0; display: flex; overflow: clip; }
-.workspace-editor { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: clip; }
+.workspace-editor { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: clip; }
 .workspace-editor main { flex: 1; min-height: 0; overflow: auto; padding: 8px 24px 24px; }
 
 .workspace-body[data-history="true"] { display: flex; overflow: clip; }

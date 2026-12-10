@@ -150,8 +150,8 @@ const run = async () => {
   await wait(() => sizes() && generate() && !generate().disabled && !find('[aria-label="逆向模式"]').disabled, '工作台初始化完成');
   assertProvider(target === 'magpie' ? 'codex' : 'magpie');
   if (isBatch) {
-    find('[aria-label="全部项目"]').click(); await wait(() => button('批量管理'), '项目库应就绪'); button('批量管理').click();
-    await wait(() => find('.history-toolbar input[type="checkbox"]'), '项目选择应可用'); find('.history-toolbar input[type="checkbox"]').click();
+    find('[aria-label="全部项目"]').click(); await wait(() => find('[aria-label^="选择项目："]'), '项目库应就绪');
+    find('[aria-label^="选择项目："]').click(); await wait(() => find('[aria-label="选择本页"]'), '项目选择应可用'); if (!find('[aria-label="选择本页"]').checked) find('[aria-label="选择本页"]').click();
     await wait(() => button('批量完整复刻') && !button('批量完整复刻').disabled, '原渠道批量入口应可用');
   }
   if (scenario === 'snapshot') {

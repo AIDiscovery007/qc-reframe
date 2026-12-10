@@ -34,10 +34,8 @@ const setValue = (element, value) => {
 const run = async () => {
   await waitFor(() => find('[aria-label="全部项目"]') && !find('[aria-label="全部项目"]').disabled, '项目导航应就绪');
   find('[aria-label="全部项目"]').click();
-  await waitFor(() => button('批量管理'), '项目库应提供批量管理');
-  button('批量管理').click();
-  await waitFor(() => find('.history-toolbar input[type="checkbox"]'), '应显示选择本页');
-  find('.history-toolbar input[type="checkbox"]').click();
+  await waitFor(() => find('[aria-label^="选择项目："]'), '项目库应常驻显示勾选框');
+  find('[aria-label^="选择项目："]').click(); await waitFor(() => find('[aria-label="选择本页"]'), '勾选后应可选择本页'); if (!find('[aria-label="选择本页"]').checked) find('[aria-label="选择本页"]').click();
   await waitFor(() => button('批量完整复刻'), '已选项目应提供批量完整复刻入口');
   button('批量完整复刻').click();
   await waitFor(() => find('dialog:open'), '批量完整复刻应打开原生对话框');
@@ -61,8 +59,9 @@ const run = async () => {
     await waitFor(() => !find('dialog:open'), '应可关闭零项目预检');
     [...document.querySelectorAll('[aria-label="包含隐藏项目"]')].find(item => item.checkVisibility()).click();
     await waitFor(() => document.querySelectorAll('[aria-label^="选择项目："]').length === 4, '包含开关应恢复四个隐藏项目');
-    const all = find('.history-toolbar input[type="checkbox"]');
-    if (!all.checked) all.click();
+    find('[aria-label^="选择项目："]').click();
+    await waitFor(() => find('[aria-label="选择本页"]'), '勾选后应可选择本页');
+    if (!find('[aria-label="选择本页"]').checked) find('[aria-label="选择本页"]').click();
     button('批量完整复刻').click();
     await waitFor(() => button('启动 3 个项目', find('dialog:open')), '包含隐藏项目时应允许重新预检');
     const reopened = find('dialog:open');

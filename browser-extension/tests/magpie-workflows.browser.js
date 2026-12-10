@@ -51,8 +51,8 @@ const run = async () => {
     await wait(async () => (await send({ type: 'alchemy:query', path: '/health' })).value.generationProvider === 'magpie', '批量入口应使用 Magpie 渠道');
     await wait(() => find('[aria-label="全部项目"]') && !find('[aria-label="全部项目"]').disabled, '项目库应可打开');
     find('[aria-label="全部项目"]').click();
-    await wait(() => button('批量管理'), '应提供批量管理'); button('批量管理').click();
-    await wait(() => find('.history-toolbar input[type="checkbox"]'), '应显示全选'); find('.history-toolbar input[type="checkbox"]').click();
+    await wait(() => find('[aria-label^="选择项目："]'), '应常驻显示勾选框');
+    find('[aria-label^="选择项目："]').click(); await wait(() => find('[aria-label="选择本页"]'), '应显示全选'); if (!find('[aria-label="选择本页"]').checked) find('[aria-label="选择本页"]').click();
     await wait(() => button('批量完整复刻') && !button('批量完整复刻').disabled, 'Magpie 批量入口应可用'); button('批量完整复刻').click();
     await wait(() => button('启动 3 个项目'), '预检应保留合格项目');
     const dialog = find('dialog:open');

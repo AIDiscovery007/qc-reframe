@@ -1,7 +1,27 @@
 /* Project library: Lovart's project grid — 12-radius covers, the title 13/20 at 500 below, meta in soft ink.
    Selection is a 2px ink ring, never a tint. */
 .workspace-body[data-history="true"] .workspace-editor main { display: flex; padding: 0; overflow: clip; }
-.workspace-project-library { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.workspace-project-library { position: relative; container: project-library / inline-size; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+/* Bottom dock: the pager and, once projects are checked, the batch actions float side by side, centred 16px off the library's
+   bottom; the scroller reserves room so the last row clears them. */
+.workspace-project-library .project-dock { position: absolute; z-index: 3; inset-inline: 0; bottom: 16px; display: flex; justify-content: center; align-items: center; gap: 0;
+  width: fit-content; max-width: calc(100% - 24px); margin-inline: auto; }
+.project-pager-shell, .project-batch-bar { flex: none; padding: 4px; border-radius: 12px; background: var(--ground); box-shadow: var(--shadow-float), 0 0 0 1px var(--line); }
+/* Compact pager: other page numbers and the 上一页/下一页 labels collapse to zero width in place, so the island shrinks with its
+   content on every frame (no empty stretch); negative margins swallow the flex gaps they leave.
+   min-width: 0 matters: a label is a flex item of its button, and overflow: clip does not drop its automatic minimum (the text
+   width), so without it the label stays full width while the button narrows and pushes the arrow icon out of the island. */
+.project-pager-shell { display: flex; interpolate-size: allow-keywords; }
+.project-pager-slot, .project-pager-label { width: auto; min-width: 0; overflow: clip; overflow-clip-margin: 4px;
+  transition: width 320ms var(--project-squeeze), margin 320ms var(--project-squeeze), opacity 200ms ease; }
+/* Collapsing items fade out fast with no clip margin, and expanding ones fade in once they have room, so no half-clipped glyph
+   shows mid-squeeze. */
+.project-pager-slot:not([data-collapsed]), .project-pager-label:not([data-collapsed]) { transition-delay: 0s, 0s, 100ms; }
+.project-pager-slot[data-collapsed], .project-pager-label[data-collapsed] { overflow-clip-margin: 0; transition-duration: 320ms, 320ms, 100ms; }
+.project-pager-slot[data-collapsed] { width: 0; margin-inline-end: -4px; opacity: 0; }
+.project-pager-label[data-collapsed] { width: 0; margin-inline: -3px; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .project-pager-slot, .project-pager-label { transition: none; } }
+.workspace-library-content[data-paged] { padding-bottom: 88px; }
 .workspace-library-controls { flex: none; padding: 4px 24px 16px; background: var(--ground); }
 .workspace-library-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 32px; }
 .workspace-library-heading { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -11,12 +31,27 @@
 .workspace-project-search { width: 200px; }
 .workspace-app .workspace-project-search { height: 32px; border-color: transparent; background: var(--fill); }
 
-/* Batch toolbar: one quiet row; its text actions stay transparent. */
-.workspace-project-library .history-toolbar { margin: 16px 0 0; padding: 4px 4px 4px 12px; border-radius: 12px; background: var(--fill); }
-.workspace-project-library .history-toolbar > label { flex: none; white-space: nowrap; }
-.workspace-project-library .history-management-actions { flex-wrap: wrap; min-inline-size: 0; gap: 4px; }
-.workspace-project-library .history-management-actions > button { flex: none; inline-size: auto; white-space: nowrap; }
-.workspace-project-library .history-selection-count { min-inline-size: 4ch; color: var(--ink-soft); font-variant-numeric: tabular-nums; text-align: end; }
+/* Batch actions: checked projects call up an island to the pager's right (or alone in its place), so nothing above it moves.
+   It grows from zero width (clipping its row, revealed left to right) while the pager collapses on the same curve, and shrinks
+   back to zero before ProjectHistory removes it; the 8px gap grows with it, so the centred dock never jumps. */
+.workspace-project-library { --project-squeeze: cubic-bezier(0.2, 0.8, 0.2, 1); }
+.project-batch-bar { display: flex; align-items: center; gap: 2px; min-width: 0; margin-inline-start: 8px; overflow: clip; white-space: nowrap;
+  interpolate-size: allow-keywords; transition: width 320ms var(--project-squeeze), margin 320ms var(--project-squeeze), padding 320ms var(--project-squeeze), opacity 200ms ease; }
+@starting-style { .project-batch-bar { width: 0; margin-inline-start: 0; padding-inline: 0; opacity: 0; } }
+.project-batch-bar[data-leaving] { width: 0; margin-inline-start: 0; padding-inline: 0; opacity: 0; }
+.project-dock > .project-batch-bar:only-child { margin-inline-start: 0; }
+@media (prefers-reduced-motion: reduce) { .project-batch-bar { transition: none; } }
+.project-batch-bar > button { flex: none; }
+.project-batch-bar > .primary-action { margin-inline: 4px; }
+.project-batch-count { display: inline-flex; align-items: center; gap: 8px; padding-inline: 8px 4px; color: var(--ink-soft); font-size: 13px; }
+.project-batch-count .history-selection-count { color: var(--ink); font-variant-numeric: tabular-nums; }
+/* Sized by the library, not the viewport: below 640px the actions drop to icons and the shortest labels; below 400px there is no
+   room for both islands on one row, so the batch actions stack just above the pager and only grow sideways in place. */
+@container project-library (max-width: 640px) { .project-batch-wide { display: none; } .project-batch-bar { gap: 0; } .project-batch-count { padding-inline: 6px 2px; } }
+@container project-library (max-width: 400px) {
+  .project-dock { flex-direction: column-reverse; gap: 8px; }
+  .project-dock > .project-batch-bar, .project-dock > .project-batch-bar[data-leaving] { margin-inline-start: 0; }
+}
 .workspace-project-library .history-notice:empty { display: none; }
 .workspace-project-library .history-notice:not(:empty) { margin-bottom: 16px; }
 
@@ -33,32 +68,46 @@
 .workspace-project-info strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: 500; }
 .workspace-project-info small { display: block; color: var(--ink-soft); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .workspace-project-info .workspace-project-updated { display: none; }
-.workspace-project-card > .project-checkbox { position: absolute; z-index: 2; top: 10px; left: 10px; box-shadow: 0 0 0 3px var(--ground); }
+/* Outranks the global checkbox rule (position: relative), which otherwise drops the box into the flow. */
+.workspace-project-library .workspace-project-card > .project-checkbox { position: absolute; z-index: 2; top: 10px; left: 10px; box-shadow: 0 0 0 3px var(--ground); }
 .workspace-project-actions { position: absolute; z-index: 2; top: 8px; right: 8px; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--ground); box-shadow: var(--shadow-float); opacity: 0; transition: opacity 150ms var(--ease); }
 .workspace-project-card:is(:hover, :focus-within) .workspace-project-actions { opacity: 1; }
 @media (hover: none) { .workspace-project-actions { opacity: 1; } }
 
-/* List. */
-.workspace-project-list { display: flex; flex-direction: column; gap: 2px; }
-.workspace-project-list .workspace-project-card { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; transition: background-color 150ms var(--ease); }
-.workspace-project-list .workspace-project-card:hover { background: var(--fill); }
-.workspace-project-list .workspace-project-card[data-selected="true"] { background: var(--fill-selected); }
-.workspace-project-list .workspace-project-card[data-selected="true"] .workspace-project-cover { box-shadow: none; }
-.workspace-project-list .workspace-project-card > .project-checkbox { position: static; flex: none; box-shadow: none; }
-.workspace-project-list .workspace-project-open { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 12px; }
-.workspace-project-list .workspace-project-cover { flex: 0 0 48px; height: 56px; aspect-ratio: auto; border-radius: 8px; }
-.workspace-project-list .workspace-project-cover span { padding: 4px; font-size: 10px; }
-.workspace-project-list .workspace-project-info { min-width: 0; padding: 0; }
-.workspace-project-list .workspace-project-updated { display: block; }
-.workspace-project-list .workspace-project-actions { position: static; flex: none; padding: 0; background: none; box-shadow: none; opacity: 1; }
+/* List: a coss Table, fields in their own columns. Lovart tone: hairline rules, soft 12px header, 14px body. */
+.workspace-project-table { table-layout: fixed; }
+.workspace-project-table th { height: 36px; color: var(--ink-faint); font-size: 12px; font-weight: 400; }
+.workspace-project-table td { height: 56px; padding-block: 8px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; }
+.workspace-project-table col.workspace-project-select { width: 36px; }
+.workspace-project-table col.workspace-project-source { width: 18%; }
+.workspace-project-table col.workspace-project-status { width: 14%; }
+.workspace-project-table col.workspace-project-time { width: 160px; }
+.workspace-project-table col.workspace-project-row-actions { width: 96px; }
+.workspace-app .workspace-project-row .workspace-project-open { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+/* The open button covers the whole row; the checkbox and actions sit above it. */
+.workspace-project-row .workspace-project-open::after { content: ""; position: absolute; inset: 0; }
+.workspace-project-row .project-checkbox, .workspace-project-row-actions > div { position: relative; z-index: 1; }
+.workspace-project-library .project-checkbox { vertical-align: middle; }
+.workspace-project-row .workspace-project-cover { flex: 0 0 40px; height: 40px; aspect-ratio: auto; border-radius: 8px; }
+.workspace-project-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.workspace-project-dot { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; vertical-align: middle; background: var(--ink-faint); }
+.workspace-project-status[data-state="new"] .workspace-project-dot { background: var(--line-strong); }
+.workspace-project-status[data-state="busy"] .workspace-project-dot { background: var(--ink); }
+.workspace-project-time { font-variant-numeric: tabular-nums; }
+.workspace-project-row-actions > div { display: flex; justify-content: flex-end; gap: 2px; }
+@media (max-width: 900px) { .workspace-project-table .workspace-project-time { display: none; } }
+/* On a phone the per-row 隐藏 gives way to the title; checking the project still offers 隐藏 in the batch actions. */
+@media (max-width: 650px) {
+  .workspace-project-table .workspace-project-source, .workspace-project-row .project-visibility-action { display: none; }
+  .workspace-project-table col.workspace-project-status { width: 88px; }
+  .workspace-project-table col.workspace-project-row-actions { width: 40px; }
+}
 
 @media (max-width: 650px) {
   .workspace-library-controls { padding: 4px 12px 12px; }
   .workspace-library-content { padding: 0 12px 20px; }
   .workspace-project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
   .workspace-project-search { width: min(200px, 100%); }
-  .workspace-project-list .workspace-project-card { gap: 10px; padding: 8px 4px; }
-  .workspace-project-list .workspace-project-open { gap: 10px; }
 }
 
 /* Batch recreate dialog. */

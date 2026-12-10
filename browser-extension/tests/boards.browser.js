@@ -249,10 +249,8 @@ try {
     if (flow === 'wide') {
       // When projects are added from the project library, Then they join the chosen board.
       button('全部项目').click();
-      await waitFor(() => button('批量管理'), '项目库应可批量管理');
-      button('批量管理').click();
-      await waitFor(() => find('.history-toolbar input[type="checkbox"]'), '应出现选择本页');
-      find('.history-toolbar input[type="checkbox"]').click();
+      await waitFor(() => find('[aria-label^="选择项目："]'), '项目库应常驻显示勾选框');
+      find('[aria-label^="选择项目："]').click(); await waitFor(() => find('[aria-label="选择本页"]'), '勾选后应出现选择本页'); if (!find('[aria-label="选择本页"]').checked) find('[aria-label="选择本页"]').click();
       await waitFor(() => button('加入灵感板') && !button('加入灵感板').disabled, '选中后应能加入灵感板');
       button('加入灵感板').click();
       await waitFor(() => find('dialog.add-to-board[open] select[aria-label="选择灵感板"]'), '应选择灵感板');

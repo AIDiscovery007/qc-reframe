@@ -69,6 +69,9 @@
 | batch-toolbar-651 | workspace 651×1034 | /workspace.html?state=library&count=24 | batchToolbar |
 | batch-toolbar-877 | workspace 877×1034 | /workspace.html?state=library&count=24 | batchToolbar |
 | batch-toolbar-1440 | workspace 1440×1034 | /workspace.html?state=library&count=24 | batchToolbar |
+| project-pagination-360 | workspace 360×800 | /workspace.html?state=library&count=61 | projectPagination |
+| project-pagination-1440 | workspace 1440×800 | /workspace.html?state=library&count=61 | projectPagination |
+| project-pagination-motion-1440 | workspace 1440×800 | /workspace.html?state=library&count=61 | projectPagination |
 | batch-recreate-mixed | workspace 1440×1000 | /workspace.html?state=library&count=4&batchRecreateRegression=mixed | batchRecreateRegression |
 | batch-recreate-retry | workspace 1440×1000 | /workspace.html?state=library&count=4&batchRecreateRegression=retry | batchRecreateRegression |
 | batch-recreate-late | workspace 1440×1000 | /workspace.html?state=library&count=4&batchRecreateRegression=late&batchPreviewDelay=1500 | batchRecreateRegression |
@@ -289,6 +292,7 @@
 | --cols | 1 | .editor-group[data-cols="1"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):45 |
 | --cols | 3 | .editor-group[data-cols="3"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):46 |
 | --cols | 4 | .editor-group[data-cols="4"] | [browser-extension/entrypoints/workspace/editor-board.css](../../../browser-extension/entrypoints/workspace/editor-board.css):47 |
+| --project-squeeze | cubic-bezier(0.2, 0.8, 0.2, 1) | .workspace-project-library | [browser-extension/entrypoints/workspace/project-library.css](../../../browser-extension/entrypoints/workspace/project-library.css):37 |
 | --task-accent | var(--ink) | .task-orchestration | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):3 |
 | --task-accent | var(--success) | .task-orchestration[data-state=success] | [browser-extension/entrypoints/workspace/task-orchestration.css](../../../browser-extension/entrypoints/workspace/task-orchestration.css):6 |
 | --workspace-footer-height | 88px | .workspace-app | [browser-extension/entrypoints/workspace/workspace.css](../../../browser-extension/entrypoints/workspace/workspace.css):3 |
