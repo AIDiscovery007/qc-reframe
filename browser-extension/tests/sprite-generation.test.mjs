@@ -195,6 +195,11 @@ test("user: Given a finished anchor, When they confirm it, Then it stays the anc
   const another = await generate(context, job.id, { spriteFrame: "anchor" });
   assert.equal(another.status, 409);
   assert.match(another.body.error, /定稿帧已确认/);
+  // Nor can it be deleted: every frame and the sheet are drawn from it.
+  const removed = await context.request(`/jobs/${job.id}/generations/${anchor.id}/delete`, {});
+  assert.equal(removed.status, 409, JSON.stringify(removed.body));
+  assert.match(removed.body.error, /定稿帧已确认/);
+  assert.equal((await context.job(job.id)).generations.find(item => item.id === anchor.id).deletedAt, undefined);
 
   // When every frame is asked for, six records appear at once but at most four reach the channel together.
   context.image.answer = () => frameImage;
@@ -294,7 +299,7 @@ test("user gets an explicit refusal when a generation request does not fit the t
   const missing = await generate(context, sprite.id, {});
   assert.equal(missing.status, 400);
   assert.match(missing.body.error, /互动精灵需要指定生成的帧/);
-  for (const extra of [{ count: 2 }, { aspectRatio: { width: 16, height: 9 } }, { edit: { prompt: "改成蓝伞" } }, { subjectImage: photo }]) {
+  for (const extra of [{ count: 2 }, { aspectRatio: { width: 16, height: 9 } }, { imageSize: { width: 1536, height: 1024 } }, { edit: { prompt: "改成蓝伞" } }, { subjectImage: photo }]) {
     const refused = await generate(context, sprite.id, { spriteFrame: "anchor", ...extra });
     assert.equal(refused.status, 400, `${Object.keys(extra)}: ${JSON.stringify(refused.body)}`);
     assert.match(refused.body.error, /互动精灵不接受/);
