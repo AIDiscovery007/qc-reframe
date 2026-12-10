@@ -45,6 +45,47 @@ async function startPreview(directory, children) {
   return { child, url };
 }
 
+// user: Given the list view, Then projects form a table whose fields sit in their own columns spread across the width, one line per row; on a phone only 项目 and 状态 stay.
+async function checkProjectTable(page) {
+  const checks = [];
+  const record = (target, actual) => checks.push({ ruleId: 'UI-BEHAVIOR', target, expected: true, actual, status: actual ? 'passed' : 'failed' });
+  // Runs after checkProjectPagination, which already opened 全部项目 in list view.
+  const table = page.getByRole('table', { name: '项目' });
+  await table.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const narrow = page.viewportSize().width <= 650;
+  const measure = () => page.evaluate(() => {
+    const table = document.querySelector('table[aria-label="项目"]'), box = table.getBoundingClientRect();
+    const content = document.querySelector('.workspace-library-content'), style = getComputedStyle(content);
+    const inner = content.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
+    const headers = [...table.querySelectorAll('thead th')].filter(visible).map(th => th.textContent.trim()).filter(Boolean);
+    const rows = [...table.querySelectorAll('tbody tr')];
+    const lines = element => { const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), ys = []; while (walker.nextNode()) if (walker.currentNode.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(walker.currentNode); ys.push(...[...range.getClientRects()].map(r => Math.round(r.y))); } return new Set(ys).size; };
+    const source = [...table.querySelectorAll('thead th')].find(th => th.textContent.trim() === '来源');
+    return {
+      headers,
+      rows: rows.length,
+      oneLine: rows.every(row => row.getBoundingClientRect().height <= 72 && [...row.cells].filter(visible).every(cell => lines(cell) <= 1)),
+      checkboxes: rows.every(row => row.cells[0].querySelector('input[type=checkbox]')),
+      fills: Math.abs(box.width - inner) < 1,
+      spread: !source || !visible(source) || source.getBoundingClientRect().left - box.left >= box.width * .4,
+      actionsAtEnd: rows.every(row => Math.abs(row.cells[row.cells.length - 1].getBoundingClientRect().right - box.right) < 1),
+      noOverflow: document.documentElement.scrollWidth <= innerWidth && table.parentElement.scrollWidth <= table.parentElement.clientWidth + 1,
+    };
+  });
+  const plain = await measure();
+  record('列表视图是带表头的项目表格', plain.rows > 0 && JSON.stringify(plain.headers) === JSON.stringify(narrow ? ['项目', '状态'] : ['项目', '来源', '状态', '更新时间']));
+  record('表格占满内容区宽度且操作列贴右', plain.fills && plain.actionsAtEnd);
+  record('字段分列铺开：来源列起点在表宽 40% 之后', plain.spread);
+  record('每行单行显示且不横向溢出', plain.oneLine && plain.noOverflow);
+  await page.getByRole('button', { name: '批量管理', exact: true }).click();
+  const managing = await measure();
+  record('批量管理时首列为勾选框，行仍单行', managing.checkboxes && managing.oneLine && managing.noOverflow);
+  await page.getByRole('button', { name: '完成管理', exact: true }).click();
+  return checks;
+}
+
 // user: Given a library longer than one page, When the list scrolls, Then the pager floats centred at the library's bottom, never covers the last row, and its page numbers navigate.
 async function checkProjectPagination(page, directory, item) {
   const checks = [];
@@ -58,7 +99,7 @@ async function checkProjectPagination(page, directory, item) {
     const nav = document.querySelector('nav[aria-label="项目分页"]').getBoundingClientRect();
     const library = document.querySelector('.workspace-project-library').getBoundingClientRect();
     const content = document.querySelector('.workspace-library-content');
-    const box = content.getBoundingClientRect(), last = [...content.querySelectorAll('.workspace-project-card')].at(-1).getBoundingClientRect();
+    const box = content.getBoundingClientRect(), last = [...content.querySelectorAll('.workspace-project-card, .workspace-project-row')].at(-1).getBoundingClientRect();
     const controls = [...document.querySelectorAll('nav[aria-label="项目分页"] :is(a,button)')];
     return {
       nav: [nav.left, nav.top, nav.width, nav.height],
@@ -314,6 +355,7 @@ async function runVerify({ scenario: id, scenarioIds, build = true, fault, inspe
           }));
         } else if (scenario.projectPagination) {
           item.checks.push(...await checkProjectPagination(page, directory, item));
+          item.checks.push(...await checkProjectTable(page));
         } else if (scenario.batchToolbar) {
           item.checks.push(...await checkBatchToolbar(page, directory, item));
         } else if (scenario.batchKeyboard) {

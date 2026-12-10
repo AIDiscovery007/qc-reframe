@@ -5,6 +5,7 @@ import type { Batch, ProjectSummary } from "../../lib/types";
 import BatchRecreate from "./BatchRecreate";
 import AddToBoard from "../workspace/AddToBoard";
 import ProjectItem from "./ProjectItem";
+import { Table, TableBody, TableHead, TableHeader, TableRow } from "./ui/table";
 import Icon from "./Icon";
 import { Button } from "./ui/button";
 import { Toggle } from "./ui/toggle";
@@ -111,7 +112,7 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     } catch (error) { setError((error as Error).message); }
     finally { setVisibilityAction(undefined); }
   };
-  const items = visible.map((project) => <ProjectItem key={project.id} project={project} selectable={selectable} disabled={unavailable} selected={checked.some((item) => item.id === project.id)}
+  const items = visible.map((project) => <ProjectItem key={project.id} project={project} selectable={selectable} row={listView} disabled={unavailable} selected={checked.some((item) => item.id === project.id)}
     onSelect={() => setSelected((ids) => ids.includes(project.id) ? ids.filter((id) => id !== project.id) : [...ids, project.id])}
     onOpen={() => onOpen(project)} onSetHidden={() => void setHidden(!project.hidden, [project])} onDelete={() => confirm([project])} />);
   const searchInput = <input className="workspace-project-search" aria-label="搜索项目" type="search" value={search} maxLength={200} placeholder={status ? "搜索待逆向项目" : "搜索全部项目"} disabled={busy}
@@ -155,7 +156,17 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     {!loading && !loadError && !visible.length && !!search.trim() && <p className="muted">{status ? "没有匹配的待逆向项目。" : "没有匹配的项目。"}</p>}
     <div className="project-page-status" role="status" aria-live="polite">{loading ? `正在读取第 ${page} 页…` : loadError ? "项目读取失败" : total ? `共 ${total} 个${status ? "待逆向" : ""}项目` : ""}</div>
     {loadError && <div className="error" role="alert">{loadError}<Button variant="ghost" size="xs" onClick={onRetry}>重试</Button></div>}
-    <div className={listView ? "workspace-project-list" : "workspace-project-grid"} role="list" aria-label="项目" aria-busy={loading} data-loading={loading}>{items}</div>
+    {listView && !!items.length ? <Table className="workspace-project-table" aria-label="项目" aria-busy={loading} data-loading={loading}>
+      <colgroup>{selectable && <col className="workspace-project-select" />}<col /><col className="workspace-project-source" /><col className="workspace-project-status" />
+        <col className="workspace-project-time" /><col className="workspace-project-row-actions" /></colgroup>
+      <TableHeader><TableRow>
+        {selectable && <TableHead className="workspace-project-select" aria-label="选择" />}
+        <TableHead>项目</TableHead><TableHead className="workspace-project-source">来源</TableHead><TableHead className="workspace-project-status">状态</TableHead>
+        <TableHead className="workspace-project-time">更新时间</TableHead><TableHead className="workspace-project-row-actions" aria-label="操作" />
+      </TableRow></TableHeader>
+      <TableBody>{items}</TableBody>
+    </Table>
+      : <div className={listView ? "workspace-project-list" : "workspace-project-grid"} role="list" aria-label="项目" aria-busy={loading} data-loading={loading}>{items}</div>}
     </div>
     {paged && <Pagination className="project-pagination w-fit" aria-label="项目分页">
       <PaginationContent>
