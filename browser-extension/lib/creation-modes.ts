@@ -210,6 +210,11 @@ export function admitSpriteSettings(value: unknown, { draft = false }: { draft?:
   return { view: typed.view, action: (action as string).trim(), frameCount: typed.frameCount, ...(trimmedStyle ? { style: trimmedStyle } : {}) };
 }
 
+/** 两份精灵设置（可为草稿）是否相同：逐字段比较，不看字段顺序；都缺省也算相同。 */
+export function sameSpriteSettings(a: Partial<SpriteSettings> | undefined, b: Partial<SpriteSettings> | undefined): boolean {
+  return (["view", "action", "frameCount", "style"] as const).every(key => a?.[key] === b?.[key]);
+}
+
 /**
  * 逆向按哪种意图分析图片：会话创作、多图重演、身材重建、主体重演、提取风格带主体（保留结构只换画法）、完整复刻、通用风格、互动精灵。
  * Agent adapter 按这个名称取图注；新增路径或生成方式只改这里和图注表。
@@ -271,7 +276,8 @@ function requestFields(stage: AdmissionStage, body: Fields): RequestFields {
 
 /**
  * Admit one request for a path at a stage, before anything is stored or any Agent runs.
- * - stage "input": a saved draft (POST /projects/:id/input); nothing is required, the instruction and sprite settings are kept as typed.
+ * - stage "input": a saved draft (POST /projects/:id/input); the instruction is required as text except for 互动精灵, and it and the
+ *   sprite settings are kept as typed.
  * - stage "reverse": a reverse request (POST /jobs); legacy `reenact.basePrompt` counts as the instruction, which is trimmed;
  *   互动精灵 requires its sprite settings and needs no instruction.
  * Only 互动精灵 takes `sprite` settings; any other path that sends them is refused, never stripped.
@@ -301,7 +307,9 @@ export function admitInput(mode: unknown, body: Fields | undefined, { stage, ref
     sprite = admitSpriteSettings(fields.sprite);
   } else if (mode === "sprite" && fields.offersSprite) sprite = admitSpriteSettings(fields.sprite, { draft: true });
 
-  if (fields.instructionNull || (fields.instructionRequired || sent(fields.instruction)) && typeof fields.instruction !== "string") throw fail("任务指令必须是文本");
+  // 互动精灵的草稿只存精灵设置，不要求任务指令；送了指令仍须是文本。
+  const instructionRequired = fields.instructionRequired && mode !== "sprite";
+  if (fields.instructionNull || (instructionRequired || sent(fields.instruction)) && typeof fields.instruction !== "string") throw fail("任务指令必须是文本");
   let instruction = typeof fields.instruction === "string" ? fields.instruction : undefined;
   if (instruction !== undefined && instruction.length > LIMITS.instruction) throw fail(`任务指令最多 ${LIMITS.instruction} 字符`);
   if (stage === "reverse") instruction = instruction?.trim();

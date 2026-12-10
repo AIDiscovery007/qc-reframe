@@ -13,7 +13,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const runtimeArchive = "qc-reframe-runtime.tar.gz";
 // Everything `npm start`, setup and the launcher read at run time; the package test checks imports resolve.
 export const runtimeEntries = ["package.json", "package-lock.json", "bridge", "scripts/manage.ts", "scripts/native-host.ts", "scripts/service-control.ts",
-  "scripts/install.sh", ".agents/skills/alchemy", ".output/chrome-mv3", "docs/INSTALL_WITH_CODEX.md"];
+  "scripts/install.sh", ".agents/skills/alchemy", ".agents/skills/sprite", ".output/chrome-mv3", "docs/INSTALL_WITH_CODEX.md"];
 
 const relativeImport = /(?:\bfrom\s*|\bimport\s*\(\s*)["'](\.{1,2}\/[^"']+\.ts)["']/g;
 

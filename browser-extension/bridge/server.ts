@@ -62,7 +62,7 @@ import type { Batch, BatchItem, Generation, GenerationSettings, Job, ReverseResu
 
 /** Test seams and the identity this service runs under; production passes only channel, allowShutdown, restart and restartId. */
 export type BridgeOptions = {
-  dataDir?: string; extensionId?: string; channel?: Channel; skillPath?: string;
+  dataDir?: string; extensionId?: string; channel?: Channel; skillPath?: string; spriteSkillPath?: string;
   agent?: typeof runAgent; generator?: typeof runGeneration; generationContext?: typeof readGenerationSettings;
   apiGenerator?: typeof runImageApi; magpieInspector?: typeof inspectMagpie; imageCatalog?: ImageCatalogReader; allowShutdown?: boolean;
   restart?: typeof prepareRestart; restartId?: string; imageAction?: typeof openGeneratedImage;
@@ -86,6 +86,8 @@ export async function createBridge({
     process.env.ALCHEMY_SKILL_PATH ||
       join(root, ".agents/skills/alchemy/SKILL.md"),
   ),
+  // 互动精灵的规划技能随本机服务发布；缺失时任务明确失败，不改用 alchemy。
+  spriteSkillPath = resolve(join(root, ".agents/skills/sprite/SKILL.md")),
   agent = runAgent,
   generator = runGeneration,
   generationContext = readGenerationSettings,
@@ -292,6 +294,7 @@ export async function createBridge({
       capture: record.capture,
       ...(record.instruction !== undefined ? { instruction: record.instruction } : {}),
       ...(reenact ? { reenact } : {}),
+      ...(record.sprite ? { sprite: structuredClone(record.sprite) } : {}),
       ...(autoGeneration ? { autoGeneration: { ...autoGeneration.options, ...structuredClone(autoGeneration.sizeSnapshot), provider: autoGeneration.modelSettings.imageProvider || "codex", status: "pending" } } : {}),
       ...(selectedSessions ? { sessionContext: { sources: selectedSessions } } : {}),
       ...(record.batchId ? { batchId: record.batchId } : {}),
@@ -335,7 +338,8 @@ export async function createBridge({
         const result = await agent({ run: adapter.run, gate: agents.gate(adapter.id), priority: job.batchId ? "batch" : "interactive", sessionContext, imagePath, subjectImagePath,
           subjectImagePaths: reenact?.subjects?.map((item) => images.path(item.subjectAsset)),
           subjects: reenact?.subjects, referenceIndex, basePrompt: reenact?.basePrompt, variant: reenact?.variant, instruction: job.instruction,
-          mode: job.mode, skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress });
+          ...(job.sprite ? { sprite: structuredClone(job.sprite) } : {}),
+          mode: job.mode, skillPath: job.mode === "sprite" ? spriteSkillPath : skillPath, cwd: root, dataDir, signal, modelSettings, pluginInstructions: record.pluginInstructions, onProgress: progress });
         promptSnapshot = structuredClone(result);
         return { result };
       },
@@ -355,7 +359,7 @@ export async function createBridge({
   const boards = await createBoardStore(join(paths.records, 'boards.json'));
   const generation = createGenerationPreparation({ imageSettings, generationContext, gate, magpieInspector, requireFeature });
   const generationAdmission = createGenerationAdmission({ images, runtime, generation, gate });
-  const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions: sessionStore, gate, skillPath, batchGenerationSettings });
+  const jobAdmission = createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions: sessionStore, gate, skillPath, spriteSkillPath, batchGenerationSettings });
   const imageCollection = createImageCollection({ images, thumbnails, runtime, records, batches, boards, generationOutputs, jobs, acquireMutation });
   const batchAdmission = createBatchAdmission({
     batches, projects, jobs, runtime, agents, gate, images, skillPath, requireFeature, batchGenerationSettings, generation, pluginInstructions,

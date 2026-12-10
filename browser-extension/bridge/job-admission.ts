@@ -1,7 +1,7 @@
 // 任务受理 Job Admission：手动逆向与批次条目启动前的检查与冻结。
 // 两个入口返回同一种受理记录，受理本身不写任何东西；server.ts 的 launchJob 只读这份记录完成保存、当前版本与执行。
 import { readFile } from "node:fs/promises";
-import { admitGeneration, admitInput } from "../lib/creation-modes.ts";
+import { admitGeneration, admitInput, admitSpriteSettings } from "../lib/creation-modes.ts";
 import { requestedImageSize } from "../lib/image-size.ts";
 import { admitAutoGeneration, type GenerationRequest } from "../lib/generation-request.ts";
 import { isProjectId } from "../lib/ids.ts";
@@ -11,7 +11,7 @@ import { projectIdFor } from "./projects.ts";
 import { sessionIds } from "./sessions.ts";
 import { bad, decodeImage, decodeSubjects, sourceUrlFor } from "./http.ts";
 import { errorStatus } from "./errors.ts";
-import type { Fields } from "../lib/creation-modes.ts";
+import type { Fields, SpriteSettings } from "../lib/creation-modes.ts";
 import type { AgentRegistry } from "./agents.ts";
 import type { GenerationPreparation, PreparedGeneration } from "./generation-preparation.ts";
 import type { ImageStore } from "./images.ts";
@@ -31,6 +31,8 @@ export type JobRecord = {
   mode: Mode; projectId?: string; reference: { asset: string } | ImageBytes; referenceIndex: number; instruction?: string;
   reenact?: { basePrompt?: string; promptSourceJobId?: string; variant?: ReenactVariant };
   subject?: ImageBytes | { asset: string; extension: ImageFormat }; subjects?: DecodedSubject[]; sessions?: SessionSource[];
+  /** 互动精灵冻结的精灵设置（已修剪）；只有互动精灵任务带。 */
+  sprite?: SpriteSettings;
   sourceUrl: string; capture: Capture; agent: ModelSelection & { agent?: string }; pluginInstructions?: string; autoGeneration?: AutoGenerationRecord;
   jobId?: string; batchId?: string; becomesCurrent: boolean; pinCurrent?: string;
 };
@@ -65,10 +67,10 @@ const ratioSize = ({ width, height }: AspectRatio): ImageSize => {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 };
 
-export function createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, gate, skillPath, batchGenerationSettings }: {
+export function createJobAdmission({ projects, jobs, images, agents, generation, pluginInstructions, sessions, gate, skillPath, spriteSkillPath, batchGenerationSettings }: {
   projects: Pick<ProjectStore, "summary" | "get">; jobs: Map<string, Job>; images: Pick<ImageStore, "load" | "read" | "assetFor">; agents: Pick<AgentRegistry, "selection">;
   generation: Pick<GenerationPreparation, "prepare" | "check" | "restoreBatch" | "sizeFor">; pluginInstructions: Pick<PluginInstructionsStore, "snapshot">;
-  sessions: Pick<SessionStore, "metadata">; gate: Pick<ServiceGate, "assert">; skillPath: string; batchGenerationSettings: Map<string, GenerationSettings>;
+  sessions: Pick<SessionStore, "metadata">; gate: Pick<ServiceGate, "assert">; skillPath: string; spriteSkillPath: string; batchGenerationSettings: Map<string, GenerationSettings>;
 }) {
   // An automatic generation is admitted with its reverse, so it cannot fail later on settings chosen after the start.
   const freezeGeneration = async (options: GenerationRequest, frozen: PreparedGeneration | undefined, signal?: AbortSignal): Promise<AutoGenerationRecord> => {
@@ -77,7 +79,13 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
     await generation.check(modelSettings, signal);
     return admitted;
   };
-  const assertSkill = async () => {
+  // 互动精灵由 sprite 技能规划，其他路径由 alchemy 技能逆向；缺哪个就明确失败，不换用另一个技能。
+  const assertSkill = async (mode: Mode) => {
+    if (mode === "sprite") {
+      try { await readFile(spriteSkillPath); }
+      catch { throw bad("找不到互动精灵技能，请重新安装本机服务", 503); }
+      return;
+    }
     try { await readFile(skillPath); }
     catch { throw bad("找不到 Alchemy 技能，请设置 ALCHEMY_SKILL_PATH", 503); }
   };
@@ -148,7 +156,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
         }
         reenact = { basePrompt: admitted.instruction, ...(typeof promptSourceJobId === "string" && promptSourceJobId ? { promptSourceJobId } : {}), ...(admitted.variant ? { variant: admitted.variant } : {}) };
       }
-      await assertSkill();
+      await assertSkill(admitted.mode);
       const agent = agents.selection();
       const instructions = pluginInstructions.snapshot();
       signal?.throwIfAborted();
@@ -158,6 +166,8 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
         mode: admitted.mode, ...(project ? { projectId: project.id } : {}), reference, referenceIndex: admitted.referenceIndex,
         ...(admitted.instruction !== undefined ? { instruction: admitted.instruction } : {}), ...(reenact ? { reenact } : {}),
         ...(subject ? { subject } : {}), ...(subjects ? { subjects } : {}), ...(selectedSessions ? { sessions: selectedSessions } : {}),
+        // admitInput required complete settings at the reverse stage; read them as such.
+        ...(admitted.sprite ? { sprite: admitSpriteSettings(admitted.sprite) } : {}),
         sourceUrl: sourceUrlFor(body.sourceUrl), capture: body.capture === "screenshot" ? "screenshot" : "original",
         agent, pluginInstructions: instructions, ...(autoGeneration ? { autoGeneration } : {}),
         ...placement(target, admitted.mode, "asset" in reference ? reference.asset : images.assetFor(reference), { referenceJobId: body.referenceJobId }),
@@ -206,7 +216,7 @@ export function createJobAdmission({ projects, jobs, images, agents, generation,
       { stage: "reverse", reference: { bytes: reference.bytes.length, entering: false } });
       const project = projects.summary(item.projectId);
       if (!project) throw bad("项目不存在", 404);
-      await assertSkill();
+      await assertSkill(mode);
       signal?.throwIfAborted();
       return {
         mode, projectId: project.id, reference: { asset: imageAsset }, referenceIndex: admitted.referenceIndex,

@@ -140,6 +140,8 @@ export type ProjectInput = {
   subjects?: SavedSubject[];
   sessions?: SessionSource[];
   variant?: ReenactVariant;
+  /** 互动精灵的精灵设置：草稿按输入原样保存（可半填），由任务带回时是冻结的设置；其他路径与旧记录没有。 */
+  sprite?: Partial<SpriteSettings>;
 };
 
 export type Project = {

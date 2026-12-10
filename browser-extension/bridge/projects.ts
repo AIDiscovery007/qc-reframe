@@ -1,6 +1,6 @@
 import { removeBatchProjects } from "./batches.ts";
 import { removeBoardProjects } from "./boards.ts";
-import { CREATION_MODES, isCreationMode, readSnapshot } from "../lib/creation-modes.ts";
+import { CREATION_MODES, isCreationMode, readSnapshot, sameSpriteSettings } from "../lib/creation-modes.ts";
 import { isProjectId } from "../lib/ids.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, readdir, writeFile, rename, rm } from "node:fs/promises";
@@ -32,7 +32,7 @@ const inputFor = (job: Job): ProjectInput => {
   const subjectAsset = generation?.subjectAsset || job.subjectAsset;
   const subjects = generation?.subjects || job.reenact?.subjects;
   return { referenceIndex: readSnapshot(generation || job).referenceIndex, ...(instruction !== undefined ? { instruction } : {}), ...(subjectAsset ? { subjectAsset } : {}), ...(subjects ? { subjects } : {}), ...(job.sessionContext ? { sessions: job.sessionContext.sources } : {}),
-    ...(variant ? { variant } : {}) };
+    ...(variant ? { variant } : {}), ...(job.sprite ? { sprite: structuredClone(job.sprite) } : {}) };
 };
 
 // Finish interrupted deletions before legacy jobs can recreate their projects.
@@ -229,7 +229,7 @@ export async function createProjectStore({ dataDir, legacyDir = dataDir, jobs, r
       const orderChanged = previousInput && (input.referenceIndex ?? 0) !== readSnapshot(previousInput).referenceIndex;
       const arrangementChanged = orderChanged || (mode === "multi-reenact" && JSON.stringify(input.subjects || []) !== JSON.stringify(inputs[mode]?.subjects || [])) ||
         (mode === "session" && JSON.stringify(input.sessions || []) !== JSON.stringify(inputs[mode]?.sessions || []));
-      const methodChanged = mode === "reenact" && input.variant !== inputs[mode]?.variant;
+      const methodChanged = (mode === "reenact" && input.variant !== inputs[mode]?.variant) || (mode === "sprite" && !sameSpriteSettings(input.sprite, inputs[mode]?.sprite));
       const previousJob = currentJob(mode);
       const historical = referenceJobId !== undefined && referenceJobId !== (previous.inputVersions?.[mode] ?? previousJob?.id);
       const instruction = inputs[mode]?.instruction;
