@@ -86,6 +86,8 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
   };
 
   const refused = () => facts().blocked || io.inputWriter.pending || !facts().selection?.projectId;
+  /** Whether the save in flight committed into the shown input; undefined while none runs. */
+  let inFlight: Promise<boolean> | undefined;
 
   const save = async (mode: Mode, change: InputChange = {}) => {
     const { selection } = facts();
@@ -104,13 +106,18 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
     const sessionIds = mode === "session" ? change.sessionIds ?? context.sessions.map(item => item.id) : undefined;
     if (!change.quiet) store.update({ busy: true });
     try {
-      await io.inputWriter.save({ selection, mode, referenceJobId: context.job?.id, image, instruction, subjectImage, subjects,
+      const saving = io.inputWriter.save({ selection, mode, referenceJobId: context.job?.id, image, instruction, subjectImage, subjects,
         sessionIds, referenceIndex, variant, sprite }, next => {
         store.selectionRevision.current++;
         store.dispatch({ type: "adopt", selection: next, savedMode: mode });
         store.update(({ refreshNonce }) => ({ selection: next, error: "", refreshNonce: refreshNonce + 1, view: "editor" }));
         change.onSaved?.();
       });
+      // A save the user left before it answered is not committed here, so it counts as not settled into this input.
+      const outcome = saving.then(next => next !== undefined, () => false);
+      inFlight = outcome;
+      void outcome.then(() => { if (inFlight === outcome) inFlight = undefined; });
+      await saving;
     } catch (error) {
       if (shown()) setError((error as Error).message);
       throw error;
@@ -163,6 +170,11 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
 
   return {
     save,
+    /**
+     * Resolves once the input save in flight, if any, has answered: true when it committed (or none ran), false when it
+     * failed or was left behind. A start waits on it so it is made from the input revision that save produced.
+     */
+    settled: (): Promise<boolean> => inFlight ?? Promise.resolve(true),
     changeSprite,
     uploadReference,
     async rotateReference(image: string, onSaved?: () => void) {

@@ -49,16 +49,38 @@ export function reverseSubmission(action: ReturnType<typeof deriveReverseAction>
   return { reenact: action.reenact, generate };
 }
 
+type ReverseIo = {
+  request<T>(message: Record<string, unknown>): Promise<T>;
+  /** Waits for the open project's input save in flight, if any; false when it did not commit. */
+  settled(): Promise<boolean>;
+};
+
 /**
  * Submits the shown input for reverse (and generation when asked). The job is always recorded in its project;
  * the surface opens it, or shows a failure, only while the user still sees the input it was started from.
  * Visibility is judged before the job is recorded, because recording a newer job changes the shown version.
+ *
+ * A quiet input save (互动精灵 settings) may still be in flight: the service commits it before answering, so a start sent
+ * meanwhile would carry the old input revision and be refused. The start waits for that save and is made from the input
+ * it produced; a save that fails starts nothing and its own error stays shown. One click submits once.
  */
-export async function submitReverse(store: SurfaceStore, io: { request<T>(message: Record<string, unknown>): Promise<T> }, generate = false) {
+export async function submitReverse(store: SurfaceStore, io: ReverseIo, generate = false) {
+  if (store.starting.current || !reverseSubmission(store.derived().reverseAction, generate)) return;
+  store.starting.current = true;
+  try {
+    const clicked = store.derived(), project = clicked.selection?.projectId, mode = clicked.mode;
+    if (!await io.settled()) return;
+    const now = store.derived();
+    // The user left the project or path while the save finished: the click no longer applies.
+    if (now.selection?.projectId !== project || now.mode !== mode) return;
+    await startReverse(store, io, generate);
+  } finally { store.starting.current = false; }
+}
+
+async function startReverse(store: SurfaceStore, io: ReverseIo, generate: boolean) {
   const { selection, activeProject: project, mode, context, blocked, reverseAction, targetSize } = store.derived();
   const submission = reverseSubmission(reverseAction, generate);
-  if (!submission || !selection || !context.image || !project || blocked || store.starting.current) return;
-  store.starting.current = true;
+  if (!submission || !selection || !context.image || !project || blocked) return;
   const shown = store.scope();
   const { lang: language, channel: { magpie: pixelSize } } = store.getState();
   const size = pixelSize ? requestedImageSize(targetSize) : targetSize;
@@ -82,7 +104,7 @@ export async function submitReverse(store: SurfaceStore, io: { request<T>(messag
     store.dispatch({ type: "revision", projectId: project.id, revision: value.currentSelection.inputRevision || 0 });
     store.dispatch({ type: "select", key: creationKey(project.id, mode), version: value.job.id });
   } catch (error) { if (shown()) store.update({ error: (error as Error).message }); }
-  finally { store.starting.current = false; store.update({ busy: false }); }
+  finally { store.update({ busy: false }); }
 }
 
 export const reverseRunning = (job?: Job) => job?.status === "running" || job?.autoGeneration?.status === "pending";

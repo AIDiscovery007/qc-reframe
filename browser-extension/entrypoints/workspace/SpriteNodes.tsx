@@ -3,7 +3,7 @@ import { LIMITS, SPRITE_VIEW_LABELS, SPRITE_VIEWS, type SpriteSettings, type Spr
 import { SPRITE_EXAMPLES, spriteExportNames, spritePixelArt, spriteProgress, spriteRetry, type SpriteDraft, type SpriteFrame, type SpriteFrameRequest } from "../../lib/sprite.ts";
 import { isDeleted } from "../../lib/generation-groups.ts";
 import { atlasForSheet, readSpriteAtlas, type SpriteAtlasPlayback } from "../../lib/sprite-atlas.ts";
-import { createPlayground, setFps, setPaused, stepFrame, stepPlayground, type PlaygroundKeys, type PlaygroundState } from "../../lib/sprite-playground.ts";
+import { createPlayground, playgroundPlacement, setFps, setPaused, stepFrame, stepPlayground, type PlaygroundKeys, type PlaygroundState } from "../../lib/sprite-playground.ts";
 import { request } from "../../lib/client";
 import type { Job } from "../../lib/types";
 import Icon from "../popup/Icon";
@@ -298,13 +298,19 @@ function Playground({ read, view, pixelArt }: { read: SheetRead; view: SpriteVie
   const [problem, setProblem] = useState("");
   // The parent keys this by sheet, so the start is made once; a sheet the playground refuses is shown, not played.
   const [start] = useState(() => {
-    try { return { state: createPlayground({ view, frames: read.playback.frames, bounds: STAGE }) }; }
+    try {
+      const state = createPlayground({ view, frames: read.playback.frames, bounds: STAGE });
+      const cells = read.playback.frames.map(({ frame, pivot }) => ({ w: frame.w, h: frame.h, pivot }));
+      playgroundPlacement(state, cells, { pixelArt });
+      return { state, cells };
+    }
     catch (error) { return { error: errorText(error) }; }
   });
 
   useEffect(() => {
     const element = canvas.current, context = element?.getContext("2d");
-    if (!element || !context || !start.state) return;
+    if (!element || !context || !start.state || !start.cells) return;
+    const cells = start.cells;
     state.current = start.state;
     let frame = 0, last = performance.now();
     const draw = () => {
@@ -312,10 +318,8 @@ function Playground({ read, view, pixelArt }: { read: SheetRead; view: SpriteVie
       const { w, h } = cell.frame;
       context.imageSmoothingEnabled = !pixelArt;
       context.clearRect(0, 0, STAGE.width, STAGE.height);
-      const fit = STAGE.height * 0.6 / h;
-      const scale = pixelArt && fit >= 1 ? Math.floor(fit) : Math.min(fit, STAGE.width * 0.6 / w);
-      const ground = view === "platformer" ? STAGE.height - 24 : current.y;
-      const x = current.x, y = ground - current.lift;
+      // lib/sprite-playground.ts keeps the whole frame on the stage at one scale for the sheet.
+      const { x, y, scale } = playgroundPlacement(current, cells, { pixelArt });
       context.save();
       context.translate(x, y);
       context.scale(current.facing * scale, scale);
