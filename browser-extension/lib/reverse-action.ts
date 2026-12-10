@@ -1,4 +1,5 @@
-import { acceptsVariant, isGenericStyle, LIMITS, subjectShape } from "./creation-modes.ts";
+import { acceptsVariant, admitSpriteSettings, isGenericStyle, LIMITS, subjectShape } from "./creation-modes.ts";
+import { spriteSettingsProblem } from "./sprite.ts";
 import { creationKey, type resolveCreation } from "./creation-context.ts";
 import { requestedImageSize } from "./image-size.ts";
 import type { SurfaceStore } from "./surface-store";
@@ -27,10 +28,13 @@ export function deriveReverseAction({ mode, context, hasSelection, referenceErro
     : mode === "reenact" && !subjectImage ? "先上传主体图。"
     : mode === "multi-reenact" && (subjects.length < LIMITS.subjects.min || subjects.some(item => !item.subjectImage)) ? `请添加至少 ${LIMITS.subjects.min} 张可用的主体图。`
     : mode === "session" && !context.sessions.length ? "先选择对话会话。"
+    // 互动精灵 plans from its settings; its instruction is not shown and never blocks.
+    : mode === "sprite" ? spriteSettingsProblem(context.sprite) || ""
     : !instruction.trim() ? "填写任务指令后可生成提示词。"
     : "";
   const reverseDisabled = blocked || !!reverseHint || promptEditing;
-  const chainDisabled = reverseDisabled || generationBlocked || isGenericStyle(mode, !!subjectImage) || !sizeValid;
+  // 互动精灵 makes only its 定稿帧 after the reverse, at its own size, so the size fields do not apply.
+  const chainDisabled = reverseDisabled || generationBlocked || isGenericStyle(mode, !!subjectImage) || (mode !== "sprite" && !sizeValid);
   let reenact: SubjectInput | undefined;
   const shape = subjectShape(mode, !!subjectImage);
   if (shape === "many") reenact = { subjects, basePrompt: instruction };
@@ -64,8 +68,9 @@ export async function submitReverse(store: SurfaceStore, io: { request<T>(messag
       type: "alchemy:start", referenceIndex: context.referenceIndex, id: selection.id, projectId: project.id, mode,
       reenact: submission.reenact, instruction: context.instruction,
       ...(mode === "session" ? { sessionIds: context.sessions.map(item => item.id) } : {}),
+      ...(mode === "sprite" ? { sprite: admitSpriteSettings(context.sprite) } : {}),
       inputRevision: selection.inputRevision || 0, referenceJobId: context.job?.id,
-      ...(generate ? { generation: { language, ...(size ? pixelSize ? { imageSize: { ...size } } : { aspectRatio: { ...size } } : {}) } } : {}),
+      ...(generate ? { generation: { language, ...(size && mode !== "sprite" ? pixelSize ? { imageSize: { ...size } } : { aspectRatio: { ...size } } : {}) } } : {}),
     });
     const visible = shown();
     store.update(({ references }) => ({ references: { ...references, [value.job.id]: value.selection } }));

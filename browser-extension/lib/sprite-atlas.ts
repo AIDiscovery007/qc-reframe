@@ -21,7 +21,7 @@ export type SpriteAtlasFrame = {
 export type SpriteAtlas = {
   frames: Record<string, SpriteAtlasFrame>;
   animations: Record<string, string[]>;
-  meta: { app: "QC-Reframe"; version: "1"; image: "sheet.png"; format: "RGBA8888"; size: SpriteSize; scale: "1" };
+  meta: { app: "QC-Reframe"; version: "1"; image: string; format: "RGBA8888"; size: SpriteSize; scale: "1" };
 };
 
 export type SpriteAtlasPlayback = {
@@ -93,4 +93,15 @@ export function readSpriteAtlas(value: unknown): SpriteAtlasPlayback {
       return { ...frame, frame: { ...frame.frame }, pivot: { ...frame.pivot } };
     }),
   };
+}
+
+/**
+ * The atlas as exported beside its sheet: checked like any atlas, copied, and pointing at the sheet's exported file name,
+ * so a game engine that loads the atlas finds the sheet next to it.
+ */
+export function atlasForSheet(value: unknown, image: string): SpriteAtlas {
+  readSpriteAtlas(value);
+  if (typeof image !== "string" || !image.trim() || /[\\/]/.test(image)) invalid("精灵表文件名无效");
+  const atlas = structuredClone(value) as SpriteAtlas;
+  return { ...atlas, meta: { ...atlas.meta, image } };
 }

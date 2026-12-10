@@ -165,8 +165,9 @@ export function admitSubjects(subjects: unknown, { min = LIMITS.subjects.min, pe
   return admitted.map(({ id, role, detail, subjectImage }) => ({ id, role, detail: detail.trim(), subjectImage: subjectImage as string }));
 }
 
-/** 参考图的称呼：主体进入其画面的路径称参考模板，其余称参考图。 */
-export const referenceLabel = (mode: unknown): "参考图" | "参考模板" => mode === "reenact" || mode === "multi-reenact" ? "参考模板" : "参考图";
+/** 参考图的称呼：主体进入其画面的路径称参考模板，互动精灵从中取角色故称照片，其余称参考图。 */
+export const referenceLabel = (mode: unknown): "参考图" | "参考模板" | "照片" =>
+  mode === "reenact" || mode === "multi-reenact" ? "参考模板" : mode === "sprite" ? "照片" : "参考图";
 
 /** 生成方式只属于主体重演；缺省为主体进入模板画面。 */
 export const acceptsVariant = (mode: unknown, value: unknown): boolean => value === undefined || (value === "figure" && mode === "reenact");

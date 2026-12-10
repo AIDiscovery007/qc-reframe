@@ -8,6 +8,7 @@ const sharp = createRequire(new URL("../browser-extension/package.json", import.
 import { uiOperations, operationFor, allowsOperation } from "../browser-extension/lib/operation-policy.ts";
 import { galleryAsset, gallerySetup, galleryMessages } from "./gallery-preview.mjs";
 import { boardSetup, boardMessages } from "./board-preview.mjs";
+import { spriteSetup, spriteMessages } from "./sprite-preview.mjs";
 
 // The preview rules on creation paths with the same module as the extension and the local service, embedded as plain script.
 // Product TypeScript reaches the page as JavaScript: Node erases its types the way it does when running the service.
@@ -299,6 +300,7 @@ const server = createServer(async (req, res) => {
           return created[0];
         };
         ${boardSetup}
+        ${spriteSetup}
         // Fixed response fixtures only: real queue scheduling belongs to bridge tests.
         const batches=[], batchRequests=new Map();
         let batchReplyLost=false;
@@ -404,6 +406,7 @@ const server = createServer(async (req, res) => {
         },id:'preview',getManifest:()=>({name:'QC-Reframe preview',version:'0.9.18'}),onMessage:{addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn)},sendMessage:async(message)=>{
           const operation=operationFor(message?.type);
           if(operation&&!allowsOperation(operation,requestSource))return {error:'无效请求'};
+          ${spriteMessages}
           ${boardMessages}
           if(message.type==='alchemy:batch-preview') {
             const items=batchItems(message);
@@ -508,7 +511,7 @@ const server = createServer(async (req, res) => {
             p.inputVersions={...p.inputVersions};
             if(changed)creationModes.CREATION_MODES.forEach(mode=>p.inputVersions[mode]='new');
             else if(message.mode==='session'||message.mode==='multi-reenact'||before?.instruction!==admitted.instruction||before&&savedReferenceIndex(before)!==admitted.referenceIndex||message.mode==='reenact'&&(before?.variant||before?.reenact?.variant)!==admitted.variant)p.inputVersions[message.mode]='new';
-            p.inputs={...p.inputs,[message.mode]:{referenceIndex:admitted.referenceIndex,instruction:admitted.instruction,...(admitted.subjectImage!==undefined?{subjectImage:admitted.subjectImage}:{}),...(admitted.subjects?{subjects:admitted.subjects}:{}),...(message.mode==='session'?{sessions:selectedSessionRows(message.sessionIds)}:{}),...(admitted.variant?{variant:admitted.variant}:{})}};
+            p.inputs={...p.inputs,[message.mode]:{referenceIndex:admitted.referenceIndex,instruction:admitted.instruction,...(admitted.subjectImage!==undefined?{subjectImage:admitted.subjectImage}:{}),...(admitted.subjects?{subjects:admitted.subjects}:{}),...(message.mode==='session'?{sessions:selectedSessionRows(message.sessionIds)}:{}),...(admitted.variant?{variant:admitted.variant}:{}),...(admitted.sprite?{sprite:admitted.sprite}:{})}};
             if(message.image)p.image=message.image;
             p.inputRevision=(p.inputRevision||0)+1;touch(p);data.selection=selection(p);
             const snapshot=structuredClone(data.selection);
