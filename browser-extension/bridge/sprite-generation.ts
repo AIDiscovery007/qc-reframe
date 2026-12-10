@@ -21,12 +21,12 @@ export type SpriteRequest = "anchor" | "all" | number;
 export type SpriteImage = { spriteFrame: SpriteFrame; prompt: string; negativePrompt: string };
 
 // A sprite image is drawn at the plan's own framing, one per frame, from the photo alone (and the anchor for a frame).
-const REFUSED: [key: string, label: string][] = [["count", "张数"], ["aspectRatio", "画面比例"], ["edit", "原图编辑"], ["subjectImage", "主体图"], ["subjects", "主体图"]];
+const REFUSED: [key: string, label: string][] = [["count", "张数"], ["aspectRatio", "画面比例"], ["imageSize", "像素尺寸"], ["edit", "原图编辑"], ["subjectImage", "主体图"], ["subjects", "主体图"]];
 
 /**
  * The frame a generation request names, checked against the task's path before anything is read or reserved.
  * Other paths: undefined, and a request naming a frame is refused (`${label}不接受精灵帧`).
- * 互动精灵: refuses a count, an aspect ratio, an edit or subject images; the automatic generation after a reverse is the
+ * 互动精灵: refuses a count, an aspect ratio, a pixel size, an edit or subject images; the automatic generation after a reverse is the
  * anchor; a manual one must name "anchor", "all" or a non-negative integer index (checked against the plan later).
  * Throws `Error` with `status: 400`.
  */

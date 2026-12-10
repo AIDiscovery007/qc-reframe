@@ -93,7 +93,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
         if (Object.keys(await readBody(req)).length) throw bad("删除与撤销不接受其他参数");
         const members = groupMembers(job.generations, generation);
         if (action === "delete") {
-          const problem = removalProblem(members, { saving: members.some(item => runtime.has(item.id)) });
+          const problem = removalProblem(members, { saving: members.some(item => runtime.has(item.id)), spriteAnchor: job.spriteAnchor });
           if (problem) throw bad(problem, 409);
         }
         const before = members.map(item => item.deletedAt), deletedAt = new Date().toISOString();
