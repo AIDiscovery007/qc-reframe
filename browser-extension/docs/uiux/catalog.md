@@ -71,6 +71,7 @@
 | batch-toolbar-1440 | workspace 1440×1034 | /workspace.html?state=library&count=24 | batchToolbar |
 | project-pagination-360 | workspace 360×800 | /workspace.html?state=library&count=61 | projectPagination |
 | project-pagination-1440 | workspace 1440×800 | /workspace.html?state=library&count=61 | projectPagination |
+| project-pagination-motion-1440 | workspace 1440×800 | /workspace.html?state=library&count=61 | projectPagination |
 | batch-recreate-mixed | workspace 1440×1000 | /workspace.html?state=library&count=4&batchRecreateRegression=mixed | batchRecreateRegression |
 | batch-recreate-retry | workspace 1440×1000 | /workspace.html?state=library&count=4&batchRecreateRegression=retry | batchRecreateRegression |
 | batch-recreate-late | workspace 1440×1000 | /workspace.html?state=library&count=4&batchRecreateRegression=late&batchPreviewDelay=1500 | batchRecreateRegression |

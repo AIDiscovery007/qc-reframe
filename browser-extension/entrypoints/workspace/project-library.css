@@ -7,8 +7,14 @@
 .workspace-project-library .project-dock { position: absolute; z-index: 3; inset-inline: 0; bottom: 16px; display: flex; flex-wrap: wrap-reverse; justify-content: center; align-items: center; gap: 8px;
   width: fit-content; max-width: calc(100% - 24px); margin-inline: auto; }
 .project-pager-shell, .project-batch-bar { flex: none; padding: 4px; border-radius: 12px; background: var(--ground); box-shadow: var(--shadow-float), 0 0 0 1px var(--line); }
-/* The shell clips while its width springs (see ProjectHistory's jelly squeeze), so the shrinking pager never spills. */
-.project-pager-shell { display: flex; justify-content: center; overflow: hidden; transform-origin: right center; }
+/* Compact pager: other page numbers and the 上一页/下一页 labels collapse to zero width in place, so the island shrinks with its
+   content on every frame (no empty stretch); negative margins swallow the flex gaps they leave. */
+.project-pager-shell { display: flex; transform-origin: right center; interpolate-size: allow-keywords; }
+.project-pager-slot, .project-pager-label { width: auto; overflow: clip; overflow-clip-margin: 4px;
+  transition: width 320ms cubic-bezier(0.2, 0.8, 0.2, 1), margin 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease; }
+.project-pager-slot[data-collapsed] { width: 0; margin-inline-end: -4px; opacity: 0; }
+.project-pager-label[data-collapsed] { width: 0; margin-inline: -3px; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .project-pager-slot, .project-pager-label { transition: none; } }
 .workspace-library-content[data-paged] { padding-bottom: 88px; }
 .workspace-library-controls { flex: none; padding: 4px 24px 16px; background: var(--ground); }
 .workspace-library-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 32px; }

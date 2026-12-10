@@ -118,24 +118,22 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
   const selectAllBox = <input ref={selectAll} className="project-checkbox" type="checkbox" aria-label="选择本页" title="选择本页"
     checked={!!eligible.length && pageChecked === eligible.length} disabled={unavailable || !eligible.length}
     onChange={(event) => setSelected(previous => [...previous.filter(project => !eligible.some(item => item.id === project.id)), ...event.target.checked ? eligible : []])} />;
-  // Checked projects put the batch actions beside the pager, which shrinks to its arrows and current page; the width change springs like jelly.
+  // Checked projects put the batch actions beside the pager, whose page numbers and labels collapse in place (CSS) so the island
+  // always hugs its buttons; on each switch the island also gives a short transform-only jelly wobble.
   const compact = !!checked.length;
   const pagerShell = useRef<HTMLDivElement>(null);
-  const pagerWidth = useRef(0);
+  const wasCompact = useRef(compact);
   useLayoutEffect(() => {
-    const shell = pagerShell.current;
-    if (!shell) { pagerWidth.current = 0; return; }
-    const from = pagerWidth.current, to = shell.offsetWidth;
-    pagerWidth.current = to;
-    if (!from || from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const overshoot = (to - from) * 0.14;
-    shell.animate([
-      { width: `${from}px`, transform: "scale(1, 1)" },
-      { width: `${to + overshoot}px`, transform: "scale(1, 0.92)", offset: 0.45 },
-      { width: `${to - overshoot * 0.4}px`, transform: "scale(1, 1.04)", offset: 0.72 },
-      { width: `${to}px`, transform: "scale(1, 1)" },
-    ], { duration: 520, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
-  }, [compact, paged, page, pages]);
+    if (wasCompact.current === compact) return;
+    wasCompact.current = compact;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    pagerShell.current?.animate([
+      { transform: "scale(1, 1)" },
+      { transform: compact ? "scale(0.96, 1.06)" : "scale(1.03, 0.94)", offset: 0.35 },
+      { transform: compact ? "scale(1.02, 0.97)" : "scale(0.99, 1.03)", offset: 0.7 },
+      { transform: "scale(1, 1)" },
+    ], { duration: 460, easing: "ease-out" });
+  }, [compact]);
   const countLabel = <><span className="project-batch-wide">已选 </span><span className="history-selection-count">{checked.length}</span></>;
   const items = visible.map((project) => <ProjectItem key={project.id} project={project} row={listView} disabled={unavailable} selected={isChecked(project.id)}
     onSelect={() => isChecked(project.id) ? drop([project.id]) : setSelected(previous => [...previous, project])}
@@ -183,10 +181,11 @@ export default function ProjectHistory({ generationModel, projects, busy, onOpen
     {(paged || compact) && <div className="project-dock">
       {paged && <div ref={pagerShell} className="project-pager-shell"><Pagination className="project-pagination w-fit" aria-label="项目分页">
       <PaginationContent>
-        <PaginationItem><Button variant="ghost" size="sm" aria-label="上一页" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}><ChevronLeftIcon />{!compact && <span className="max-sm:hidden">上一页</span>}</Button></PaginationItem>
-        {(compact ? [page] : pageWindow(page, pages)).map((slot, index) => <PaginationItem key={slot === "gap" ? `gap-${index}` : slot}>{slot === "gap" ? <PaginationEllipsis />
+        <PaginationItem><Button variant="ghost" size="sm" aria-label="上一页" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}><ChevronLeftIcon /><span className="project-pager-label max-sm:hidden" data-collapsed={compact || undefined}>上一页</span></Button></PaginationItem>
+        {pageWindow(page, pages).map((slot, index) => <PaginationItem key={slot === "gap" ? `gap-${index}` : slot} className="project-pager-slot"
+          data-collapsed={(compact && slot !== page) || undefined} inert={compact && slot !== page} aria-hidden={(compact && slot !== page) || undefined}>{slot === "gap" ? <PaginationEllipsis />
           : <PaginationLink isActive={slot === page} aria-label={`第 ${slot} 页`} render={<Button type="button" variant={slot === page ? "outline" : "ghost"} size="icon-sm" disabled={busy && slot !== page} onClick={() => { if (slot !== page) onPage(slot); }} />}>{slot}</PaginationLink>}</PaginationItem>)}
-        <PaginationItem><Button variant="ghost" size="sm" aria-label="下一页" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}>{!compact && <span className="max-sm:hidden">下一页</span>}<ChevronRightIcon /></Button></PaginationItem>
+        <PaginationItem><Button variant="ghost" size="sm" aria-label="下一页" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}><span className="project-pager-label max-sm:hidden" data-collapsed={compact || undefined}>下一页</span><ChevronRightIcon /></Button></PaginationItem>
       </PaginationContent>
     </Pagination></div>}
     {compact && <div className="project-batch-bar" role="toolbar" aria-label="批量操作">

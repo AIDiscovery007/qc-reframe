@@ -140,6 +140,27 @@ async function checkProjectPagination(page, directory, item) {
   await settled();
   const fullButtons = await pageButtons();
   const first = await boxes.first().getAttribute('aria-label');
+  // user: Given the pager animating between full and compact, Then on every frame the island hugs its buttons — no empty stretch.
+  const hugFrames = () => page.evaluate(async () => {
+    const shell = document.querySelector('.project-pager-shell'), list = shell.querySelector('ul'), gaps = [], widths = new Set();
+    const box = document.querySelector('[aria-label^="选择项目："]');
+    box.click();
+    const end = performance.now() + 800;
+    while (performance.now() < end) {
+      await new Promise(requestAnimationFrame);
+      gaps.push(Math.round(shell.getBoundingClientRect().width - list.getBoundingClientRect().width));
+      widths.add(Math.round(list.getBoundingClientRect().width));
+    }
+    return { gaps, steps: widths.size, motion: !matchMedia('(prefers-reduced-motion: reduce)').matches };
+  });
+  const squeeze = await hugFrames();
+  await bar.waitFor();
+  await page.waitForTimeout(200);
+  const restore = await hugFrames();
+  await bar.waitFor({ state: 'detached' });
+  await page.waitForTimeout(200);
+  if (squeeze.motion) record('动效开启时分页宽度逐帧收缩与复原，而非跳变', squeeze.steps > 3 && restore.steps > 3);
+  record('收缩与复原的每一帧分页浮岛都贴合按钮，无空白拉长', [...squeeze.gaps, ...restore.gaps].every(gap => gap <= 10));
   await boxes.first().check();
   await bar.waitFor();
   await page.waitForTimeout(700);
