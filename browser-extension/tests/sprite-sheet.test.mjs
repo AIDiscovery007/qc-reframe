@@ -308,6 +308,34 @@ test("user's drawn sheet with a back facing packs both at the size their own tem
   for (const { name } of DRAWN) near(content(image, atlas.frames[`back/${name}`].frame).height, content(image, atlas.frames[name].frame).height, 1, `${name} back height`);
 });
 
+// What the template says each cell's skeleton spans, here exactly what FIGURES draws.
+const HEIGHTS = FIGURES.map(([, , , h]) => h / 240);
+
+test("user: Given a back sheet drawn larger against its skeleton than the front one, When both are packed, Then the character is one size in both facings", async () => {
+  // Given two sheets over the same template, the front drawn as tall as its skeletons and the back half as tall again about each cell's pivot, as a channel that ignores the template's scale draws it.
+  const big = FIGURES.map(([left, top, w, h]) => [left * 1.5, top * 1.5, w * 1.5, h * 1.5]), cells = { ...CELLS, heights: HEIGHTS };
+  const pack = async (frontCells, backCells, back = big) => {
+    const { sheet, atlas } = await packSpriteSheet({ drawn: await drawing(), cells: frontCells, frames: DRAWN, anchorHeight: 100, back: { drawn: await drawing(back), cells: backCells, frames: DRAWN } });
+    const image = await pixels(sheet);
+    return DRAWN.map(({ name }) => [name, content(image, atlas.frames[name].frame), content(image, atlas.frames[`back/${name}`].frame)]);
+  };
+  // When they are packed, Then every back frame comes out as tall as its front frame and sits where the front one does about the shared pivot: one scale for the whole facing.
+  for (const [name, front, back] of await pack(cells, cells)) {
+    near(back.height, front.height, 1, `${name} back height`);
+    near(back.width, front.width, 1, `${name} back width`);
+    near(back.top, front.top, 1, `${name} back top in its cell`);
+  }
+  // One frame drawn off-size does not move the facing's scale: the other three still match the front.
+  const uneven = FIGURES.map(([left, top, w, h], index) => index === 1 ? [left, top * 1.2, w, h * 1.2] : [left, top, w, h]);
+  for (const [name, front, back] of await pack(cells, cells, uneven)) if (name !== "down") near(back.height, front.height, 1, `${name} beside an off-size frame`);
+  // A sheet frozen before templates said their heights keeps the size its own template gives: the back stays half as tall again.
+  for (const [frontCells, backCells] of [[CELLS, CELLS], [cells, CELLS], [CELLS, cells]])
+    for (const [name, front, back] of await pack(frontCells, backCells)) near(back.height, front.height * 1.5, 1, `${name} without heights`);
+  // Heights that do not describe the sheet's cells are refused as a bad template, not as a drawing to redraw.
+  for (const heights of [HEIGHTS.slice(0, 3), [...HEIGHTS.slice(0, 3), 0], [...HEIGHTS.slice(0, 3), "0.4"], HEIGHTS.map(() => Number.NaN), "tall"])
+    await assert.rejects(packSpriteSheet({ drawn: await drawing(), cells: { ...CELLS, heights }, frames: DRAWN }), error => error.problem === undefined && /整表模板无效/.test(error.message));
+});
+
 test("user's drawn sheet that cannot be cut fails by naming what is wrong, and is checked the same way when it is generated", async () => {
   // Given sheets with a missing frame, two frames joined, an opaque background, a figure cut by the canvas edge, or unreadable bytes, When they are admitted or packed, Then each fails with its problem and a message that says which frame.
   const cases = [

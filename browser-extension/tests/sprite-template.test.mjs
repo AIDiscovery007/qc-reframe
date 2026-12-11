@@ -29,6 +29,20 @@ test("user's sheet is laid out by its frame count on a canvas every channel can 
   for (const count of [0, 3, 9, 4.5, "6"]) assert.throws(() => spriteSheetLayout(count), badRequest(/帧数/));
 });
 
+test("user: Given poses of different height, When the template is drawn, Then it says how tall each cell's skeleton is, as a share of the cell", () => {
+  // The packer compares these with what was drawn to bring two facings to one size, so they are the stick figure's own height: head top to its lowest point.
+  for (const [view, facing] of [["platformer", "front"], ["isometric", "front"], ["isometric", "back"], ["top-down", "back"]]) {
+    const poses = [STANCE, ...POSES], template = spriteTemplate({ poses, heads: 5, view, facing });
+    const cellHeight = template.height / template.rows, upright = rigFigure(STANCE, 5, view, facing).box, unit = template.standing * cellHeight / (upright.bottom - upright.top);
+    assert.equal(template.heights.length, poses.length);
+    assert.ok(Math.abs(template.heights[0] - template.standing) < 1e-9, "the neutral stance is as tall as `standing`");
+    for (const [index, pose] of poses.entries()) {
+      const { box } = rigFigure(pose, 5, view, facing);
+      assert.ok(Math.abs(template.heights[index] - (box.bottom - box.top) * unit / cellHeight) < 1e-9, `${view} ${facing} cell ${index + 1}`);
+    }
+  }
+});
+
 test("user's pose template stands every frame on the same point of its cell, at one scale, inside the cell", async () => {
   // Given four poses of different reach, When the template is drawn for each view, Then every cell holds one stick figure drawn about the shared pivot at the shared scale, with a clear margin to the cell's edge.
   for (const view of ["platformer", "isometric", "top-down"]) {

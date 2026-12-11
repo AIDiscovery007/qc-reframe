@@ -83,12 +83,12 @@ function templateOf(job: Job, plan: SpritePlan, frame: "anchor" | "sheet", facin
   const view = job.sprite?.view, heads = plan.character.heads;
   if (!view || heads === undefined) throw bad("缺少精灵计划，请重新逆向", 409);
   const tilt = spriteTilt(plan, view);
-  const { svg, width, height, aspectRatio, columns, rows, pivot, standing } = frame === "anchor"
+  const { svg, width, height, aspectRatio, columns, rows, pivot, standing, heights } = frame === "anchor"
     ? spriteTemplate({ poses: [STANCE], heads, view, facing, tilt, layout: SPRITE_ANCHOR_LAYOUT })
     : spriteTemplate({ poses: plan.frames.map(item => item.pose!), heads, view, facing, tilt });
   const [ratioWidth = 1, ratioHeight = 1] = aspectRatio.split(":").map(Number);
   return { svg, width, height, aspectRatio: { width: ratioWidth, height: ratioHeight },
-    ...(frame === "sheet" ? { sheet: { cells: { columns, rows, pivot, standing }, frames: plan.frames.length } } : {}) };
+    ...(frame === "sheet" ? { sheet: { cells: { columns, rows, pivot, standing, heights }, frames: plan.frames.length } } : {}) };
 }
 
 /** A template as the PNG a channel is sent, at the template's own pixel size. */

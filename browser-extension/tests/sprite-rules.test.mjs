@@ -180,6 +180,13 @@ test("user: Given the images a sprite generation attaches, When a channel orders
   assert.equal(spriteAttachment("recreate", { anchor: false, template: true }).problem, "只有互动精灵的生成带姿态模板");
 });
 
+test("user: Given a posed plan, When its sheet prompt is written, Then whatever the 定稿帧 holds stays in the same hand in every cell", () => {
+  // A channel drew a knight's sword in four cells of six: the skeleton has no prop, so the prompt has to keep it in every cell.
+  const posed = parseSpritePlan(plan(), settings);
+  assert.match(spritePrompt(posed, "sheet", "zh").prompt, /定稿帧里手上拿着的东西，每一格都仍在同一只手里，一格也不漏画/);
+  assert.match(spritePrompt(posed, "sheet", "en").prompt, /Whatever the anchor frame holds stays in the same hand in every cell, missing from none/);
+});
+
 test("user: Given a posed plan, When its sheet prompt is written, Then every cell is held to one head size and body proportion inside its own cell, and the body's ends to the skeleton's", () => {
   const posed = parseSpritePlan(plan(), settings);
   const zh = spritePrompt(posed, "sheet", "zh").prompt, en = spritePrompt(posed, "sheet", "en").prompt;

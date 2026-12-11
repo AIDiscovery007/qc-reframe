@@ -599,7 +599,7 @@ const posedAgent = async () => structuredClone({ ...planned, sprite: posedPlan }
 const posedBackPlan = { ...backPlan, character: posedPlan.character, frames: backPlan.frames.map(posed) };
 const posedBackAgent = async () => structuredClone({ ...planned, sprite: posedBackPlan });
 const rendered = svg => sharp(Buffer.from(svg)).png().toBuffer();
-const cellsOf = ({ columns, rows, pivot, standing }) => ({ columns, rows, pivot, standing });
+const cellsOf = ({ columns, rows, pivot, standing, heights }) => ({ columns, rows, pivot, standing, heights });
 const stanceOf = (view, facing = "front") => spriteTemplate({ poses: [STANCE], heads: 3, view, facing, layout: SPRITE_ANCHOR_LAYOUT });
 const posesOf = (sprite, view, facing = "front") => spriteTemplate({ poses: sprite.frames.map(item => item.pose), heads: 3, view, facing });
 /**
