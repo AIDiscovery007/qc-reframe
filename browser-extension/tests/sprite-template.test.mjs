@@ -78,3 +78,15 @@ test("user's template is refused when the poses do not fit the layout or the vie
   assert.throws(() => spriteTemplate({ poses: [], heads: 5, view: "isometric", layout: SPRITE_ANCHOR_LAYOUT }), badRequest(/姿态/));
   assert.throws(() => spriteTemplate({ poses: POSES, heads: 5, view: "platformer", facing: "back" }), badRequest(/横版不提供背面朝向/));
 });
+
+test("user's template is drawn under the tilt it is given, ground mark included", () => {
+  // Given a 俯视 stance, When the template is asked for under an earlier plan's 62° camera, Then both the figure and the ground mark differ from today's, and today's tilt gives today's template.
+  const today = spriteTemplate({ poses: [STANCE], heads: 3, view: "top-down", layout: SPRITE_ANCHOR_LAYOUT });
+  const then = spriteTemplate({ poses: [STANCE], heads: 3, view: "top-down", layout: SPRITE_ANCHOR_LAYOUT, tilt: 62 });
+  assert.notEqual(then.svg, today.svg);
+  assert.ok(then.standing < today.standing || then.pivot.y !== today.pivot.y, "the steeper camera stands the character differently in its cell");
+  const depth = svg => Number(/<ellipse[^>]* ry="([\d.]+)"/.exec(svg)[1]) / Number(/<ellipse[^>]* rx="([\d.]+)"/.exec(svg)[1]);
+  assert.ok(Math.abs(depth(then.svg) - Math.sin(62 * Math.PI / 180)) < 0.01, "the ground circle is as deep as that camera sees it");
+  assert.ok(Math.abs(depth(today.svg) - Math.sin(55 * Math.PI / 180)) < 0.01);
+  assert.throws(() => spriteTemplate({ poses: [STANCE], heads: 3, view: "top-down", layout: SPRITE_ANCHOR_LAYOUT, tilt: 120 }), badRequest(/镜头俯角无效/));
+});

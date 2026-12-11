@@ -193,6 +193,7 @@ function solve(pose: SpritePose, body: RigBody): Skeleton {
  * 机位：`turn` 是角色面对的方向在地面上相对画面右方的角度（朝画面里为正），`tilt` 是镜头俯角，单位都是度。
  * 横版正侧面朝右；等距与俯视的正面朝画面右下、背面朝画面右上，镜头不动。
  * 规划技能的 views.md 把同一个俯角写进定稿帧的提示词：骨架和文字说的必须是同一个镜头。
+ * 计划生成时把俯角记在自己身上（lib/sprite.ts spriteTilt），所以这里改动只影响之后的计划。
  */
 export const RIG_CAMERAS: Readonly<Record<SpriteView, { tilt: number; turn: Readonly<Record<RigFacing, number>> }>> = {
   platformer: { tilt: 0, turn: { front: 0, back: 0 } },
@@ -210,12 +211,14 @@ export type RigFigure = {
 
 /**
  * Draw one pose of a character `heads` tall as the view's camera sees it, orthographically. The origin is the ground
- * point the character stands on, so every frame of a sheet shares it. Throws (status 400) for a back facing on 横版.
+ * point the character stands on, so every frame of a sheet shares it. `degrees` is the camera's tilt, the view's own
+ * unless a plan froze another. Throws (status 400) for a back facing on 横版, and 镜头俯角无效 for a tilt outside 0–90.
  */
-export function rigFigure(pose: SpritePose, heads: number, view: SpriteView, facing: RigFacing = "front"): RigFigure {
+export function rigFigure(pose: SpritePose, heads: number, view: SpriteView, facing: RigFacing = "front", degrees: number = RIG_CAMERAS[view].tilt): RigFigure {
   if (facing === "back" && view === "platformer") throw fail("横版不提供背面朝向");
-  const body = rigBody(heads), camera = RIG_CAMERAS[view];
-  const tilt = radians(camera.tilt), turn = radians(camera.turn[facing]);
+  if (typeof degrees !== "number" || !(degrees >= 0 && degrees <= 90)) throw fail("镜头俯角无效");
+  const body = rigBody(heads);
+  const tilt = radians(degrees), turn = radians(RIG_CAMERAS[view].turn[facing]);
   const project = ([right, forward, up]: Vec): RigPoint => {
     // The ground plane as the camera has it: `across` to screen right, `away` into the picture.
     const across = forward * Math.cos(turn) + right * Math.sin(turn), away = forward * Math.sin(turn) - right * Math.cos(turn);

@@ -110,3 +110,10 @@ test("user: Given the camera sentence the planner copies into a 定稿帧 prompt
   assert.equal(RIG_CAMERAS.platformer.tilt, 0);
   assert.deepEqual(angles(section("横版")), [], "a side view names no downward angle");
 });
+
+test("user: Given the tilt frozen on a plan, When its skeleton is drawn, Then it is seen from that tilt whatever the view's camera is today, and a tilt no camera has is refused", () => {
+  const today = rigFigure(STANCE, 6, "top-down"), then = rigFigure(STANCE, 6, "top-down", "front", 62);
+  assert.deepEqual(rigFigure(STANCE, 6, "top-down", "front", RIG_CAMERAS["top-down"].tilt), today);
+  assert.ok(then.box.top > today.box.top, "the steeper camera of the earlier plans sees a shorter figure");
+  for (const tilt of [-1, 91, Number.NaN, "55"]) assert.throws(() => rigFigure(STANCE, 6, "top-down", "front", tilt), badRequest(/镜头俯角无效/));
+});

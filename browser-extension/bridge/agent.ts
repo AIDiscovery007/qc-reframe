@@ -173,7 +173,7 @@ export const spriteBackOutputSchema = (() => {
  * Read the Agent's sprite plan against the frozen settings; the result reads like any reverse, its prompt being the (front) anchor prompt.
  * With `back` the plan must carry its back anchor prompt and every frame's back pose (精灵计划缺少背面); without it, back fields are not read.
  */
-export function parseSpriteResult(text: string, settings: Pick<SpriteSettings, "frameCount" | "back">): ReverseResult {
+export function parseSpriteResult(text: string, settings: Pick<SpriteSettings, "frameCount" | "back" | "view">): ReverseResult {
   let parsed: unknown;
   try { parsed = parseJson(text); }
   catch { throw Object.assign(new Error("精灵计划无效"), { status: 400 }); }

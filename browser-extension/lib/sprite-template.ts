@@ -68,15 +68,15 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
  * Draw `poses` as a pose template, one stick figure per cell in reading order: grey head (its tick points where the face
  * looks) and trunk, the character's own right limbs red and left limbs blue, on a white canvas with a mark for the ground.
  * Every cell stands the character on the same point at the same scale, chosen so the whole set fits. The layout defaults
- * to the sheet's for that many frames. Throws (status 400) when the poses do not fit the layout's cells, a head count is
- * out of range, or the view has no such facing.
+ * to the sheet's for that many frames, and the camera's `tilt` to the view's own. Throws (status 400) when the poses do
+ * not fit the layout's cells, a head count or tilt is out of range, or the view has no such facing.
  */
-export function spriteTemplate({ poses, heads, view, facing = "front", layout = spriteSheetLayout(poses.length) }: {
-  poses: readonly SpritePose[]; heads: number; view: SpriteView; facing?: RigFacing; layout?: SpriteLayout;
+export function spriteTemplate({ poses, heads, view, facing = "front", layout = spriteSheetLayout(poses.length), tilt = RIG_CAMERAS[view].tilt }: {
+  poses: readonly SpritePose[]; heads: number; view: SpriteView; facing?: RigFacing; layout?: SpriteLayout; tilt?: number;
 }): SpriteTemplate {
   const { columns, rows, width, height } = layout;
   if (poses.length === 0 || poses.length > columns * rows) throw fail("姿态数量与模板格数不符");
-  const figures = poses.map(pose => rigFigure(pose, heads, view, facing));
+  const figures = poses.map(pose => rigFigure(pose, heads, view, facing, tilt));
   const reach = figures.reduce((all, { box }) => ({
     left: Math.min(all.left, box.left), right: Math.max(all.right, box.right), top: Math.min(all.top, box.top), bottom: Math.max(all.bottom, box.bottom),
   }), { left: 0, right: 0, top: 0, bottom: 0 });
@@ -84,7 +84,7 @@ export function spriteTemplate({ poses, heads, view, facing = "front", layout = 
   const unit = Math.min(cellWidth * FILL / (reach.right - reach.left), cellHeight * FILL / (reach.bottom - reach.top));
   const pivotX = cellWidth / 2 - (reach.left + reach.right) / 2 * unit, pivotY = cellHeight / 2 - (reach.top + reach.bottom) / 2 * unit;
   // How tall a circle lying on the ground is drawn, as a share of its width.
-  const depth = Math.sin(RIG_CAMERAS[view].tilt * Math.PI / 180);
+  const depth = Math.sin(tilt * Math.PI / 180);
   let body = `<rect width="${width}" height="${height}" fill="white"/>`;
   for (const [index, figure] of figures.entries()) {
     const left = (index % columns) * cellWidth, top = Math.floor(index / columns) * cellHeight, x = left + pivotX, y = top + pivotY;
@@ -95,7 +95,7 @@ export function spriteTemplate({ poses, heads, view, facing = "front", layout = 
       : `<line x1="${n(x - unit * 30)}" y1="${n(y)}" x2="${n(x + unit * 30)}" y2="${n(y)}" stroke="${INK.groundEdge}" stroke-width="3"/>`;
     body += figureSvg(figure, x, y, unit);
   }
-  const upright = rigFigure(STANCE, heads, view, facing).box;
+  const upright = rigFigure(STANCE, heads, view, facing, tilt).box;
   return {
     ...layout, pivot: { x: pivotX / cellWidth, y: pivotY / cellHeight }, standing: (upright.bottom - upright.top) * unit / cellHeight,
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`,
