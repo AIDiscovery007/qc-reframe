@@ -175,7 +175,8 @@ test("user: Given an isometric sprite started with a back facing, When the rever
   assert.match(wrong.body.error, /横版不提供背面朝向/);
   assert.deepEqual((await reference()).inputs.sprite.sprite, withBack);
   // Turning the back facing off is a change of settings: the draft keeps it and the next start is a new version; the finished task keeps its own.
-  const { back: _back, ...frontOnly } = withBack;
+  const frontOnly = { ...withBack };
+  delete frontOnly.back;
   assert.equal((await save(frontOnly)).status, 200);
   const restored = await reference();
   assert.deepEqual(restored.inputs.sprite.sprite, frontOnly);

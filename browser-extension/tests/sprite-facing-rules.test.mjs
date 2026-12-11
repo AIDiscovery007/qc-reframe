@@ -79,7 +79,8 @@ test("user: Given a sprite with a back facing, When the Agent's plan is read, Th
   // Names, durations and contact are shared by both facings, so the two cycles stay in step.
   assert.deepEqual(plan.frames.map(item => [item.name, item.durationMs, item.contact]), [["contact-1", 100, "ground"], ["pass-1", 100, "air"], ["contact-2", 100, "ground"], ["pass-2", 100, "air"]]);
   // Failure paths: no back anchor prompt, one language missing, or one frame without a back pose.
-  const { backAnchorPrompt: _dropped, ...noAnchor } = raw();
+  const noAnchor = raw();
+  delete noAnchor.backAnchorPrompt;
   assert.throws(() => parseSpritePlan(noAnchor, withBack), { status: 400, message: /精灵计划缺少背面/ });
   assert.throws(() => parseSpritePlan(raw({ backAnchorPrompt: { zh: "转身", en: " " } }), withBack), { status: 400, message: /精灵计划缺少背面/ });
   assert.throws(() => parseSpritePlan(raw({ frames: [backFrame("a"), frame("b"), backFrame("c"), backFrame("d")] }), withBack), { status: 400, message: /精灵计划缺少背面/ });
@@ -178,7 +179,8 @@ test("user: Given a sprite without a back facing, When the canvas reads its prog
   assert.equal("back" in stray, false);
   assert.deepEqual([stray.frames[0].status, stray.missing, stray.ready], ["waiting", 4, false]);
   // A sprite made before back facings has no frozen `back` and reads as before.
-  const { sprite: _settings, ...old } = job(records, { ...frontOnly, spriteAnchor: "1" });
+  const old = job(records, { ...frontOnly, spriteAnchor: "1" });
+  delete old.sprite;
   assert.deepEqual(spriteProgress(old), progress);
 });
 
