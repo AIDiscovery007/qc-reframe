@@ -271,3 +271,46 @@ test("user: Given a run cycle with airborne frames that plays while moving, When
   assert.equal(scaleOf("move", frames), grounded);
   assert.equal(scaleOf("loop", frames), grounded);
 });
+
+test("user: Given an isometric or top-down sprite with a back facing, When they walk up, Then it shows its back, and its front again when they walk down; walking sideways keeps the side, and turning never skips the cycle", () => {
+  for (const view of ["isometric", "top-down"]) {
+    let state = createPlayground({ view, frames: [ground(), air(), ground(), air()], bounds, playback: "move", back: true });
+    assert.deepEqual([state.side, state.facing], ["front", 1], `${view} starts facing the front`);
+    // Walking up shows the back; the run cycle is 140 ms in, on its second frame.
+    state = run(state, { up: true }, 150);
+    assert.deepEqual([state.side, state.facing, state.phase, state.frame], ["back", 1, "move", 1]);
+    // Turning down mid-cycle shows the front on the very same frame, 10 ms later: the two cycles are in step.
+    const before = state;
+    state = stepPlayground(state, { down: true }, 10);
+    assert.deepEqual([state.side, state.frame], ["front", 1]);
+    near(state.elapsedMs, before.elapsedMs + 10, `${view} cycle time across the turn`);
+    // Sideways only mirrors: the side shown is the last one walked.
+    state = run(state, { left: true }, 30);
+    assert.deepEqual([state.side, state.facing], ["front", -1]);
+    state = run(state, { up: true, left: true }, 10);
+    assert.deepEqual([state.side, state.facing], ["back", -1]);
+    state = run(state, { right: true }, 10);
+    assert.deepEqual([state.side, state.facing], ["back", 1]);
+    state = run(state, { down: true, right: true }, 10);
+    assert.deepEqual([state.side, state.facing], ["front", 1]);
+    // Opposite keys cancel, standing still and switching the playback keep the side.
+    state = run(state, { up: true }, 10);
+    state = run(state, { up: true, down: true }, 10);
+    assert.equal(state.side, "back");
+    state = run(state, none, 50);
+    assert.deepEqual([state.side, state.phase, state.frame], ["back", "idle", 0]);
+    assert.equal(setPlayback(state, "once").side, "back");
+    // A paused playground does not turn.
+    assert.equal(stepPlayground(setPaused(state, true), { down: true }, 10).side, "back");
+  }
+});
+
+test("user: Given a sprite without a back facing, When they walk up, Then it keeps showing its front as before; a back facing on 横版 is refused", () => {
+  for (const view of ["isometric", "top-down", "platformer"]) {
+    let state = createPlayground({ view, frames: [ground(), ground(), ground(), ground()], bounds, playback: "move" });
+    assert.equal(state.side, "front");
+    state = run(state, { up: true, left: true }, 100);
+    assert.deepEqual([state.side, state.facing], ["front", -1], `${view} without a back facing`);
+  }
+  assert.throws(() => createPlayground({ view: "platformer", frames: [ground()], bounds, back: true }), /横版不提供背面朝向/);
+});
