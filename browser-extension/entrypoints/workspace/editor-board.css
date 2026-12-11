@@ -199,7 +199,7 @@
 .sprite-canvas[data-background="dark"] { background: #1f1f1f; }
 .sprite-settings { width: 320px; display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); font-size: 13px; }
 .sprite-settings[data-selected="true"], .sprite-node[data-selected="true"] { box-shadow: 0 0 0 2px var(--highlight); }
-.sprite-views, .sprite-chips, .sprite-backgrounds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sprite-views, .sprite-chips, .sprite-backgrounds, .sprite-playbacks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .sprite-field { display: grid; gap: 4px; min-width: 0; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
 .workspace-app .sprite-field input { height: 30px; min-height: 0; padding: 0 8px; border: 0; border-radius: 8px; background: var(--fill); color: var(--ink); font-size: 13px; }
 .sprite-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: end; gap: 8px; }

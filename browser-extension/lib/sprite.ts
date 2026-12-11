@@ -6,12 +6,18 @@ import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, type Fields, type SpriteSett
 export type SpriteContact = "ground" | "air";
 /** 计划中的一帧：英文短名、中英文姿态、播放时长，以及该帧是否接地（air 的高度由试玩物理给出）。 */
 export type SpritePlanFrame = { name: string; poseZh: string; poseEn: string; durationMs: number; contact: SpriteContact };
+/** 试玩时帧怎么播：once 空格播一次（跳跃、挥手），move 按住方向键时循环（跑步、走路），loop 一直原地循环（待机呼吸）。 */
+export type SpritePlayback = "once" | "move" | "loop";
+export const SPRITE_PLAYBACKS: readonly SpritePlayback[] = ["once", "move", "loop"];
+export const SPRITE_PLAYBACK_LABELS: Readonly<Record<SpritePlayback, string>> = { once: "单次", move: "移动循环", loop: "持续循环" };
 /** Agent 用 sprite 技能读图后给出的分帧计划（docs/plans/sprite.md §3.1），存于任务结果 `result.sprite`。 */
 export type SpritePlan = {
   title: string;
   character: { anchorsZh: string[]; anchorsEn: string[]; palette: string[]; proportion: string };
   style: { zh: string; en: string };
   anchorPrompt: { zh: string; en: string };
+  /** 播放方式；播放方式出现前的旧记录没有，按 once 读（spritePlayback）。 */
+  playback: SpritePlayback;
   frames: SpritePlanFrame[];
   negativePrompt: string;
   uncertainties: string[];
@@ -57,6 +63,8 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
     throw fail("精灵计划配色无效");
   const style = pair(raw.style, "精灵计划缺少画风");
   const anchorPrompt = pair(raw.anchorPrompt, "精灵计划缺少定稿帧提示词");
+  const playback = SPRITE_PLAYBACKS.find(item => item === raw.playback);
+  if (!playback) throw fail("精灵计划播放方式无效");
 
   const frames: Fields[] = raw.frames;
   if (frames.length !== settings.frameCount) throw fail(`精灵计划帧数与设置不符（应为 ${settings.frameCount} 帧）`);
@@ -78,6 +86,7 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
     character: { anchorsZh, anchorsEn, palette: palette.map(color => (color as string).trim()), proportion: character.proportion.trim() },
     style,
     anchorPrompt,
+    playback,
     frames: parsedFrames,
     negativePrompt: raw.negativePrompt.trim(),
     uncertainties: raw.uncertainties.map(item => item.trim()),
@@ -86,6 +95,11 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
     ...parsedFrames.flatMap(frame => [frame.poseZh, frame.poseEn]), plan.negativePrompt, ...plan.uncertainties];
   if (texts.some(text => SUBJECT_PLACEHOLDER.test(text))) throw fail("精灵计划含未替换的 [SUBJECT]");
   return plan;
+}
+
+/** How a stored plan plays; plans made before playback modes, and a missing plan, play once on space as they always did. */
+export function spritePlayback(plan: { playback?: unknown } | undefined): SpritePlayback {
+  return SPRITE_PLAYBACKS.find(item => item === plan?.playback) ?? "once";
 }
 
 /** The sprite frame a stored generation belongs to: "anchor", a frame index, or undefined for records written before sprites or malformed ones. */
