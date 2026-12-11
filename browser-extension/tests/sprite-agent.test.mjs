@@ -196,6 +196,7 @@ test("user: Given sprite settings, When the planning input is built, Then the Ag
   // The return-field list and the output schema name the same fields: one left out is one the Agent may forget.
   for (const key of Object.keys(spriteOutputSchema.properties)) assert.ok(text.includes(key), `the input asks for ${key}`);
   assert.match(text, /先定 playback[^。]*再拆 frames/);
+});
 
 // A sprite with a back facing (docs/plans/sprite-facing.md §3.3): the same plan also writes the back anchor and each frame's back pose.
 const backSettings = { view: "isometric", action: "跑步", frameCount: 4, back: true };
