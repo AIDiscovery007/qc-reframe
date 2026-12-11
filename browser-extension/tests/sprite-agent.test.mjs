@@ -7,16 +7,20 @@ import { fileURLToPath } from "node:url";
 import { agentInput, runAgent, spriteBackOutputSchema, spriteOutputSchema } from "../bridge/agent.ts";
 import { taskResources } from "../bridge/skill-resources.ts";
 import { SPRITE_ACTION_PRESETS, SPRITE_PLAYBACKS } from "../lib/sprite.ts";
+import { STANCE } from "../lib/sprite-rig.ts";
 import { SPRITE_PLAYBACK_EVAL } from "./support/sprite-playback-eval.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const skillPath = join(root, ".agents/skills/sprite/SKILL.md");
 const settings = { view: "platformer", action: "收伞甩水", frameCount: 4, style: "厚涂 Q 版" };
-const frame = (name, contact = "ground") => ({ name, poseZh: `${name} 姿态`, poseEn: `${name} pose`, durationMs: 100, contact });
+// 每帧带骨架姿态：着地帧用中立站姿，腾空帧双脚离地（docs/plans/sprite-pose-sheet.md §5）。
+const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14 }, rightFoot: { out: 8, forward: -10, up: 20 } };
+const frame = (name, contact = "ground") =>
+  ({ name, poseZh: `${name} 姿态`, poseEn: `${name} pose`, pose: { ...structuredClone(STANCE), ...(contact === "air" ? LIFTED : {}) }, durationMs: 100, contact });
 const plan = (overrides = {}) => ({
   title: "撑伞的邮差",
   observations: ["红色雨伞，伞骨八根", "邮差帽压低到眉上"],
-  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身" },
+  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3 },
   style: { zh: "厚涂 Q 版", en: "chunky painted chibi" },
   anchorPrompt: { zh: "邮差中立站姿全身，正侧面朝右", en: "the mail carrier in a neutral full-body stance, facing right in profile" },
   playback: "once",
@@ -37,11 +41,11 @@ const playbackSection = text => {
 /** 该节例子表的每一行：| 动作 | `playback` | … → [动作, playback]。 */
 const playbackRows = section => [...section.matchAll(/^\|\s*([^|`\n]+?)\s*\|\s*`(once|move|loop)`\s*\|/gm)].map(match => [match[1], match[2]]);
 
-test("user's sprite skill ships with its four references and names itself sprite", async () => {
+test("user's sprite skill ships with its five references and names itself sprite", async () => {
   // Given the release copy of the sprite skill, When an Agent loads it, Then it declares its name and links every reference it relies on.
   const skill = await readFile(skillPath, "utf8");
   assert.match(skill, /^---\nname: sprite\ndescription: \S.+\n---\n/);
-  for (const name of ["views", "actions", "consistency", "transparency"]) {
+  for (const name of ["views", "actions", "consistency", "transparency", "pose"]) {
     assert.ok(skill.includes(`](references/${name}.md)`), `SKILL.md links references/${name}.md`);
     await access(join(dirname(skillPath), "references", `${name}.md`));
   }
@@ -80,7 +84,7 @@ test("user: Given a sprite task for a CLI Agent, When its resources are snapshot
   t.after(() => rm(dir, { recursive: true, force: true }));
   const input = agentInput({ name: "sprite", skillPath, mode: "sprite", imagePath: join(root, "public/icon/128.png"), sprite: settings });
   const { references, skillText } = await taskResources(input, dir, { label: "Pi" });
-  assert.deepEqual(Object.keys(references).sort(), ["references/actions.md", "references/consistency.md", "references/transparency.md", "references/views.md"]);
+  assert.deepEqual(Object.keys(references).sort(), ["references/actions.md", "references/consistency.md", "references/pose.md", "references/transparency.md", "references/views.md"]);
   assert.match(skillText.join("\n"), /^name: sprite$/m);
 });
 
@@ -128,6 +132,12 @@ test("user gets an explicit failure when the Agent's sprite plan does not fit th
   await assert.rejects(runWith(plan({ anchorPrompt: { zh: "[SUBJECT] 站立", en: "[SUBJECT] standing" } })), /精灵计划含未替换的 \[SUBJECT\]/);
   await assert.rejects(runWith(plan({ observations: "看过了" })), /结果格式错误：observations/);
   await assert.rejects(runWith("not json"), /精灵计划无效/);
+  // A plan without its skeleton, or one whose contact contradicts it, is refused whole: there is no template to draw the sheet from.
+  const { heads, ...character } = plan().character;
+  assert.equal(heads, 3);
+  await assert.rejects(runWith(plan({ character })), /精灵计划头身比无效/);
+  await assert.rejects(runWith(plan({ frames: plan().frames.map((item, index) => index === 1 ? { ...item, pose: undefined } : item) })), /第 2 帧骨架姿态无效/);
+  await assert.rejects(runWith(plan({ frames: plan().frames.map((item, index) => index === 2 ? { ...item, contact: "ground" } : item) })), /第 3 帧接地状态与骨架不符/);
 });
 
 test("sprite output schema is strict enough for every Agent adapter", () => {
@@ -146,9 +156,27 @@ test("sprite output schema is strict enough for every Agent adapter", () => {
   assert.deepEqual(Object.keys(spriteOutputSchema.properties).sort(), ["anchorPrompt", "character", "frames", "negativePrompt", "observations", "playback", "style", "title", "uncertainties"]);
   assert.deepEqual(spriteOutputSchema.properties.playback, { type: "string", enum: ["once", "move", "loop"] });
   const frameSchema = spriteOutputSchema.properties.frames.items;
-  assert.deepEqual(Object.keys(frameSchema.properties).sort(), ["contact", "durationMs", "name", "poseEn", "poseZh"]);
+  assert.deepEqual(Object.keys(frameSchema.properties).sort(), ["contact", "durationMs", "name", "pose", "poseEn", "poseZh"]);
   assert.deepEqual(frameSchema.properties.contact.enum, ["ground", "air"]);
   assert.equal(frameSchema.properties.durationMs.type, "integer");
+});
+
+test("user: Given the planner's output schema, When an Agent is held to it, Then it must write the head count and, for every frame, the whole skeleton the rig reads", () => {
+  assert.deepEqual(Object.keys(spriteOutputSchema.properties.character.properties).sort(), ["anchorsEn", "anchorsZh", "heads", "palette", "proportion"]);
+  assert.deepEqual(spriteOutputSchema.properties.character.properties.heads, { type: "number" });
+  // The pose names exactly the parts of a SpritePose, each a closed object of numbers, so a plan the schema lets through has nothing parseSpritePose misses.
+  const pose = spriteOutputSchema.properties.frames.items.properties.pose;
+  assert.deepEqual(Object.keys(pose.properties), Object.keys(STANCE));
+  for (const [part, value] of Object.entries(STANCE)) {
+    assert.deepEqual(Object.keys(pose.properties[part].properties), Object.keys(value), part);
+    assert.ok(Object.values(pose.properties[part].properties).every(item => item.type === "number"), `${part} is numbers`);
+  }
+  // The pose is written before the contact it must agree with.
+  const order = Object.keys(spriteOutputSchema.properties.frames.items.properties);
+  assert.ok(order.indexOf("pose") < order.indexOf("contact"));
+  // The back schema keeps the same skeleton: both facings share one pose per frame.
+  assert.deepEqual(spriteBackOutputSchema.properties.frames.items.properties.pose, pose);
+  assert.deepEqual(spriteBackOutputSchema.properties.character, spriteOutputSchema.properties.character);
 });
 
 test("user: Given the preset actions 待机呼吸、跑步、跳跃、挥手, When an Agent reads the skill's 播放方式, Then each preset has exactly one answer; an example that contradicts the question set is refused", async () => {
@@ -196,6 +224,10 @@ test("user: Given sprite settings, When the planning input is built, Then the Ag
   // The return-field list and the output schema name the same fields: one left out is one the Agent may forget.
   for (const key of Object.keys(spriteOutputSchema.properties)) assert.ok(text.includes(key), `the input asks for ${key}`);
   assert.match(text, /先定 playback[^。]*再拆 frames/);
+  // The skeleton is asked for by name: the head count, each frame's pose, and that contact must agree with the feet.
+  assert.match(text, /character[^。]*heads/);
+  assert.match(text, /frames[^。]*pose/);
+  assert.match(text, /contact[^。]*pose[^。]*一致/);
 });
 
 // A sprite with a back facing (docs/plans/sprite-facing.md §3.3): the same plan also writes the back anchor and each frame's back pose.
@@ -281,7 +313,7 @@ test("user: Given settings with a back facing, When the reverse finishes, Then t
   const frontOnly = await runWith(backPlan(), { ...backSettings, back: undefined });
   assert.equal(calls.at(-1).schema, spriteOutputSchema);
   assert.equal(frontOnly.sprite.backAnchorPrompt, undefined);
-  assert.deepEqual(Object.keys(frontOnly.sprite.frames[0]).sort(), ["contact", "durationMs", "name", "poseEn", "poseZh"]);
+  assert.deepEqual(Object.keys(frontOnly.sprite.frames[0]).sort(), ["contact", "durationMs", "name", "pose", "poseEn", "poseZh"]);
 });
 
 test("user: Given the sprite skill, When an Agent plans a sprite with a back facing, Then the skill says where each facing looks, how the back is written and when to write it", async () => {
@@ -324,4 +356,28 @@ test("user: Given the sprite skill, When an Agent plans a sprite with a back fac
   assert.match(skill + views, /背面[^\n]*`?uncertainties`?/);
   // The identity anchors say how they read from behind.
   assert.match(consistency, /背面/);
+});
+
+test("user: Given the sprite skill, When an Agent plans the frames, Then the skill has it write the head count and every frame's skeleton, and says the frames are drawn as one sheet from it", async () => {
+  const skill = await readFile(skillPath, "utf8");
+  const read = name => readFile(join(dirname(skillPath), "references", `${name}.md`), "utf8");
+  // A numbered step of its own, after the frames are split (the poses are of those frames), pointing at the pose reference.
+  const steps = [...skill.matchAll(/^(\d+)\. \*\*([^*]+)\*\*(.*)$/gm)].map(([, number, name, rest]) => ({ number: Number(number), name, rest }));
+  assert.deepEqual(steps.map(step => step.number), steps.map((_, index) => index + 1), "steps are numbered consecutively");
+  const poseStep = steps.find(step => /骨架/.test(step.name)) ?? assert.fail("no step for the skeleton");
+  assert.ok(poseStep.number > steps.find(step => /拆动作/.test(step.name)).number, "the skeleton is written after the frames are split");
+  assert.ok(poseStep.rest.includes("](references/pose.md)"), "the step links the pose reference");
+  for (const field of ["heads", "pose"]) assert.ok(poseStep.rest.includes(`\`${field}\``), `the skeleton step names ${field}`);
+  assert.match(poseStep.rest, /`contact`[^。]*一致/);
+  // The output section lists both fields.
+  const output = section(skill, "输出");
+  assert.match(output, /`character`[^\n]*`heads`/);
+  assert.match(output, /`frames`[^\n]*`pose`/);
+  // The frames are one sheet drawn from the anchor and a pose template, no longer one image each.
+  assert.match(skill, /姿态模板[^。\n]*一张|一张[^。\n]*姿态模板/);
+  for (const name of ["actions", "views", "consistency"]) assert.doesNotMatch(await read(name), /每一帧都单独生成|逐帧生成|一帧一张/, `${name}.md no longer says frames are drawn one by one`);
+  assert.match(await read("consistency"), /整表|一张表/);
+  // Failure path: the back facing shares the skeleton, so the back step must not ask for a second one.
+  const backStep = steps.find(step => /背面/.test(step.name));
+  assert.match(backStep.rest, /`pose`[^。]*共用|共用[^。]*`pose`/);
 });

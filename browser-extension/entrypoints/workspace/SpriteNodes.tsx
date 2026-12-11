@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { LIMITS, SPRITE_VIEW_LABELS, SPRITE_VIEWS, spriteOffersBack, type SpriteSettings, type SpriteView } from "../../lib/creation-modes.ts";
-import { SPRITE_ACTION_PRESETS, SPRITE_BACK_HINT, SPRITE_EXAMPLES, SPRITE_FACING_LABELS, SPRITE_PLAYBACK_LABELS, SPRITE_PLAYBACKS, spriteAfterConfirm, spriteExportNames, spriteFacingOf, spriteGenerate, spritePixelArt, spritePlannedPlayback, spritePlayback, spritePlaybackHint, spriteProgress, spriteRetry,
-  type SpriteDraft, type SpriteFacing, type SpriteFacingProgress, type SpriteFrame, type SpriteFrameProgress, type SpriteFrameRequest, type SpritePlayback } from "../../lib/sprite.ts";
+import { SPRITE_ACTION_PRESETS, SPRITE_BACK_HINT, SPRITE_EXAMPLES, SPRITE_FACING_LABELS, SPRITE_PLAYBACK_LABELS, SPRITE_PLAYBACKS, spriteAfterConfirm, spriteExportNames, spriteFacingOf, spriteGenerate, spritePixelArt, spritePlannedPlayback, spritePlayback, spritePlaybackHint, spriteProgress, spriteRetry, spriteSheetCrop,
+  type SpriteDraft, type SpriteFacing, type SpriteFacingProgress, type SpriteFrame, type SpriteFrameProgress, type SpriteFrameRequest, type SpritePlayback, type SpriteSheetCrop } from "../../lib/sprite.ts";
+import type { SpriteCells } from "../../lib/sprite-template.ts";
 import { isDeleted } from "../../lib/generation-groups.ts";
 import { atlasForSheet, readSpriteAtlas, type SpriteAtlasPlayback } from "../../lib/sprite-atlas.ts";
 import { createPlayground, playgroundPlacement, setFps, setPaused, setPlayback, stepFrame, stepPlayground, type PlaygroundKeys, type PlaygroundState } from "../../lib/sprite-playground.ts";
@@ -112,14 +113,17 @@ function useImage(jobId: string, generationId?: string) {
   return { ...current, rereading: !!current?.error && current.attempt !== attempt, reread: () => setAttempt(value => value + 1) };
 }
 
-function SpriteImage({ jobId, generationId, alt, className = "" }: { jobId: string; generationId?: string; alt: string; className?: string }) {
+const percent = (fraction: number) => `${+(fraction * 100).toFixed(4)}%`;
+/** One sprite image; with `crop`, only that part of it, laid out as if it were the whole image. */
+function SpriteImage({ jobId, generationId, alt, className = "", crop }: { jobId: string; generationId?: string; alt: string; className?: string; crop?: SpriteSheetCrop }) {
   const image = useImage(jobId, generationId);
   if (!generationId) return null;
   if (image.error) return <span className="sprite-image-error" data-no-drag>
     <span title={image.error}>图片读取失败</span>
     <Button variant="ghost" size="xs" disabled={image.rereading} onClick={image.reread}><Icon name="retry" />重新读取</Button>
   </span>;
-  return image.src ? <img className={className} src={image.src} alt={alt} draggable={false} /> : null;
+  return image.src ? <img className={className} src={image.src} alt={alt} draggable={false}
+    style={crop && { objectViewBox: `inset(${[crop.top, crop.right, crop.bottom, crop.left].map(percent).join(" ")})` }} /> : null;
 }
 
 type SheetRead = { sheet: string; atlas: unknown; image: HTMLImageElement; playback: SpriteAtlasPlayback };
@@ -164,23 +168,31 @@ function AnchorCell({ job, facing, own, held, starting, disabled, busy, selected
   </>;
 }
 
-/** One facing's frames in play order; with 洋葱皮 each frame lies over the previous frame of the same facing. */
-function FrameStrip({ job, facing, frames, onion, disabled, busy, onRetry }: {
-  job: Job; facing: SpriteFacing; frames: readonly SpriteFrameProgress[]; onion: boolean; disabled: boolean; busy: readonly string[]; onRetry(frame: number, run: SpriteRun): void;
+/**
+ * One facing's frames in play order; with 洋葱皮 each frame lies over the previous frame of the same facing.
+ * `sheet`: the frames were drawn together as one sheet (a posed plan). Each tile then shows its own cell of the finished
+ * sheet, cut by the cells that sheet's record froze (`cells`), and no frame is retried on its own: the sheet is redrawn.
+ */
+function FrameStrip({ job, facing, frames, sheet, cells, onion, disabled, busy, onRetry }: {
+  job: Job; facing: SpriteFacing; frames: readonly SpriteFrameProgress[]; sheet: boolean; cells?: SpriteCells; onion: boolean; disabled: boolean; busy: readonly string[];
+  onRetry(frame: number, run: SpriteRun): void;
 }) {
   const side = facing === "back" ? SPRITE_FACING_LABELS.back : "";
+  const crop = (index: number) => sheet ? spriteSheetCrop(cells, index) : undefined;
+  // A sheet without a cell for the frame shows nothing there, never the whole sheet in one tile.
+  const shown = (index: number) => !sheet || !!crop(index);
   return <ol className="sprite-strip" data-onion={onion} data-board-scroll>
     {frames.map((frame, index) => {
-      const previous = index > 0 ? frames[index - 1]?.completedId : undefined;
+      const previous = index > 0 && shown(index - 1) ? frames[index - 1]?.completedId : undefined;
       return <li key={frame.index} className="sprite-tile" data-sprite-frame={frame.index} data-status={frame.status}>
         <div className="sprite-tile-image" data-background="checker">
-          {onion && previous && <SpriteImage className="sprite-onion" jobId={job.id} generationId={previous} alt="" />}
-          {frame.completedId ? <SpriteImage jobId={job.id} generationId={frame.completedId} alt={`${side}第 ${index + 1} 帧 ${frame.name}`} />
+          {onion && previous && <SpriteImage className="sprite-onion" jobId={job.id} generationId={previous} alt="" crop={crop(index - 1)} />}
+          {frame.completedId && shown(index) ? <SpriteImage jobId={job.id} generationId={frame.completedId} alt={`${side}第 ${index + 1} 帧 ${frame.name}`} crop={crop(index)} />
             : frame.status === "running" ? <LoadingPlaceholder>生成中</LoadingPlaceholder> : frame.status === "waiting" ? <span className="sprite-wait">待生成</span>
             : frame.status === "cancelled" ? <span className="sprite-wait">已取消</span> : null}
         </div>
         <span className="sprite-tile-name" title={frame.name}>{index + 1} · {frame.name}</span>
-        {(frame.status === "failed" || frame.status === "cancelled") && <>
+        {!sheet && (frame.status === "failed" || frame.status === "cancelled") && <>
           {frame.status === "failed" && <span className="sprite-tile-error" title={frame.error}>{frame.error || "生成失败"}</span>}
           <Button variant="ghost" size="xs" aria-label={`${frame.savePending ? "重试保存" : "重试"}${side}第 ${index + 1} 帧`} disabled={disabled || busy.includes(`${facing}:frame:${frame.index}`)}
             onClick={() => onRetry(frame.index, frame)}><Icon name="retry" />{frame.savePending ? "重试保存" : "重试"}</Button>
@@ -262,11 +274,25 @@ export default function SpriteBoard({ job, back = false, lang, disabled, onJob }
         <Button variant="ghost" size="xs" aria-pressed={onion} disabled={!confirmed} onClick={() => setOnion(!onion)}><Icon name="compare" />洋葱皮</Button>
         {facings.map(facing => canStartAll(facing) && <Button key={facing} variant="ghost" size="xs" disabled={disabled || busy.includes(`${facing}:frame:all`)} onClick={() => void generate(facing, "all")}>
           <Icon name="image" />{facing === "back" ? "生成背面全部帧" : "生成全部帧"}</Button>)}
+        {facings.map(facing => {
+          // A sheet that was drawn, failed or was cancelled can be drawn again as a whole; one that made an unsaved image is saved instead.
+          const sheet = confirmedOf(facing) ? own(facing)?.sheet : undefined;
+          if (!sheet || sheet.status === "waiting" || sheet.status === "running") return null;
+          const last: SpriteRun = sheet.status === "failed" ? sheet : {};
+          return <Button key={facing} variant="ghost" size="xs" disabled={disabled || busy.includes(`${facing}:frame:sheet`)} onClick={() => void retry(facing, "sheet", last)}>
+            <Icon name="retry" />{last.savePending ? "重试保存" : "重画"}{facing === "back" ? "背面整表" : "整表"}</Button>;
+        })}
       </div>
       {facings.map(facing => {
-        const frames = own(facing)?.frames;
-        const strip = !frames || !confirmedOf(facing) ? <p key={facing} className="sprite-empty" role="status">确认{ANCHOR_NAMES[facing]}后，按计划逐帧生成</p>
-          : <FrameStrip key={facing} job={job!} facing={facing} frames={frames} onion={onion} disabled={disabled} busy={busy} onRetry={(frame, last) => void retry(facing, frame, last)} />;
+        const { frames, sheet } = own(facing) ?? {};
+        // Every tile is cut from the latest finished sheet, by the cells that sheet's own record froze.
+        const finished = sheet && sheet.status !== "waiting" ? sheet.completedId : undefined;
+        const cells = finished ? job?.generations?.find(item => item.id === finished)?.spriteCells : undefined;
+        const strip = !frames || !confirmedOf(facing) ? <p key={facing} className="sprite-empty" role="status">确认{ANCHOR_NAMES[facing]}后，按计划{sheet ? "生成整表" : "逐帧生成"}</p>
+          : <Fragment key={facing}>
+            {sheet?.status === "failed" && <p className="sprite-alert" role="alert">{sheet.error || "整表生成失败"}</p>}
+            <FrameStrip job={job!} facing={facing} frames={frames} sheet={!!sheet} cells={cells} onion={onion} disabled={disabled} busy={busy} onRetry={(frame, last) => void retry(facing, frame, last)} />
+          </Fragment>;
         return back ? <div key={facing} className="sprite-facing" data-sprite-facing={facing}>
           <span className="sprite-facing-name">{SPRITE_FACING_LABELS[facing]}</span>
           {strip}

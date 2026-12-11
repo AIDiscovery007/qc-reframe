@@ -7,7 +7,7 @@ import { referenceRatio } from "./reference-ratio.ts";
 import { validateGenerationOptions } from "./generation-preparation.ts";
 import { bad, decodeImage, decodeSubjects } from "./http.ts";
 import { errorCode, errorStatus } from "./errors.ts";
-import { admitSpriteRequest, planSpriteImages, type SpriteImage } from "./sprite-generation.ts";
+import { admitSpriteRequest, planSpriteImages, renderSpriteTemplate, type SpriteImage, type SpriteSheetCut, type SpriteTemplatePlan } from "./sprite-generation.ts";
 import type { Fields } from "../lib/creation-modes.ts";
 import type { EditSnapshot } from "../lib/recreate-edit.ts";
 import type { GenerationPreparation, PreparedGeneration } from "./generation-preparation.ts";
@@ -23,8 +23,9 @@ export type GenerationRecord = {
   /**
    * 互动精灵: one image per entry (`count` of them), all of one facing, each with its own frame and prompt. `anchorPath` is the
    * confirmed anchor they are drawn from: a facing's own for its frames, the front's for the back anchor, none for the front anchor.
+   * `template` only on a posed plan: the PNG the image is drawn over, its canvas in pixels, and for a sheet how it is cut.
    */
-  sprite?: { images: SpriteImage[]; anchorPath?: string };
+  sprite?: { images: SpriteImage[]; anchorPath?: string; template?: ImageBytes & { width: number; height: number; sheet?: SpriteSheetCut } };
 };
 export type GenerationOptions = {
   modelSettings?: GenerationSettings; sizeSnapshot?: SizeSnapshot; promptResult?: ReverseResult; automatic?: boolean; count?: number; followReference?: boolean; signal?: AbortSignal;
@@ -37,6 +38,20 @@ const ratioText = (language: PromptLanguage, { width, height }: AspectRatio) => 
 const referenceRatioText = (language: PromptLanguage, edit: EditSnapshot | undefined, { width, height }: AspectRatio) => language === "zh"
   ? `\n\n输出画面宽高比例与${edit ? "图 1 " : "参考图"}一致：${width}:${height}（宽:高）。`
   : `\n\nMatch the aspect ratio of ${edit ? "image 1" : "the reference"}: ${width}:${height} (width:height).`;
+
+/**
+ * How a channel is asked for a sprite template's canvas (docs/plans/sprite-pose-sheet.md §6.2): the ratio is the
+ * template's. Magpie takes it as the pixel size its model submits for the template's own pixels; a model that would
+ * submit another ratio, or leave the size to the gateway, is refused (409) rather than drawn off the template.
+ */
+function templateCanvas(generation: Pick<GenerationPreparation, "sizeFor">, modelSettings: GenerationSettings, { width, height, aspectRatio }: SpriteTemplatePlan): { aspectRatio?: AspectRatio; sizeSnapshot?: SizeSnapshot } {
+  if (modelSettings.imageProvider !== "magpie") return { aspectRatio };
+  const sizeSnapshot = generation.sizeFor(modelSettings, { width, height });
+  const submitted = sizeSnapshot?.submittedImageSize;
+  if (!submitted || submitted.width * height !== submitted.height * width)
+    throw bad(`当前生图模型给不出姿态模板的画面比例 ${aspectRatio.width}:${aspectRatio.height}，请换一个生图模型后重试`, 409);
+  return { sizeSnapshot };
+}
 
 /**
  * Check one generation of a completed prompt and freeze what it will send, before anything is stored or reserved.
@@ -58,11 +73,13 @@ const referenceRatioText = (language: PromptLanguage, edit: EditSnapshot | undef
  * - `referenceIndex`, `imagePath?`: the reference's place among the subjects, and its file unless a plain 完整复刻 sends text only
  * - `subject?`: `{ asset, extension }` for the job's stored subject, else `{ bytes, extension }` sent now (a legacy file has no asset)
  * - `subjects?`: `{ id, role, detail, subjectAsset }` for the job's stored list, else `{ id, role, detail, bytes, extension }` sent now
- * - `sprite?`: a 互动精灵 generation (bridge/sprite-generation.ts) of one facing: an anchor, or frames, with the confirmed
+ * - `sprite?`: a 互动精灵 generation (bridge/sprite-generation.ts) of one facing: an anchor, frames or a sheet, with the confirmed
  *   anchor they are drawn from (`anchorPath`; the front anchor has none); `count` is how many images, `prompt`/`negativePrompt` are the first image's, `imagePath` is the photo.
+ *   A posed plan's image also carries its `template`, rendered here and stored at launch, and is asked for on the
+ *   template's canvas: `aspectRatio`, or on Magpie `imageSize`. Neither comes from the user or from frozen settings.
  */
 export function createGenerationAdmission({ images, runtime, generation, gate }: {
-  images: Pick<ImageStore, "load" | "loadSubjects" | "read" | "path">; runtime: { has(id: string): boolean }; generation: Pick<GenerationPreparation, "prepare" | "check">; gate: Pick<ServiceGate, "assert">;
+  images: Pick<ImageStore, "load" | "loadSubjects" | "read" | "path">; runtime: { has(id: string): boolean }; generation: Pick<GenerationPreparation, "prepare" | "check" | "sizeFor">; gate: Pick<ServiceGate, "assert">;
 }) {
   return {
     async admit(job: Job, body: Fields, { modelSettings: frozenSettings, sizeSnapshot: frozenSize, promptResult = job.result, automatic = false, count: automaticCount, followReference = false, signal }: GenerationOptions = {}): Promise<GenerationRecord> {
@@ -76,24 +93,27 @@ export function createGenerationAdmission({ images, runtime, generation, gate }:
       if (spriteRequest !== undefined) {
         // 互动精灵: images of one task draw side by side, both facings; which may start is the sprite rule's, not the one-run-at-a-time rule below.
         const { language } = validateGenerationOptions(body);
-        const { images: sprites, anchor } = planSpriteImages(job, spriteRequest, { language, promptResult, running });
+        const { images: sprites, anchor, template } = planSpriteImages(job, spriteRequest, { language, promptResult, running });
         let anchorPath: string | undefined;
         if (anchor) {
           try { await images.read(anchor.imageAsset); }
           catch (error) { if (errorCode(error) === "ENOENT") throw bad("已确认的定稿帧图片已不存在", 409); throw error; }
           anchorPath = images.path(anchor.imageAsset);
         }
-        const { modelSettings, sizeSnapshot }: PreparedGeneration = await generation.prepare(body, {
+        const prepared: PreparedGeneration = await generation.prepare(body, {
           frozen: frozenSettings ? { modelSettings: frozenSettings, sizeSnapshot: frozenSize } : undefined, signal,
         });
+        const { modelSettings } = prepared;
+        const { aspectRatio, sizeSnapshot = prepared.sizeSnapshot } = template ? templateCanvas(generation, modelSettings, template) : {};
         const imageSize = sizeSnapshot?.submittedImageSize || undefined;
         const imagePath = (await images.load(job)).path;
         await generation.check(modelSettings, signal);
         const [first] = sprites as [SpriteImage];
+        const drawnOver = template && { bytes: await renderSpriteTemplate(template.svg), extension: "png" as const, width: template.width, height: template.height, ...(template.sheet ? { sheet: template.sheet } : {}) };
         return {
-          count: sprites.length, language, prompt: first.prompt, negativePrompt: first.negativePrompt,
+          count: sprites.length, language, prompt: first.prompt, negativePrompt: first.negativePrompt, ...(aspectRatio ? { aspectRatio } : {}),
           modelSettings, ...(sizeSnapshot ? { sizeSnapshot } : {}), ...(imageSize ? { imageSize } : {}),
-          referenceIndex: 0, imagePath, sprite: { images: sprites, ...(anchorPath ? { anchorPath } : {}) },
+          referenceIndex: 0, imagePath, sprite: { images: sprites, ...(anchorPath ? { anchorPath } : {}), ...(drawnOver ? { template: drawnOver } : {}) },
         };
       }
       if (job.generations?.some(running))

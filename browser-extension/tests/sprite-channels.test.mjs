@@ -6,7 +6,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { runImageApi } from "../bridge/image-api.ts";
 import { generationInput } from "../bridge/generation.ts";
-import { SPRITE_IMAGE_ROLES, spritePrompt } from "../lib/sprite.ts";
+import { SPRITE_IMAGE_ROLES, SPRITE_TEMPLATE_ROLES, spritePrompt } from "../lib/sprite.ts";
 
 // Synthetic channels and images only: no request leaves this process.
 const gpt = { provider: "openai", baseUrl: "https://api.example.test/v1", apiKey: "sk-test-key", model: "gpt-image-2" };
@@ -17,6 +17,8 @@ const transparent = await sharp({ create: { width: 16, height: 16, channels: 4, 
 // The photo and the confirmed anchor differ in size, so each attachment can be told apart by its bytes.
 const photo = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#808080" } }).png().toBuffer();
 const anchor = await sharp({ create: { width: 24, height: 36, channels: 4, background: { r: 192, g: 57, b: 43, alpha: 1 } } }).png().toBuffer();
+// A pose template is a third distinct size.
+const template = await sharp({ create: { width: 48, height: 32, channels: 3, background: "#ffffff" } }).png().toBuffer();
 const frame = (name, contact = "ground") => ({ name, poseZh: `${name} 姿态`, poseEn: `${name} pose`, durationMs: 100, contact });
 const plan = {
   title: "撑伞的邮差",
@@ -46,7 +48,8 @@ const bytesOf = async blob => Buffer.from(await blob.arrayBuffer());
 async function files(t) {
   const dir = await mkdtemp(join(tmpdir(), "reframe-sprite-channels-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const paths = { photo: join(dir, "photo.png"), anchor: join(dir, "anchor.png") };
+  const paths = { photo: join(dir, "photo.png"), anchor: join(dir, "anchor.png"), template: join(dir, "template.png") };
+  await writeFile(paths.template, template);
   await writeFile(paths.photo, photo);
   await writeFile(paths.anchor, anchor);
   return paths;
@@ -225,5 +228,80 @@ test("user gets an explicit failure, before any request, when a back image lacks
   // Another path has no facing.
   await assert.rejects(runImageApi({ settings: gpt, mode: "recreate", imagePath: paths.photo, spriteFacing: "back", prompt: "一只猫", fetchImpl, wait: noWait }), /互动精灵/);
   assert.throws(() => generationInput({ mode: "recreate", imagePath: "/photos/postman.png", spriteFacing: "back", prompt: "一只猫", negativePrompt: "" }), /互动精灵/);
+  assert.equal(calls.length, 0);
+});
+
+// A posed plan (docs/plans/sprite-pose-sheet.md §6): the 定稿帧 is drawn over a stance template and the frames as one
+// sheet over a pose template. `request` is what the service sends; `images` the files the channel must attach, in order.
+const geminiAnswer = () => json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: transparent.toString("base64") } }] } }] });
+const templated = paths => [
+  { name: "anchor", request: { spriteFrame: "anchor", templatePath: paths.template, aspectRatio: { width: 3, height: 4 } }, images: [photo, template], role: SPRITE_TEMPLATE_ROLES.anchor, size: "1024x1536", ratio: { aspectRatio: "3:4" } },
+  { name: "back anchor", request: { spriteFrame: "anchor", spriteFacing: "back", anchorPath: paths.anchor, templatePath: paths.template, aspectRatio: { width: 3, height: 4 } },
+    images: [anchor, template, photo], role: SPRITE_TEMPLATE_ROLES.backAnchor, size: "1024x1536", ratio: { aspectRatio: "3:4" } },
+  { name: "sheet", request: { spriteFrame: "sheet", anchorPath: paths.anchor, templatePath: paths.template, aspectRatio: { width: 3, height: 2 } }, images: [anchor, template], role: SPRITE_TEMPLATE_ROLES.sheet, size: "1536x1024",
+    ratio: { aspectRatio: "3:2", imageSize: "1K" } },
+  { name: "square sheet", request: { spriteFrame: "sheet", anchorPath: paths.anchor, templatePath: paths.template, aspectRatio: { width: 1, height: 1 } }, images: [anchor, template], role: SPRITE_TEMPLATE_ROLES.sheet, size: "1024x1024",
+    ratio: { aspectRatio: "1:1", imageSize: "1K" } },
+  { name: "back sheet", request: { spriteFrame: "sheet", spriteFacing: "back", anchorPath: paths.anchor, templatePath: paths.template, aspectRatio: { width: 3, height: 2 } }, images: [anchor, template], role: SPRITE_TEMPLATE_ROLES.backSheet,
+    size: "1536x1024", ratio: { aspectRatio: "3:2", imageSize: "1K" } },
+];
+
+test("user: Given a posed sprite's 定稿帧 or sheet on an image API channel, When it is generated, Then the images go in the template's order at the template's ratio, and the prompt says what each image is", async t => {
+  const paths = await files(t);
+  for (const { name, request, images, role, size, ratio } of templated(paths)) {
+    // OpenAI-compatible: the size nearest the template's ratio, still a transparent PNG.
+    const { calls, fetchImpl } = gateway([answer]);
+    await runImageApi({ settings: gpt, mode: "sprite", imagePath: paths.photo, ...request, prompt: "整表", fetchImpl, wait: noWait });
+    const form = calls[0].body;
+    assert.equal(form.get("size"), size, name);
+    assert.equal(form.get("background"), "transparent", name);
+    assert.deepEqual(await Promise.all(form.getAll("image[]").map(bytesOf)), images, `${name}: image order`);
+    assert.ok(form.get("prompt").includes(role), `${name}: the prompt carries its role`);
+    for (const other of [...Object.values(SPRITE_IMAGE_ROLES), ...Object.values(SPRITE_TEMPLATE_ROLES)].filter(text => text !== role)) assert.ok(!form.get("prompt").includes(other), `${name}: and no other role`);
+    // Gemini: the ratio by name; a sheet is packed down to a 192 px figure, so 1K is enough and it is asked for by name.
+    const second = gateway([geminiAnswer]);
+    await runImageApi({ settings: gemini, mode: "sprite", imagePath: paths.photo, ...request, prompt: "整表", fetchImpl: second.fetchImpl, wait: noWait });
+    const body = JSON.parse(second.calls[0].body);
+    assert.deepEqual(body.generationConfig, { responseModalities: ["TEXT", "IMAGE"], imageConfig: ratio }, name);
+    assert.ok(body.contents[0].parts[0].text.includes(role), name);
+    assert.deepEqual(body.contents[0].parts.slice(1).map(part => Buffer.from(part.inlineData.data, "base64")), images, `${name}: Gemini image order`);
+  }
+});
+
+test("user: Given a posed sprite's 定稿帧 or sheet on Codex, When its input is built, Then Codex sees the images in the template's order and is told the canvas to draw on", () => {
+  const paths = { photo: "/photos/postman.png", anchor: "/frames/anchor.png", template: "/templates/pose.png" };
+  const files = { [photo]: paths.photo, [anchor]: paths.anchor, [template]: paths.template };
+  for (const { name, request, images, role } of templated(paths)) {
+    const templateSize = request.spriteFrame === "sheet" ? { width: 1536, height: 1024 } : { width: 768, height: 1024 };
+    const input = generationInput({ mode: "sprite", imagePath: paths.photo, ...request, templateSize, prompt: "整表", negativePrompt: "" });
+    assert.deepEqual(input.filter(item => item.type === "localImage").map(item => item.path), images.map(image => files[image]), `${name}: image order`);
+    const text = input.filter(item => item.type === "text").map(item => item.text).join("\n");
+    assert.ok(text.includes(role), `${name}: the input carries its role`);
+    assert.match(text, /按原顺序把全部输入图传给内置 image_gen 工具/, name);
+    assert.ok(text.includes(`${templateSize.width}×${templateSize.height}`), `${name}: the canvas size is asked for in words`);
+    assert.match(text, /transparent_background[^\n]*true/, name);
+  }
+  // A sprite drawn without a template is told no canvas size.
+  const plain = generationInput({ mode: "sprite", imagePath: paths.photo, anchorPath: paths.anchor, prompt: "第 2 帧", negativePrompt: "" });
+  assert.doesNotMatch(plain.map(item => item.text ?? "").join("\n"), /×/);
+});
+
+test("user gets an explicit failure, before any request, when a templated sprite image lacks what it is drawn from or names a single frame", async t => {
+  const paths = await files(t);
+  const { calls, fetchImpl } = gateway([]);
+  const run = request => runImageApi({ settings: gpt, mode: "sprite", imagePath: paths.photo, ...request, prompt: "整表", fetchImpl, wait: noWait });
+  const input = request => () => generationInput({ mode: "sprite", imagePath: paths.photo, ...request, prompt: "整表", negativePrompt: "" });
+  for (const [request, problem] of [
+    [{ spriteFrame: "sheet", anchorPath: paths.anchor }, /互动精灵整表缺少姿态模板/],
+    [{ spriteFrame: "sheet", templatePath: paths.template }, /互动精灵整表缺少定稿帧/],
+    [{ spriteFrame: 2, anchorPath: paths.anchor, templatePath: paths.template }, /整表生成的精灵没有单帧，请重画整表/],
+    [{ templatePath: paths.template }, /精灵帧序号无效/],
+    [{ spriteFrame: "anchor", anchorPath: paths.anchor, templatePath: paths.template }, /正面定稿帧不依据别的定稿帧/],
+  ]) {
+    await assert.rejects(run(request), problem);
+    assert.throws(input(request), problem);
+  }
+  // Another path has no template.
+  await assert.rejects(runImageApi({ settings: gpt, mode: "recreate", imagePath: paths.photo, templatePath: paths.template, prompt: "一只猫", fetchImpl, wait: noWait }), /只有互动精灵的生成带姿态模板/);
   assert.equal(calls.length, 0);
 });

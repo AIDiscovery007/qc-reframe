@@ -102,6 +102,8 @@
 | sprite-narrow | workspace 360×740 | /workspace.html?state=alignment&mode=sprite&spriteRegression=narrow&reverseDelay=300&generationDelay=1000&spriteFailures=anchor,2&spriteSheetFailures=1&spriteImageFailures=1&spritePlayback=move | spriteRegression |
 | sprite-back-wide | workspace 1440×1000 | /workspace.html?state=alignment&mode=sprite&spriteBackRegression=wide&reverseDelay=300&generationDelay=600&spritePlayback=move&spriteFailures=back:anchor,back:1 | spriteBackRegression |
 | sprite-back-narrow | workspace 360×740 | /workspace.html?state=alignment&mode=sprite&spriteBackRegression=narrow&reverseDelay=300&generationDelay=600&spritePlayback=move&spriteFailures=back:anchor,back:1 | spriteBackRegression |
+| sprite-sheet-wide | workspace 1440×1000 | /workspace.html?state=alignment&mode=sprite&spriteSheetRegression=wide&spritePosed=1&reverseDelay=300&generationDelay=600&spriteFailures=sheet | spriteSheetRegression |
+| sprite-sheet-narrow | workspace 360×740 | /workspace.html?state=alignment&mode=sprite&spriteSheetRegression=narrow&spritePosed=1&reverseDelay=300&generationDelay=600&spriteFailures=back:sheet | spriteSheetRegression |
 | generation-actions | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200 | generationActionsRegression |
 | recreate-edit-submit | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=submit&generationDelay=1000&generationStartDelay=200 | recreateEditRegression |
 | recreate-edit-failed | workspace 1440×1000 | /workspace.html?state=alignment&mode=recreate&recreateEditRegression=failed&generationDelay=1000&generationStartDelay=200&generationStart=failed | recreateEditRegression |

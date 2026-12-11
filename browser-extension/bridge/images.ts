@@ -45,8 +45,9 @@ function slots(record: Fields | null, file: string): Slot[] {
     for (const generation of generations) {
       const generationId = generation?.id;
       if (typeof generationId !== "string" || !/^[\w-]+$/.test(generationId)) throw new Error("生图记录无效");
+      // A 互动精灵 image drawn over a template keeps that template as long as the record lives.
       entries.push([generation, "imageAsset", `${generationId}-generated`],
-        [generation, "subjectAsset", `${generationId}-subject`]);
+        [generation, "subjectAsset", `${generationId}-subject`], [generation, "spriteTemplateAsset"]);
     }
   }
   return entries;
