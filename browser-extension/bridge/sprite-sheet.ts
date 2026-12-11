@@ -9,6 +9,8 @@ import type { SpriteAtlas, SpriteAtlasFrame } from "../lib/sprite-atlas.ts";
 export type SpriteFrameProblem = "unreadable" | "opaque" | "empty" | "edge" | "extra";
 export type SpriteBounds = { x: number; y: number; width: number; height: number };
 export type SpriteFrameInput = { name: string; image: Buffer; durationMs: number; contact: SpriteContact };
+/** The back facing: its own anchor and the same frames as the front, drawn from behind. */
+export type SpriteBackInput = { anchor: Buffer; frames: SpriteFrameInput[] };
 
 const solid = 128;
 const problems: Record<SpriteFrameProblem, string> = {
@@ -152,6 +154,22 @@ function checkRequest(frames: SpriteFrameInput[], anchorHeight: number, padding:
   }
 }
 
+/** The atlas key of a back frame. Planned frame names never contain `/`; checkBack still refuses a collision. */
+const backKey = (name: string) => `back/${name}`;
+
+/** The back facing is the same frames drawn from behind: frame for frame the same name, duration and contact. */
+function checkBack(frames: SpriteFrameInput[], back: SpriteBackInput) {
+  const mismatch = requestError("背面帧须与正面帧一一对应");
+  if (typeof back !== "object" || back === null || !Array.isArray(back.frames) || back.frames.length !== frames.length) throw mismatch;
+  const names = new Set(frames.map((frame) => frame.name));
+  for (const [index, frame] of frames.entries()) {
+    const other = back.frames[index];
+    if (!other || other.name !== frame.name || other.durationMs !== frame.durationMs || other.contact !== frame.contact) throw mismatch;
+    // Frame names are unique across the whole atlas, the back facing's keys included.
+    if (names.has(backKey(frame.name))) throw requestError(`第 ${index + 1} 帧的背面名称「${backKey(frame.name)}」与正面帧重复`);
+  }
+}
+
 async function admitAs(image: Buffer, frame: string, prefix: string): Promise<Admitted> {
   try {
     return await admit(image);
@@ -161,78 +179,105 @@ async function admitAs(image: Buffer, frame: string, prefix: string): Promise<Ad
   }
 }
 
+type Placed = { raw: Raw; left: number; top: number };
+
+/**
+ * Admits one facing's anchor and frames and places every frame relative to the pivot at (0, 0), at integer offsets.
+ * The facing's own anchor fixes its scale and the height its air frames hold their centroid at. `label` prefixes the
+ * messages and `keyOf` names the image on the error, so a failure says which facing's image to retry.
+ */
+async function placeFacing(anchor: Buffer, frames: SpriteFrameInput[], anchorHeight: number, label: string, keyOf: (name: string) => string): Promise<Placed[]> {
+  const anchorFrame = await admitAs(anchor, keyOf("anchor"), `${label}定稿帧`);
+  const admitted: Admitted[] = [];
+  for (const [index, frame] of frames.entries()) admitted.push(await admitAs(frame.image, keyOf(frame.name), `${label}第 ${index + 1} 帧「${frame.name}」`));
+
+  const base = anchorHeight / anchorFrame.bounds.height;
+  const scaleOf = (frame: Admitted) => base * anchorFrame.height / frame.height;
+  const standing = measure(await cropAndScale(anchorFrame, base));
+  if (!standing) throw Object.assign(new Error(`${label}定稿帧：${problems.empty}`), { problem: "empty" as const, frame: keyOf("anchor") });
+  const centroidHeight = standing.lowest + 1 - standing.cy;
+
+  const placed: Placed[] = [];
+  for (const [index, frame] of admitted.entries()) {
+    const { name, contact } = frames[index]!;
+    const raw = await cropAndScale(frame, scaleOf(frame));
+    const measured = measure(raw);
+    if (!measured) throw Object.assign(new Error(`${label}第 ${index + 1} 帧「${name}」：${problems.empty}`), { problem: "empty" as const, frame: keyOf(name) });
+    const left = Math.round(-measured.cx);
+    const top = contact === "ground" ? -(measured.lowest + 1) : Math.round(-centroidHeight - measured.cy);
+    placed.push({ raw, left, top });
+  }
+  return placed;
+}
+
 /**
  * Packs frames into one RGBA sheet and a JSON-Hash atlas. All frames share one scale (fixed by the anchor's
  * height, normalised by canvas height) and one pivot: centroid on the cell's centre line, ground frames' feet on
  * the baseline, air frames' centroid where the standing anchor's is.
+ *
+ * With a back facing, each facing is scaled and lifted by its own anchor, so both stand as tall; the cell and pivot
+ * are the union of both and shared by the whole sheet. The front takes the first rows and the back the rows after
+ * them, as `back/<name>` under the animation `<animation>-back`. A back image that cannot be used fails the sheet.
  */
-export async function packSpriteSheet({ anchor, frames, anchorHeight = 192, padding = 2, animation = "action" }: {
+export async function packSpriteSheet({ anchor, frames, back, anchorHeight = 192, padding = 2, animation = "action" }: {
   anchor: Buffer;
   frames: SpriteFrameInput[];
+  back?: SpriteBackInput;
   anchorHeight?: number;
   padding?: number;
   animation?: string;
 }): Promise<{ sheet: Buffer; atlas: SpriteAtlas }> {
   checkRequest(frames, anchorHeight, padding, animation);
-  const anchorFrame = await admitAs(anchor, "anchor", "定稿帧");
-  const admitted: Admitted[] = [];
-  for (const [index, frame] of frames.entries()) admitted.push(await admitAs(frame.image, frame.name, `第 ${index + 1} 帧「${frame.name}」`));
-
-  const base = anchorHeight / anchorFrame.bounds.height;
-  const scaleOf = (frame: Admitted) => base * anchorFrame.height / frame.height;
-  const standing = measure(await cropAndScale(anchorFrame, base));
-  if (!standing) throw Object.assign(new Error(`定稿帧：${problems.empty}`), { problem: "empty" as const, frame: "anchor" });
-  const centroidHeight = standing.lowest + 1 - standing.cy;
-
-  // Place every frame relative to the pivot at (0, 0), at integer offsets.
-  const placed: { raw: Raw; left: number; top: number }[] = [];
-  for (const [index, frame] of admitted.entries()) {
-    const { name, contact } = frames[index]!;
-    const raw = await cropAndScale(frame, scaleOf(frame));
-    const measured = measure(raw);
-    if (!measured) throw Object.assign(new Error(`第 ${index + 1} 帧「${name}」：${problems.empty}`), { problem: "empty" as const, frame: name });
-    const left = Math.round(-measured.cx);
-    const top = contact === "ground" ? -(measured.lowest + 1) : Math.round(-centroidHeight - measured.cy);
-    placed.push({ raw, left, top });
-  }
+  if (back !== undefined) checkBack(frames, back);
+  const front = await placeFacing(anchor, frames, anchorHeight, "", (name) => name);
+  const behind = back === undefined ? [] : await placeFacing(back.anchor, back.frames, anchorHeight, "背面", backKey);
 
   let half = 0, minTop = 0, maxBottom = 0;
-  for (const { raw, left, top } of placed) {
+  for (const { raw, left, top } of [...front, ...behind]) {
     half = Math.max(half, -left, left + raw.width);
     minTop = Math.min(minTop, top);
     maxBottom = Math.max(maxBottom, top + raw.height);
   }
   const pivotX = half + padding, baseline = -minTop + padding;
   const cellWidth = pivotX * 2, cellHeight = maxBottom - minTop + padding * 2;
+  // Each facing is laid out as it would be alone; the back starts on the row after the front's last.
   const columns = frames.length <= 4 ? frames.length : Math.ceil(frames.length / 2);
-  const rows = Math.ceil(frames.length / columns);
+  const facingRows = Math.ceil(frames.length / columns);
+  const rows = back === undefined ? facingRows : facingRows * 2;
   const sheetWidth = cellWidth * columns, sheetHeight = cellHeight * rows;
 
   const pixels = Buffer.alloc(sheetWidth * sheetHeight * 4);
   const entries: [string, SpriteAtlasFrame][] = [];
   const pivot = { x: 0.5, y: baseline / cellHeight };
-  for (const [index, { raw, left, top }] of placed.entries()) {
-    const cellX = (index % columns) * cellWidth, cellY = Math.floor(index / columns) * cellHeight;
-    const x0 = cellX + pivotX + left, y0 = cellY + baseline + top;
-    for (let y = 0; y < raw.height; y++)
-      raw.data.copy(pixels, ((y0 + y) * sheetWidth + x0) * 4, y * raw.width * 4, (y + 1) * raw.width * 4);
-    const { name, durationMs, contact } = frames[index]!;
-    entries.push([name, {
-      frame: { x: cellX, y: cellY, w: cellWidth, h: cellHeight },
-      rotated: false,
-      trimmed: false,
-      spriteSourceSize: { x: 0, y: 0, w: cellWidth, h: cellHeight },
-      sourceSize: { w: cellWidth, h: cellHeight },
-      pivot: { ...pivot },
-      duration: durationMs,
-      contact,
-    }]);
-  }
+  const draw = (placed: Placed[], firstRow: number, keyOf: (name: string) => string) => {
+    for (const [index, { raw, left, top }] of placed.entries()) {
+      const cellX = (index % columns) * cellWidth, cellY = (firstRow + Math.floor(index / columns)) * cellHeight;
+      const x0 = cellX + pivotX + left, y0 = cellY + baseline + top;
+      for (let y = 0; y < raw.height; y++)
+        raw.data.copy(pixels, ((y0 + y) * sheetWidth + x0) * 4, y * raw.width * 4, (y + 1) * raw.width * 4);
+      const { name, durationMs, contact } = frames[index]!;
+      entries.push([keyOf(name), {
+        frame: { x: cellX, y: cellY, w: cellWidth, h: cellHeight },
+        rotated: false,
+        trimmed: false,
+        spriteSourceSize: { x: 0, y: 0, w: cellWidth, h: cellHeight },
+        sourceSize: { w: cellWidth, h: cellHeight },
+        pivot: { ...pivot },
+        duration: durationMs,
+        contact,
+      }]);
+    }
+  };
+  draw(front, 0, (name) => name);
+  if (back !== undefined) draw(behind, facingRows, backKey);
 
   const sheet = await sharp(pixels, { raw: { width: sheetWidth, height: sheetHeight, channels: 4 } }).png().toBuffer();
+  const order = frames.map((frame) => frame.name);
+  const animations: [string, string[]][] = [[animation, order]];
+  if (back !== undefined) animations.push([`${animation}-back`, order.map(backKey)]);
   const atlas: SpriteAtlas = {
     frames: Object.fromEntries(entries),
-    animations: Object.fromEntries([[animation, frames.map((frame) => frame.name)]]),
+    animations: Object.fromEntries(animations),
     meta: { app: "QC-Reframe", version: "1", image: "sheet.png", format: "RGBA8888", size: { w: sheetWidth, h: sheetHeight }, scale: "1" },
   };
   return { sheet, atlas };
