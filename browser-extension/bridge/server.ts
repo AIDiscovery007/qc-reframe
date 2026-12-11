@@ -13,8 +13,7 @@ import { createTaskRecords } from "./task-records.ts";
 import { createTaskRuntime } from "./task-runtime.ts";
 import { createGenerationOutputs } from "./generation-output.ts";
 import { createGenerationQueue } from "./generation-queue.ts";
-import { createSpriteSlots } from "./sprite-generation.ts";
-import { admitSpriteFrame } from "./sprite-sheet.ts";
+import { admitSpriteImage, createSpriteSlots } from "./sprite-generation.ts";
 import { withAgentSession } from "./agent-gate.ts";
 import { QUEUED_STAGE } from "../lib/generation-groups.ts";
 import { createServer } from "node:http";
@@ -179,6 +178,9 @@ export async function createBridge({
     const subjectImagePath = subjectAsset ? images.path(subjectAsset) : undefined;
     const subjects = record.subjects && await images.putSubjects(record.subjects);
     const subjectImagePaths = subjects?.map((item) => images.path(item.subjectAsset));
+    // A posed 互动精灵 image is drawn over a template: stored once, attached to the request and kept on the record with a sheet's cells.
+    const template = sprite?.template;
+    const templateAsset = template && await images.put(template);
     signal?.throwIfAborted();
     const createdAt = new Date().toISOString();
     // 互动精灵 frames are separate images of one sheet, each retried on its own, so they never form a group.
@@ -189,7 +191,8 @@ export async function createBridge({
       const id = randomUUID();
       const controller = runtime.reserve(id, job.projectId);
       const image = sprite?.images[index];
-      const next: Generation = { id, ...(image ? { spriteFrame: image.spriteFrame, ...(image.spriteFacing ? { spriteFacing: image.spriteFacing } : {}) } : {}), ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), ...(modelSettings.keyId ? { keyId: modelSettings.keyId, keyLabel: modelSettings.keyLabel } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt: image?.prompt ?? prompt, negativePrompt: image?.negativePrompt ?? negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
+      const next: Generation = { id, ...(image ? { spriteFrame: image.spriteFrame, ...(image.spriteFacing ? { spriteFacing: image.spriteFacing } : {}) } : {}),
+        ...(templateAsset ? { spriteTemplateAsset: templateAsset } : {}), ...(template?.sheet ? { spriteCells: structuredClone(template.sheet.cells) } : {}), ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), ...(modelSettings.keyId ? { keyId: modelSettings.keyId, keyLabel: modelSettings.keyLabel } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt: image?.prompt ?? prompt, negativePrompt: image?.negativePrompt ?? negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
       return { next, controller };
     });
     job.generations ||= [];
@@ -222,8 +225,10 @@ export async function createBridge({
               try {
                 if (next.stage === QUEUED_STAGE) onProgress({ stage: connecting });
                 const request = { mode: job.mode, imagePath, ...(sprite?.anchorPath ? { anchorPath: sprite.anchorPath } : {}),
-                  // Only a back image names its frame and facing to the channel; a front request is what it was before back facings.
-                  ...(next.spriteFacing ? { spriteFrame: next.spriteFrame, spriteFacing: next.spriteFacing } : {}), subjectImagePath, subjectImagePaths, subjects, referenceIndex,
+                  // Only a back image, or one drawn over a template, names its frame to the channel; any other front request is what it was before back facings.
+                  ...(next.spriteFacing || templateAsset ? { spriteFrame: next.spriteFrame } : {}), ...(next.spriteFacing ? { spriteFacing: next.spriteFacing } : {}),
+                  ...(template && templateAsset ? { templatePath: images.path(templateAsset), templateSize: { width: template.width, height: template.height } } : {}),
+                  subjectImagePath, subjectImagePaths, subjects, referenceIndex,
                   prompt: next.prompt, negativePrompt: next.negativePrompt, signal, modelSettings, onProgress };
                 return await (modelSettings.imageProvider
                   ? apiGenerator({ settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize, ...request,
@@ -237,8 +242,9 @@ export async function createBridge({
             });
             signal.throwIfAborted();
             if (!["png", "jpeg", "webp"].includes(output.extension)) throw new Error("生图返回了不支持的文件格式");
-            // A sprite image the sheet cannot use (no transparency, cropped, more than one figure) fails with the check's reason.
-            if (sprite) await admitSpriteFrame(output.bytes);
+            // A sprite image the sheet cannot use (no transparency, cropped, more than one figure; a sheet that does not cut
+            // into its frames) fails with the check's reason. Nothing is retried: the user redraws it.
+            if (sprite) await admitSpriteImage(output.bytes, template?.sheet);
             generationOutputs.remember(next, output);
             const saved = { id: next.id, provider: next.provider };
             try { await generationOutputs.write(saved, job.id); }

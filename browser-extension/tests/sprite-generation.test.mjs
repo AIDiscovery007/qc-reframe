@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,8 @@ import { createBridge } from "../bridge/server.ts";
 import { decodeImage } from "../bridge/http.ts";
 import { spritePrompt } from "../lib/sprite.ts";
 import { readSpriteAtlas } from "../lib/sprite-atlas.ts";
+import { STANCE } from "../lib/sprite-rig.ts";
+import { SPRITE_ANCHOR_LAYOUT, spriteTemplate } from "../lib/sprite-template.ts";
 
 // Synthetic Agent, channel and images only: no model is called.
 const dataUrl = buffer => `data:image/png;base64,${buffer.toString("base64")}`;
@@ -586,4 +588,240 @@ test("user: Given 逆向后自动生图 on a sprite with a back facing, When the
   const refused = await context.request("/jobs", { image: photo, mode: "sprite", sprite: backSettings, generation: { language: "zh", spriteFacing: "back" } });
   assert.equal(refused.status, 400, JSON.stringify(refused.body));
   assert.match(refused.body.error, /无效自动生图参数/);
+});
+
+// A plan with a skeleton (docs/plans/sprite-pose-sheet.md §6–§9): the 定稿帧 is drawn over a stance template, then every
+// frame of a facing as ONE sheet over the pose template, cut and placed by the cells frozen on that generation.
+const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14 }, rightFoot: { out: 8, forward: -10, up: 20 } };
+const posed = item => ({ ...item, pose: { ...structuredClone(STANCE), ...(item.contact === "air" ? LIFTED : {}) } });
+const posedPlan = { ...plan, character: { ...plan.character, heads: 3 }, frames: plan.frames.map(posed) };
+const posedAgent = async () => structuredClone({ ...planned, sprite: posedPlan });
+const posedBackPlan = { ...backPlan, character: posedPlan.character, frames: backPlan.frames.map(posed) };
+const posedBackAgent = async () => structuredClone({ ...planned, sprite: posedBackPlan });
+const rendered = svg => sharp(Buffer.from(svg)).png().toBuffer();
+const cellsOf = ({ columns, rows, pivot, standing }) => ({ columns, rows, pivot, standing });
+const stanceOf = (view, facing = "front") => spriteTemplate({ poses: [STANCE], heads: 3, view, facing, layout: SPRITE_ANCHOR_LAYOUT });
+const posesOf = (sprite, view, facing = "front") => spriteTemplate({ poses: sprite.frames.map(item => item.pose), heads: 3, view, facing });
+/**
+ * A sheet as a channel draws it over a pose template: in each cell one figure as tall as the template stands the
+ * character, its feet on the cell's pivot. `lift` raises a frame by that many pixels; `skip` leaves cells empty.
+ */
+async function drawnSheet({ width, height, columns, rows, pivot, standing }, count, { skip = [], lift = {} } = {}) {
+  const cellWidth = width / columns, cellHeight = height / rows, bodyHeight = Math.round(standing * cellHeight), bodyWidth = Math.round(bodyHeight / 3);
+  const bodies = Array.from({ length: count }, (_, index) => index).filter(index => !skip.includes(index)).map(index => ({
+    input: { create: { width: bodyWidth, height: bodyHeight, channels: 4, background: { r: 192, g: 57, b: 43, alpha: 1 } } },
+    left: Math.round((index % columns + pivot.x) * cellWidth - bodyWidth / 2), top: Math.round((Math.floor(index / columns) + pivot.y) * cellHeight) - bodyHeight - (lift[index] ?? 0),
+  }));
+  return dataUrl(await sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite(bodies).png().toBuffer());
+}
+/** The solid rows of one atlas frame in the packed sheet: where its ink starts and ends, relative to the frame. */
+async function inkRows(sheet, { x, y, w, h }) {
+  const { data, info } = await sharp(decodeImage(sheet).bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const rows = Array.from({ length: h }, (_, row) => row).filter(row => Array.from({ length: w }, (_, column) => data[((y + row) * info.width + x + column) * 4 + 3]).some(alpha => alpha >= 128));
+  return { top: rows[0], bottom: rows.at(-1) + 1 };
+}
+const near = (actual, expected, tolerance, label) => assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} is not within ${tolerance} of ${expected}`);
+
+test("user: Given a plan with a skeleton, When they generate the 定稿帧, Then the photo goes out with a one-cell stance template at 3:4 and the template is kept on the record", { timeout: 30_000 }, async t => {
+  const context = await fixture(t, posedAgent);
+  const job = await spriteJob(context);
+  context.image.answer = () => anchorImage;
+  assert.equal((await generate(context, job.id, { spriteFrame: "anchor" })).status, 202);
+  const [record] = (await context.settled(job.id)).generations;
+  assert.deepEqual([record.spriteFrame, record.status], ["anchor", "completed"]);
+  const { args } = context.image.calls[0];
+  // The prompt is the plan's 定稿帧 prompt; the images are the photo and the stance template, which the request names so the channel orders them.
+  assert.equal(args.prompt, spritePrompt(posedPlan, "anchor", "zh").prompt);
+  assert.deepEqual([args.mode, args.spriteFrame, args.spriteFacing, args.anchorPath], ["sprite", "anchor", undefined, undefined]);
+  assert.deepEqual(await sizeOf(args.imagePath), [40, 30]);
+  const stance = stanceOf("platformer");
+  assert.deepEqual(await readFile(args.templatePath), await rendered(stance.svg), "the neutral stance, one cell");
+  assert.deepEqual(await sizeOf(args.templatePath), [768, 1024]);
+  assert.deepEqual(args.templateSize, { width: 768, height: 1024 });
+  assert.deepEqual(args.aspectRatio, { width: 3, height: 4 }, "the template's ratio, not the user's");
+  // The record freezes the template it was drawn over; only a sheet has cells.
+  assert.match(record.spriteTemplateAsset, /^[a-f0-9]{64}\.png$/);
+  assert.ok(args.templatePath.endsWith(record.spriteTemplateAsset));
+  assert.equal(record.spriteCells, undefined);
+  assert.deepEqual(record.aspectRatio, { width: 3, height: 4 });
+  // Failure path: before the 定稿帧 is confirmed there is no sheet to draw, and a posed plan never has a single frame.
+  for (const spriteFrame of ["all", "sheet"]) {
+    const refused = await generate(context, job.id, { spriteFrame });
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.match(refused.body.error, /请先确认定稿帧/);
+  }
+  const single = await generate(context, job.id, { spriteFrame: 0 });
+  assert.equal(single.status, 400);
+  assert.match(single.body.error, /整表生成的精灵没有单帧，请重画整表/);
+  assert.equal(context.image.calls.length, 1);
+});
+
+test("user: Given a confirmed 定稿帧 on a plan with a skeleton, When they generate every frame, Then one sheet is drawn from the 定稿帧 and the pose template, its cells are frozen, and it packs where the template stood each frame, also after a restart", { timeout: 60_000 }, async t => {
+  const context = await fixture(t, posedAgent);
+  const job = await spriteJob(context);
+  context.image.answer = () => anchorImage;
+  const anchor = await confirmedAnchor(context, job.id);
+  const template = posesOf(posedPlan, "platformer"), cells = cellsOf(template);
+  assert.deepEqual([template.columns, template.rows, template.width, template.height], [3, 2, 1536, 1024], "six frames: three columns by two rows, 3:2");
+  // The fourth frame is the hop: the channel draws it 40 px above where the template stands it.
+  const lifted = await drawnSheet(template, 6, { lift: { 3: 40 } });
+  context.image.answer = () => lifted;
+  context.image.held = true;
+  const before = context.image.calls.length;
+  const all = await generate(context, job.id, { spriteFrame: "all" });
+  assert.equal(all.status, 202, JSON.stringify(all.body));
+  assert.deepEqual(all.body.generations.slice(1).map(item => item.spriteFrame), ["sheet"], "every frame is one generation");
+  await waitFor(() => context.image.calls.length === before + 1);
+  // While the sheet draws, a second one is refused, and a single frame is never drawn.
+  for (const spriteFrame of ["all", "sheet"]) {
+    const twice = await generate(context, job.id, { spriteFrame });
+    assert.equal(twice.status, 409, JSON.stringify(twice.body));
+    assert.match(twice.body.error, /整表正在生成/);
+  }
+  const single = await generate(context, job.id, { spriteFrame: 2 });
+  assert.equal(single.status, 400);
+  assert.match(single.body.error, /整表生成的精灵没有单帧，请重画整表/);
+  context.image.releaseAll();
+  const done = await context.settled(job.id);
+  assert.equal(context.image.calls.length, before + 1, "one call for the whole sheet");
+
+  // The call: the confirmed 定稿帧 and the pose template, the sheet prompt, the template's canvas.
+  const { args } = context.image.calls[before];
+  assert.deepEqual(args.prompt, spritePrompt(posedPlan, "sheet", "zh").prompt);
+  assert.deepEqual(args.negativePrompt, spritePrompt(posedPlan, "sheet", "zh").negativePrompt);
+  assert.deepEqual([args.mode, args.spriteFrame, args.spriteFacing], ["sprite", "sheet", undefined]);
+  assert.deepEqual(await sizeOf(args.anchorPath), [80, 120], "the confirmed 定稿帧 is image 1");
+  assert.deepEqual(await readFile(args.templatePath), await rendered(template.svg), "the plan's poses, one per cell, is image 2");
+  assert.deepEqual(args.templateSize, { width: 1536, height: 1024 });
+  assert.deepEqual(args.aspectRatio, { width: 3, height: 2 });
+  // The record freezes the cells and the template.
+  const sheetRecord = done.generations.find(item => item.spriteFrame === "sheet");
+  assert.equal(sheetRecord.status, "completed", sheetRecord.error);
+  assert.deepEqual(sheetRecord.spriteCells, cells);
+  assert.ok(args.templatePath.endsWith(sheetRecord.spriteTemplateAsset));
+
+  // The packed sheet: every frame in plan order, cut from the one sheet, at the size and place the template gives.
+  const packed = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(packed.status, 200, JSON.stringify(packed.body));
+  const atlas = readSpriteAtlas(packed.body.atlas);
+  assert.deepEqual(atlas.frames.map(frame => [frame.name, frame.durationMs, frame.contact]), posedPlan.frames.map(frame => [frame.name, frame.durationMs, frame.contact]));
+  assert.deepEqual(packed.body.sources, { anchor: anchor.id, frames: Array(6).fill(sheetRecord.id) });
+  const ink = await Promise.all(atlas.frames.map(frame => inkRows(packed.body.sheet, frame.frame)));
+  const scale = 192 / (cells.standing * 512);
+  for (const [index, frame] of atlas.frames.entries()) {
+    const baseline = frame.pivot.y * frame.frame.h, lift = index === 3 ? 40 * scale : 0;
+    near(ink[index].bottom - ink[index].top, 192, 2, `frame ${index + 1} is as tall as the template stands the character`);
+    near(ink[index].bottom, baseline - lift, 2, `frame ${index + 1} stands where the template put it`);
+  }
+
+  // After a restart the template is still stored and the sheet packs to the same atlas from the record's own cells.
+  await context.close();
+  const restarted = await context.open();
+  assert.deepEqual(await readFile(args.templatePath), await rendered(template.svg));
+  const again = await restarted.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.deepEqual(again.body.atlas, packed.body.atlas);
+});
+
+test("user: Given a sheet the channel drew with one frame missing, When it arrives, Then that generation fails naming the frame, nothing is retried or packed, and redrawing the whole sheet recovers", { timeout: 60_000 }, async t => {
+  const context = await fixture(t, posedAgent);
+  const job = await spriteJob(context);
+  context.image.answer = () => anchorImage;
+  await confirmedAnchor(context, job.id);
+  const template = posesOf(posedPlan, "platformer");
+  const whole = await drawnSheet(template, 6), holed = await drawnSheet(template, 6, { skip: [2] });
+  context.image.answer = () => holed;
+  const before = context.image.calls.length;
+  assert.equal((await generate(context, job.id, { spriteFrame: "all" })).status, 202);
+  const failed = (await context.settled(job.id)).generations.find(item => item.spriteFrame === "sheet");
+  assert.equal(failed.status, "failed");
+  assert.match(failed.error, /第 3 帧没有画出来，可重画/);
+  assert.equal(failed.imageAsset, undefined, "a sheet that cannot be cut is not kept");
+  assert.equal(context.image.calls.length, before + 1, "no automatic retry");
+  const incomplete = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(incomplete.status, 409);
+  assert.match(incomplete.body.error, /还有 6 帧未完成/);
+  // An opaque sheet fails the same way, with the channel's fault named.
+  context.image.answer = () => opaqueImage;
+  assert.equal((await generate(context, job.id, { spriteFrame: "sheet" })).status, 202);
+  const opaque = (await context.settled(job.id)).generations.filter(item => item.spriteFrame === "sheet").at(-1);
+  assert.equal(opaque.status, "failed");
+  assert.match(opaque.error, /通道未返回透明图/);
+  // Redrawing the whole sheet is the retry.
+  context.image.answer = () => whole;
+  assert.equal((await generate(context, job.id, { spriteFrame: "sheet" })).status, 202);
+  const redrawn = (await context.settled(job.id)).generations.filter(item => item.spriteFrame === "sheet").at(-1);
+  assert.equal(redrawn.status, "completed", redrawn.error);
+  const packed = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(packed.status, 200, JSON.stringify(packed.body));
+  assert.deepEqual(packed.body.sources.frames, Array(6).fill(redrawn.id));
+});
+
+test("user: Given a plan with a skeleton and a back facing, When each 定稿帧 is confirmed, Then the back 定稿帧 goes out as front 定稿帧, back stance template, photo, each facing draws its own sheet side by side, and both pack", { timeout: 60_000 }, async t => {
+  const context = await fixture(t, posedBackAgent);
+  const job = await spriteJob(context, { sprite: backSettings });
+  const backPrompts = new Set([spritePrompt(posedBackPlan, "anchor", "zh", "back").prompt]);
+  context.image.answer = call => backPrompts.has(call.args.prompt) ? backAnchorImage : anchorImage;
+  const { backAnchor } = await bothAnchors(context, job.id);
+  // The back 定稿帧: the confirmed front one, the stance template seen from behind, then the photo.
+  const first = context.image.calls.find(call => call.args.spriteFacing === "back").args;
+  assert.deepEqual([first.spriteFrame, first.spriteFacing], ["anchor", "back"]);
+  assert.deepEqual(await sizeOf(first.anchorPath), [80, 120]);
+  assert.deepEqual(await readFile(first.templatePath), await rendered(stanceOf("isometric", "back").svg));
+  assert.notDeepEqual(await readFile(first.templatePath), await rendered(stanceOf("isometric").svg), "the back's own template");
+  assert.deepEqual(await sizeOf(first.imagePath), [40, 30]);
+  assert.deepEqual(first.aspectRatio, { width: 3, height: 4 });
+
+  // Both sheets draw at once: one facing never blocks the other, and each is drawn from its own 定稿帧 and template.
+  const templates = { front: posesOf(posedBackPlan, "isometric"), back: posesOf(posedBackPlan, "isometric", "back") };
+  const sheetImages = { front: await drawnSheet(templates.front, 6), back: await drawnSheet(templates.back, 6) };
+  context.image.answer = call => sheetImages[call.args.spriteFacing ?? "front"];
+  context.image.held = true;
+  const before = context.image.calls.length;
+  assert.equal((await generate(context, job.id, { spriteFrame: "all" })).status, 202);
+  assert.equal((await generate(context, job.id, { spriteFrame: "all", spriteFacing: "back" })).status, 202);
+  await waitFor(() => context.image.calls.length === before + 2);
+  const twice = await generate(context, job.id, { spriteFrame: "sheet", spriteFacing: "back" });
+  assert.equal(twice.status, 409);
+  assert.match(twice.body.error, /背面整表正在生成/);
+  context.image.releaseAll();
+  const done = await context.settled(job.id);
+  const back = context.image.calls.slice(before).find(call => call.args.spriteFacing === "back").args;
+  assert.deepEqual([back.spriteFrame, back.prompt], ["sheet", spritePrompt(posedBackPlan, "sheet", "zh", "back").prompt]);
+  assert.deepEqual(await sizeOf(back.anchorPath), [72, 110], "the confirmed back 定稿帧 is image 1");
+  assert.deepEqual(await readFile(back.templatePath), await rendered(templates.back.svg));
+  const sheets = done.generations.filter(item => item.spriteFrame === "sheet");
+  assert.deepEqual(sheets.map(item => [item.spriteFacing, item.status]).sort(), [["back", "completed"], [undefined, "completed"]].sort());
+  for (const item of sheets) assert.deepEqual(item.spriteCells, cellsOf(templates[item.spriteFacing ?? "front"]));
+
+  const packed = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(packed.status, 200, JSON.stringify(packed.body));
+  const atlas = readSpriteAtlas(packed.body.atlas);
+  assert.equal(atlas.back.length, 6);
+  assert.deepEqual(packed.body.sources.back, { anchor: backAnchor.id, frames: Array(6).fill(sheets.find(isBack).id) });
+  // Failure path: with the back sheet deleted, a front-only sheet is never packed.
+  const removed = await context.request(`/jobs/${job.id}/generations/${sheets.find(isBack).id}/delete`, {});
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const partial = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(partial.status, 409);
+  assert.match(partial.body.error, /还有 6 帧未完成/);
+});
+
+test("user: Given a sprite planned before skeletons, When its frames are generated and packed, Then every frame is still its own image without a template, and a sheet is refused", { timeout: 30_000 }, async t => {
+  const context = await fixture(t);
+  const job = await spriteJob(context);
+  context.image.answer = () => anchorImage;
+  await confirmedAnchor(context, job.id);
+  context.image.answer = () => frameImage;
+  const refused = await generate(context, job.id, { spriteFrame: "sheet" });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /这个精灵逐帧生成，没有整表/);
+  assert.equal((await generate(context, job.id, { spriteFrame: "all" })).status, 202);
+  const done = await context.settled(job.id);
+  assert.deepEqual(done.generations.map(item => item.spriteFrame), ["anchor", 0, 1, 2, 3, 4, 5]);
+  for (const item of done.generations) assert.deepEqual([item.spriteTemplateAsset, item.spriteCells, item.aspectRatio], [undefined, undefined, undefined]);
+  for (const { args } of context.image.calls) assert.deepEqual([args.templatePath, args.templateSize, args.aspectRatio, args.spriteFrame], [undefined, undefined, undefined, undefined]);
+  const packed = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(packed.status, 200, JSON.stringify(packed.body));
+  assert.equal(new Set(packed.body.sources.frames).size, 6, "one image per frame");
 });

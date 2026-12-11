@@ -249,7 +249,7 @@ function templatedAttachment(frame: SpriteFrame | undefined, facing: SpriteFacin
 export function spriteAttachment(mode: unknown, { spriteFrame, spriteFacing, anchor, template = false }: {
   spriteFrame?: unknown; spriteFacing?: unknown; anchor: boolean; template?: boolean;
 }): SpriteAttachment {
-  if (mode !== "sprite") return spriteFacing === undefined ? {} : { problem: "只有互动精灵的生成带朝向" };
+  if (mode !== "sprite") return spriteFacing !== undefined ? { problem: "只有互动精灵的生成带朝向" } : template ? { problem: "只有互动精灵的生成带姿态模板" } : {};
   if (spriteFacing !== undefined && spriteFacing !== "back") return { problem: "精灵朝向无效" };
   const frame = spriteFrameOf({ spriteFrame });
   if (template || frame === "sheet") return templatedAttachment(frame, spriteFacing === "back" ? "back" : "front", anchor, template);
@@ -258,6 +258,10 @@ export function spriteAttachment(mode: unknown, { spriteFrame, spriteFacing, anc
   if (!anchor) return { problem: backAnchorMissing(frame) };
   return { role: spriteImageRole(frame, "back"), images: ["anchor", "photo"] };
 }
+
+/** The files a sprite generation attaches, in the attachment's order; none for another path. */
+export const spriteAttachedPaths = (attachment: SpriteAttachment, paths: Partial<Record<SpriteAttachedImage, string>>): string[] =>
+  (attachment.images ?? []).flatMap(image => paths[image] ?? []);
 
 /** The identity anchors, palette and style every sprite prompt carries. */
 function spriteIdentity({ character, style }: SpritePlan, zh: boolean): string[] {
@@ -510,6 +514,24 @@ export function admitSpriteFrameRequest(value: unknown): SpriteFrameRequest {
   const frame = spriteFrameOf({ spriteFrame: value });
   if (frame === undefined) throw fail("精灵帧序号无效");
   return frame;
+}
+
+/**
+ * The images a request for `frame` draws on this plan, as the frames their records carry: the 定稿帧; on a posed plan
+ * (spritePosed) the one sheet, asked for as "all" or "sheet"; on a plan drawn frame by frame every index ("all") or the one named.
+ * Throws (status 400) for what the plan does not have: a single frame of a posed plan, the sheet of a plan drawn frame by
+ * frame, an index past its last frame.
+ */
+export function spritePlannedFrames(plan: Pick<SpritePlan, "character" | "frames">, frame: SpriteFrameRequest): SpriteFrame[] {
+  if (frame === "anchor") return ["anchor"];
+  if (spritePosed(plan)) {
+    if (typeof frame === "number") throw fail(NO_SINGLE_FRAME);
+    return ["sheet"];
+  }
+  if (frame === "sheet") throw fail(NO_SHEET);
+  if (frame === "all") return plan.frames.map((_, index) => index);
+  if (frame >= plan.frames.length) throw fail("精灵帧序号无效");
+  return [frame];
 }
 
 /**

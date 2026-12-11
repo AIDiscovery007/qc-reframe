@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CREATION_MODES, LIMITS, MODE_LABELS, SPRITE_VIEW_LABELS, admitInput, admitSpriteSettings, isCreationMode, reverseIntent, subjectShape, takesSubject } from "../lib/creation-modes.ts";
 import { readFile } from "node:fs/promises";
-import { SPRITE_ACTION_PRESETS, SPRITE_PLAYBACKS, SPRITE_PLAYBACK_LABELS, parseSpritePlan, spriteFrameOf, spritePlayback, spritePlaybackHint } from "../lib/sprite.ts";
+import { SPRITE_ACTION_PRESETS, SPRITE_PLAYBACKS, SPRITE_PLAYBACK_LABELS, parseSpritePlan, spriteAttachedPaths, spriteAttachment, spriteFrameOf, spritePlannedFrames, spritePlayback, spritePlaybackHint } from "../lib/sprite.ts";
 import { STANCE } from "../lib/sprite-rig.ts";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
@@ -149,4 +149,33 @@ test("user: Given the preset actions under the action field, When the settings n
   const source = await readFile(new URL("../entrypoints/workspace/SpriteNodes.tsx", import.meta.url), "utf8");
   assert.match(source, /SPRITE_ACTION_PRESETS\.map\(/);
   assert.doesNotMatch(source, /待机呼吸/, "the component keeps no list of its own");
+});
+
+test("user: Given a plan with a skeleton and one planned before skeletons, When a request names what to draw, Then the posed plan draws one sheet and the other its frames one by one; what a plan does not have is refused", () => {
+  const posed = parseSpritePlan(plan(), settings);
+  const legacy = structuredClone(posed);
+  delete legacy.character.heads;
+  for (const item of legacy.frames) delete item.pose;
+  // The 定稿帧 is one image on either plan.
+  for (const target of [posed, legacy]) assert.deepEqual(spritePlannedFrames(target, "anchor"), ["anchor"]);
+  // A posed plan's frames are one sheet, whether asked for as every frame or by name.
+  for (const request of ["all", "sheet"]) assert.deepEqual(spritePlannedFrames(posed, request), ["sheet"]);
+  // A plan drawn frame by frame draws every frame, or the one named.
+  assert.deepEqual(spritePlannedFrames(legacy, "all"), [0, 1, 2, 3]);
+  assert.deepEqual(spritePlannedFrames(legacy, 2), [2]);
+  // Failure paths: a posed plan has no single frame, an unposed one no sheet, and no plan a frame past its last.
+  assert.throws(() => spritePlannedFrames(posed, 2), { status: 400, message: "整表生成的精灵没有单帧，请重画整表" });
+  assert.throws(() => spritePlannedFrames(legacy, "sheet"), { status: 400, message: "这个精灵逐帧生成，没有整表" });
+  assert.throws(() => spritePlannedFrames(legacy, 4), { status: 400, message: "精灵帧序号无效" });
+});
+
+test("user: Given the images a sprite generation attaches, When a channel orders its files, Then they follow the attachment's order; a template outside 互动精灵 is refused", () => {
+  const paths = { photo: "/p.png", anchor: "/a.png", template: "/t.png" };
+  assert.deepEqual(spriteAttachedPaths(spriteAttachment("sprite", { spriteFrame: "anchor", anchor: false, template: true }), paths), ["/p.png", "/t.png"]);
+  assert.deepEqual(spriteAttachedPaths(spriteAttachment("sprite", { spriteFrame: "sheet", anchor: true, template: true }), paths), ["/a.png", "/t.png"]);
+  assert.deepEqual(spriteAttachedPaths(spriteAttachment("sprite", { spriteFrame: "anchor", spriteFacing: "back", anchor: true, template: true }), paths), ["/a.png", "/t.png", "/p.png"]);
+  assert.deepEqual(spriteAttachedPaths(spriteAttachment("sprite", { anchor: true }), paths), ["/a.png", "/p.png"]);
+  assert.deepEqual(spriteAttachedPaths(spriteAttachment("recreate", { anchor: false }), paths), []);
+  // Failure path: only a sprite is drawn over a template.
+  assert.equal(spriteAttachment("recreate", { anchor: false, template: true }).problem, "只有互动精灵的生成带姿态模板");
 });

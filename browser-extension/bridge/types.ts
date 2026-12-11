@@ -6,6 +6,7 @@ import type { PromptLanguage } from "../lib/generation-request.ts";
 import type { ImageSize } from "../lib/image-size.ts";
 import type { EditProfile, EditSnapshot } from "../lib/recreate-edit.ts";
 import type { SpriteFrame, SpritePlan } from "../lib/sprite.ts";
+import type { SpriteCells } from "../lib/sprite-template.ts";
 
 export type { ImageFormat, ImageSize, Mode, PromptLanguage, ReenactVariant };
 export type AspectRatio = { width: number; height: number };
@@ -42,6 +43,10 @@ export type Generation = {
   spriteFrame?: SpriteFrame;
   /** 互动精灵这张图的朝向：只有背面才带；缺省（含旧记录）即正面，读取用 lib/sprite.ts spriteFacingOf。 */
   spriteFacing?: "back";
+  /** 带姿态的计划才有：这张图照着画的站姿模板或姿态模板（图片资源），随记录冻结；旧记录没有。 */
+  spriteTemplateAsset?: string;
+  /** 只有整表（spriteFrame 为 "sheet"）才有：模板的格子，切帧与拼表只认它（lib/sprite-template.ts SpriteCells）。 */
+  spriteCells?: SpriteCells;
   group?: { id: string; size: number; index: number };
   status: TaskStatus;
   stage: string;
@@ -292,10 +297,14 @@ export type GenerationRequest = {
    * 正面定稿帧与其他路径没有。
    */
   anchorPath?: string;
-  /** 只有互动精灵的背面图才带：它是背面定稿帧（"anchor"）还是背面第几帧，决定图 1 的分工文案（lib/sprite.ts spriteAttachment）。 */
+  /** 互动精灵的背面图与照着模板画的图才带：定稿帧（"anchor"）、整表（"sheet"）还是第几帧，决定随附哪些图与分工文案（lib/sprite.ts spriteAttachment）。 */
   spriteFrame?: SpriteFrame;
   /** 互动精灵这张图的朝向：只有背面才带，缺省即正面。 */
   spriteFacing?: "back";
+  /** 互动精灵带姿态的计划才有：这张图照着画的站姿模板或姿态模板；它排在第几张由 spriteAttachment 给出。 */
+  templatePath?: string;
+  /** 模板画布的像素尺寸，成品与它同比例。API 通道另收画面比例或像素尺寸；Codex 自己填 image_gen 的参数，只能用文字要求。 */
+  templateSize?: ImageSize;
   subjectImagePath?: string;
   subjectImagePaths?: string[];
   subjects?: Pick<SavedSubject, "id" | "role" | "detail">[];

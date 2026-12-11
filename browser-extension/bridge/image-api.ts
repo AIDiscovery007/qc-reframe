@@ -3,7 +3,7 @@ import { magpieBaseUrl, magpieHeaders } from './magpie.ts';
 import { readFile, stat } from 'node:fs/promises';
 import sharp from 'sharp';
 import { attachmentProblem, orderImages } from '../lib/creation-modes.ts';
-import { spriteAttachment } from '../lib/sprite.ts';
+import { spriteAttachedPaths, spriteAttachment } from '../lib/sprite.ts';
 import type { AspectRatio, GeneratedImage, GenerationRequest, ImageFormat, ImageSize } from './types.ts';
 import { isRecord, parseJson } from '../lib/unknown-value.ts';
 
@@ -173,7 +173,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function runImageApi({ settings, mode, imagePath, anchorPath, spriteFrame, spriteFacing, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause, onTask }: GenerationRequest & {
+export async function runImageApi({ settings, mode, imagePath, anchorPath, templatePath, spriteFrame, spriteFacing, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause, onTask }: GenerationRequest & {
   settings: ImageApiSettings; aspectRatio?: AspectRatio; imageSize?: ImageSize; fetchImpl?: typeof fetch; timeoutMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Told a submitted gateway task's ID before its status is first read, so the caller can keep it past a restart. */
   onTask?: (taskId: string) => Promise<void> | void;
@@ -210,13 +210,13 @@ export async function runImageApi({ settings, mode, imagePath, anchorPath, sprit
       throw failure('生图宽高比例无效');
     const attachment = attachmentProblem(mode, { reference: imagePath, subject: subjectImagePath, subjectPaths: subjectImagePaths, subjects, anchor: anchorPath });
     if (attachment) throw failure(attachment);
-    // 完整复刻：文生图不附图；原图编辑只附原图作为编辑底图。互动精灵：依据定稿帧的图为「定稿帧、照片」，正面定稿帧只附照片；
-    // 图 1 是哪一张定稿帧由朝向与帧决定（lib/sprite.ts spriteAttachment）。
+    // 完整复刻：文生图不附图；原图编辑只附原图作为编辑底图。互动精灵：随附哪些图、按什么顺序、各是什么，
+    // 由帧、朝向与是否带模板决定（lib/sprite.ts spriteAttachment）。
     const sprite = mode === 'sprite';
-    const spriteImages = spriteAttachment(mode, { spriteFrame, spriteFacing, anchor: !!anchorPath });
+    const spriteImages = spriteAttachment(mode, { spriteFrame, spriteFacing, anchor: !!anchorPath, template: !!templatePath });
     if (spriteImages.problem) throw failure(spriteImages.problem);
     const order = mode === 'recreate' ? { images: imagePath ? [imagePath] : [], subjectNumbers: [], referenceIndex: 0 }
-      : sprite ? { images: [...(anchorPath ? [anchorPath] : []), ...(imagePath ? [imagePath] : [])], subjectNumbers: [], referenceIndex: 0 }
+      : sprite ? { images: spriteAttachedPaths(spriteImages, { photo: imagePath, anchor: anchorPath, template: templatePath }), subjectNumbers: [], referenceIndex: 0 }
       : orderImages(imagePath, subjectImagePaths || (subjectImagePath ? [subjectImagePath] : []), referenceIndex);
     let text = `${prompt}${negativePrompt ? `\n\n排除项 / Negative prompt:\n${negativePrompt}` : ''}`;
     if (order.images.length) {
@@ -257,7 +257,8 @@ export async function runImageApi({ settings, mode, imagePath, anchorPath, sprit
       url = `${base}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`;
       headers = { 'x-goog-api-key': String(apiKey), 'Content-Type': 'application/json' };
       body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text }, ...images.map(({ bytes, extension }) => ({ inlineData: { mimeType: `image/${extension}`, data: bytes.toString('base64') } }))] }],
-        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], ...(aspectRatio ? { imageConfig: { aspectRatio: imageRatio } } : {}) } });
+        // 互动精灵的整表一张图里装下全部帧，按 2K 出图，每格才有足够的像素。
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], ...(aspectRatio ? { imageConfig: { aspectRatio: imageRatio, ...(sprite && spriteFrame === 'sheet' ? { imageSize: '2K' } : {}) } } : {}) } });
     }
     controller.signal.throwIfAborted();
     // Provider JSON: only the fields read below are used, each checked first.

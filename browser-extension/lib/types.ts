@@ -21,6 +21,7 @@ export type ImageSettings = { provider: ImageProvider; configs: Record<ApiImageP
 export type { Mode, ReenactVariant } from "./creation-modes.ts";
 import type { Mode, ReenactVariant, SpriteSettings } from "./creation-modes.ts";
 import type { SpriteFrame, SpritePlan } from "./sprite.ts";
+import type { SpriteCells } from "./sprite-template.ts";
 export type MultiSubject = { id: string; subjectImage: string; role: string; detail: string };
 export type SavedSubject = Omit<MultiSubject, "subjectImage"> & { subjectAsset: string };
 export type SubjectInput = {
@@ -166,6 +167,8 @@ export type Generation = {
   spriteFrame?: SpriteFrame;
   /** 互动精灵这张图的朝向：只有背面才带；缺省（含旧记录）即正面，读取用 lib/sprite.ts spriteFacingOf。 */
   spriteFacing?: "back";
+  /** 只有整表（spriteFrame 为 "sheet"）才有：模板的格子，第 N 帧就是第 N 格（lib/sprite-template.ts SpriteCells）。 */
+  spriteCells?: SpriteCells;
   /** One of `size` images accepted together (lib/generation-groups.ts); a single image has none. */
   group?: { id: string; size: number; index: number };
   submittedImageSize?: ImageSize | null;
