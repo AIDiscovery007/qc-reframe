@@ -189,7 +189,7 @@ export async function createBridge({
       const id = randomUUID();
       const controller = runtime.reserve(id, job.projectId);
       const image = sprite?.images[index];
-      const next: Generation = { id, ...(image ? { spriteFrame: image.spriteFrame } : {}), ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), ...(modelSettings.keyId ? { keyId: modelSettings.keyId, keyLabel: modelSettings.keyLabel } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt: image?.prompt ?? prompt, negativePrompt: image?.negativePrompt ?? negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
+      const next: Generation = { id, ...(image ? { spriteFrame: image.spriteFrame, ...(image.spriteFacing ? { spriteFacing: image.spriteFacing } : {}) } : {}), ...(group ? { group: { ...group, index } } : {}), referenceIndex, ...(modelSettings.imageProvider === "magpie" ? { sizeMode: imageSize ? "explicit" : "gateway-default", ...structuredClone(sizeSnapshot) } : {}), provider: modelSettings.imageProvider || "codex", ...(modelSettings.imageProvider ? { baseUrl: modelSettings.baseUrl } : {}), ...(modelSettings.keyId ? { keyId: modelSettings.keyId, keyLabel: modelSettings.keyLabel } : {}), model: modelSettings.model, reasoningEffort: modelSettings.reasoningEffort, status: "running", stage: index < free ? connecting : QUEUED_STAGE, createdAt, language, prompt: image?.prompt ?? prompt, negativePrompt: image?.negativePrompt ?? negativePrompt, ...(aspectRatio ? { aspectRatio } : {}), ...(referenceAspectRatio ? { referenceAspectRatio } : {}), ...(edit ? { edit } : {}), ...(record.subject ? { subjectExtension: record.subject.extension, subjectAsset } : {}), ...(subjects ? { subjects: structuredClone(subjects) } : {}) };
       return { next, controller };
     });
     job.generations ||= [];
@@ -221,7 +221,9 @@ export async function createBridge({
               const release = await generationQueue.acquire(priority, signal);
               try {
                 if (next.stage === QUEUED_STAGE) onProgress({ stage: connecting });
-                const request = { mode: job.mode, imagePath, ...(sprite?.anchorPath ? { anchorPath: sprite.anchorPath } : {}), subjectImagePath, subjectImagePaths, subjects, referenceIndex,
+                const request = { mode: job.mode, imagePath, ...(sprite?.anchorPath ? { anchorPath: sprite.anchorPath } : {}),
+                  // Only a back image names its frame and facing to the channel; a front request is what it was before back facings.
+                  ...(next.spriteFacing ? { spriteFrame: next.spriteFrame, spriteFacing: next.spriteFacing } : {}), subjectImagePath, subjectImagePaths, subjects, referenceIndex,
                   prompt: next.prompt, negativePrompt: next.negativePrompt, signal, modelSettings, onProgress };
                 return await (modelSettings.imageProvider
                   ? apiGenerator({ settings: modelSettings, aspectRatio: aspectRatio || referenceAspectRatio, imageSize, ...request,

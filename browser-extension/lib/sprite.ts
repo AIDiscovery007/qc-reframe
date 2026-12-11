@@ -179,6 +179,24 @@ export function spriteImageRole(frame: SpriteFrame, facing: SpriteFacing): strin
 }
 
 /**
+ * What one generation says of its attached images when it belongs to a sprite, as each channel checks it again where it runs
+ * (after creation-modes.ts attachmentProblem): `{ role }` for the prompt, `{ problem }` in the user's words, `{}` on another path.
+ * `anchor` says whether an anchor image is attached before the photo.
+ * The front is the absent `spriteFacing` and is read from what it attaches, as before back facings: the photo alone is the
+ * 定稿帧, an anchor before it a frame. The back is always drawn from an anchor, and its `spriteFrame` says which role applies;
+ * a back image without that anchor or without a frame is a problem, never guessed. Only a sprite has a facing.
+ */
+export function spriteAttachment(mode: unknown, { spriteFrame, spriteFacing, anchor }: { spriteFrame?: unknown; spriteFacing?: unknown; anchor: boolean }): { role?: string; problem?: string } {
+  if (mode !== "sprite") return spriteFacing === undefined ? {} : { problem: "只有互动精灵的生成带朝向" };
+  if (spriteFacing === undefined) return { role: spriteImageRole(anchor ? 0 : "anchor", "front") };
+  if (spriteFacing !== "back") return { problem: "精灵朝向无效" };
+  const frame = spriteFrameOf({ spriteFrame });
+  if (frame === undefined) return { problem: "精灵帧序号无效" };
+  if (!anchor) return { problem: `互动精灵背面缺少定稿帧：${frame === "anchor" ? "背面定稿帧依据已确认的正面定稿帧" : "背面各帧依据已确认的背面定稿帧"}` };
+  return { role: spriteImageRole(frame, "back") };
+}
+
+/**
  * The prompt one sprite image is drawn from (docs/plans/sprite.md §3.2): the plan's anchor stance for "anchor", else that
  * frame's own pose, in place; every prompt carries the identity anchors, the style and the transparent-background rule.
  * The back facing is written the same way from the plan's back anchor prompt and each frame's back pose; the front reads
@@ -363,6 +381,16 @@ export function admitSpriteFrameRequest(value: unknown): SpriteFrameRequest {
   const frame = spriteFrameOf({ spriteFrame: value });
   if (frame === undefined) throw fail("精灵帧序号无效");
   return frame;
+}
+
+/**
+ * The body the local service takes for one sprite generation (POST /jobs/:id/generations), read from a canvas message:
+ * the frame, and `spriteFacing: "back"` only for the back, so a front request is the body it always was. Nothing else of
+ * the message is carried; the caller adds the language. Throws (status 400) 精灵帧序号无效 or 精灵朝向无效.
+ */
+export function spriteGenerationBody(message: { spriteFrame?: unknown; spriteFacing?: unknown }): { spriteFrame: SpriteFrameRequest; spriteFacing?: "back" } {
+  const spriteFrame = admitSpriteFrameRequest(message.spriteFrame);
+  return admitSpriteFacing(message.spriteFacing) === "back" ? { spriteFrame, spriteFacing: "back" } : { spriteFrame };
 }
 
 /** A request to draw sprite images of one facing. The front is the absent `spriteFacing`, as before back facings. */

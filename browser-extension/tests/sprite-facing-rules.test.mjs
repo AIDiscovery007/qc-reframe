@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { admitInput, admitSpriteSettings, sameSpriteSettings, spriteOffersBack } from "../lib/creation-modes.ts";
-import { SPRITE_FACING_LABELS, SPRITE_IMAGE_ROLES, admitSpriteFacing, parseSpritePlan, spriteAfterConfirm, spriteDraft, spriteFacingOf, spriteImageRole, spritePrompt,
+import { SPRITE_FACING_LABELS, SPRITE_IMAGE_ROLES, admitSpriteFacing, parseSpritePlan, spriteAfterConfirm, spriteDraft, spriteFacingOf, spriteGenerationBody, spriteImageRole, spritePrompt,
   spriteProgress, spriteRetry, spriteSettingsPatch } from "../lib/sprite.ts";
 import { removalProblem } from "../lib/generation-groups.ts";
 
@@ -212,4 +213,22 @@ test("user: Given both anchors confirmed, When they try to delete either, Then i
   // An unconfirmed back anchor, or any other image, can still be deleted.
   assert.equal(removalProblem(items("7"), { spriteAnchor: "1", spriteBackAnchor: "6" }), undefined);
   assert.equal(removalProblem(items("6"), { spriteAnchor: "1" }), undefined);
+});
+
+test("user: Given a sprite generation message from the canvas, When the extension forwards it to the service, Then the frame and a back facing travel with it, and a bad frame or facing is refused there", async () => {
+  // The front is the absent field, so a front request is forwarded exactly as before back facings.
+  assert.deepEqual(spriteGenerationBody({ type: "alchemy:generate", id: "job", spriteFrame: "all", language: "zh" }), { spriteFrame: "all" });
+  assert.deepEqual(spriteGenerationBody({ spriteFrame: "anchor" }), { spriteFrame: "anchor" });
+  assert.deepEqual(spriteGenerationBody({ spriteFrame: 2, spriteFacing: "back", language: "en" }), { spriteFrame: 2, spriteFacing: "back" });
+  assert.deepEqual(spriteGenerationBody({ spriteFrame: "anchor", spriteFacing: "back" }), { spriteFrame: "anchor", spriteFacing: "back" });
+  // What spriteAfterConfirm and spriteRetry build is what gets forwarded.
+  const backJob = { id: "job", sprite: { view: "isometric", action: "跑步", frameCount: 4, back: true } };
+  assert.deepEqual(spriteAfterConfirm(backJob, "front", "zh").map(spriteGenerationBody), [{ spriteFrame: "all" }, { spriteFrame: "anchor", spriteFacing: "back" }]);
+  assert.deepEqual(spriteGenerationBody(spriteRetry("job", 1, {}, "zh", "back")), { spriteFrame: 1, spriteFacing: "back" });
+  // Failure paths.
+  for (const spriteFacing of ["front", "left", true, null]) assert.throws(() => spriteGenerationBody({ spriteFrame: "all", spriteFacing }), { status: 400, message: /精灵朝向无效/ });
+  for (const spriteFrame of [undefined, "2", 1.5, -1]) assert.throws(() => spriteGenerationBody({ spriteFrame, spriteFacing: "back" }), { status: 400, message: /精灵帧序号无效/ });
+  // The background worker forwards through this rule instead of picking fields itself.
+  const background = await readFile(new URL("../entrypoints/background.ts", import.meta.url), "utf8");
+  assert.match(background, /spriteGenerationBody\(message\)/);
 });

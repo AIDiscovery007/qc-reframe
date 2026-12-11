@@ -4,7 +4,7 @@ import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentInput, runAgent, spriteOutputSchema } from "../bridge/agent.ts";
+import { agentInput, runAgent, spriteBackOutputSchema, spriteOutputSchema } from "../bridge/agent.ts";
 import { taskResources } from "../bridge/skill-resources.ts";
 import { SPRITE_ACTION_PRESETS, SPRITE_PLAYBACKS } from "../lib/sprite.ts";
 import { SPRITE_PLAYBACK_EVAL } from "./support/sprite-playback-eval.mjs";
@@ -196,4 +196,132 @@ test("user: Given sprite settings, When the planning input is built, Then the Ag
   // The return-field list and the output schema name the same fields: one left out is one the Agent may forget.
   for (const key of Object.keys(spriteOutputSchema.properties)) assert.ok(text.includes(key), `the input asks for ${key}`);
   assert.match(text, /先定 playback[^。]*再拆 frames/);
+});
+
+// A sprite with a back facing (docs/plans/sprite-facing.md §3.3): the same plan also writes the back anchor and each frame's back pose.
+const backSettings = { view: "isometric", action: "跑步", frameCount: 4, back: true };
+const backFrame = (name, contact = "ground") => ({ ...frame(name, contact), backPoseZh: `${name} 背面姿态`, backPoseEn: `${name} pose from behind` });
+const backPlan = (overrides = {}) => plan({
+  anchorPrompt: { zh: "邮差中立站姿全身，身体朝向画面右下", en: "the mail carrier in a neutral full-body stance, body facing screen bottom-right" },
+  backAnchorPrompt: { zh: " 同一邮差转身，身体朝向画面右上，看得到后脑与背包 ", en: " the same mail carrier turned away, body facing screen top-right, back of the head and satchel visible " },
+  playback: "move",
+  frames: [backFrame("contact-1"), backFrame("pass-1", "air"), backFrame("contact-2"), backFrame("pass-2", "air")],
+  ...overrides,
+});
+const section = (text, heading) => text.match(new RegExp(`^## ${heading}[^\\n]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m"))?.[1] ?? assert.fail(`no section ${heading}`);
+
+test("sprite output schema with a back facing adds exactly the back anchor prompt and each frame's back pose, as strict as the front one", () => {
+  const allowed = new Set(["type", "properties", "required", "additionalProperties", "items", "enum"]);
+  const visit = (node, path) => {
+    for (const key of Object.keys(node)) assert.ok(allowed.has(key), `${path} uses unsupported keyword ${key}`);
+    if (node.type === "object") {
+      assert.equal(node.additionalProperties, false, `${path} is closed`);
+      assert.deepEqual([...node.required].sort(), Object.keys(node.properties).sort(), `${path} requires every property`);
+      for (const [key, child] of Object.entries(node.properties)) visit(child, `${path}.${key}`);
+    }
+    if (node.type === "array") visit(node.items, `${path}[]`);
+  };
+  visit(spriteBackOutputSchema, "plan");
+  assert.notEqual(spriteBackOutputSchema, spriteOutputSchema);
+  const without = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
+  const sorted = list => [...list].sort();
+  // The back anchor prompt is a bilingual pair like the front one.
+  assert.deepEqual(spriteBackOutputSchema.properties.backAnchorPrompt, spriteOutputSchema.properties.anchorPrompt);
+  const backFrames = spriteBackOutputSchema.properties.frames.items, frontFrames = spriteOutputSchema.properties.frames.items;
+  assert.deepEqual([backFrames.properties.backPoseZh, backFrames.properties.backPoseEn], [{ type: "string" }, { type: "string" }]);
+  // Nothing else differs from the front-only schema.
+  assert.deepEqual(without(backFrames.properties, ["backPoseZh", "backPoseEn"]), frontFrames.properties);
+  assert.deepEqual(sorted(backFrames.required), sorted([...frontFrames.required, "backPoseZh", "backPoseEn"]));
+  assert.deepEqual(without(spriteBackOutputSchema.properties, ["backAnchorPrompt", "frames"]), without(spriteOutputSchema.properties, ["frames"]));
+  assert.deepEqual(sorted(spriteBackOutputSchema.required), sorted([...spriteOutputSchema.required, "backAnchorPrompt"]));
+  // The front-only schema has none of it: its fields are all required, so an optional back could not live there.
+  assert.equal(spriteOutputSchema.properties.backAnchorPrompt, undefined);
+  assert.deepEqual(Object.keys(frontFrames.properties).filter(key => /back/i.test(key)), []);
+});
+
+test("user: Given settings with a back facing, When the planning input is built, Then the Agent is asked for the back anchor and each frame's back pose; without it the input does not mention a back", () => {
+  const withBack = texts(agentInput({ name: "sprite", skillPath, mode: "sprite", imagePath: "/photos/postman.png", sprite: backSettings }));
+  // Every field of the schema it is held to is named, the three back fields included.
+  for (const key of Object.keys(spriteBackOutputSchema.properties)) assert.ok(withBack.includes(key), `the input names ${key}`);
+  for (const key of ["backPoseZh", "backPoseEn"]) assert.ok(withBack.includes(key), `the input names ${key}`);
+  // It says which way each facing looks, and that the two cycles share their frames.
+  assert.match(withBack, /背面[^。]*画面右上/);
+  assert.match(withBack, /正面[^。]*画面右下/);
+  assert.match(withBack, /帧名、时长与接地[^。]*共用|共用[^。]*帧名、时长与接地/);
+  // What the photo does not show of the back is continued from what it shows and reported, not invented silently.
+  assert.match(withBack, /背面[^。]*uncertainties/);
+  assert.doesNotMatch(withBack, /undefined|null/);
+  // Top-down takes the same two facings.
+  assert.match(texts(agentInput({ name: "sprite", skillPath, mode: "sprite", imagePath: "/photos/postman.png", sprite: { ...backSettings, view: "top-down" } })), /背面[^。]*画面右上/);
+  // Without a back facing the input is the one it always was: no back field, no word about a back.
+  for (const sprite of [settings, { ...backSettings, back: undefined }, { view: "top-down", action: "打喷嚏", frameCount: 6 }])
+    assert.doesNotMatch(texts(agentInput({ name: "sprite", skillPath, mode: "sprite", imagePath: "/photos/postman.png", sprite })), /背面|backAnchorPrompt|backPose/);
+  // Failure path: 横版 has no back facing, so the input is refused instead of planned.
+  assert.throws(() => agentInput({ name: "sprite", skillPath, mode: "sprite", imagePath: "/photos/postman.png", sprite: { ...settings, back: true } }), /横版不提供背面朝向/);
+});
+
+test("user: Given settings with a back facing, When the reverse finishes, Then the Agent was held to the back schema and the plan carries both facings; a plan without its back fails", async () => {
+  const calls = [];
+  const runWith = (value, sprite = backSettings) => runAgent({ run: async args => { calls.push(args); return { text: JSON.stringify(value) }; }, mode: "sprite", sprite,
+    imagePath: "/photos/postman.png", skillPath, modelSettings: { model: "synthetic" } });
+  const result = await runWith(backPlan());
+  assert.equal(calls[0].schema, spriteBackOutputSchema);
+  // The result still reads like any reverse: its prompt is the front anchor prompt.
+  assert.equal(result.promptZh, backPlan().anchorPrompt.zh);
+  assert.deepEqual(result.sprite.backAnchorPrompt, { zh: "同一邮差转身，身体朝向画面右上，看得到后脑与背包", en: "the same mail carrier turned away, body facing screen top-right, back of the head and satchel visible" });
+  assert.deepEqual(result.sprite.frames.map(item => [item.name, item.back.poseZh, item.back.poseEn]),
+    ["contact-1", "pass-1", "contact-2", "pass-2"].map(name => [name, `${name} 背面姿态`, `${name} pose from behind`]));
+  // Failure paths: the back was asked for and the plan lacks part of it.
+  const { backAnchorPrompt, ...noAnchor } = backPlan();
+  assert.ok(backAnchorPrompt);
+  await assert.rejects(runWith(noAnchor), /精灵计划缺少背面/);
+  await assert.rejects(runWith(backPlan({ frames: [backFrame("a"), { ...backFrame("b"), backPoseEn: " " }, backFrame("c"), backFrame("d")] })), /精灵计划缺少背面/);
+  await assert.rejects(runWith(backPlan({ backAnchorPrompt: { zh: "[SUBJECT] 转身", en: "[SUBJECT] turned away" } })), /精灵计划含未替换的 \[SUBJECT\]/);
+  // A task without a back facing is held to the front schema, and a back the Agent wrote anyway is not kept.
+  const frontOnly = await runWith(backPlan(), { ...backSettings, back: undefined });
+  assert.equal(calls.at(-1).schema, spriteOutputSchema);
+  assert.equal(frontOnly.sprite.backAnchorPrompt, undefined);
+  assert.deepEqual(Object.keys(frontOnly.sprite.frames[0]).sort(), ["contact", "durationMs", "name", "poseEn", "poseZh"]);
+});
+
+test("user: Given the sprite skill, When an Agent plans a sprite with a back facing, Then the skill says where each facing looks, how the back is written and when to write it", async () => {
+  const skill = await readFile(skillPath, "utf8");
+  const views = await readFile(join(dirname(skillPath), "references", "views.md"), "utf8");
+  const consistency = await readFile(join(dirname(skillPath), "references", "consistency.md"), "utf8");
+  // 等距 and 俯视 each give both facings their camera sentence, in both languages: the front looks screen bottom-right, the back top-right.
+  for (const heading of ["等距", "俯视"]) {
+    const text = section(views, heading);
+    assert.match(text, /正面[^\n]*画面右下/, `${heading} front`);
+    assert.match(text, /背面[^\n]*画面右上/, `${heading} back`);
+    assert.match(text, /screen bottom-right/, `${heading} front in English`);
+    assert.match(text, /screen top-right/, `${heading} back in English`);
+  }
+  // 俯视 no longer faces straight down the screen: mirroring a figure that faces the camera gives nothing new.
+  assert.doesNotMatch(section(views, "俯视"), /面朝画面下方|facing screen bottom(?!-right)/);
+  // 横版 keeps its one facing and says it has no back.
+  const platformer = section(views, "横版");
+  assert.match(platformer, /面朝画面右侧/);
+  assert.match(platformer, /不提供背面|没有背面/);
+  // The camera stays where it is for the back, and the other two directions come from mirroring.
+  assert.match(views, /背面[^\n]*(镜头|机位)不变|(镜头|机位)不变[^\n]*背面/);
+  assert.match(views, /镜像/);
+
+  // SKILL.md has a numbered step for the back, after the frames are split, that applies only when the settings ask for it.
+  const steps = [...skill.matchAll(/^(\d+)\. \*\*([^*]+)\*\*(.*)$/gm)].map(([, number, name, rest]) => ({ number: Number(number), name, rest }));
+  assert.deepEqual(steps.map(step => step.number), steps.map((_, index) => index + 1), "steps are numbered consecutively");
+  const backStep = steps.find(step => /背面/.test(step.name)) ?? assert.fail("no step for the back facing");
+  const split = steps.find(step => /拆动作/.test(step.name));
+  assert.ok(backStep.number > split.number, "the back is written after the frames are split");
+  assert.match(backStep.rest, /设置[^。]*含背面|含背面时/);
+  for (const field of ["backAnchorPrompt", "backPoseZh", "backPoseEn"]) assert.ok(backStep.rest.includes(`\`${field}\``), `the back step names ${field}`);
+  // The two cycles share names, durations and contact, so they stay in step.
+  assert.match(backStep.rest, /帧名、时长与接地[^。]*共用|共用[^。]*帧名、时长与接地/);
+  // The output section lists the three fields, and tells the Agent to leave them out when no back was asked for.
+  const output = section(skill, "输出");
+  for (const field of ["backAnchorPrompt", "backPoseZh", "backPoseEn"]) assert.ok(output.includes(`\`${field}\``), `the output section lists ${field}`);
+  assert.match(output, /(没有|不含|未选)背面[^。\n]*不(写|输出|返回)/);
+  // What the photo does not show of the back goes to uncertainties.
+  assert.match(skill + views, /背面[^\n]*`?uncertainties`?/);
+  // The identity anchors say how they read from behind.
+  assert.match(consistency, /背面/);
 });

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { runImageApi } from "../bridge/image-api.ts";
 import { generationInput } from "../bridge/generation.ts";
-import { spritePrompt } from "../lib/sprite.ts";
+import { SPRITE_IMAGE_ROLES, spritePrompt } from "../lib/sprite.ts";
 
 // Synthetic channels and images only: no request leaves this process.
 const gpt = { provider: "openai", baseUrl: "https://api.example.test/v1", apiKey: "sk-test-key", model: "gpt-image-2" };
@@ -166,4 +166,64 @@ test("user: Given a sprite plan, When the anchor and each frame are prompted, Th
   assert.match(secondEnglish.prompt, /transparent background/i);
   // A frame outside the plan has no prompt.
   for (const index of [4, -1, 1.5]) assert.throws(() => spritePrompt(plan, index, "zh"), /精灵帧序号无效/);
+});
+
+// A back facing (docs/plans/sprite-facing.md §3.4) keeps the attachment shape, one anchor then the photo, and only changes
+// what the prompt says image 1 is: the confirmed front anchor for the back anchor, the confirmed back anchor for a back frame.
+const backCases = [["anchor", SPRITE_IMAGE_ROLES.backAnchor], [1, SPRITE_IMAGE_ROLES.backFrame]];
+
+test("user: Given a back anchor or back frame on an image API channel, When it is generated, Then the anchor it is drawn from goes first, the photo second, and the prompt says which anchor image 1 is", async t => {
+  const paths = await files(t);
+  for (const [spriteFrame, role] of backCases) {
+    const { calls, fetchImpl } = gateway([answer]);
+    await runImageApi({ settings: gpt, mode: "sprite", imagePath: paths.photo, anchorPath: paths.anchor, spriteFrame, spriteFacing: "back", prompt: "背面", fetchImpl, wait: noWait });
+    const form = calls[0].body;
+    assert.equal(form.get("background"), "transparent");
+    assert.equal(form.get("output_format"), "png");
+    const attached = form.getAll("image[]");
+    assert.equal(attached.length, 2);
+    assert.deepEqual(await bytesOf(attached[0]), anchor);
+    assert.deepEqual(await bytesOf(attached[1]), photo);
+    assert.ok(form.get("prompt").includes(role), `${spriteFrame}: the prompt carries the back role`);
+    for (const other of Object.values(SPRITE_IMAGE_ROLES).filter(text => text !== role)) assert.ok(!form.get("prompt").includes(other), `${spriteFrame}: and no other role`);
+    // Gemini carries the same role and order.
+    const second = gateway([() => json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: transparent.toString("base64") } }] } }] })]);
+    await runImageApi({ settings: gemini, mode: "sprite", imagePath: paths.photo, anchorPath: paths.anchor, spriteFrame, spriteFacing: "back", prompt: "背面", fetchImpl: second.fetchImpl, wait: noWait });
+    const parts = JSON.parse(second.calls[0].body).contents[0].parts;
+    assert.ok(parts[0].text.includes(role));
+    assert.deepEqual(parts.slice(1).map(part => Buffer.from(part.inlineData.data, "base64")), [anchor, photo]);
+  }
+  // The front keeps its two roles, whether or not the request names its frame.
+  for (const extra of [{}, { spriteFrame: 1 }]) {
+    const { calls, fetchImpl } = gateway([answer]);
+    await runImageApi({ settings: gpt, mode: "sprite", imagePath: paths.photo, anchorPath: paths.anchor, ...extra, prompt: "第 2 帧", fetchImpl, wait: noWait });
+    assert.ok(calls[0].body.get("prompt").includes(SPRITE_IMAGE_ROLES.frame));
+  }
+});
+
+test("user: Given a back anchor or back frame on Codex, When its input is built, Then Codex sees the anchor before the photo and is told which anchor it is", () => {
+  for (const [spriteFrame, role] of backCases) {
+    const input = generationInput({ mode: "sprite", imagePath: "/photos/postman.png", anchorPath: "/frames/anchor.png", spriteFrame, spriteFacing: "back", prompt: "背面", negativePrompt: "" });
+    assert.deepEqual(input.filter(item => item.type === "localImage").map(item => item.path), ["/frames/anchor.png", "/photos/postman.png"]);
+    const text = input.filter(item => item.type === "text").map(item => item.text).join("\n");
+    assert.ok(text.includes(role), `${spriteFrame}: the input carries the back role`);
+    for (const other of Object.values(SPRITE_IMAGE_ROLES).filter(item => item !== role)) assert.ok(!text.includes(other), `${spriteFrame}: and no other role`);
+    assert.match(text, /transparent_background[^\n]*true/);
+  }
+});
+
+test("user gets an explicit failure, before any request, when a back image lacks the anchor it is drawn from or is not a sprite's", async t => {
+  const paths = await files(t);
+  const { calls, fetchImpl } = gateway([]);
+  // The back is always drawn from an anchor: the front one for the back anchor, the back one for a frame.
+  for (const spriteFrame of ["anchor", 1]) {
+    await assert.rejects(runImageApi({ settings: gpt, mode: "sprite", imagePath: paths.photo, spriteFrame, spriteFacing: "back", prompt: "背面", fetchImpl, wait: noWait }), /背面[^\n]*缺少定稿帧/);
+    assert.throws(() => generationInput({ mode: "sprite", imagePath: "/photos/postman.png", spriteFrame, spriteFacing: "back", prompt: "背面", negativePrompt: "" }), /背面[^\n]*缺少定稿帧/);
+  }
+  // Which of the two back roles applies is the frame's to say; a back image that names no frame is refused, not guessed.
+  await assert.rejects(runImageApi({ settings: gpt, mode: "sprite", imagePath: paths.photo, anchorPath: paths.anchor, spriteFacing: "back", prompt: "背面", fetchImpl, wait: noWait }), /精灵帧序号无效/);
+  // Another path has no facing.
+  await assert.rejects(runImageApi({ settings: gpt, mode: "recreate", imagePath: paths.photo, spriteFacing: "back", prompt: "一只猫", fetchImpl, wait: noWait }), /互动精灵/);
+  assert.throws(() => generationInput({ mode: "recreate", imagePath: "/photos/postman.png", spriteFacing: "back", prompt: "一只猫", negativePrompt: "" }), /互动精灵/);
+  assert.equal(calls.length, 0);
 });
