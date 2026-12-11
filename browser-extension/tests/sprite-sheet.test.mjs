@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { admitSpriteFrame, packSpriteSheet } from "../bridge/sprite-sheet.ts";
+import { admitSpriteDrawing, admitSpriteFrame, packSpriteSheet } from "../bridge/sprite-sheet.ts";
 import { atlasForSheet, readSpriteAtlas } from "../lib/sprite-atlas.ts";
 
 // Synthetic frames only: rectangles of a body alpha on a transparent canvas, as the measured channels return them.
@@ -258,4 +258,78 @@ test("user: Given an atlas with a back facing, When it is read back or exported,
     withFrame("back/hop", { duration: 95 }),
     withFrame("back/hop", { contact: "ground" }),
   ]) assert.throws(() => readSpriteAtlas(damaged), /精灵 atlas 无效/);
+});
+
+// A sheet drawn in one image over a pose template: 2 × 2 cells of 200 × 240, the character standing at (0.5, 0.75) of each cell, 100 px tall.
+const CELLS = { columns: 2, rows: 2, pivot: { x: 0.5, y: 0.75 }, standing: 100 / 240 };
+const DRAWN = [
+  { name: "contact", durationMs: 90, contact: "ground" }, { name: "down", durationMs: 90, contact: "ground" },
+  { name: "push", durationMs: 90, contact: "ground" }, { name: "flight", durationMs: 90, contact: "air" },
+];
+// Each figure as [left, top, width, height] from its own cell's pivot.
+const FIGURES = [[-30, -104, 60, 104], [-22, -90, 50, 96], [-40, -100, 70, 88], [-28, -120, 56, 100]];
+const origin = index => [(index % 2) * 200 + 100, Math.floor(index / 2) * 240 + 180];
+const drawing = (figures = FIGURES, extra = [], options) => canvas(400, 480, [...figures.map(([left, top, w, h], index) => [origin(index)[0] + left, origin(index)[1] + top, w, h]), ...extra], options);
+
+test("user's sheet drawn over a pose template is cut by the template's cells and packed where the template stood each frame", async () => {
+  // Given one image holding four frames drawn about each cell's pivot, When it is packed at a standing height of 50, Then every atlas cell holds its frame at half size, at the same offset from the shared pivot the template gave it: feet that were lower stay lower and the air frame stays up.
+  const { sheet, atlas } = await packSpriteSheet({ drawn: await drawing(), cells: CELLS, frames: DRAWN, anchorHeight: 50 });
+  const image = await pixels(sheet);
+  readSpriteAtlas(atlas);
+  assert.deepEqual(atlas.animations, { action: DRAWN.map(frame => frame.name) });
+  for (const [index, { name, durationMs, contact }] of DRAWN.entries()) {
+    const frame = atlas.frames[name], seen = content(image, frame.frame), [left, top, w, h] = FIGURES[index];
+    assert.equal(frame.duration, durationMs);
+    assert.equal(frame.contact, contact);
+    const pivotX = frame.pivot.x * frame.frame.w, pivotY = frame.pivot.y * frame.frame.h;
+    near(seen.left - pivotX, left / 2, 1, `${name} left of the pivot`);
+    near(seen.top - pivotY, top / 2, 1, `${name} above the pivot`);
+    near(seen.width, w / 2, 1, `${name} width`);
+    near(seen.height, h / 2, 1, `${name} height`);
+  }
+});
+
+test("user's drawn sheet keeps each frame's own ink: stray specks and a neighbour's overhang are left out", async () => {
+  // Given a speck beside the first figure and the second figure's prop reaching over the first cell's edge, When the sheet is packed at full size, Then the first frame is exactly its figure and the second keeps its whole prop.
+  const prop = [origin(1)[0] - 115, origin(1)[1] - 60, 95, 6], speck = [origin(0)[0] + 60, origin(0)[1] - 150, 2, 2];
+  const { sheet, atlas } = await packSpriteSheet({ drawn: await drawing(FIGURES, [prop, speck]), cells: CELLS, frames: DRAWN, anchorHeight: 100 });
+  const image = await pixels(sheet), first = content(image, atlas.frames.contact.frame), second = content(image, atlas.frames.down.frame);
+  assert.equal(first.area, 60 * 104, "the first frame is only its own figure");
+  assert.equal(second.width, 115 + 28, "the second frame keeps its prop");
+});
+
+test("user's drawn sheet with a back facing packs both at the size their own templates give", async () => {
+  // Given a front sheet and a back sheet whose template drew the character 1.5 times as large, When both are packed, Then the back frames come out as tall as the front ones, under back/ names and the -back animation.
+  const scale = 1.5, backCells = { ...CELLS, standing: CELLS.standing * scale };
+  const big = FIGURES.map(([left, top, w, h]) => [left * scale, top * scale, w * scale, h * scale]);
+  const { sheet, atlas } = await packSpriteSheet({ drawn: await drawing(), cells: CELLS, frames: DRAWN, anchorHeight: 100, back: { drawn: await drawing(big), cells: backCells, frames: DRAWN } });
+  const image = await pixels(sheet);
+  assert.deepEqual(atlas.animations["action-back"], DRAWN.map(frame => `back/${frame.name}`));
+  for (const { name } of DRAWN) near(content(image, atlas.frames[`back/${name}`].frame).height, content(image, atlas.frames[name].frame).height, 1, `${name} back height`);
+});
+
+test("user's drawn sheet that cannot be cut fails by naming what is wrong, and is checked the same way when it is generated", async () => {
+  // Given sheets with a missing frame, two frames joined, an opaque background, a figure cut by the canvas edge, or unreadable bytes, When they are admitted or packed, Then each fails with its problem and a message that says which frame.
+  const cases = [
+    [await drawing(FIGURES.slice(0, 3)), "empty", /第 4 帧没有画出来/],
+    [await drawing(FIGURES, [[origin(0)[0], origin(0)[1] - 60, 200, 8]]), "extra", /第 1 帧与第 2 帧连在一起/],
+    [await drawing(FIGURES, [], { background: 255 }), "opaque", /未返回透明图/],
+    [await drawing([[-100, -104, 60, 104], ...FIGURES.slice(1)]), "edge", /裁切/],
+    [Buffer.from("not an image"), "unreadable", /无法读取/],
+  ];
+  for (const [image, problem, pattern] of cases) {
+    await assert.rejects(admitSpriteDrawing(image, CELLS, 4), error => error.problem === problem && pattern.test(error.message), problem);
+    await assert.rejects(packSpriteSheet({ drawn: image, cells: CELLS, frames: DRAWN }), error => error.problem === problem && pattern.test(error.message) && error.frame === "sheet", `${problem} when packed`);
+  }
+  await assert.rejects(packSpriteSheet({ drawn: await drawing(), cells: CELLS, frames: DRAWN, back: { drawn: await drawing(FIGURES.slice(0, 2)), cells: CELLS, frames: DRAWN } }),
+    error => error.problem === "empty" && /^背面整表：第 3 帧没有画出来/.test(error.message) && error.frame === "back/sheet");
+  const admitted = await admitSpriteDrawing(await drawing(), CELLS, 4);
+  assert.deepEqual([admitted.width, admitted.height, admitted.frames.length], [400, 480, 4]);
+  assert.deepEqual(admitted.frames[0], { x: 70, y: 76, width: 60, height: 104 });
+});
+
+test("user's drawn sheet with fewer frames than cells ignores the cells left over", async () => {
+  // Given a 2 × 2 template used for three frames and a doodle in the fourth cell, When the sheet is packed, Then three frames come out and the doodle is not part of any.
+  const { atlas } = await packSpriteSheet({ drawn: await drawing(), cells: CELLS, frames: DRAWN.slice(0, 3) });
+  assert.deepEqual(Object.keys(atlas.frames), ["contact", "down", "push"]);
 });

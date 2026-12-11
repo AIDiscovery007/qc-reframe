@@ -2,15 +2,22 @@ import sharp from "sharp";
 import { LIMITS } from "../lib/creation-modes.ts";
 import type { SpriteContact } from "../lib/sprite.ts";
 import type { SpriteAtlas, SpriteAtlasFrame } from "../lib/sprite-atlas.ts";
+import type { SpriteCells } from "../lib/sprite-template.ts";
 
 // Packs generated sprite frames into one sheet. The channels return native alpha: nothing here cuts out,
 // thresholds or rewrites alpha. Content is judged by alpha >= 128; the crop box by alpha > 0.
 
 export type SpriteFrameProblem = "unreadable" | "opaque" | "empty" | "edge" | "extra";
 export type SpriteBounds = { x: number; y: number; width: number; height: number };
-export type SpriteFrameInput = { name: string; image: Buffer; durationMs: number; contact: SpriteContact };
-/** The back facing: its own anchor and the same frames as the front, drawn from behind. */
-export type SpriteBackInput = { anchor: Buffer; frames: SpriteFrameInput[] };
+export type SpriteFrameMeta = { name: string; durationMs: number; contact: SpriteContact };
+export type SpriteFrameInput = SpriteFrameMeta & { image: Buffer };
+/** A facing drawn frame by frame: its anchor fixes the scale and every frame is placed by its own silhouette. */
+export type SpriteFramesInput = { anchor: Buffer; frames: SpriteFrameInput[] };
+/** A facing drawn as one image over a pose template: the template's cells say where each frame is and where it stands. */
+export type SpriteDrawnInput = { drawn: Buffer; cells: SpriteCells; frames: SpriteFrameMeta[] };
+export type SpriteFacingInput = SpriteFramesInput | SpriteDrawnInput;
+/** The back facing: the same frames as the front, drawn from behind. */
+export type SpriteBackInput = SpriteFacingInput;
 
 const solid = 128;
 const problems: Record<SpriteFrameProblem, string> = {
@@ -40,21 +47,31 @@ async function decode(image: Buffer): Promise<{ raw: Raw; hasAlpha: boolean }> {
   }
 }
 
-/** Areas of the 8-connected components of solid pixels. */
-function componentAreas(raw: Raw): number[] {
+/** A connected piece of ink: its pixels, how many of them are solid, and the box and centroid sums of all of them. */
+type Part = { area: number; solid: number; sumX: number; sumY: number; left: number; right: number; top: number; bottom: number };
+
+/** The 8-connected components of pixels with alpha >= `floor`; `labels` holds each pixel's index into `parts` plus one, 0 where there is none. */
+function components(raw: Raw, floor: number): { labels: Int32Array; parts: Part[] } {
   const { data, width, height } = raw;
-  const seen = new Uint8Array(width * height);
+  const labels = new Int32Array(width * height);
   const stack = new Int32Array(width * height);
-  const areas: number[] = [];
+  const parts: Part[] = [];
   for (let start = 0; start < width * height; start++) {
-    if (seen[start] || data[start * 4 + 3]! < solid) continue;
-    let top = 0, area = 0;
+    if (labels[start] || data[start * 4 + 3]! < floor) continue;
+    const part: Part = { area: 0, solid: 0, sumX: 0, sumY: 0, left: width, right: -1, top: height, bottom: -1 };
+    const label = parts.push(part);
+    let top = 0;
     stack[top++] = start;
-    seen[start] = 1;
+    labels[start] = label;
     while (top > 0) {
       const at = stack[--top]!;
-      area++;
       const x = at % width, y = (at - x) / width;
+      part.area++; part.sumX += x + 0.5; part.sumY += y + 0.5;
+      if (data[at * 4 + 3]! >= solid) part.solid++;
+      if (x < part.left) part.left = x;
+      if (x > part.right) part.right = x;
+      if (y < part.top) part.top = y;
+      if (y > part.bottom) part.bottom = y;
       for (let dy = -1; dy <= 1; dy++) {
         const ny = y + dy;
         if (ny < 0 || ny >= height) continue;
@@ -62,15 +79,14 @@ function componentAreas(raw: Raw): number[] {
           const nx = x + dx;
           if (nx < 0 || nx >= width) continue;
           const next = ny * width + nx;
-          if (seen[next] || data[next * 4 + 3]! < solid) continue;
-          seen[next] = 1;
+          if (labels[next] || data[next * 4 + 3]! < floor) continue;
+          labels[next] = label;
           stack[top++] = next;
         }
       }
     }
-    areas.push(area);
   }
-  return areas;
+  return { labels, parts };
 }
 
 async function admit(image: Buffer): Promise<Admitted> {
@@ -96,7 +112,7 @@ async function admit(image: Buffer): Promise<Admitted> {
   if (clear < width * height * 0.05) throw frameError("opaque");
   if (solidCount === 0) throw frameError("empty");
   if (edge) throw frameError("edge");
-  const areas = componentAreas(raw);
+  const areas = components(raw, solid).parts.map(part => part.area);
   const largest = areas.reduce((max, area) => Math.max(max, area), 0);
   let largestSeen = false;
   for (const area of areas) {
@@ -110,6 +126,73 @@ async function admit(image: Buffer): Promise<Admitted> {
 export async function admitSpriteFrame(image: Buffer): Promise<{ width: number; height: number; bounds: SpriteBounds }> {
   const { width, height, bounds } = await admit(image);
   return { width, height, bounds };
+}
+
+const drawingProblems: Record<Exclude<SpriteFrameProblem, "empty" | "extra">, string> = {
+  unreadable: "无法读取生成的整表，可重画",
+  opaque: "通道未返回透明图，可重画",
+  edge: "角色被画布边缘裁切，可重画",
+};
+
+type Drawing = { raw: Raw; labels: Int32Array; frames: { bounds: SpriteBounds; labels: Set<number> }[] };
+
+/**
+ * Cuts a sheet drawn over a pose template into its first `count` cells. A piece of ink belongs to the cell its centroid
+ * is in; within a cell, pieces under 1% of its largest are stray specks and are left out. The sheet cannot be cut when
+ * a cell holds nothing, or when a piece reaches the middle of another cell: two frames were drawn joined, or one
+ * outgrew its cell.
+ */
+async function cut(image: Buffer, cells: SpriteCells, count: number): Promise<Drawing> {
+  const { columns, rows, pivot, standing } = cells;
+  const valid = Number.isInteger(columns) && Number.isInteger(rows) && columns > 0 && rows > 0 && Number.isInteger(count) && count > 0 && count <= columns * rows
+    && [pivot?.x, pivot?.y].every(value => typeof value === "number" && value > 0 && value < 1) && typeof standing === "number" && Number.isFinite(standing) && standing > 0;
+  if (!valid) throw requestError("整表模板无效");
+  let decoded;
+  try { decoded = await decode(image); }
+  catch { throw frameError("unreadable", drawingProblems.unreadable); }
+  const { raw, hasAlpha } = decoded, { data, width, height } = raw;
+  if (!hasAlpha) throw frameError("opaque", drawingProblems.opaque);
+  let clear = 0, edge = false;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (data[(y * width + x) * 4 + 3]! < solid) clear++;
+    else if (x === 0 || y === 0 || x === width - 1 || y === height - 1) edge = true;
+  }
+  if (clear < width * height * 0.05) throw frameError("opaque", drawingProblems.opaque);
+  if (edge) throw frameError("edge", drawingProblems.edge);
+
+  const { labels, parts } = components(raw, 1);
+  const cellWidth = width / columns, cellHeight = height / rows;
+  const owned: { part: Part; label: number }[][] = Array.from({ length: count }, () => []);
+  for (const [index, part] of parts.entries()) {
+    if (part.solid === 0) continue;
+    const column = Math.min(columns - 1, Math.floor(part.sumX / part.area / cellWidth)), row = Math.min(rows - 1, Math.floor(part.sumY / part.area / cellHeight));
+    owned[row * columns + column]?.push({ part, label: index + 1 });
+  }
+  const kept = owned.map(pieces => { const largest = Math.max(0, ...pieces.map(({ part }) => part.solid)); return pieces.filter(({ part }) => part.solid >= largest * 0.01); });
+  for (const [index, pieces] of kept.entries()) for (const { part } of pieces) for (let other = 0; other < count; other++) {
+    if (other === index) continue;
+    const left = (other % columns + 0.25) * cellWidth, top = (Math.floor(other / columns) + 0.25) * cellHeight;
+    if (part.right >= left && part.left < left + cellWidth / 2 && part.bottom >= top && part.top < top + cellHeight / 2)
+      throw frameError("extra", `第 ${Math.min(index, other) + 1} 帧与第 ${Math.max(index, other) + 1} 帧连在一起，可重画`);
+  }
+  return {
+    raw, labels,
+    frames: kept.map((pieces, index) => {
+      if (pieces.length === 0) throw frameError("empty", `第 ${index + 1} 帧没有画出来，可重画`);
+      const left = Math.min(...pieces.map(({ part }) => part.left)), top = Math.min(...pieces.map(({ part }) => part.top));
+      const right = Math.max(...pieces.map(({ part }) => part.right)), bottom = Math.max(...pieces.map(({ part }) => part.bottom));
+      return { bounds: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, labels: new Set(pieces.map(({ label }) => label)) };
+    }),
+  };
+}
+
+/**
+ * Checks a sheet drawn over a pose template without changing it: it must cut into `count` frames on the template's
+ * `cells`. Returns each frame's box; throws an Error with `problem` and a message naming the frame when it cannot be used.
+ */
+export async function admitSpriteDrawing(image: Buffer, cells: SpriteCells, count: number): Promise<{ width: number; height: number; frames: SpriteBounds[] }> {
+  const { raw, frames } = await cut(image, cells, count);
+  return { width: raw.width, height: raw.height, frames: frames.map(({ bounds }) => bounds) };
 }
 
 /** Crops to the alpha > 0 box and scales; at a scale of exactly 1 the pixels are copied untouched. */
@@ -137,7 +220,7 @@ function requestError(message: string) {
   return new Error(message);
 }
 
-function checkRequest(frames: SpriteFrameInput[], anchorHeight: number, padding: number, animation: string) {
+function checkRequest(frames: SpriteFrameMeta[], anchorHeight: number, padding: number, animation: string) {
   if (!Array.isArray(frames) || frames.length === 0) throw requestError("精灵帧不能为空");
   if (!Number.isInteger(anchorHeight) || anchorHeight < 16 || anchorHeight > 1024) throw requestError("目标高度须为 16–1024 像素");
   if (!Number.isInteger(padding) || padding < 0 || padding > 64) throw requestError("单元格留白须为 0–64 像素");
@@ -158,7 +241,7 @@ function checkRequest(frames: SpriteFrameInput[], anchorHeight: number, padding:
 const backKey = (name: string) => `back/${name}`;
 
 /** The back facing is the same frames drawn from behind: frame for frame the same name, duration and contact. */
-function checkBack(frames: SpriteFrameInput[], back: SpriteBackInput) {
+function checkBack(frames: SpriteFrameMeta[], back: SpriteBackInput) {
   const mismatch = requestError("背面帧须与正面帧一一对应");
   if (typeof back !== "object" || back === null || !Array.isArray(back.frames) || back.frames.length !== frames.length) throw mismatch;
   const names = new Set(frames.map((frame) => frame.name));
@@ -211,26 +294,60 @@ async function placeFacing(anchor: Buffer, frames: SpriteFrameInput[], anchorHei
 }
 
 /**
- * Packs frames into one RGBA sheet and a JSON-Hash atlas. All frames share one scale (fixed by the anchor's
- * height, normalised by canvas height) and one pivot: centroid on the cell's centre line, ground frames' feet on
- * the baseline, air frames' centroid where the standing anchor's is.
- *
- * With a back facing, each facing is scaled and lifted by its own anchor, so both stand as tall; the cell and pivot
- * are the union of both and shared by the whole sheet. The front takes the first rows and the back the rows after
- * them, as `back/<name>` under the animation `<animation>-back`. A back image that cannot be used fails the sheet.
+ * Cuts one facing's drawn sheet and places every frame where the template stood it: the pivot at (0, 0) is the point
+ * of each cell the template stood the character on, and the height the template draws it standing at becomes `anchorHeight`.
+ * Nothing is measured from the silhouette, so a foot drawn lower stays lower and an air frame stays up.
  */
-export async function packSpriteSheet({ anchor, frames, back, anchorHeight = 192, padding = 2, animation = "action" }: {
-  anchor: Buffer;
-  frames: SpriteFrameInput[];
+async function placeDrawn({ drawn, cells, frames }: SpriteDrawnInput, anchorHeight: number, label: string, keyOf: (name: string) => string): Promise<Placed[]> {
+  let drawing;
+  try { drawing = await cut(drawn, cells, frames.length); }
+  catch (error) {
+    const { problem } = error as { problem?: SpriteFrameProblem };
+    if (!problem) throw error;
+    throw Object.assign(new Error(`${label}整表：${(error as Error).message}`), { problem, frame: keyOf("sheet") });
+  }
+  const { raw, labels } = drawing;
+  const cellWidth = raw.width / cells.columns, cellHeight = raw.height / cells.rows, scale = anchorHeight / (cells.standing * cellHeight);
+  const placed: Placed[] = [];
+  for (const [index, { bounds, labels: own }] of drawing.frames.entries()) {
+    // The frame's own ink only: a neighbour's overhang inside the box is left transparent.
+    const data = Buffer.alloc(bounds.width * bounds.height * 4);
+    for (let y = 0; y < bounds.height; y++) for (let x = 0; x < bounds.width; x++) {
+      const at = (bounds.y + y) * raw.width + bounds.x + x;
+      if (own.has(labels[at]!)) raw.data.copy(data, (y * bounds.width + x) * 4, at * 4, at * 4 + 4);
+    }
+    const frame = await cropAndScale({ data, width: bounds.width, height: bounds.height, bounds: { x: 0, y: 0, width: bounds.width, height: bounds.height } }, scale);
+    const pivotX = (index % cells.columns + cells.pivot.x) * cellWidth, pivotY = (Math.floor(index / cells.columns) + cells.pivot.y) * cellHeight;
+    placed.push({ raw: frame, left: Math.round((bounds.x - pivotX) * scale), top: Math.round((bounds.y - pivotY) * scale) });
+  }
+  return placed;
+}
+
+/**
+ * Packs frames into one RGBA sheet and a JSON-Hash atlas, every frame at one scale about one pivot.
+ *
+ * A facing drawn frame by frame takes its scale from its anchor's height (normalised by canvas height) and places each
+ * frame by its silhouette: centroid on the cell's centre line, ground frames' feet on the baseline, air frames'
+ * centroid where the standing anchor's is. A facing drawn as one sheet over a pose template takes both from the
+ * template: its standing height becomes `anchorHeight` and each frame sits where the template stood it.
+ *
+ * With a back facing, each facing is scaled on its own, so both stand as tall; the cell and pivot are the union of
+ * both and shared by the whole sheet. The front takes the first rows and the back the rows after them, as
+ * `back/<name>` under the animation `<animation>-back`. A back image that cannot be used fails the sheet.
+ */
+export async function packSpriteSheet({ back, anchorHeight = 192, padding = 2, animation = "action", ...facing }: SpriteFacingInput & {
   back?: SpriteBackInput;
   anchorHeight?: number;
   padding?: number;
   animation?: string;
 }): Promise<{ sheet: Buffer; atlas: SpriteAtlas }> {
+  const { frames } = facing;
   checkRequest(frames, anchorHeight, padding, animation);
   if (back !== undefined) checkBack(frames, back);
-  const front = await placeFacing(anchor, frames, anchorHeight, "", (name) => name);
-  const behind = back === undefined ? [] : await placeFacing(back.anchor, back.frames, anchorHeight, "背面", backKey);
+  const place = (input: SpriteFacingInput, label: string, keyOf: (name: string) => string) =>
+    "drawn" in input ? placeDrawn(input, anchorHeight, label, keyOf) : placeFacing(input.anchor, input.frames, anchorHeight, label, keyOf);
+  const front = await place(facing, "", (name) => name);
+  const behind = back === undefined ? [] : await place(back, "背面", backKey);
 
   let half = 0, minTop = 0, maxBottom = 0;
   for (const { raw, left, top } of [...front, ...behind]) {
