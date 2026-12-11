@@ -100,7 +100,8 @@ test("user: Given Agent plans for a run, a breathing loop and a one-off wave, Wh
   assert.deepEqual(SPRITE_PLAYBACK_LABELS, { once: "单次", move: "移动循环", loop: "持续循环" });
   for (const playback of SPRITE_PLAYBACKS) assert.equal(parseSpritePlan(plan({ playback }), settings).playback, playback);
   // Failure path: the Agent must say how the frames play; a guess would make a run play as a jump.
-  const { playback: _, ...withoutPlayback } = plan();
+  const withoutPlayback = plan();
+  delete withoutPlayback.playback;
   assert.throws(() => parseSpritePlan(withoutPlayback, settings), error => error.status === 400 && /精灵计划播放方式无效/.test(error.message));
   assert.throws(() => parseSpritePlan(plan({ playback: "run" }), settings), error => error.status === 400 && /精灵计划播放方式无效/.test(error.message));
 });
