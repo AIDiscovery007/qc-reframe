@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CREATION_MODES, LIMITS, MODE_LABELS, SPRITE_VIEW_LABELS, admitInput, admitSpriteSettings, isCreationMode, reverseIntent, subjectShape, takesSubject } from "../lib/creation-modes.ts";
 import { readFile } from "node:fs/promises";
-import { SPRITE_ACTION_PRESETS, SPRITE_PLAYBACKS, SPRITE_PLAYBACK_LABELS, parseSpritePlan, spriteAttachedPaths, spriteAttachment, spriteFrameOf, spritePlannedFrames, spritePlayback, spritePlaybackHint } from "../lib/sprite.ts";
+import { SPRITE_ACTION_PRESETS, SPRITE_PLAYBACKS, SPRITE_PLAYBACK_LABELS, parseSpritePlan, spriteAttachedPaths, spritePrompt, spriteAttachment, spriteFrameOf, spritePlannedFrames, spritePlayback, spritePlaybackHint } from "../lib/sprite.ts";
 import { STANCE } from "../lib/sprite-rig.ts";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
@@ -178,4 +178,15 @@ test("user: Given the images a sprite generation attaches, When a channel orders
   assert.deepEqual(spriteAttachedPaths(spriteAttachment("recreate", { anchor: false }), paths), []);
   // Failure path: only a sprite is drawn over a template.
   assert.equal(spriteAttachment("recreate", { anchor: false, template: true }).problem, "只有互动精灵的生成带姿态模板");
+});
+
+test("user: Given a posed plan, When its sheet prompt is written, Then every cell is held to one head size and body proportion inside its own cell, and the body's ends to the skeleton's", () => {
+  const posed = parseSpritePlan(plan(), settings);
+  const zh = spritePrompt(posed, "sheet", "zh").prompt, en = spritePrompt(posed, "sheet", "en").prompt;
+  // The layout line: what keeps the frames one character at one scale.
+  assert.match(zh, /精灵表：.*各格角色的头一样大、身体比例一样，不越出自己的格子/);
+  assert.match(en, /sprite sheet in the layout of image 2.*every cell's character has the same head size and body proportions and stays inside its own cell/);
+  // The skeleton line: where the body's ends land.
+  assert.match(zh, /同一格的骨架摆姿态.*头顶、脚底和四肢末端都落在骨架对应的位置/);
+  assert.match(en, /skeleton in the same cell.*the top of the head, the soles and the ends of the limbs land where the skeleton has them/);
 });

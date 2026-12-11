@@ -257,8 +257,8 @@ export async function runImageApi({ settings, mode, imagePath, anchorPath, templ
       url = `${base}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`;
       headers = { 'x-goog-api-key': String(apiKey), 'Content-Type': 'application/json' };
       body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text }, ...images.map(({ bytes, extension }) => ({ inlineData: { mimeType: `image/${extension}`, data: bytes.toString('base64') } }))] }],
-        // 互动精灵的整表一张图里装下全部帧，按 2K 出图，每格才有足够的像素。
-        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], ...(aspectRatio ? { imageConfig: { aspectRatio: imageRatio, ...(sprite && spriteFrame === 'sheet' ? { imageSize: '2K' } : {}) } } : {}) } });
+        // 互动精灵的整表拼表时缩到 192 px 的站立高度，1K 已经够用，出图也快一倍；档位要明说，不留给模型默认。
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], ...(aspectRatio ? { imageConfig: { aspectRatio: imageRatio, ...(sprite && spriteFrame === 'sheet' ? { imageSize: '1K' } : {}) } } : {}) } });
     }
     controller.signal.throwIfAborted();
     // Provider JSON: only the fields read below are used, each checked first.

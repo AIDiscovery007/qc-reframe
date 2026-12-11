@@ -274,7 +274,8 @@ function spriteIdentity({ character, style }: SpritePlan, zh: boolean): string[]
 
 /**
  * The prompt a posed plan's whole sheet is drawn from (docs/plans/sprite-pose-sheet.md §6.2): what the two images are, the
- * grid of the template and the frame order, that each cell follows its skeleton, how to read a skeleton, each frame's pose
+ * grid of the template and the frame order, one head size and body proportion in every cell, that each cell follows its
+ * skeleton down to where the head, soles and limb ends land, how to read a skeleton, each frame's pose
  * text, and that nothing of the template is drawn. The negative prompt is the plan's plus the template's own marks.
  */
 function sheetPrompt(plan: SpritePlan, zh: boolean, back: boolean): { prompt: string; negativePrompt: string } {
@@ -283,8 +284,8 @@ function sheetPrompt(plan: SpritePlan, zh: boolean, back: boolean): { prompt: st
   const { columns, rows } = spriteSheetLayout(plan.frames.length), count = plan.frames.length;
   const lines = zh ? [
     `图 1 是已确认的${back ? "背面" : ""}定稿帧：角色的外形、比例、画风与配色以它为准。图 2 是姿态模板：白底上分格的火柴人骨架，每格一个姿态。`,
-    `按图 2 的布局画一张精灵表：${columns} 列 × ${rows} 行，共 ${count} 格，格子与图 2 一一对应，从左到右、从上到下依次是第 1 至第 ${count} 帧。`,
-    "每一格画同一个角色，严格按图 2 同一格的骨架摆姿态，角色的大小与落点也与该格的骨架一致。",
+    `按图 2 的布局画一张精灵表：${columns} 列 × ${rows} 行，共 ${count} 格，格子与图 2 一一对应，从左到右、从上到下依次是第 1 至第 ${count} 帧；各格角色的头一样大、身体比例一样，不越出自己的格子。`,
+    "每一格画同一个角色，严格按图 2 同一格的骨架摆姿态，头顶、脚底和四肢末端都落在骨架对应的位置，角色的大小与落点也与该格的骨架一致。",
     "骨架的读法：灰色圆是头，圆上的短线指向脸的朝向，灰色粗线是躯干；红色是角色自己的右臂与右腿，蓝色是角色自己的左臂与左腿；浅色的椭圆或横线是地面，它的中心是站立点。",
     "动作是原地动画（角色不发生位移），左右都指角色自己的左右。各帧姿态：",
     ...poses.map((pose, index) => `第 ${index + 1} 帧：${pose!.poseZh}`),
@@ -294,8 +295,8 @@ function sheetPrompt(plan: SpritePlan, zh: boolean, back: boolean): { prompt: st
     `整张图为透明背景：只有这 ${count} 个角色，每个角色完整地在自己的格子里，互不相连，不被画布边缘裁切；无地面、无投影、无场景、无其他物体。`,
   ] : [
     `Image 1 is the confirmed ${back ? "back " : ""}anchor frame: the character's look, proportions, style and palette follow it. Image 2 is the pose template: stick-figure skeletons in a grid on white, one pose per cell.`,
-    `Draw one sprite sheet in the layout of image 2: ${columns} columns × ${rows} rows, ${count} cells matching image 2 cell for cell, frames 1 to ${count} in reading order (left to right, top to bottom).`,
-    "In every cell draw the same character, posed exactly as the skeleton in the same cell of image 2, at that skeleton's size and standing on its landing point.",
+    `Draw one sprite sheet in the layout of image 2: ${columns} columns × ${rows} rows, ${count} cells matching image 2 cell for cell, frames 1 to ${count} in reading order (left to right, top to bottom); every cell's character has the same head size and body proportions and stays inside its own cell.`,
+    "In every cell draw the same character, posed exactly as the skeleton in the same cell of image 2: the top of the head, the soles and the ends of the limbs land where the skeleton has them, at that skeleton's size and standing on its landing point.",
     "How to read a skeleton: the grey circle is the head and its short tick points where the face looks; the grey bar is the trunk; red is the character's own right arm and leg, blue is the character's own left arm and leg; the light ellipse or line is the ground and its centre is where the character stands.",
     "The action is animated in place (the character does not travel); left and right always mean the character's own. The pose of each frame:",
     ...poses.map((pose, index) => `Frame ${index + 1}: ${pose!.poseEn}`),

@@ -239,11 +239,11 @@ const templated = paths => [
   { name: "back anchor", request: { spriteFrame: "anchor", spriteFacing: "back", anchorPath: paths.anchor, templatePath: paths.template, aspectRatio: { width: 3, height: 4 } },
     images: [anchor, template, photo], role: SPRITE_TEMPLATE_ROLES.backAnchor, size: "1024x1536", ratio: { aspectRatio: "3:4" } },
   { name: "sheet", request: { spriteFrame: "sheet", anchorPath: paths.anchor, templatePath: paths.template, aspectRatio: { width: 3, height: 2 } }, images: [anchor, template], role: SPRITE_TEMPLATE_ROLES.sheet, size: "1536x1024",
-    ratio: { aspectRatio: "3:2", imageSize: "2K" } },
+    ratio: { aspectRatio: "3:2", imageSize: "1K" } },
   { name: "square sheet", request: { spriteFrame: "sheet", anchorPath: paths.anchor, templatePath: paths.template, aspectRatio: { width: 1, height: 1 } }, images: [anchor, template], role: SPRITE_TEMPLATE_ROLES.sheet, size: "1024x1024",
-    ratio: { aspectRatio: "1:1", imageSize: "2K" } },
+    ratio: { aspectRatio: "1:1", imageSize: "1K" } },
   { name: "back sheet", request: { spriteFrame: "sheet", spriteFacing: "back", anchorPath: paths.anchor, templatePath: paths.template, aspectRatio: { width: 3, height: 2 } }, images: [anchor, template], role: SPRITE_TEMPLATE_ROLES.backSheet,
-    size: "1536x1024", ratio: { aspectRatio: "3:2", imageSize: "2K" } },
+    size: "1536x1024", ratio: { aspectRatio: "3:2", imageSize: "1K" } },
 ];
 
 test("user: Given a posed sprite's 定稿帧 or sheet on an image API channel, When it is generated, Then the images go in the template's order at the template's ratio, and the prompt says what each image is", async t => {
@@ -258,7 +258,7 @@ test("user: Given a posed sprite's 定稿帧 or sheet on an image API channel, W
     assert.deepEqual(await Promise.all(form.getAll("image[]").map(bytesOf)), images, `${name}: image order`);
     assert.ok(form.get("prompt").includes(role), `${name}: the prompt carries its role`);
     for (const other of [...Object.values(SPRITE_IMAGE_ROLES), ...Object.values(SPRITE_TEMPLATE_ROLES)].filter(text => text !== role)) assert.ok(!form.get("prompt").includes(other), `${name}: and no other role`);
-    // Gemini: the ratio by name; a sheet holds every frame, so it is drawn at 2K.
+    // Gemini: the ratio by name; a sheet is packed down to a 192 px figure, so 1K is enough and it is asked for by name.
     const second = gateway([geminiAnswer]);
     await runImageApi({ settings: gemini, mode: "sprite", imagePath: paths.photo, ...request, prompt: "整表", fetchImpl: second.fetchImpl, wait: noWait });
     const body = JSON.parse(second.calls[0].body);
