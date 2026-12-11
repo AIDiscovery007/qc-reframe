@@ -183,6 +183,13 @@ try {
   assert(playbacks() && ['单次', '移动循环', '持续循环'].every(name => named(playbacks(), name)), '试玩应可选单次、移动循环、持续循环');
   const planned = scenario === 'narrow' ? '移动循环' : '单次';
   assert(pressed(named(playbacks(), planned)) && [...playbacks().querySelectorAll('button')].filter(pressed).length === 1, `播放方式应按计划默认为${planned}`);
+  // Hovering a playback button says how to play it; only the playback the Agent planned says so (wide's plan predates playback modes, so none does).
+  // Nothing is written on the page.
+  const hint = name => named(playbacks(), name).title;
+  const agentPick = () => ['单次', '移动循环', '持续循环'].filter(name => /Agent/.test(hint(name))).join();
+  assert(/空格/.test(hint('单次')) && /方向键/.test(hint('移动循环')) && /循环/.test(hint('持续循环')), '播放方式按钮悬停时应说明怎么操作');
+  assert(agentPick() === (scenario === 'narrow' ? '移动循环' : ''), '只有 Agent 计划的播放方式注明是它选的');
+  assert(!/Agent/.test(play().textContent), '试玩里不能有常驻的说明文字');
   canvas().focus();
   await waitFor(() => canvas().dataset.state === 'idle', '试玩应从待机开始');
   // Checked once the first frame is drawn: the canvas is in the page before its first draw sets the smoothing.
@@ -200,6 +207,7 @@ try {
     await waitFor(() => canvas().dataset.state === 'idle' && canvas().dataset.frame === '0', '松开方向键应停在第一帧');
     named(playbacks(), '单次').click();
     await waitFor(() => pressed(named(playbacks(), '单次')) && !pressed(named(playbacks(), '移动循环')), '应可切换到单次');
+    assert(agentPick() === '移动循环', '切换试看后，注明的仍是 Agent 计划的那一个');
   } else {
     key('keydown', 'ArrowRight');
     await waitFor(() => canvas().dataset.state === 'move', '方向键应移动');

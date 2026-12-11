@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CREATION_MODES, LIMITS, MODE_LABELS, SPRITE_VIEW_LABELS, admitInput, admitSpriteSettings, isCreationMode, reverseIntent, subjectShape, takesSubject } from "../lib/creation-modes.ts";
-import { SPRITE_PLAYBACKS, SPRITE_PLAYBACK_LABELS, parseSpritePlan, spriteFrameOf, spritePlayback } from "../lib/sprite.ts";
+import { readFile } from "node:fs/promises";
+import { SPRITE_ACTION_PRESETS, SPRITE_PLAYBACKS, SPRITE_PLAYBACK_LABELS, parseSpritePlan, spriteFrameOf, spritePlayback, spritePlaybackHint } from "../lib/sprite.ts";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const settings = { view: "platformer", action: "收伞甩水", frameCount: 4 };
@@ -118,4 +119,30 @@ test("user's old generations without a sprite frame keep their meaning", () => {
   assert.equal(spriteFrameOf({ spriteFrame: "anchor" }), "anchor");
   assert.equal(spriteFrameOf({ spriteFrame: 3 }), 3);
   for (const spriteFrame of [-1, 1.5, "3", null, "idle"]) assert.equal(spriteFrameOf({ spriteFrame }), undefined);
+});
+
+test("user: Given a run planned to play while moving, When the user hovers the three playback buttons, Then each says how to play it and only 移动循环 is marked as the Agent's choice; an unknown playback is refused", () => {
+  const hints = Object.fromEntries(SPRITE_PLAYBACKS.map(value => [value, spritePlaybackHint(value, "move")]));
+  // Each hint says what the user does in that mode.
+  assert.match(hints.once, /空格/);
+  assert.match(hints.move, /方向键/);
+  assert.match(hints.loop, /循环/);
+  assert.equal(new Set(Object.values(hints)).size, 3);
+  // Only the planned playback says the Agent chose it for this action, on top of the same instructions.
+  assert.match(hints.move, /Agent/);
+  assert.doesNotMatch(hints.once, /Agent/);
+  assert.doesNotMatch(hints.loop, /Agent/);
+  assert.ok(hints.move.includes(spritePlaybackHint("move", "loop")), "the planned hint keeps the instructions");
+  // A sprite planned before playback modes has no Agent choice to mark.
+  for (const value of SPRITE_PLAYBACKS) assert.doesNotMatch(spritePlaybackHint(value), /Agent/);
+  // Failure path: an unknown playback gets no hint at all, on either side.
+  assert.throws(() => spritePlaybackHint("bounce", "move"), /精灵播放方式无效/);
+  assert.throws(() => spritePlaybackHint("move", "bounce"), /精灵播放方式无效/);
+});
+
+test("user: Given the preset actions under the action field, When the settings node shows them, Then it reads the same list the skill is checked against", async () => {
+  assert.deepEqual([...SPRITE_ACTION_PRESETS], ["待机呼吸", "跑步", "跳跃", "挥手"]);
+  const source = await readFile(new URL("../entrypoints/workspace/SpriteNodes.tsx", import.meta.url), "utf8");
+  assert.match(source, /SPRITE_ACTION_PRESETS\.map\(/);
+  assert.doesNotMatch(source, /待机呼吸/, "the component keeps no list of its own");
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LIMITS, SPRITE_VIEW_LABELS, SPRITE_VIEWS, type SpriteSettings, type SpriteView } from "../../lib/creation-modes.ts";
-import { SPRITE_EXAMPLES, SPRITE_PLAYBACK_LABELS, SPRITE_PLAYBACKS, spriteExportNames, spritePixelArt, spritePlayback, spriteProgress, spriteRetry, type SpriteDraft, type SpritePlayback, type SpriteFrame, type SpriteFrameRequest } from "../../lib/sprite.ts";
+import { SPRITE_ACTION_PRESETS, SPRITE_EXAMPLES, SPRITE_PLAYBACK_LABELS, SPRITE_PLAYBACKS, spriteExportNames, spritePixelArt, spritePlannedPlayback, spritePlayback, spritePlaybackHint, spriteProgress, spriteRetry, type SpriteDraft, type SpritePlayback, type SpriteFrame, type SpriteFrameRequest } from "../../lib/sprite.ts";
 import { isDeleted } from "../../lib/generation-groups.ts";
 import { atlasForSheet, readSpriteAtlas, type SpriteAtlasPlayback } from "../../lib/sprite-atlas.ts";
 import { createPlayground, playgroundPlacement, setFps, setPaused, setPlayback, stepFrame, stepPlayground, type PlaygroundKeys, type PlaygroundState } from "../../lib/sprite-playground.ts";
@@ -12,8 +12,6 @@ import LoadingPlaceholder from "../popup/LoadingPlaceholder";
 import { Button } from "../popup/ui/button";
 import { BoardNode, ObjectBar, useBoard } from "./EditorBoard";
 
-/** Quick actions offered under the action field; 示例 holds the full examples. */
-const ACTION_CHIPS = ["待机呼吸", "跑步", "跳跃", "挥手"] as const;
 const FRAME_COUNTS = Array.from({ length: LIMITS.sprite.frames.max - LIMITS.sprite.frames.min + 1 }, (_, index) => LIMITS.sprite.frames.min + index);
 
 /**
@@ -45,7 +43,7 @@ export function SpriteSettingsNode({ value, disabled, versions, message, onChang
         onChange={event => onChange({ action: event.target.value })} />
     </label>
     <div className="sprite-chips" data-no-drag>
-      {ACTION_CHIPS.map(chip => <button key={chip} type="button" className="sprite-chip" aria-pressed={value.action === chip} disabled={disabled} onClick={() => onChange({ action: chip })}>{chip}</button>)}
+      {SPRITE_ACTION_PRESETS.map(chip => <button key={chip} type="button" className="sprite-chip" aria-pressed={value.action === chip} disabled={disabled} onClick={() => onChange({ action: chip })}>{chip}</button>)}
       <Button ref={trigger} variant="ghost" size="xs" aria-expanded={examples} aria-haspopup="dialog" disabled={disabled} onClick={() => setExamples(!examples)}><Icon name="list" />示例</Button>
     </div>
     <div className="sprite-row">
@@ -280,7 +278,7 @@ function SpritePlay({ job, ready, disabled }: { job?: Job; ready: boolean; disab
   return <BoardNode id="sprite-play" className="sprite-node sprite-play" label="试玩">
     {!key ? <p className="sprite-empty" role="status">各帧齐全后可试玩与导出</p>
       : shown?.error ? <p className="sprite-alert" role="alert">精灵表读取失败：{shown.error}<Button variant="ghost" size="xs" onClick={retry}>重试</Button></p>
-      : shown?.value ? <Playground key={key} read={shown.value} view={job!.sprite?.view ?? "platformer"} pixelArt={spritePixelArt(job!.sprite)} playback={spritePlayback(job!.result?.sprite)} />
+      : shown?.value ? <Playground key={key} read={shown.value} view={job!.sprite?.view ?? "platformer"} pixelArt={spritePixelArt(job!.sprite)} playback={spritePlayback(job!.result?.sprite)} planned={spritePlannedPlayback(job!.result?.sprite)} />
       : <LoadingPlaceholder>正在拼合精灵表…</LoadingPlaceholder>}
     {exportError && <p className="sprite-alert" role="alert">{exportError}</p>}
     {key && <ObjectBar label="试玩操作" shown={board.selected === "sprite-play" || !!shown?.value}>
@@ -291,10 +289,12 @@ function SpritePlay({ job, ready, disabled }: { job?: Job; ready: boolean; disab
 
 const KEYS: Record<string, keyof PlaygroundKeys> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 const FPS_CHOICES = [6, 8, 12, 24] as const;
-const PLAYBACK_HINTS: Record<SpritePlayback, string> = { once: "方向键移动，空格播放动作", move: "按住方向键边移动边播放", loop: "动画持续循环，方向键移动" };
 
-/** The playground canvas: lib/sprite-playground.ts decides each step; this only feeds it keys and time and draws the frame. */
-function Playground({ read, view, pixelArt, playback: planned }: { read: SheetRead; view: SpriteView; pixelArt: boolean; playback: SpritePlayback }) {
+/**
+ * The playground canvas: lib/sprite-playground.ts decides each step; this only feeds it keys and time and draws the frame.
+ * `playback` is how it starts (once for a plan made before playback modes); `planned` is the plan's own choice, if it made one.
+ */
+function Playground({ read, view, pixelArt, playback: initial, planned }: { read: SheetRead; view: SpriteView; pixelArt: boolean; playback: SpritePlayback; planned: SpritePlayback | undefined }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<PlaygroundState>(undefined);
   const keys = useRef<PlaygroundKeys>({});
@@ -302,7 +302,7 @@ function Playground({ read, view, pixelArt, playback: planned }: { read: SheetRe
   const [paused, setPausedShown] = useState(false);
   const [fps, setFpsShown] = useState("");
   // Starts as the plan says; switching is for trying it out here and is not saved.
-  const [playback, setPlaybackShown] = useState<SpritePlayback>(planned);
+  const [playback, setPlaybackShown] = useState<SpritePlayback>(initial);
   const [showPivot, setShowPivot] = useState(false);
   const [showBox, setShowBox] = useState(false);
   const [background, setBackground] = useState<Background>("checker");
@@ -312,7 +312,7 @@ function Playground({ read, view, pixelArt, playback: planned }: { read: SheetRe
   // The parent keys this by sheet, so the start is made once; a sheet the playground refuses is shown, not played.
   const [start] = useState(() => {
     try {
-      const state = createPlayground({ view, frames: read.playback.frames, bounds: STAGE, playback: planned });
+      const state = createPlayground({ view, frames: read.playback.frames, bounds: STAGE, playback: initial });
       const cells = read.playback.frames.map(({ frame, pivot }) => ({ w: frame.w, h: frame.h, pivot }));
       playgroundPlacement(state, cells, { pixelArt });
       return { state, cells };
@@ -374,12 +374,12 @@ function Playground({ read, view, pixelArt, playback: planned }: { read: SheetRe
 
   return <div className="sprite-playground">
     <canvas ref={canvas} className="sprite-canvas" data-background={background} data-no-drag width={STAGE.width} height={STAGE.height} tabIndex={0}
-      aria-label="试玩画布" aria-description={PLAYBACK_HINTS[playback]}
+      aria-label="试玩画布" aria-description={spritePlaybackHint(playback)}
       onKeyDown={event => onKey(event, true)} onKeyUp={event => onKey(event, false)} onBlur={() => { keys.current = {}; }} />
     {(problem || start.error) && <p className="sprite-alert" role="alert">{problem || start.error}</p>}
     <div className="sprite-controls" data-no-drag>
       <div className="sprite-playbacks" role="group" aria-label="播放方式">
-        {SPRITE_PLAYBACKS.map(value => <Button key={value} variant="ghost" size="xs" aria-pressed={playback === value}
+        {SPRITE_PLAYBACKS.map(value => <Button key={value} variant="ghost" size="xs" aria-pressed={playback === value} title={spritePlaybackHint(value, planned)}
           onClick={() => { change(current => setPlayback(current, value)); setPlaybackShown(value); }}>{SPRITE_PLAYBACK_LABELS[value]}</Button>)}
       </div>
       <SelectField label="帧率" aria-label="帧率" value={fps} onChange={event => {
