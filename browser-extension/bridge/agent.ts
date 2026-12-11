@@ -96,6 +96,7 @@ export const spriteOutputSchema = {
     },
     style: textPair,
     anchorPrompt: textPair,
+    playback: { type: "string", enum: ["once", "move", "loop"] },
     frames: {
       type: "array",
       items: {
@@ -114,7 +115,7 @@ export const spriteOutputSchema = {
     negativePrompt: { type: "string" },
     uncertainties: textList,
   },
-  required: ["title", "observations", "character", "style", "anchorPrompt", "frames", "negativePrompt", "uncertainties"],
+  required: ["title", "observations", "character", "style", "anchorPrompt", "playback", "frames", "negativePrompt", "uncertainties"],
 };
 
 /** Read the Agent's sprite plan against the frozen settings; the result reads like any reverse, its prompt being the anchor prompt. */

@@ -1,6 +1,7 @@
 // Pure playback state machine for the sprite playground: the canvas only draws what this returns.
+// How the frames play follows the plan's playback (lib/sprite.ts): once on space, cycling while moving, or looping all the time.
 import { LIMITS, SPRITE_VIEWS, type SpriteView } from "./creation-modes.ts";
-import type { SpriteContact } from "./sprite.ts";
+import { SPRITE_PLAYBACKS, type SpriteContact, type SpritePlayback } from "./sprite.ts";
 
 export type PlaygroundPhase = "idle" | "move" | "action";
 export type PlaygroundFrame = { readonly durationMs: number; readonly contact: SpriteContact };
@@ -10,19 +11,25 @@ export type PlaygroundOptions = {
   view: SpriteView;
   frames: readonly PlaygroundFrame[];
   bounds: { width: number; height: number };
+  /** Defaults to once, how sprites planned before playback modes play. */
+  playback?: SpritePlayback;
   speed?: number;
   jumpHeight?: number;
 };
 
 export type PlaygroundState = {
   readonly view: SpriteView;
+  readonly playback: SpritePlayback;
   readonly frames: readonly PlaygroundFrame[];
   readonly bounds: { readonly width: number; readonly height: number };
   readonly speed: number;
   readonly jumpHeight: number;
   readonly phase: PlaygroundPhase;
   readonly frame: number;
-  /** Time into the current action; meaningful only while phase is "action". */
+  /**
+   * once: time into the current action, meaningful only while phase is "action".
+   * move: time into the cycle while moving. loop: time into the cycle, always. Cycles wrap at the frames' total.
+   */
   readonly elapsedMs: number;
   readonly x: number;
   readonly y: number;
@@ -34,7 +41,13 @@ export type PlaygroundState = {
 
 const isPositive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
-export function createPlayground({ view, frames, bounds, speed = 180, jumpHeight = 120 }: PlaygroundOptions): PlaygroundState {
+const checkedPlayback = (playback: unknown): SpritePlayback => {
+  const known = SPRITE_PLAYBACKS.find(item => item === playback);
+  if (!known) throw new Error("精灵播放方式无效");
+  return known;
+};
+
+export function createPlayground({ view, frames, bounds, playback = "once", speed = 180, jumpHeight = 120 }: PlaygroundOptions): PlaygroundState {
   const { min, max } = LIMITS.sprite.durationMs;
   if (!Array.isArray(frames) || frames.length === 0) throw new Error("精灵没有可播放的帧");
   const checked = frames.map((frame, index): PlaygroundFrame => {
@@ -48,7 +61,7 @@ export function createPlayground({ view, frames, bounds, speed = 180, jumpHeight
   if (!isPositive(speed)) throw new Error("移动速度须为正数");
   if (!isPositive(jumpHeight)) throw new Error("跳跃高度须为正数");
   return {
-    view, frames: checked, bounds: { width: bounds.width, height: bounds.height }, speed, jumpHeight,
+    view, playback: checkedPlayback(playback), frames: checked, bounds: { width: bounds.width, height: bounds.height }, speed, jumpHeight,
     phase: "idle", frame: 0, elapsedMs: 0, x: bounds.width / 2, y: bounds.height / 2, lift: 0, facing: 1, paused: false, fps: undefined,
   };
 }
@@ -91,6 +104,15 @@ const atActionTime = (state: PlaygroundState, elapsedMs: number): PlaygroundStat
 };
 const atRest = (state: PlaygroundState, moving: boolean): PlaygroundState =>
   ({ ...state, phase: moving ? "move" : "idle", elapsedMs: 0, frame: 0, lift: 0 });
+// A cycling sprite stays on the ground: its airborne frames are part of a run or a loop, not a jump.
+const atCycleTime = (state: PlaygroundState, elapsedMs: number, phase: PlaygroundPhase): PlaygroundState => {
+  const total = totalOf(state);
+  const wrapped = total > 0 ? elapsedMs % total : 0;
+  return { ...state, phase, elapsedMs: wrapped, frame: frameAt(state, wrapped), lift: 0 };
+};
+/** Whether the frames are advancing at this moment, so a change of rate or a pause keeps their place. */
+const animating = (state: PlaygroundState) =>
+  state.playback === "loop" || (state.playback === "move" ? state.phase === "move" : state.phase === "action");
 
 const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
 
@@ -108,6 +130,13 @@ export function stepPlayground(state: PlaygroundState, keys: PlaygroundKeys, dtM
     y: clamp(state.y + vertical * distance, state.bounds.height),
     facing: horizontal === 0 ? state.facing : horizontal > 0 ? 1 : -1,
   };
+  // A moving loop starts from its first frame on the step movement begins and rests on it when movement stops; Space plays nothing.
+  if (state.playback === "move") {
+    if (!moving) return atRest(moved, false);
+    return atCycleTime(moved, state.phase === "move" ? state.elapsedMs + dtMs : 0, "move");
+  }
+  // A standing loop never restarts: moving or stopping only changes the phase.
+  if (state.playback === "loop") return atCycleTime(moved, state.elapsedMs + dtMs, moving ? "move" : "idle");
   // The press is taken as happening now, so a new action starts at 0 ms whatever dt is.
   if (state.phase !== "action") return keys.action ? atActionTime(moved, 0) : atRest(moved, moving);
   const elapsedMs = state.elapsedMs + dtMs;
@@ -117,24 +146,31 @@ export function stepPlayground(state: PlaygroundState, keys: PlaygroundKeys, dtM
 export function setFps(state: PlaygroundState, fps: number | undefined): PlaygroundState {
   if (fps !== undefined && (typeof fps !== "number" || !Number.isFinite(fps) || fps < 1 || fps > 60)) throw new Error("帧率须为 1–60");
   const next = { ...state, fps };
-  if (state.phase !== "action") return next;
-  // Keep the same point within the current frame so the action does not jump.
+  if (!animating(state)) return next;
+  // Keep the same point within the current frame so the animation does not jump.
   const progress = (state.elapsedMs - startOf(state, state.frame)) / durationOf(state, state.frame);
-  return atActionTime(next, startOf(next, state.frame) + progress * durationOf(next, state.frame));
+  const elapsedMs = startOf(next, state.frame) + progress * durationOf(next, state.frame);
+  return state.playback === "once" ? atActionTime(next, elapsedMs) : atCycleTime(next, elapsedMs, state.phase);
 }
 
 export function setPaused(state: PlaygroundState, paused: boolean): PlaygroundState {
   if (paused) return { ...state, paused: true };
   const resumed = { ...state, paused: false };
-  return state.phase === "action" ? resumed : atRest(resumed, false);
+  return animating(state) ? resumed : atRest(resumed, false);
+}
+
+/** Switch how the frames play: the sprite rests on its first frame where it stands, facing, rate and pause kept. */
+export function setPlayback(state: PlaygroundState, playback: SpritePlayback): PlaygroundState {
+  return atRest({ ...state, playback: checkedPlayback(playback) }, false);
 }
 
 export function stepFrame(state: PlaygroundState, direction: 1 | -1): PlaygroundState {
   if (direction !== 1 && direction !== -1) throw new Error("逐帧方向须为 1 或 -1");
   const count = state.frames.length;
   const frame = (state.frame + direction + count) % count;
-  // Park at the frame's midpoint so the lift shows that frame's height.
-  return atActionTime({ ...state, paused: true }, startOf(state, frame) + durationOf(state, frame) / 2);
+  // Park at the frame's midpoint so a one-off action's lift shows that frame's height; a cycle stays on the ground.
+  const parked = startOf(state, frame) + durationOf(state, frame) / 2;
+  return state.playback === "once" ? atActionTime({ ...state, paused: true }, parked) : atCycleTime({ ...state, paused: true }, parked, state.phase);
 }
 
 /** One sheet cell as the playground draws it: its size and its pivot as fractions of that size. */
@@ -150,7 +186,7 @@ const PLAYGROUND_FLOOR = 0.06;
 /**
  * Places the current frame so the whole of every frame stays on the stage, for either facing and at every jump height.
  * One scale serves the whole sheet: it fits the widest reach either side of the pivots, the tallest reach above and below
- * them, and the jump height above whenever a frame is in the air. Pixel art keeps whole-pixel scaling when it fits at 1×
+ * them, and the jump height above whenever a one-off action has a frame in the air (a cycle never jumps). Pixel art keeps whole-pixel scaling when it fits at 1×
  * or more. The playground's x and y are mapped into the range where the frame stays inside; the platformer stands on a
  * ground near the bottom.
  */
@@ -164,7 +200,7 @@ export function playgroundPlacement(state: PlaygroundState, cells: readonly Play
   const side = Math.max(...cells.map(({ w, pivot }) => Math.max(pivot.x, 1 - pivot.x) * w));
   const above = Math.max(0, ...cells.map(({ h, pivot }) => pivot.y * h));
   const below = Math.max(0, ...cells.map(({ h, pivot }) => (1 - pivot.y) * h));
-  const reserve = state.frames.some(frame => frame.contact === "air") ? state.jumpHeight : 0;
+  const reserve = state.playback === "once" && state.frames.some(frame => frame.contact === "air") ? state.jumpHeight : 0;
   const fit = Math.min(width / (2 * side), (height - reserve) / (above + below));
   if (!(fit > 0)) throw new Error("试玩画布放不下精灵帧");
   const scale = pixelArt && fit >= 1 ? Math.max(1, Math.floor(fit * PLAYGROUND_FILL)) : fit * PLAYGROUND_FILL;

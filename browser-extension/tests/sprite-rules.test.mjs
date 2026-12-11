@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CREATION_MODES, LIMITS, MODE_LABELS, SPRITE_VIEW_LABELS, admitInput, admitSpriteSettings, isCreationMode, reverseIntent, subjectShape, takesSubject } from "../lib/creation-modes.ts";
-import { parseSpritePlan, spriteFrameOf } from "../lib/sprite.ts";
+import { SPRITE_PLAYBACKS, SPRITE_PLAYBACK_LABELS, parseSpritePlan, spriteFrameOf, spritePlayback } from "../lib/sprite.ts";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const settings = { view: "platformer", action: "收伞甩水", frameCount: 4 };
@@ -11,6 +11,7 @@ const plan = (overrides = {}) => ({
   character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身" },
   style: { zh: "厚涂 Q 版", en: "chunky painted chibi" },
   anchorPrompt: { zh: "中立站姿全身", en: "neutral standing full body" },
+  playback: "once",
   frames: [frame("ready"), frame("shake"), frame("spin", "air"), frame("settle")],
   negativePrompt: "地面, 投影",
   uncertainties: [],
@@ -92,6 +93,23 @@ test("user gets an explicit failure when the Agent's sprite plan breaks a rule",
   refuse(plan({ frames: [frame("a"), frame("b"), frame("c"), { ...frame("d"), contact: "wall" }] }), /第 4 帧接地状态无效/);
   refuse(plan({ anchorPrompt: { zh: "中立站姿", en: "a [subject] standing" } }), /精灵计划含未替换的 \[SUBJECT\]/);
   refuse(plan({ uncertainties: "none" }), /精灵计划无效/);
+});
+
+test("user: Given Agent plans for a run, a breathing loop and a one-off wave, When each is read, Then it keeps how the sprite plays, and a missing or unknown playback is refused", () => {
+  assert.deepEqual(SPRITE_PLAYBACKS, ["once", "move", "loop"]);
+  assert.deepEqual(SPRITE_PLAYBACK_LABELS, { once: "单次", move: "移动循环", loop: "持续循环" });
+  for (const playback of SPRITE_PLAYBACKS) assert.equal(parseSpritePlan(plan({ playback }), settings).playback, playback);
+  // Failure path: the Agent must say how the frames play; a guess would make a run play as a jump.
+  const withoutPlayback = plan();
+  delete withoutPlayback.playback;
+  assert.throws(() => parseSpritePlan(withoutPlayback, settings), error => error.status === 400 && /精灵计划播放方式无效/.test(error.message));
+  assert.throws(() => parseSpritePlan(plan({ playback: "run" }), settings), error => error.status === 400 && /精灵计划播放方式无效/.test(error.message));
+});
+
+test("user: Given a sprite planned before playback modes existed, When its playback is read, Then it still plays once on space; a planned playback is kept", () => {
+  assert.equal(spritePlayback(undefined), "once");
+  assert.equal(spritePlayback({ frames: [] }), "once");
+  for (const playback of SPRITE_PLAYBACKS) assert.equal(spritePlayback({ playback }), playback);
 });
 
 test("user's old generations without a sprite frame keep their meaning", () => {

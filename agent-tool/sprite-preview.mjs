@@ -3,6 +3,7 @@
 //   spriteFailures=anchor,2     the first 定稿帧 and the first try of frame index 2 fail (any frame indices, comma-separated)
 //   spriteSheetFailures=N       the first N sheet reads fail
 //   spriteImageFailures=N       the first N sprite image reads fail
+//   spritePlayback=move         the plan says how it plays (once, move or loop); absent, it is a plan made before playback modes
 //   generationDelay=ms          how long each image takes (shared with the other paths)
 // Frames are drawn in the page on a transparent canvas, so the strip, playground and export show real pixels.
 
@@ -10,6 +11,7 @@ export const spriteSetup = `
   const spriteFailing=new Set((previewOptions.get('spriteFailures')||'').split(',').map(item=>item.trim()).filter(Boolean).map(item=>item==='anchor'?'anchor':Number(item)));
   let spriteSheetFailures=Math.max(0,Number(previewOptions.get('spriteSheetFailures'))||0);
   let spriteImageFailures=Math.max(0,Number(previewOptions.get('spriteImageFailures'))||0);
+  const spritePlayback=previewOptions.get('spritePlayback');
   const spriteImages=new Map();
   const spriteCell={w:64,h:96};
   const spritePoses=['预备','起势','发力','高点','回落','收势','余韵','站定'];
@@ -18,6 +20,7 @@ export const spriteSetup = `
     character:{anchorsZh:['圆头短身','黄色雨衣'],anchorsEn:['round head, short body','yellow raincoat'],palette:['#f2c14e','#2d3047','#ffffff'],proportion:'2.5 头身'},
     style:{zh:settings.style||'干净的卡通描边',en:settings.style?'as described: '+settings.style:'clean cartoon line art'},
     anchorPrompt:{zh:'全身正面站姿，透明背景',en:'full body, neutral standing pose, transparent background'},
+    ...(spritePlayback?{playback:spritePlayback}:{}),
     frames:Array.from({length:settings.frameCount},(_,index)=>({name:spritePoses[index]||'第'+(index+1)+'帧',poseZh:(settings.action||'动作')+'：'+(spritePoses[index]||'过渡'),poseEn:'pose '+(index+1),durationMs:index===0||index===settings.frameCount-1?160:100,contact:index>0&&index<settings.frameCount-1&&index%3===0?'air':'ground'})),
     negativePrompt:'背景，阴影，文字',
     uncertainties:[]

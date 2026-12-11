@@ -17,6 +17,7 @@ const plan = (overrides = {}) => ({
   character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身" },
   style: { zh: "厚涂 Q 版", en: "chunky painted chibi" },
   anchorPrompt: { zh: "邮差中立站姿全身，正侧面朝右", en: "the mail carrier in a neutral full-body stance, facing right in profile" },
+  playback: "once",
   frames: [frame("ready"), frame("shake"), frame("spin", "air"), frame("settle")],
   negativePrompt: "地面, 投影",
   uncertainties: [],
@@ -89,7 +90,21 @@ test("user: Given the Agent returns a sprite plan, When the reverse finishes, Th
   assert.deepEqual(result.uncertainties, []);
   assert.deepEqual(result.sprite.frames.map(item => [item.name, item.contact]), [["ready", "ground"], ["shake", "ground"], ["spin", "air"], ["settle", "ground"]]);
   assert.deepEqual(result.sprite.character.palette, ["#1f3a5f", "#c0392b"]);
+  assert.equal(result.sprite.playback, "once");
   assert.equal(result.sprite.unknown, undefined);
+});
+
+test("user: Given the sprite skill, When an Agent plans a run, a breathing loop or a one-off action, Then the skill tells it to choose once, move or loop", async () => {
+  const skill = await readFile(skillPath, "utf8");
+  const actions = await readFile(join(dirname(skillPath), "references", "actions.md"), "utf8");
+  for (const value of ["once", "move", "loop"]) {
+    assert.ok(skill.includes(`\`${value}\``), `SKILL.md lists playback ${value}`);
+    assert.ok(actions.includes(`\`${value}\``), `actions.md explains when to use ${value}`);
+  }
+  assert.match(skill, /`playback`/);
+  // Failure path: a run is a moving loop, not a one-off; the skill must say so rather than leave it to the contact rule.
+  assert.match(actions, /跑[^\n]*`move`|`move`[^\n]*跑/);
+  assert.match(actions, /待机呼吸[^\n]*`loop`|`loop`[^\n]*待机呼吸/);
 });
 
 test("user gets an explicit failure when the Agent's sprite plan does not fit the settings", async () => {
@@ -116,7 +131,8 @@ test("sprite output schema is strict enough for every Agent adapter", () => {
     if (node.type === "array") visit(node.items, `${path}[]`);
   };
   visit(spriteOutputSchema, "plan");
-  assert.deepEqual(Object.keys(spriteOutputSchema.properties).sort(), ["anchorPrompt", "character", "frames", "negativePrompt", "observations", "style", "title", "uncertainties"]);
+  assert.deepEqual(Object.keys(spriteOutputSchema.properties).sort(), ["anchorPrompt", "character", "frames", "negativePrompt", "observations", "playback", "style", "title", "uncertainties"]);
+  assert.deepEqual(spriteOutputSchema.properties.playback, { type: "string", enum: ["once", "move", "loop"] });
   const frameSchema = spriteOutputSchema.properties.frames.items;
   assert.deepEqual(Object.keys(frameSchema.properties).sort(), ["contact", "durationMs", "name", "poseEn", "poseZh"]);
   assert.deepEqual(frameSchema.properties.contact.enum, ["ground", "air"]);
