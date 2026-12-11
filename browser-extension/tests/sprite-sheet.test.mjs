@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { admitSpriteFrame, packSpriteSheet } from "../bridge/sprite-sheet.ts";
-import { readSpriteAtlas } from "../lib/sprite-atlas.ts";
+import { atlasForSheet, readSpriteAtlas } from "../lib/sprite-atlas.ts";
 
 // Synthetic frames only: rectangles of a body alpha on a transparent canvas, as the measured channels return them.
 async function canvas(width, height, shapes, { alpha = 252, channels = 4, background = 0 } = {}) {
@@ -165,4 +165,97 @@ test("user's exported atlas is read back as frames in play order; a damaged atla
   // Given damaged atlases, When they are read, Then each is refused rather than partly played.
   for (const damaged of [null, { ...atlas, animations: {} }, { ...atlas, animations: { action: ["a", "missing"] } }, { ...atlas, frames: { ...atlas.frames, a: { ...atlas.frames.a, duration: -1 } } }, { ...atlas, frames: { ...atlas.frames, c: { ...atlas.frames.c, contact: "wall" } } }])
     assert.throws(() => readSpriteAtlas(damaged), /精灵 atlas 无效/);
+});
+
+// A sprite with a back facing (docs/plans/sprite-facing.md §3.6): the same frames drawn twice, front and back.
+// The back anchor is head-heavy and drawn smaller than the front one, as a channel may return it.
+const BACK_BODY = [[25, 30, 50, 20], [40, 50, 20, 40]];
+const lifted = (shapes, by) => shapes.map(([left, top, w, h]) => [left, top - by, w, h]);
+const META = [["step-1", 80, "ground"], ["hop", 90, "air"], ["step-2", 100, "ground"], ["rest", 110, "ground"]];
+async function bothFacings() {
+  const anchor = await canvas(100, 120, [[30, 20, 40, 80]]), backAnchor = await canvas(100, 120, BACK_BODY);
+  const frontShapes = [[[30, 20, 40, 80]], [[30, 5, 40, 80]], [[30, 20, 40, 80]], [[20, 50, 64, 50]]];
+  const backShapes = [BACK_BODY, lifted(BACK_BODY, 20), BACK_BODY, BACK_BODY];
+  const build = shapes => Promise.all(META.map(async ([name, durationMs, contact], index) => ({ name, durationMs, contact, image: await canvas(100, 120, shapes[index]) })));
+  return { anchor, frames: await build(frontShapes), back: { anchor: backAnchor, frames: await build(backShapes) } };
+}
+const names = META.map(([name]) => name), backNames = names.map(name => `back/${name}`);
+
+test("user: Given front and back frames, When they are packed, Then both facings share one cell and pivot at the same body size, the back rows after the front, each facing under its own animation", async () => {
+  const { anchor, frames, back } = await bothFacings();
+  const { sheet, atlas } = await packSpriteSheet({ anchor, frames, back, anchorHeight: 160 });
+  const image = await pixels(sheet);
+  assert.deepEqual(atlas.meta.size, { w: image.width, h: image.height });
+  // The atlas lists the front frames, then the back ones under `back/<name>`, and one animation per facing in the same order.
+  assert.deepEqual(atlas.animations, { action: names, "action-back": backNames });
+  assert.deepEqual(Object.keys(atlas.frames), [...names, ...backNames]);
+  // Durations and contact are shared, so the two cycles stay in step.
+  for (const [name, duration, contact] of META) for (const key of [name, `back/${name}`]) assert.deepEqual([atlas.frames[key].duration, atlas.frames[key].contact], [duration, contact]);
+  // Every cell of both facings is the same size with the same pivot, inside the sheet and apart from the others.
+  const keys = [...names, ...backNames], cells = keys.map(key => atlas.frames[key].frame);
+  const [{ w, h }] = cells, pivot = atlas.frames[names[0]].pivot;
+  for (const [index, cell] of cells.entries()) {
+    assert.deepEqual([cell.w, cell.h], [w, h]);
+    assert.deepEqual(atlas.frames[keys[index]].pivot, pivot);
+    assert.deepEqual(atlas.frames[keys[index]].sourceSize, { w, h });
+    assert.ok(cell.x >= 0 && cell.y >= 0 && cell.x + cell.w <= image.width && cell.y + cell.h <= image.height);
+    for (const other of cells.slice(index + 1)) assert.ok(cell.x + cell.w <= other.x || other.x + other.w <= cell.x || cell.y + cell.h <= other.y || other.y + other.h <= cell.y, "cells overlap");
+  }
+  // The front takes the first rows, the back the rows after them.
+  assert.ok(Math.min(...cells.slice(4).map(cell => cell.y)) >= Math.max(...cells.slice(0, 4).map(cell => cell.y + cell.h)), "back rows come after the front rows");
+  const baseline = pivot.y * h, centre = pivot.x * w;
+  const drawn = Object.fromEntries(keys.map((key, index) => [key, content(image, cells[index])]));
+  // Each facing is scaled by its own anchor to the same target height: the smaller back drawing comes out as tall as the front.
+  near(drawn["step-1"].height, 160, 1, "front height");
+  near(drawn["back/step-1"].height, 160, 2, "back height");
+  // The cell is the union of both facings: the back's wide shoulders (50 px of a 60 px body) are the widest thing in the sheet and are not cut.
+  near(drawn["back/step-1"].width, 133, 2, "back width");
+  near(drawn.rest.width, 128, 1, "front crouch width");
+  // Ground frames of both facings stand on the one baseline, and every frame is centred on the pivot.
+  for (const key of keys.filter(key => !key.endsWith("hop"))) near(drawn[key].bottom + 1, baseline, 1.5, `${key} feet`);
+  for (const key of keys) near(drawn[key].cx, centre, 1.5, `${key} centre`);
+  // An air frame holds its centroid where its own facing's standing anchor has it: 80 px up for the front box, about 98 px for the head-heavy back.
+  near(drawn.hop.cy, baseline - 80, 1, "front hop centroid");
+  near(drawn["back/hop"].cy, baseline - 160 * (36 + 2 / 3) / 60, 2, "back hop centroid");
+});
+
+test("user: Given a back facing that cannot be packed, When the sheet is packed, Then it fails naming the back image, never a sheet with only the front", async () => {
+  const { anchor, frames, back } = await bothFacings();
+  const opaque = await canvas(100, 120, BACK_BODY, { channels: 3 });
+  await assert.rejects(packSpriteSheet({ anchor, frames, back: { ...back, frames: back.frames.map((item, index) => index === 1 ? { ...item, image: opaque } : item) } }),
+    error => error.frame === "back/hop" && /背面第 2 帧「hop」.*通道未返回透明图/.test(error.message));
+  await assert.rejects(packSpriteSheet({ anchor, frames, back: { ...back, anchor: await canvas(100, 120, [[30, 40, 40, 80]]) } }),
+    error => error.frame === "back/anchor" && /背面定稿帧.*角色被裁切/.test(error.message));
+  // The back is the same frames drawn from behind: a different count, name, duration or contact is refused.
+  const mismatched = [back.frames.slice(1), back.frames.map((item, index) => index === 0 ? { ...item, name: "walk" } : item),
+    back.frames.map((item, index) => index === 2 ? { ...item, durationMs: 101 } : item), back.frames.map((item, index) => index === 1 ? { ...item, contact: "ground" } : item)];
+  for (const wrong of mismatched) await assert.rejects(packSpriteSheet({ anchor, frames, back: { ...back, frames: wrong } }), /背面帧须与正面帧一一对应/);
+});
+
+test("user: Given an atlas with a back facing, When it is read back or exported, Then the back frames come in the same play order; two animations that are not one action's front and back are refused", async () => {
+  const { anchor, frames, back } = await bothFacings();
+  const { atlas } = await packSpriteSheet({ anchor, frames, back, anchorHeight: 120 });
+  const read = readSpriteAtlas(JSON.parse(JSON.stringify(atlas)));
+  assert.equal(read.animation, "action");
+  assert.deepEqual(read.frames.map(item => [item.name, item.durationMs, item.contact]), META);
+  assert.deepEqual(read.back.map(item => [item.name, item.durationMs, item.contact]), META.map(([name, ...rest]) => [`back/${name}`, ...rest]));
+  assert.deepEqual(read.back[1].frame, atlas.frames["back/hop"].frame);
+  assert.deepEqual(read.back[1].pivot, atlas.frames["back/hop"].pivot);
+  // The exported atlas keeps both animations and points at the exported sheet.
+  const exported = atlasForSheet(atlas, "旅人-sheet.png");
+  assert.deepEqual(exported.animations, atlas.animations);
+  assert.equal(exported.meta.image, "旅人-sheet.png");
+  // A front-only atlas reads as before, with no back at all.
+  const frontOnly = readSpriteAtlas((await packSpriteSheet({ anchor, frames })).atlas);
+  assert.deepEqual(Object.keys(frontOnly).sort(), ["animation", "frames", "size"]);
+  // Failure paths.
+  const withFrame = (key, change) => ({ ...atlas, frames: { ...atlas.frames, [key]: { ...atlas.frames[key], ...change } } });
+  for (const damaged of [
+    { ...atlas, animations: { action: names, other: backNames } },
+    { ...atlas, animations: { action: names, "action-back": backNames.slice(1) } },
+    { ...atlas, animations: { action: names, "action-back": backNames, "action-side": names } },
+    { ...atlas, animations: { action: names, "action-back": ["back/step-1", "back/missing", "back/step-2", "back/rest"] } },
+    withFrame("back/hop", { duration: 95 }),
+    withFrame("back/hop", { contact: "ground" }),
+  ]) assert.throws(() => readSpriteAtlas(damaged), /精灵 atlas 无效/);
 });
