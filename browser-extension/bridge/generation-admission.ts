@@ -20,7 +20,10 @@ export type GenerationRecord = {
   count: number; language: PromptLanguage; prompt: string; negativePrompt: string; edit?: EditSnapshot; aspectRatio?: AspectRatio; referenceAspectRatio?: AspectRatio;
   modelSettings: GenerationSettings; sizeSnapshot?: SizeSnapshot; imageSize?: ImageSize; referenceIndex: number; imagePath?: string;
   subject?: { asset: string; extension?: ImageFormat } | ImageBytes; subjects?: (SavedSubject | DecodedSubject)[];
-  /** 互动精灵: one image per entry (`count` of them), each with its own frame and prompt; frames carry the confirmed anchor's file. */
+  /**
+   * 互动精灵: one image per entry (`count` of them), all of one facing, each with its own frame and prompt. `anchorPath` is the
+   * confirmed anchor they are drawn from: a facing's own for its frames, the front's for the back anchor, none for the front anchor.
+   */
   sprite?: { images: SpriteImage[]; anchorPath?: string };
 };
 export type GenerationOptions = {
@@ -55,8 +58,8 @@ const referenceRatioText = (language: PromptLanguage, edit: EditSnapshot | undef
  * - `referenceIndex`, `imagePath?`: the reference's place among the subjects, and its file unless a plain 完整复刻 sends text only
  * - `subject?`: `{ asset, extension }` for the job's stored subject, else `{ bytes, extension }` sent now (a legacy file has no asset)
  * - `subjects?`: `{ id, role, detail, subjectAsset }` for the job's stored list, else `{ id, role, detail, bytes, extension }` sent now
- * - `sprite?`: a 互动精灵 generation (bridge/sprite-generation.ts): the anchor, or frames drawn from the confirmed anchor
- *   (`anchorPath`); `count` is how many images, `prompt`/`negativePrompt` are the first image's, `imagePath` is the photo.
+ * - `sprite?`: a 互动精灵 generation (bridge/sprite-generation.ts) of one facing: an anchor, or frames, with the confirmed
+ *   anchor they are drawn from (`anchorPath`; the front anchor has none); `count` is how many images, `prompt`/`negativePrompt` are the first image's, `imagePath` is the photo.
  */
 export function createGenerationAdmission({ images, runtime, generation, gate }: {
   images: Pick<ImageStore, "load" | "loadSubjects" | "read" | "path">; runtime: { has(id: string): boolean }; generation: Pick<GenerationPreparation, "prepare" | "check">; gate: Pick<ServiceGate, "assert">;
@@ -71,7 +74,7 @@ export function createGenerationAdmission({ images, runtime, generation, gate }:
       const running = (item: { id: string; status: string }) => item.status === "running" || runtime.has(item.id);
       const spriteRequest = admitSpriteRequest(job.mode, body, automatic);
       if (spriteRequest !== undefined) {
-        // 互动精灵: frames of one task draw side by side; which may start is the sprite rule's, not the one-run-at-a-time rule below.
+        // 互动精灵: images of one task draw side by side, both facings; which may start is the sprite rule's, not the one-run-at-a-time rule below.
         const { language } = validateGenerationOptions(body);
         const { images: sprites, anchor } = planSpriteImages(job, spriteRequest, { language, promptResult, running });
         let anchorPath: string | undefined;
