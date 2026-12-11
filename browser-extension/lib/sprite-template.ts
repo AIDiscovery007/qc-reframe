@@ -10,10 +10,11 @@ export type SpriteLayout = Readonly<{ columns: number; rows: number; width: numb
 /**
  * 模板上的格子：切帧与拼表靠它对位。`pivot` 是角色站立处在每格里的位置（占格宽、格高的比例），
  * `standing` 是角色以中立站姿站直时在这个机位下画出来的高度占格高的比例（一组全是蹲姿的帧里它可以大于 1）。
- * 随生成记录冻结，之后模板的画法再变也不影响已生成的整表。
+ * `heights` 是每格骨架自己的高度（头顶到最低处）占格高的比例，按帧序；拼表拿它与画出来的高度相比，让两个朝向一样大。
+ * 随生成记录冻结，之后模板的画法再变也不影响已生成的整表；此前冻结的格子没有 `heights`。
  */
-export type SpriteCells = Readonly<{ columns: number; rows: number; pivot: Readonly<{ x: number; y: number }>; standing: number }>;
-export type SpriteTemplate = SpriteLayout & SpriteCells & { svg: string };
+export type SpriteCells = Readonly<{ columns: number; rows: number; pivot: Readonly<{ x: number; y: number }>; standing: number; heights?: readonly number[] }>;
+export type SpriteTemplate = SpriteLayout & SpriteCells & { heights: readonly number[]; svg: string };
 
 const fail = (message: string) => Object.assign(new Error(message), { status: 400 });
 
@@ -98,6 +99,7 @@ export function spriteTemplate({ poses, heads, view, facing = "front", layout = 
   const upright = rigFigure(STANCE, heads, view, facing, tilt).box;
   return {
     ...layout, pivot: { x: pivotX / cellWidth, y: pivotY / cellHeight }, standing: (upright.bottom - upright.top) * unit / cellHeight,
+    heights: figures.map(({ box }) => (box.bottom - box.top) * unit / cellHeight),
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`,
   };
 }

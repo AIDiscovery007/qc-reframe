@@ -176,7 +176,7 @@ test("user: Given a 互动精灵 plan with a skeleton, When its 定稿帧 or its
     assert.deepEqual(sheet.sprite.images.map(item => item.spriteFrame), ["sheet"]);
     assert.equal(sheet.sprite.anchorPath, context.images.path(confirmed.generations[0].imageAsset));
     assert.deepEqual(sheet.sprite.template.bytes, await png(poses.svg));
-    assert.deepEqual(sheet.sprite.template.sheet, { cells: { columns: 2, rows: 2, pivot: poses.pivot, standing: poses.standing }, frames: 4 });
+    assert.deepEqual(sheet.sprite.template.sheet, { cells: { columns: 2, rows: 2, pivot: poses.pivot, standing: poses.standing, heights: poses.heights }, frames: 4 });
     assert.deepEqual(sheet.aspectRatio, { width: 1, height: 1 });
   }
   assert.deepEqual(await context.files(), before, "admission writes nothing: launch stores the template");

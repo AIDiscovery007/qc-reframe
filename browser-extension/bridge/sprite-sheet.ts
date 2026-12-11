@@ -143,9 +143,11 @@ type Drawing = { raw: Raw; labels: Int32Array; frames: { bounds: SpriteBounds; l
  * outgrew its cell.
  */
 async function cut(image: Buffer, cells: SpriteCells, count: number): Promise<Drawing> {
-  const { columns, rows, pivot, standing } = cells;
+  const { columns, rows, pivot, standing, heights } = cells;
+  const share = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0;
   const valid = Number.isInteger(columns) && Number.isInteger(rows) && columns > 0 && rows > 0 && Number.isInteger(count) && count > 0 && count <= columns * rows
-    && [pivot?.x, pivot?.y].every(value => typeof value === "number" && value > 0 && value < 1) && typeof standing === "number" && Number.isFinite(standing) && standing > 0;
+    && [pivot?.x, pivot?.y].every(value => typeof value === "number" && value > 0 && value < 1) && share(standing)
+    && (heights === undefined || Array.isArray(heights) && heights.length === count && heights.every(share));
   if (!valid) throw requestError("整表模板无效");
   let decoded;
   try { decoded = await decode(image); }
@@ -293,23 +295,38 @@ async function placeFacing(anchor: Buffer, frames: SpriteFrameInput[], anchorHei
   return placed;
 }
 
-/**
- * Cuts one facing's drawn sheet and places every frame where the template stood it: the pivot at (0, 0) is the point
- * of each cell the template stood the character on, and the height the template draws it standing at becomes `anchorHeight`.
- * Nothing is measured from the silhouette, so a foot drawn lower stays lower and an air frame stays up.
- */
-async function placeDrawn({ drawn, cells, frames }: SpriteDrawnInput, anchorHeight: number, label: string, keyOf: (name: string) => string): Promise<Placed[]> {
-  let drawing;
-  try { drawing = await cut(drawn, cells, frames.length); }
+/** Cuts one facing's drawn sheet; a sheet that cannot be cut fails as that facing's `sheet` image. */
+async function cutFacing({ drawn, cells, frames }: SpriteDrawnInput, label: string, keyOf: (name: string) => string): Promise<Drawing> {
+  try { return await cut(drawn, cells, frames.length); }
   catch (error) {
     const { problem } = error as { problem?: SpriteFrameProblem };
     if (!problem) throw error;
     throw Object.assign(new Error(`${label}整表：${(error as Error).message}`), { problem, frame: keyOf("sheet") });
   }
-  const { raw, labels } = drawing;
-  const cellWidth = raw.width / cells.columns, cellHeight = raw.height / cells.rows, scale = anchorHeight / (cells.standing * cellHeight);
+}
+
+/**
+ * How large a sheet's character is drawn against its skeletons: the median, over its cells, of the drawn height over
+ * the height the template gave that cell's skeleton. Hair, hats and shoes put it above 1; what matters is that two
+ * facings of one character should agree. Undefined for a sheet frozen before templates said their heights.
+ */
+function drawnSize({ raw, frames }: Drawing, cells: SpriteCells): number | undefined {
+  if (!cells.heights) return undefined;
+  const cellHeight = raw.height / cells.rows;
+  const sizes = frames.map(({ bounds }, index) => bounds.height / (cells.heights![index]! * cellHeight)).sort((a, b) => a - b);
+  const middle = (sizes.length - 1) / 2;
+  return (sizes[Math.floor(middle)]! + sizes[Math.ceil(middle)]!) / 2;
+}
+
+/**
+ * Places every frame of a cut sheet where the template stood it: the pivot at (0, 0) is the point of each cell the
+ * template stood the character on, and the height the template draws it standing at becomes `standingHeight`.
+ * No frame is measured on its own, so a foot drawn lower stays lower and an air frame stays up.
+ */
+async function placeDrawn({ raw, labels, frames }: Drawing, cells: SpriteCells, standingHeight: number): Promise<Placed[]> {
+  const cellWidth = raw.width / cells.columns, cellHeight = raw.height / cells.rows, scale = standingHeight / (cells.standing * cellHeight);
   const placed: Placed[] = [];
-  for (const [index, { bounds, labels: own }] of drawing.frames.entries()) {
+  for (const [index, { bounds, labels: own }] of frames.entries()) {
     // The frame's own ink only: a neighbour's overhang inside the box is left transparent.
     const data = Buffer.alloc(bounds.width * bounds.height * 4);
     for (let y = 0; y < bounds.height; y++) for (let x = 0; x < bounds.width; x++) {
@@ -323,6 +340,15 @@ async function placeDrawn({ drawn, cells, frames }: SpriteDrawnInput, anchorHeig
   return placed;
 }
 
+/** One facing admitted for packing: how to place its frames at a standing height, and its `drawnSize` when it has one. */
+type Facing = { place: (standingHeight: number) => Promise<Placed[]>; size?: number };
+
+async function admitFacing(input: SpriteFacingInput, label: string, keyOf: (name: string) => string): Promise<Facing> {
+  if (!("drawn" in input)) return { place: height => placeFacing(input.anchor, input.frames, height, label, keyOf) };
+  const drawing = await cutFacing(input, label, keyOf), size = drawnSize(drawing, input.cells);
+  return { place: height => placeDrawn(drawing, input.cells, height), ...(size === undefined ? {} : { size }) };
+}
+
 /**
  * Packs frames into one RGBA sheet and a JSON-Hash atlas, every frame at one scale about one pivot.
  *
@@ -331,8 +357,10 @@ async function placeDrawn({ drawn, cells, frames }: SpriteDrawnInput, anchorHeig
  * centroid where the standing anchor's is. A facing drawn as one sheet over a pose template takes both from the
  * template: its standing height becomes `anchorHeight` and each frame sits where the template stood it.
  *
- * With a back facing, each facing is scaled on its own, so both stand as tall; the cell and pivot are the union of
- * both and shared by the whole sheet. The front takes the first rows and the back the rows after them, as
+ * With a back facing, each facing is scaled on its own, so both stand as tall. A channel does not hold a sheet to its
+ * template's size exactly, so two drawn sheets are also compared: the back is scaled, as a whole, to the size the front
+ * is drawn at against its skeletons (`drawnSize`); sheets frozen before templates said their heights are left as their
+ * own template sizes them. The cell and pivot are the union of both facings and shared by the whole sheet. The front takes the first rows and the back the rows after them, as
  * `back/<name>` under the animation `<animation>-back`. A back image that cannot be used fails the sheet.
  */
 export async function packSpriteSheet({ back, anchorHeight = 192, padding = 2, animation = "action", ...facing }: SpriteFacingInput & {
@@ -344,10 +372,9 @@ export async function packSpriteSheet({ back, anchorHeight = 192, padding = 2, a
   const { frames } = facing;
   checkRequest(frames, anchorHeight, padding, animation);
   if (back !== undefined) checkBack(frames, back);
-  const place = (input: SpriteFacingInput, label: string, keyOf: (name: string) => string) =>
-    "drawn" in input ? placeDrawn(input, anchorHeight, label, keyOf) : placeFacing(input.anchor, input.frames, anchorHeight, label, keyOf);
-  const front = await place(facing, "", (name) => name);
-  const behind = back === undefined ? [] : await place(back, "背面", backKey);
+  const ahead = await admitFacing(facing, "", (name) => name), front = await ahead.place(anchorHeight);
+  const rear = back === undefined ? undefined : await admitFacing(back, "背面", backKey);
+  const behind = rear === undefined ? [] : await rear.place(anchorHeight * (ahead.size !== undefined && rear.size !== undefined ? ahead.size / rear.size : 1));
 
   let half = 0, minTop = 0, maxBottom = 0;
   for (const { raw, left, top } of [...front, ...behind]) {
