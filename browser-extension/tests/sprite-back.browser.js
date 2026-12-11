@@ -108,8 +108,10 @@ try {
   named(settings(), '跑步').click();
   await waitFor(() => field('动作').value === '跑步', '应填入动作');
   setValue(field('帧数'), String(total));
+  // The draft is the form as typed: the four fields the form always has (an empty 风格 stays empty) and the back facing, nothing else.
   const expected = { view: chosen.view, action: '跑步', frameCount: total, back: true };
-  const exact = sprite => sprite && JSON.stringify(sprite, Object.keys(expected).sort()) === JSON.stringify(expected, Object.keys(expected).sort()) && Object.keys(sprite).length === Object.keys(expected).length;
+  const exact = sprite => sprite && Object.entries(expected).every(([key, value]) => sprite[key] === value) && (sprite.style || '') === ''
+    && Object.keys(sprite).every(key => key === 'style' || key in expected);
   await waitFor(() => exact(of('alchemy:update-project-input').at(-1)?.sprite), '精灵设置应连同背面保存为项目草稿');
   await waitFor(() => new RegExp(`${total} 帧.*含背面`).test(summary()), '摘要应为帧数加含背面');
 
