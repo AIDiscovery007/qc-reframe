@@ -6,10 +6,13 @@ import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, type Fields, type SpriteSett
 export type SpriteContact = "ground" | "air";
 /** 计划中的一帧：英文短名、中英文姿态、播放时长，以及该帧是否接地（air 的高度由试玩物理给出）。 */
 export type SpritePlanFrame = { name: string; poseZh: string; poseEn: string; durationMs: number; contact: SpriteContact };
-/** 试玩时帧怎么播：once 空格播一次（跳跃、挥手），move 按住方向键时循环（跑步、走路），loop 一直原地循环（待机呼吸）。 */
+/** 试玩时帧怎么播：once 空格播一次（跳跃、挥手），move 按住方向键时循环（跑步、走路），loop 不按键也一直循环（待机呼吸）。 */
 export type SpritePlayback = "once" | "move" | "loop";
 export const SPRITE_PLAYBACKS: readonly SpritePlayback[] = ["once", "move", "loop"];
 export const SPRITE_PLAYBACK_LABELS: Readonly<Record<SpritePlayback, string>> = { once: "单次", move: "移动循环", loop: "持续循环" };
+/** 设置里一点即填的预设动作；技能的播放方式例子表必须给每一个唯一答案（tests/sprite-agent.test.mjs）。 */
+export const SPRITE_ACTION_PRESETS = ["待机呼吸", "跑步", "跳跃", "挥手"] as const;
+const PLAYBACK_HINTS: Readonly<Record<SpritePlayback, string>> = { once: "方向键移动，空格播放动作", move: "按住方向键边移动边播放", loop: "动画持续循环，方向键移动" };
 /** Agent 用 sprite 技能读图后给出的分帧计划（docs/plans/sprite.md §3.1），存于任务结果 `result.sprite`。 */
 export type SpritePlan = {
   title: string;
@@ -99,7 +102,23 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
 
 /** How a stored plan plays; plans made before playback modes, and a missing plan, play once on space as they always did. */
 export function spritePlayback(plan: { playback?: unknown } | undefined): SpritePlayback {
-  return SPRITE_PLAYBACKS.find(item => item === plan?.playback) ?? "once";
+  return spritePlannedPlayback(plan) ?? "once";
+}
+
+/** The playback the Agent itself chose in a stored plan; undefined for plans made before playback modes (nothing was chosen, so nothing is marked as its choice). */
+export function spritePlannedPlayback(plan: { playback?: unknown } | undefined): SpritePlayback | undefined {
+  return SPRITE_PLAYBACKS.find(item => item === plan?.playback);
+}
+
+/**
+ * The hover hint of a playback button: how the user plays in that mode, and, when it is the playback the plan chose,
+ * that the Agent picked it for this action. `planned` is the plan's own playback (undefined for plans made before
+ * playback modes, which mark none). An unknown playback on either side throws instead of yielding an empty hint.
+ */
+export function spritePlaybackHint(playback: SpritePlayback, planned?: SpritePlayback): string {
+  if (!SPRITE_PLAYBACKS.includes(playback) || planned !== undefined && !SPRITE_PLAYBACKS.includes(planned)) throw new Error("精灵播放方式无效");
+  const hint = PLAYBACK_HINTS[playback];
+  return playback === planned ? `${hint}（Agent 为这个动作选的播放方式）` : hint;
 }
 
 /** The sprite frame a stored generation belongs to: "anchor", a frame index, or undefined for records written before sprites or malformed ones. */
