@@ -1,4 +1,5 @@
-// The sprite sheet's atlas: TexturePacker JSON-Hash with one animation, as PixiJS reads it.
+// The sprite sheet's atlas: TexturePacker JSON-Hash, as PixiJS reads it, with one animation, or with a front animation
+// and the same frames drawn from behind as `<animation>-back`.
 // Shared by the bridge (which writes it) and the extension (which plays it), so it uses no Node APIs.
 import { LIMITS } from "./creation-modes.ts";
 import type { SpriteContact } from "./sprite.ts";
@@ -24,11 +25,17 @@ export type SpriteAtlas = {
   meta: { app: "QC-Reframe"; version: "1"; image: string; format: "RGBA8888"; size: SpriteSize; scale: "1" };
 };
 
+export type SpriteAtlasPlaybackFrame = { name: string; frame: SpriteRect; durationMs: number; contact: SpriteContact; pivot: SpritePivot };
+
 export type SpriteAtlasPlayback = {
   animation: string;
   size: SpriteSize;
-  frames: { name: string; frame: SpriteRect; durationMs: number; contact: SpriteContact; pivot: SpritePivot }[];
+  frames: SpriteAtlasPlaybackFrame[];
+  /** The back facing's frames in the same play order, present only when the atlas has one. */
+  back?: SpriteAtlasPlaybackFrame[];
 };
+
+const BACK_SUFFIX = "-back";
 
 function invalid(detail: string): never {
   throw new Error(`精灵 atlas 无效：${detail}`);
@@ -60,13 +67,24 @@ export function readSpriteAtlas(value: unknown): SpriteAtlasPlayback {
   const frames = record(own(atlas, "frames"), "frames ");
   const animations = record(own(atlas, "animations"), "animations ");
 
+  // One animation, or one animation and its back facing.
   const names = Object.keys(animations);
-  if (names.length !== 1) invalid("须恰好有一个动画");
-  const [animation] = names as [string];
-  const order = own(animations, animation);
-  if (!Array.isArray(order) || order.length === 0) invalid(`动画「${animation}」没有帧`);
+  const [first, second] = names;
+  let animation: string, backAnimation: string | undefined;
+  if (names.length === 1 && first !== undefined) animation = first;
+  else if (names.length === 2 && first !== undefined && second !== undefined) {
+    if (second === first + BACK_SUFFIX) [animation, backAnimation] = [first, second];
+    else if (first === second + BACK_SUFFIX) [animation, backAnimation] = [second, first];
+    else invalid(`两个动画须是同一个动作和它的「${BACK_SUFFIX}」`);
+  } else invalid(`须恰好有一个动画，或一个动画和它的「${BACK_SUFFIX}」`);
+  const orderOf = (name: string): unknown[] => {
+    const order = own(animations, name);
+    if (!Array.isArray(order) || order.length === 0) invalid(`动画「${name}」没有帧`);
+    return order;
+  };
+  const frontOrder = orderOf(animation), backOrder = backAnimation === undefined ? undefined : orderOf(backAnimation);
 
-  const checked = new Map<string, SpriteAtlasPlayback["frames"][number]>();
+  const checked = new Map<string, SpriteAtlasPlaybackFrame>();
   for (const name of Object.keys(frames)) {
     const entry = record(own(frames, name), `帧「${name}」`);
     const rect = record(own(entry, "frame"), `帧「${name}」的 frame `);
@@ -84,15 +102,23 @@ export function readSpriteAtlas(value: unknown): SpriteAtlasPlayback {
     checked.set(name, { name, frame: { x, y, w, h }, durationMs: duration, contact, pivot: { x: px, y: py } });
   }
 
-  return {
-    animation,
-    size,
-    frames: order.map((name: unknown) => {
-      const frame = typeof name === "string" ? checked.get(name) : undefined;
-      if (!frame) invalid(`动画「${animation}」引用了不存在的帧「${String(name)}」`);
-      return { ...frame, frame: { ...frame.frame }, pivot: { ...frame.pivot } };
-    }),
-  };
+  const play = (name: string, order: unknown[]): SpriteAtlasPlaybackFrame[] => order.map((key) => {
+    const frame = typeof key === "string" ? checked.get(key) : undefined;
+    if (!frame) invalid(`动画「${name}」引用了不存在的帧「${String(key)}」`);
+    return { ...frame, frame: { ...frame.frame }, pivot: { ...frame.pivot } };
+  });
+  const front = play(animation, frontOrder);
+  if (backAnimation === undefined || backOrder === undefined) return { animation, size, frames: front };
+
+  // The back is the same frames drawn from behind: the two cycles stay in step frame for frame.
+  const back = play(backAnimation, backOrder);
+  if (back.length !== front.length) invalid(`动画「${backAnimation}」须与「${animation}」帧数相同`);
+  for (const [index, frame] of front.entries()) {
+    const other = back[index]!;
+    if (other.durationMs !== frame.durationMs) invalid(`背面帧「${other.name}」的时长须与正面帧「${frame.name}」相同`);
+    if (other.contact !== frame.contact) invalid(`背面帧「${other.name}」的 contact 须与正面帧「${frame.name}」相同`);
+  }
+  return { animation, size, frames: front, back };
 }
 
 /**
