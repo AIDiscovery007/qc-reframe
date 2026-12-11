@@ -44,7 +44,8 @@ test("user: Given the Agent's plan with a head count and a pose for every frame,
 });
 
 test("user: Given a plan that lacks or breaks its skeleton, When it is read, Then the whole plan is refused and the message names what is wrong", () => {
-  const { heads: _heads, ...character } = raw().character;
+  const character = raw().character;
+  delete character.heads;
   refused(() => parseSpritePlan(raw(4, { character }), settings()), /精灵计划头身比无效/);
   refused(() => parseSpritePlan(raw(4, { character: { ...character, heads: 12 } }), settings()), /精灵计划头身比无效/);
   refused(() => parseSpritePlan(raw(4, { character: { ...character, heads: "3" } }), settings()), /精灵计划头身比无效/);

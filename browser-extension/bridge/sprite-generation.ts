@@ -107,6 +107,7 @@ export function planSpriteImages(job: Job, { frame, facing }: SpriteRequest, { l
     if (drawing.some(item => typeof item === "number")) throw bad(`${label}还有帧正在生成`, 409);
     return { anchor, images: plan.frames.map((_, index) => image(index)) };
   }
+  if (frame === "sheet") throw bad("这个精灵逐帧生成，没有整表");
   if (drawing.includes(frame)) throw bad(`${label}第 ${frame + 1} 帧正在生成`, 409);
   return { anchor, images: [image(frame)] };
 }

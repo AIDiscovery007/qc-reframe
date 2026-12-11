@@ -5,16 +5,20 @@ import { admitInput, admitSpriteSettings, sameSpriteSettings, spriteOffersBack }
 import { SPRITE_FACING_LABELS, SPRITE_IMAGE_ROLES, admitSpriteFacing, parseSpritePlan, spriteAfterConfirm, spriteDraft, spriteFacingOf, spriteGenerationBody, spriteImageRole, spritePrompt,
   spriteProgress, spriteRetry, spriteSettingsPatch } from "../lib/sprite.ts";
 import { removalProblem } from "../lib/generation-groups.ts";
+import { STANCE } from "../lib/sprite-rig.ts";
 
 // 背面朝向的规则（docs/plans/sprite-facing.md §3）：是否要背面在设置里选定；选了，计划、生成记录和进度才有背面。
 // 没选背面的精灵，受理后的设置、计划、消息与进度不多出任何键。
 const settings = { view: "isometric", action: "跑步", frameCount: 4 };
 const withBack = { ...settings, back: true };
-const frame = (name, contact = "ground") => ({ name, poseZh: `${name} 正面姿态`, poseEn: `${name} front pose`, durationMs: 100, contact });
+// 每帧带骨架姿态：着地帧用中立站姿，腾空帧双脚离地（docs/plans/sprite-pose-sheet.md §5）。
+const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14 }, rightFoot: { out: 8, forward: -10, up: 20 } };
+const frame = (name, contact = "ground") =>
+  ({ name, poseZh: `${name} 正面姿态`, poseEn: `${name} front pose`, durationMs: 100, contact, pose: { ...structuredClone(STANCE), ...(contact === "air" ? LIFTED : {}) } });
 const backFrame = (name, contact) => ({ ...frame(name, contact), backPoseZh: ` ${name} 背面姿态 `, backPoseEn: `${name} back pose` });
 const raw = (overrides = {}) => ({
   title: "背包旅人",
-  character: { anchorsZh: ["红色背包", "草帽"], anchorsEn: ["red backpack", "straw hat"], palette: ["#c0392b"], proportion: "约 3 头身" },
+  character: { anchorsZh: ["红色背包", "草帽"], anchorsEn: ["red backpack", "straw hat"], palette: ["#c0392b"], proportion: "约 3 头身", heads: 3 },
   style: { zh: "像素风", en: "pixel art" },
   anchorPrompt: { zh: "中立站姿，朝画面右下", en: "neutral stance facing lower right" },
   backAnchorPrompt: { zh: " 同一角色转身，朝画面右上，看得到背包 ", en: "the same character turned to face upper right, backpack visible" },
@@ -24,9 +28,16 @@ const raw = (overrides = {}) => ({
   uncertainties: [],
   ...overrides,
 });
+/** The same plan as stored before skeletons: no head count, no poses, so it is drawn frame by frame (the sheet's rules are in sprite-pose-rules.test.mjs). */
+const legacy = (settings) => {
+  const plan = parseSpritePlan(raw(), settings);
+  delete plan.character.heads;
+  for (const item of plan.frames) delete item.pose;
+  return plan;
+};
 const generation = (id, spriteFrame, status = "completed", extra = {}) => ({ id, spriteFrame, status, ...extra });
 const back = (id, spriteFrame, status = "completed", extra = {}) => generation(id, spriteFrame, status, { spriteFacing: "back", ...extra });
-const job = (generations = [], extra = {}) => ({ id: "job", mode: "sprite", status: "completed", sprite: withBack, result: { sprite: parseSpritePlan(raw(), withBack) }, generations, ...extra });
+const job = (generations = [], extra = {}) => ({ id: "job", mode: "sprite", status: "completed", sprite: withBack, result: { sprite: legacy(withBack) }, generations, ...extra });
 
 test("user: Given an isometric or top-down sprite, When they ask for a back facing in the settings, Then the admitted settings keep it; a side-view sprite or a wrong value is refused", () => {
   assert.deepEqual([spriteOffersBack("platformer"), spriteOffersBack("isometric"), spriteOffersBack("top-down"), spriteOffersBack(undefined)], [false, true, true, false]);
@@ -90,11 +101,11 @@ test("user: Given a sprite with a back facing, When the Agent's plan is read, Th
   // A sprite that did not ask for a back facing never gets one, whatever the Agent wrote.
   const frontOnly = parseSpritePlan(raw(), settings);
   assert.equal("backAnchorPrompt" in frontOnly, false);
-  assert.deepEqual(Object.keys(frontOnly.frames[0]), ["name", "poseZh", "poseEn", "durationMs", "contact"]);
+  assert.deepEqual(Object.keys(frontOnly.frames[0]), ["name", "poseZh", "poseEn", "durationMs", "contact", "pose"]);
 });
 
 test("user: Given a planned back facing, When each image's prompt is written, Then the back anchor and back frames use the back texts, and the front prompts read as they always did; asking a front-only sprite for its back is refused", () => {
-  const plan = parseSpritePlan(raw(), withBack), frontOnly = parseSpritePlan(raw(), settings);
+  const plan = legacy(withBack), frontOnly = legacy(settings);
   for (const language of ["zh", "en"]) {
     // The front of a sprite with a back facing is written exactly like a front-only sprite.
     for (const item of ["anchor", 0, 3]) {
@@ -170,7 +181,7 @@ test("user: Given a sprite with a back facing, When the canvas reads its progres
 });
 
 test("user: Given a sprite without a back facing, When the canvas reads its progress, Then there is no back at all and stray back records change nothing", () => {
-  const frontOnly = { sprite: settings, result: { sprite: parseSpritePlan(raw(), settings) } };
+  const frontOnly = { sprite: settings, result: { sprite: legacy(settings) } };
   const records = [generation("1", "anchor"), generation("2", 0), generation("3", 1), generation("4", 2), generation("5", 3)];
   const progress = spriteProgress(job(records, { ...frontOnly, spriteAnchor: "1" }));
   assert.deepEqual(Object.keys(progress).sort(), ["anchor", "frames", "missing", "ready"]);
