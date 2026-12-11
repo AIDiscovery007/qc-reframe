@@ -190,13 +190,14 @@ function solve(pose: SpritePose, body: RigBody): Skeleton {
 }
 
 /**
- * 机位：`turn` 是角色面对的方向在地面上相对画面右方的角度（朝画面里为正），`tilt` 是镜头俯角。
- * 横版正侧面朝右；等距与俯视的正面朝画面右下、背面朝画面右上，镜头不动（skills/sprite/references/views.md）。
+ * 机位：`turn` 是角色面对的方向在地面上相对画面右方的角度（朝画面里为正），`tilt` 是镜头俯角，单位都是度。
+ * 横版正侧面朝右；等距与俯视的正面朝画面右下、背面朝画面右上，镜头不动。
+ * 规划技能的 views.md 把同一个俯角写进定稿帧的提示词：骨架和文字说的必须是同一个镜头。
  */
-const CAMERAS: Readonly<Record<SpriteView, { tilt: number; turn: Readonly<Record<RigFacing, number>> }>> = {
+export const RIG_CAMERAS: Readonly<Record<SpriteView, { tilt: number; turn: Readonly<Record<RigFacing, number>> }>> = {
   platformer: { tilt: 0, turn: { front: 0, back: 0 } },
   isometric: { tilt: 30, turn: { front: -45, back: 45 } },
-  "top-down": { tilt: 62, turn: { front: -45, back: 45 } },
+  "top-down": { tilt: 55, turn: { front: -45, back: 45 } },
 };
 
 /** A joint on the picture plane: `x` to the right and `y` down from where the character stands, in % of its height; `depth` grows toward the viewer. */
@@ -213,7 +214,7 @@ export type RigFigure = {
  */
 export function rigFigure(pose: SpritePose, heads: number, view: SpriteView, facing: RigFacing = "front"): RigFigure {
   if (facing === "back" && view === "platformer") throw fail("横版不提供背面朝向");
-  const body = rigBody(heads), camera = CAMERAS[view];
+  const body = rigBody(heads), camera = RIG_CAMERAS[view];
   const tilt = radians(camera.tilt), turn = radians(camera.turn[facing]);
   const project = ([right, forward, up]: Vec): RigPoint => {
     // The ground plane as the camera has it: `across` to screen right, `away` into the picture.

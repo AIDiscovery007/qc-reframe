@@ -3,7 +3,7 @@
 // 切帧与拼表（bridge/sprite-sheet.ts）只认这里给出的格子，不再从画面里猜。纯计算，输出 SVG 文本。
 import type { SpriteView } from "./creation-modes.ts";
 import { LIMITS } from "./creation-modes.ts";
-import { STANCE, rigFigure, type RigFacing, type RigFigure, type RigJoint, type SpritePose } from "./sprite-rig.ts";
+import { RIG_CAMERAS, STANCE, rigFigure, type RigFacing, type RigFigure, type RigJoint, type SpritePose } from "./sprite-rig.ts";
 
 /** 一张模板的画布：几列几行等大的格子，画布的像素尺寸与交给通道的画面比例。 */
 export type SpriteLayout = Readonly<{ columns: number; rows: number; width: number; height: number; aspectRatio: "1:1" | "3:2" | "3:4" }>;
@@ -35,7 +35,6 @@ export function spriteSheetLayout(frameCount: number): SpriteLayout {
 // 骨架只占格子的这一部分，其余留给骨架之外的头发、衣摆和手持物，也让相邻两格的角色不相连。
 const FILL = 0.72;
 const INK = { trunk: "#495057", skull: "#dee2e6", right: "#e03131", left: "#1c7ed6", line: "#b8b8b8", ground: "#eef1f4", groundEdge: "#c9d2da" } as const;
-const TILTED: Readonly<Record<SpriteView, number>> = { platformer: 0, isometric: 0.5, "top-down": 0.88 };
 const n = (value: number) => (Math.round(value * 10) / 10).toString();
 
 /** One stick figure about (`x`, `y`), `unit` pixels per % of the character's height. Far limbs first, so the near ones cover them. */
@@ -84,13 +83,15 @@ export function spriteTemplate({ poses, heads, view, facing = "front", layout = 
   const cellWidth = width / columns, cellHeight = height / rows;
   const unit = Math.min(cellWidth * FILL / (reach.right - reach.left), cellHeight * FILL / (reach.bottom - reach.top));
   const pivotX = cellWidth / 2 - (reach.left + reach.right) / 2 * unit, pivotY = cellHeight / 2 - (reach.top + reach.bottom) / 2 * unit;
+  // How tall a circle lying on the ground is drawn, as a share of its width.
+  const depth = Math.sin(RIG_CAMERAS[view].tilt * Math.PI / 180);
   let body = `<rect width="${width}" height="${height}" fill="white"/>`;
   for (const [index, figure] of figures.entries()) {
     const left = (index % columns) * cellWidth, top = Math.floor(index / columns) * cellHeight, x = left + pivotX, y = top + pivotY;
     body += `<rect x="${n(left)}" y="${n(top)}" width="${n(cellWidth)}" height="${n(cellHeight)}" fill="none" stroke="${INK.line}" stroke-width="2"/>`;
     // The ground: a disc as the tilted cameras see it, a line from the side.
-    body += TILTED[view] > 0
-      ? `<ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(unit * 22)}" ry="${n(unit * 22 * TILTED[view])}" fill="${INK.ground}" stroke="${INK.groundEdge}" stroke-width="1.5"/>`
+    body += depth > 0
+      ? `<ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(unit * 22)}" ry="${n(unit * 22 * depth)}" fill="${INK.ground}" stroke="${INK.groundEdge}" stroke-width="1.5"/>`
       : `<line x1="${n(x - unit * 30)}" y1="${n(y)}" x2="${n(x + unit * 30)}" y2="${n(y)}" stroke="${INK.groundEdge}" stroke-width="3"/>`;
     body += figureSvg(figure, x, y, unit);
   }
