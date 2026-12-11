@@ -5,7 +5,7 @@ import { createServiceConnection } from "../lib/service-connection";
 import { createHandoffStore } from "../lib/handoff-store";
 import { handoffContext, imageTarget, isRecord, need, validEditRequest } from "../lib/message-validation";
 import { admitInput, admitReference, admitSpriteSettings, admitSubject, admitSubjects, imageBytes, isCreationMode, LIMITS, parseImageDataUrl, takesSubject } from "../lib/creation-modes.ts";
-import { admitSpriteFrameRequest } from "../lib/sprite.ts";
+import { spriteGenerationBody } from "../lib/sprite.ts";
 import { admitAutoGeneration, admitGenerationCount, admitGenerationRequest } from "../lib/generation-request.ts";
 import { isImageAsset, isProjectId, isRequestId, isTaskId } from "../lib/ids.ts";
 import { admitBoardName, admitBoardProjects, admitBoardSettings, admitBoardSubjectList, MAX_BOARD_SUBJECTS } from "../lib/boards.ts";
@@ -419,12 +419,13 @@ export default defineBackground(() => {
       const { id, subjectImage, edit: editRequest } = message;
       need(isTaskId(id), "无效任务");
       // 互动精灵 asks for its 定稿帧, every planned frame or one frame; the job's plan and photo decide the rest.
-      if (message.spriteFrame !== undefined) {
-        const spriteFrame = admitSpriteFrameRequest(message.spriteFrame);
+      if (message.spriteFrame !== undefined || message.spriteFacing !== undefined) {
+        // The frame and, for the back, its facing travel as lib/sprite.ts spriteGenerationBody reads them.
+        const sprite = spriteGenerationBody(message);
         need(["count", "aspectRatio", "imageSize", "subjectImage", "subjects", "edit"].every(key => message[key] === undefined),
           "精灵帧只能按计划生成，不能指定张数、尺寸、主体或编辑");
         const { language } = admitGenerationRequest({ language: message.language });
-        return waking(bridge(`/jobs/${id}/generations`, await token(), { spriteFrame, language }));
+        return waking(bridge(`/jobs/${id}/generations`, await token(), { ...sprite, language }));
       }
       const options = admitGenerationRequest(message);
       const count = admitGenerationCount(message.count);

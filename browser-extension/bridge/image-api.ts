@@ -3,7 +3,7 @@ import { magpieBaseUrl, magpieHeaders } from './magpie.ts';
 import { readFile, stat } from 'node:fs/promises';
 import sharp from 'sharp';
 import { attachmentProblem, orderImages } from '../lib/creation-modes.ts';
-import { SPRITE_IMAGE_ROLES } from '../lib/sprite.ts';
+import { spriteAttachment } from '../lib/sprite.ts';
 import type { AspectRatio, GeneratedImage, GenerationRequest, ImageFormat, ImageSize } from './types.ts';
 import { isRecord, parseJson } from '../lib/unknown-value.ts';
 
@@ -173,7 +173,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function runImageApi({ settings, mode, imagePath, anchorPath, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause, onTask }: GenerationRequest & {
+export async function runImageApi({ settings, mode, imagePath, anchorPath, spriteFrame, spriteFacing, subjectImagePath, subjectImagePaths, subjects, referenceIndex, prompt, negativePrompt, aspectRatio, imageSize, signal, onProgress, fetchImpl = fetch, timeoutMs = 300_000, wait = pause, onTask }: GenerationRequest & {
   settings: ImageApiSettings; aspectRatio?: AspectRatio; imageSize?: ImageSize; fetchImpl?: typeof fetch; timeoutMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Told a submitted gateway task's ID before its status is first read, so the caller can keep it past a restart. */
   onTask?: (taskId: string) => Promise<void> | void;
@@ -210,14 +210,17 @@ export async function runImageApi({ settings, mode, imagePath, anchorPath, subje
       throw failure('生图宽高比例无效');
     const attachment = attachmentProblem(mode, { reference: imagePath, subject: subjectImagePath, subjectPaths: subjectImagePaths, subjects, anchor: anchorPath });
     if (attachment) throw failure(attachment);
-    // 完整复刻：文生图不附图；原图编辑只附原图作为编辑底图。互动精灵：分帧为「定稿帧、照片」，定稿帧本身只附照片。
+    // 完整复刻：文生图不附图；原图编辑只附原图作为编辑底图。互动精灵：依据定稿帧的图为「定稿帧、照片」，正面定稿帧只附照片；
+    // 图 1 是哪一张定稿帧由朝向与帧决定（lib/sprite.ts spriteAttachment）。
     const sprite = mode === 'sprite';
+    const spriteImages = spriteAttachment(mode, { spriteFrame, spriteFacing, anchor: !!anchorPath });
+    if (spriteImages.problem) throw failure(spriteImages.problem);
     const order = mode === 'recreate' ? { images: imagePath ? [imagePath] : [], subjectNumbers: [], referenceIndex: 0 }
       : sprite ? { images: [...(anchorPath ? [anchorPath] : []), ...(imagePath ? [imagePath] : [])], subjectNumbers: [], referenceIndex: 0 }
       : orderImages(imagePath, subjectImagePaths || (subjectImagePath ? [subjectImagePath] : []), referenceIndex);
     let text = `${prompt}${negativePrompt ? `\n\n排除项 / Negative prompt:\n${negativePrompt}` : ''}`;
     if (order.images.length) {
-      text += sprite ? (anchorPath ? `\n${SPRITE_IMAGE_ROLES.frame}` : `\n${SPRITE_IMAGE_ROLES.anchor}`)
+      text += sprite ? `\n${spriteImages.role}`
         : mode === 'recreate' ? '\n图 1 为待编辑的原图，只按提示词修改指定内容。'
         : mode === 'session' ? '\n图 1 仅为风格参考，创作内容以提示词为准。'
         : !order.subjectNumbers.length ? '\n图 1 为参考图，各图保留项与迁移项以提示词为准。'

@@ -341,3 +341,249 @@ test("user: Given 逆向后自动生图 on a 互动精灵 task, When the reverse
   assert.equal(refused.status, 400);
   assert.match(refused.body.error, /互动精灵不接受/);
 });
+
+// A sprite with a back facing (docs/plans/sprite-facing.md §3.4): one reverse, then 2 + 2N images.
+const backSettings = { view: "isometric", action: "跑步", frameCount: 6, back: true };
+const backStep = (name, contact = "ground") => ({ ...step(name, contact), back: { poseZh: `${name} 背面姿态`, poseEn: `${name} pose from behind` } });
+const backPlan = { ...plan, playback: "move",
+  backAnchorPrompt: { zh: "邮差转身，身体朝向画面右上", en: "the mail carrier turned away, body facing screen top-right" },
+  frames: [backStep("ready"), backStep("close"), backStep("shake"), backStep("hop", "air"), backStep("land"), backStep("settle")] };
+const backPlanned = { ...planned, sprite: backPlan };
+const backAgent = async () => structuredClone(backPlanned);
+const frontPrompt = (frame, language = "zh") => spritePrompt(backPlan, frame, language);
+const backPrompt = (frame, language = "zh") => spritePrompt(backPlan, frame, language, "back");
+// Each kind of image has its own canvas size, so an attachment can be told apart by its dimensions.
+const backAnchorImage = await figure(72, 110, { width: 28, height: 76 });
+const backFrameImage = await figure(60, 90, { width: 22, height: 56 });
+const backImages = new Map([[backPrompt("anchor").prompt, backAnchorImage], [frontPrompt("anchor").prompt, anchorImage], ...backPlan.frames.map((_, index) => [backPrompt(index).prompt, backFrameImage])]);
+/** The synthetic channel's answer for a sprite with a back facing: the image that prompt asks for. */
+const drawn = call => backImages.get(call.args.prompt) ?? frameImage;
+const sizeOf = async path => { const { width, height } = await sharp(path).metadata(); return [width, height]; };
+const isBack = item => item.spriteFacing === "back";
+const indexes = backPlan.frames.map((_, index) => index);
+/** Both anchors of a sprite with a back facing, generated and confirmed. */
+async function bothAnchors(context, id) {
+  const anchor = await confirmedAnchor(context, id);
+  assert.equal((await generate(context, id, { spriteFrame: "anchor", spriteFacing: "back" })).status, 202);
+  const backAnchor = finished(await context.settled(id)).find(item => item.spriteFrame === "anchor" && isBack(item));
+  const confirmed = await context.request(`/jobs/${id}/sprite/anchor`, { generationId: backAnchor.id });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  return { anchor, backAnchor };
+}
+
+test("user: Given a sprite with a back facing, When each anchor is confirmed, Then the back anchor is drawn from the front one, every back frame from the back anchor, and the sheet packs both facings", { timeout: 60_000 }, async t => {
+  const context = await fixture(t, backAgent);
+  context.image.answer = drawn;
+  const job = await spriteJob(context, { sprite: backSettings });
+  assert.deepEqual(job.sprite, backSettings, "the back facing is frozen with the task");
+  // Before the front anchor is confirmed, nothing of the back starts.
+  for (const spriteFrame of ["anchor", "all", 0]) {
+    const refused = await generate(context, job.id, { spriteFrame, spriteFacing: "back" });
+    assert.equal(refused.status, 409, `${spriteFrame}: ${JSON.stringify(refused.body)}`);
+    assert.match(refused.body.error, /请先确认定稿帧/);
+  }
+  const anchor = await confirmedAnchor(context, job.id);
+  // With the front confirmed, back frames still wait for their own anchor.
+  for (const spriteFrame of ["all", 0]) {
+    const refused = await generate(context, job.id, { spriteFrame, spriteFacing: "back" });
+    assert.equal(refused.status, 409, `${spriteFrame}: ${JSON.stringify(refused.body)}`);
+    assert.match(refused.body.error, /请先确认背面定稿帧/);
+  }
+
+  // The back anchor goes out with the confirmed front anchor first and the photo second, on the plan's back anchor prompt.
+  context.image.held = true;
+  const before = context.image.calls.length;
+  const started = await generate(context, job.id, { spriteFrame: "anchor", spriteFacing: "back" });
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  await waitFor(() => context.image.calls.length === before + 1);
+  const first = context.image.calls[before].args;
+  assert.equal(first.prompt, backPrompt("anchor").prompt);
+  assert.equal(first.negativePrompt, backPrompt("anchor").negativePrompt);
+  assert.deepEqual(await sizeOf(first.anchorPath), [80, 120], "the confirmed front anchor is image 1");
+  assert.deepEqual(await sizeOf(first.imagePath), [40, 30], "the photo is image 2");
+  assert.deepEqual([first.mode, first.spriteFrame, first.spriteFacing], ["sprite", "anchor", "back"]);
+  // While it draws, a second back anchor is refused; the front's frames are not blocked by it.
+  const twice = await generate(context, job.id, { spriteFrame: "anchor", spriteFacing: "back" });
+  assert.equal(twice.status, 409);
+  assert.match(twice.body.error, /背面定稿帧正在生成/);
+  const front = await generate(context, job.id, { spriteFrame: "all" });
+  assert.equal(front.status, 202, JSON.stringify(front.body));
+  // The four slots of a task are shared by both facings: one back anchor and six front frames, four at the channel.
+  await waitFor(() => context.image.calls.length - before === 4);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(context.image.calls.length - before, 4, "a fifth image of the task waits, whichever facing it is");
+  context.image.releaseAll();
+  let done = await context.settled(job.id);
+  assert.ok(context.image.peak <= 4, `peak ${context.image.peak}`);
+  const backAnchor = finished(done).find(item => item.spriteFrame === "anchor" && isBack(item));
+  assert.ok(backAnchor, "the back anchor finished");
+  // Only back records carry a facing; the front's are written as they always were.
+  assert.deepEqual(done.generations.filter(item => "spriteFacing" in item).map(item => item.id), [backAnchor.id]);
+  for (const { args } of context.image.calls.slice(before + 1)) {
+    assert.equal(args.spriteFacing, undefined, "a front frame names no facing");
+    assert.deepEqual(await sizeOf(args.anchorPath), [80, 120]);
+  }
+  assert.deepEqual(context.image.calls.slice(before + 1).map(call => call.args.prompt).sort(), indexes.map(index => frontPrompt(index).prompt).sort());
+  // The front is complete, but there is no sheet until the back is: never a front-only sheet for this sprite.
+  const early = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(early.status, 409);
+  assert.match(early.body.error, /请先确认背面定稿帧/);
+
+  // Confirming goes through the same route; the record's facing decides which anchor it becomes.
+  const confirmed = await context.request(`/jobs/${job.id}/sprite/anchor`, { generationId: backAnchor.id });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const stored = await context.job(job.id);
+  assert.deepEqual([stored.spriteAnchor, stored.spriteBackAnchor], [anchor.id, backAnchor.id]);
+  // The confirmed back anchor is frozen like the front one.
+  const again = await context.request(`/jobs/${job.id}/sprite/anchor`, { generationId: backAnchor.id });
+  assert.equal(again.status, 409);
+  assert.match(again.body.error, /背面定稿帧已确认/);
+  const another = await generate(context, job.id, { spriteFrame: "anchor", spriteFacing: "back" });
+  assert.equal(another.status, 409);
+  assert.match(another.body.error, /背面定稿帧已确认/);
+  const removed = await context.request(`/jobs/${job.id}/generations/${backAnchor.id}/delete`, {});
+  assert.equal(removed.status, 409, JSON.stringify(removed.body));
+  assert.match(removed.body.error, /定稿帧已确认/);
+  const waiting = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(waiting.status, 409);
+  assert.match(waiting.body.error, /还有 6 帧未完成/);
+
+  // Every back frame starts from the confirmed back anchor and the photo, on its own back pose.
+  const beforeBack = context.image.calls.length;
+  const all = await generate(context, job.id, { spriteFrame: "all", spriteFacing: "back" });
+  assert.equal(all.status, 202, JSON.stringify(all.body));
+  assert.deepEqual(all.body.generations.filter(item => isBack(item) && typeof item.spriteFrame === "number").map(item => item.spriteFrame), indexes);
+  done = await context.settled(job.id);
+  const backCalls = context.image.calls.slice(beforeBack);
+  assert.deepEqual(backCalls.map(call => call.args.prompt).sort(), indexes.map(index => backPrompt(index).prompt).sort());
+  for (const { args } of backCalls) {
+    assert.deepEqual(await sizeOf(args.anchorPath), [72, 110], "the confirmed back anchor goes with every back frame");
+    assert.deepEqual(await sizeOf(args.imagePath), [40, 30]);
+    assert.equal(args.spriteFacing, "back");
+    assert.equal(typeof args.spriteFrame, "number");
+  }
+
+  // Then the sheet packs both facings in plan order, and says which images it used.
+  const sheet = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(sheet.status, 200, JSON.stringify(sheet.body));
+  const atlas = readSpriteAtlas(sheet.body.atlas);
+  assert.deepEqual(atlas.frames.map(frame => [frame.name, frame.durationMs, frame.contact]), backPlan.frames.map(frame => [frame.name, frame.durationMs, frame.contact]));
+  assert.deepEqual(atlas.back.map(frame => [frame.name, frame.durationMs, frame.contact]), backPlan.frames.map(frame => [`back/${frame.name}`, frame.durationMs, frame.contact]));
+  const latest = (index, back) => done.generations.filter(item => item.spriteFrame === index && isBack(item) === back && item.status === "completed").at(-1).id;
+  assert.deepEqual(sheet.body.sources, { anchor: anchor.id, frames: indexes.map(index => latest(index, false)),
+    back: { anchor: backAnchor.id, frames: indexes.map(index => latest(index, true)) } });
+
+  // After a restart both anchors are still the confirmed ones, and the sheet still packs.
+  await context.close();
+  const restarted = await context.open();
+  const reread = await restarted.job(job.id);
+  assert.deepEqual([reread.spriteAnchor, reread.spriteBackAnchor], [anchor.id, backAnchor.id]);
+  assert.equal((await restarted.request(`/jobs/${job.id}/sprite/sheet`)).status, 200);
+});
+
+test("user: Given a back frame the channel returned opaque, When they retry that back frame alone, Then only it is redrawn, the front is not blocked, and the sheet waits for it", { timeout: 60_000 }, async t => {
+  const context = await fixture(t, backAgent);
+  context.image.answer = drawn;
+  const job = await spriteJob(context, { sprite: backSettings });
+  await bothAnchors(context, job.id);
+  // Both facings draw side by side; the third back frame comes back without transparency.
+  context.image.answer = call => call.args.prompt === backPrompt(2).prompt ? opaqueImage : drawn(call);
+  assert.equal((await generate(context, job.id, { spriteFrame: "all" })).status, 202);
+  assert.equal((await generate(context, job.id, { spriteFrame: "all", spriteFacing: "back" })).status, 202);
+  const first = await context.settled(job.id);
+  const third = first.generations.filter(item => item.spriteFrame === 2);
+  assert.deepEqual(third.map(item => [isBack(item), item.status]), [[false, "completed"], [true, "failed"]]);
+  assert.match(third[1].error, /通道未返回透明图，可单帧重试/);
+  const incomplete = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(incomplete.status, 409);
+  assert.match(incomplete.body.error, /还有 1 帧未完成/);
+
+  // While the back retry draws, the same back frame and the whole back are refused; the front's own frame 3 is not.
+  context.image.answer = drawn;
+  context.image.held = true;
+  const before = context.image.calls.length;
+  const retry = await generate(context, job.id, { spriteFrame: 2, spriteFacing: "back" });
+  assert.equal(retry.status, 202, JSON.stringify(retry.body));
+  await waitFor(() => context.image.calls.length === before + 1);
+  assert.equal(context.image.calls[before].args.prompt, backPrompt(2).prompt);
+  const twice = await generate(context, job.id, { spriteFrame: 2, spriteFacing: "back" });
+  assert.equal(twice.status, 409);
+  assert.match(twice.body.error, /背面第 3 帧正在生成/);
+  const whole = await generate(context, job.id, { spriteFrame: "all", spriteFacing: "back" });
+  assert.equal(whole.status, 409);
+  assert.match(whole.body.error, /背面还有帧正在生成/);
+  const frontRetry = await generate(context, job.id, { spriteFrame: 2 });
+  assert.equal(frontRetry.status, 202, JSON.stringify(frontRetry.body));
+  await waitFor(() => context.image.calls.length === before + 2);
+  assert.equal(context.image.calls[before + 1].args.prompt, frontPrompt(2).prompt);
+  const frontTwice = await generate(context, job.id, { spriteFrame: 2 });
+  assert.equal(frontTwice.status, 409);
+  assert.match(frontTwice.body.error, /^第 3 帧正在生成/);
+  context.image.releaseAll();
+  const done = await context.settled(job.id);
+  const retried = done.generations.filter(item => item.spriteFrame === 2 && isBack(item)).at(-1);
+  assert.equal(retried.status, "completed");
+  const sheet = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(sheet.status, 200, JSON.stringify(sheet.body));
+  assert.equal(sheet.body.sources.back.frames[2], retried.id);
+  assert.equal(sheet.body.sources.frames[2], done.generations.filter(item => item.spriteFrame === 2 && !isBack(item)).at(-1).id);
+});
+
+test("user gets an explicit refusal when a back image is asked of a sprite without a back facing, and that sprite is generated exactly as before", { timeout: 60_000 }, async t => {
+  const context = await fixture(t);
+  const job = await spriteJob(context);
+  // The task's frozen settings have no back facing: every back request is refused, before and after the anchor.
+  const refuseBack = async () => {
+    for (const spriteFrame of ["anchor", "all", 0]) {
+      const refused = await generate(context, job.id, { spriteFrame, spriteFacing: "back" });
+      assert.equal(refused.status, 400, `${spriteFrame}: ${JSON.stringify(refused.body)}`);
+      assert.match(refused.body.error, /这个精灵没有背面朝向/);
+    }
+  };
+  await refuseBack();
+  // On the wire the front is the absent field; anything but "back" is not a facing.
+  for (const spriteFacing of ["front", "left", true, null, 1]) {
+    const refused = await generate(context, job.id, { spriteFrame: "anchor", spriteFacing });
+    assert.equal(refused.status, 400, `${JSON.stringify(spriteFacing)}: ${JSON.stringify(refused.body)}`);
+    assert.match(refused.body.error, /精灵朝向无效/);
+  }
+  // Another path's task takes no facing at all.
+  const recreate = await context.request("/jobs", { image: photo, mode: "recreate" });
+  await context.settled(recreate.body.id);
+  const other = await generate(context, recreate.body.id, { spriteFacing: "back" });
+  assert.equal(other.status, 400);
+  assert.match(other.body.error, /完整复刻不接受精灵/);
+  assert.equal(context.image.calls.length, 0, "nothing refused reaches the channel");
+
+  // The sprite itself runs as it always did: no record, channel call or sheet source knows about facings.
+  context.image.answer = () => anchorImage;
+  const anchor = await confirmedAnchor(context, job.id);
+  await refuseBack();
+  context.image.answer = () => frameImage;
+  assert.equal((await generate(context, job.id, { spriteFrame: "all" })).status, 202);
+  const done = await context.settled(job.id);
+  assert.deepEqual(done.generations.filter(item => "spriteFacing" in item), []);
+  assert.equal(done.spriteBackAnchor, undefined);
+  assert.deepEqual(context.image.calls.filter(call => call.args.spriteFacing !== undefined), []);
+  const sheet = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(sheet.status, 200, JSON.stringify(sheet.body));
+  assert.deepEqual(Object.keys(sheet.body.sources).sort(), ["anchor", "frames"]);
+  assert.equal(sheet.body.sources.anchor, anchor.id);
+  assert.deepEqual(Object.keys(sheet.body.atlas.animations), ["action"]);
+});
+
+test("user: Given 逆向后自动生图 on a sprite with a back facing, When the reverse completes, Then only the front anchor is generated", { timeout: 30_000 }, async t => {
+  const context = await fixture(t, backAgent);
+  context.image.answer = drawn;
+  const job = await spriteJob(context, { sprite: backSettings, generation: { language: "zh" } });
+  const done = await waitFor(async () => {
+    const current = await context.settled(job.id);
+    return current.generations.length && current;
+  });
+  assert.deepEqual(done.generations.map(item => [item.spriteFrame, item.spriteFacing, item.status]), [["anchor", undefined, "completed"]]);
+  assert.equal(context.image.calls[0].args.prompt, frontPrompt("anchor").prompt);
+  // The automatic generation cannot be pointed at the back.
+  const refused = await context.request("/jobs", { image: photo, mode: "sprite", sprite: backSettings, generation: { language: "zh", spriteFacing: "back" } });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(refused.body.error, /无效自动生图参数/);
+});

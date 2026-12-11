@@ -93,7 +93,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
         if (Object.keys(await readBody(req)).length) throw bad("删除与撤销不接受其他参数");
         const members = groupMembers(job.generations, generation);
         if (action === "delete") {
-          const problem = removalProblem(members, { saving: members.some(item => runtime.has(item.id)), spriteAnchor: job.spriteAnchor });
+          const problem = removalProblem(members, { saving: members.some(item => runtime.has(item.id)), spriteAnchor: job.spriteAnchor, spriteBackAnchor: job.spriteBackAnchor });
           if (problem) throw bad(problem, 409);
         }
         const before = members.map(item => item.deletedAt), deletedAt = new Date().toISOString();
@@ -118,7 +118,7 @@ export async function jobRoutes(request: RouteRequest, app: App): Promise<boolea
     json(202, job);
     return true;
   }
-  // 互动精灵: confirm the anchor every frame starts from; pack the confirmed anchor and finished frames into a sheet.
+  // 互动精灵: confirm the anchor every frame of its facing starts from; pack the confirmed anchors and finished frames into a sheet.
   const spriteMatch = /^\/jobs\/([\da-f-]{36})\/sprite\/(anchor|sheet)$/.exec(path);
   if (spriteMatch) {
     const job = jobs.get(spriteMatch[1] ?? "");

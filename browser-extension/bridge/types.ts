@@ -40,6 +40,8 @@ export type Generation = {
   id: string;
   /** 互动精灵的定稿帧（"anchor"）或帧序号；其他生成与旧记录没有，读取用 lib/sprite.ts spriteFrameOf。 */
   spriteFrame?: SpriteFrame;
+  /** 互动精灵这张图的朝向：只有背面才带；缺省（含旧记录）即正面，读取用 lib/sprite.ts spriteFacingOf。 */
+  spriteFacing?: "back";
   group?: { id: string; size: number; index: number };
   status: TaskStatus;
   stage: string;
@@ -123,6 +125,8 @@ export type Job = {
   result?: ReverseResult;
   /** 互动精灵已确认的定稿帧（那次生成的 id）；分帧生成都以它为准。旧记录与未确认的任务没有。 */
   spriteAnchor?: string;
+  /** 互动精灵已确认的背面定稿帧（那次生成的 id）；背面各帧都以它为准。只有选了背面并已确认的任务有。 */
+  spriteBackAnchor?: string;
   autoGeneration?: AutoGeneration;
   generations?: Generation[];
   /** The batch that started this job, while the job is one of its items. */
@@ -283,8 +287,15 @@ export type AgentRun = (options: AgentRunOptions) => Promise<AgentRunResult>;
 export type GenerationRequest = {
   mode: Mode;
   imagePath?: string;
-  /** 互动精灵分帧生成附带的已确认定稿帧（图 1，照片随后）；只有互动精灵分帧生成有。 */
+  /**
+   * 互动精灵这张图所依据的已确认定稿帧（图 1，照片随后）：分帧依据本朝向的定稿帧，背面定稿帧依据正面定稿帧；
+   * 正面定稿帧与其他路径没有。
+   */
   anchorPath?: string;
+  /** 只有互动精灵的背面图才带：它是背面定稿帧（"anchor"）还是背面第几帧，决定图 1 的分工文案（lib/sprite.ts spriteAttachment）。 */
+  spriteFrame?: SpriteFrame;
+  /** 互动精灵这张图的朝向：只有背面才带，缺省即正面。 */
+  spriteFacing?: "back";
   subjectImagePath?: string;
   subjectImagePaths?: string[];
   subjects?: Pick<SavedSubject, "id" | "role" | "detail">[];
