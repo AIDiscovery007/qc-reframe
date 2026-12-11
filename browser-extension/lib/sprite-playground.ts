@@ -6,6 +6,8 @@ import { SPRITE_PLAYBACKS, type SpriteContact, type SpritePlayback } from "./spr
 export type PlaygroundPhase = "idle" | "move" | "action";
 export type PlaygroundFrame = { readonly durationMs: number; readonly contact: SpriteContact };
 export type PlaygroundKeys = { left?: boolean; right?: boolean; up?: boolean; down?: boolean; action?: boolean };
+/** Which drawing of the frames shows: the front (facing down-right) or the back (facing up-right). */
+export type PlaygroundSide = "front" | "back";
 
 export type PlaygroundOptions = {
   view: SpriteView;
@@ -13,6 +15,8 @@ export type PlaygroundOptions = {
   bounds: { width: number; height: number };
   /** Defaults to once, how sprites planned before playback modes play. */
   playback?: SpritePlayback;
+  /** Whether the frames were also drawn from behind. Defaults to no; 横版 has no back. */
+  back?: boolean;
   speed?: number;
   jumpHeight?: number;
 };
@@ -35,6 +39,10 @@ export type PlaygroundState = {
   readonly y: number;
   readonly lift: number;
   readonly facing: 1 | -1;
+  /** Whether the frames have a back facing; without one the side stays "front". */
+  readonly back: boolean;
+  /** With a back facing: the last vertical direction walked, up showing the back. The frame and its time are the same for both. */
+  readonly side: PlaygroundSide;
   readonly paused: boolean;
   readonly fps: number | undefined;
 };
@@ -47,7 +55,7 @@ const checkedPlayback = (playback: unknown): SpritePlayback => {
   return known;
 };
 
-export function createPlayground({ view, frames, bounds, playback = "once", speed = 180, jumpHeight = 120 }: PlaygroundOptions): PlaygroundState {
+export function createPlayground({ view, frames, bounds, playback = "once", back = false, speed = 180, jumpHeight = 120 }: PlaygroundOptions): PlaygroundState {
   const { min, max } = LIMITS.sprite.durationMs;
   if (!Array.isArray(frames) || frames.length === 0) throw new Error("精灵没有可播放的帧");
   const checked = frames.map((frame, index): PlaygroundFrame => {
@@ -57,12 +65,14 @@ export function createPlayground({ view, frames, bounds, playback = "once", spee
     return { durationMs, contact };
   });
   if (!SPRITE_VIEWS.includes(view)) throw new Error("试玩视角无效");
+  if (typeof back !== "boolean") throw new Error("背面朝向须为布尔值");
+  if (back && view === "platformer") throw new Error("横版不提供背面朝向");
   if (!isPositive(bounds?.width) || !isPositive(bounds?.height)) throw new Error("试玩画布尺寸须为正数");
   if (!isPositive(speed)) throw new Error("移动速度须为正数");
   if (!isPositive(jumpHeight)) throw new Error("跳跃高度须为正数");
   return {
     view, playback: checkedPlayback(playback), frames: checked, bounds: { width: bounds.width, height: bounds.height }, speed, jumpHeight,
-    phase: "idle", frame: 0, elapsedMs: 0, x: bounds.width / 2, y: bounds.height / 2, lift: 0, facing: 1, paused: false, fps: undefined,
+    phase: "idle", frame: 0, elapsedMs: 0, x: bounds.width / 2, y: bounds.height / 2, lift: 0, facing: 1, back, side: "front", paused: false, fps: undefined,
   };
 }
 
@@ -129,6 +139,8 @@ export function stepPlayground(state: PlaygroundState, keys: PlaygroundKeys, dtM
     x: clamp(state.x + horizontal * distance, state.bounds.width),
     y: clamp(state.y + vertical * distance, state.bounds.height),
     facing: horizontal === 0 ? state.facing : horizontal > 0 ? 1 : -1,
+    // Up shows the back and down the front; sideways, or up and down together, keeps the side last walked.
+    side: !state.back || vertical === 0 ? state.side : vertical < 0 ? "back" : "front",
   };
   // A moving loop starts from its first frame on the step movement begins and rests on it when movement stops; Space plays nothing.
   if (state.playback === "move") {
@@ -159,7 +171,7 @@ export function setPaused(state: PlaygroundState, paused: boolean): PlaygroundSt
   return animating(state) ? resumed : atRest(resumed, false);
 }
 
-/** Switch how the frames play: the sprite rests on its first frame where it stands, facing, rate and pause kept. */
+/** Switch how the frames play: the sprite rests on its first frame where it stands, facing, side, rate and pause kept. */
 export function setPlayback(state: PlaygroundState, playback: SpritePlayback): PlaygroundState {
   return atRest({ ...state, playback: checkedPlayback(playback) }, false);
 }
