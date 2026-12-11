@@ -1,11 +1,17 @@
 // 互动精灵（sprite）的规则：Agent 产出的分帧计划如何受理，生成记录属于哪一帧。纯计算，不依赖 Node 或浏览器 API。
 // 计划不合规时整份拒绝（status 400），不返回部分可用的计划；旧记录缺字段时含义不变。
 import { isDeleted } from "./generation-groups.ts";
-import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, type Fields, type SpriteSettings, type SpriteView } from "./creation-modes.ts";
+import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, spriteOffersBack, type Fields, type SpriteSettings, type SpriteView } from "./creation-modes.ts";
 
 export type SpriteContact = "ground" | "air";
-/** 计划中的一帧：英文短名、中英文姿态、播放时长，以及该帧是否接地（air 的高度由试玩物理给出）。 */
-export type SpritePlanFrame = { name: string; poseZh: string; poseEn: string; durationMs: number; contact: SpriteContact };
+/** 精灵的朝向：正面朝画面右下，背面朝画面右上（docs/plans/sprite-facing.md §3.1）。背面只在设置里选了它的精灵里存在。 */
+export type SpriteFacing = "front" | "back";
+export const SPRITE_FACING_LABELS: Readonly<Record<SpriteFacing, string>> = { front: "正面", back: "背面" };
+/**
+ * 计划中的一帧：英文短名、中英文姿态、播放时长，以及该帧是否接地（air 的高度由试玩物理给出）。
+ * `back` 是同一时刻的背面姿态，只在含背面的计划里有；帧名、时长与接地两个朝向共用。
+ */
+export type SpritePlanFrame = { name: string; poseZh: string; poseEn: string; durationMs: number; contact: SpriteContact; back?: { poseZh: string; poseEn: string } };
 /** 试玩时帧怎么播：once 空格播一次（跳跃、挥手），move 按住方向键时循环（跑步、走路），loop 不按键也一直循环（待机呼吸）。 */
 export type SpritePlayback = "once" | "move" | "loop";
 export const SPRITE_PLAYBACKS: readonly SpritePlayback[] = ["once", "move", "loop"];
@@ -19,6 +25,8 @@ export type SpritePlan = {
   character: { anchorsZh: string[]; anchorsEn: string[]; palette: string[]; proportion: string };
   style: { zh: string; en: string };
   anchorPrompt: { zh: string; en: string };
+  /** 背面定稿帧的提示词；只在设置里选了背面的计划里有，没有它的计划（含旧记录）只有正面。 */
+  backAnchorPrompt?: { zh: string; en: string };
   /** 播放方式；播放方式出现前的旧记录没有，按 once 读（spritePlayback）。 */
   playback: SpritePlayback;
   frames: SpritePlanFrame[];
@@ -35,6 +43,8 @@ const FRAME_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const SUBJECT_PLACEHOLDER = /\[subject\]/i;
 const CONTACTS: readonly SpriteContact[] = ["ground", "air"];
+const BACK_MISSING = "精灵计划缺少背面";
+const NO_BACK = "这个精灵没有背面朝向";
 
 /** A bilingual pair that must hold text in both languages; trimmed. */
 function pair(value: unknown, missing: string): { zh: string; en: string } {
@@ -51,8 +61,10 @@ function anchors(value: unknown): string[] {
 /**
  * Read the Agent's sprite plan against the settings it was asked for.
  * Returns a new plan with only the known fields and trimmed text; throws (status 400) on the first broken rule.
+ * With `settings.back`, the plan must also carry the back anchor prompt and every frame's back pose (精灵计划缺少背面);
+ * without it the back fields are not read at all, so the plan has no back whatever the Agent wrote.
  */
-export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "frameCount">): SpritePlan {
+export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "frameCount" | "back">): SpritePlan {
   if (!isObject(raw) || !isObject(raw.character) || !Array.isArray(raw.frames) || !raw.frames.every(isObject)
     || typeof raw.negativePrompt !== "string" || !Array.isArray(raw.uncertainties) || !raw.uncertainties.every(item => typeof item === "string"))
     throw fail("精灵计划无效");
@@ -66,6 +78,8 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
     throw fail("精灵计划配色无效");
   const style = pair(raw.style, "精灵计划缺少画风");
   const anchorPrompt = pair(raw.anchorPrompt, "精灵计划缺少定稿帧提示词");
+  const wantsBack = settings.back === true;
+  const backAnchorPrompt = wantsBack ? pair(isObject(raw.backAnchorPrompt) ? raw.backAnchorPrompt : {}, BACK_MISSING) : undefined;
   const playback = SPRITE_PLAYBACKS.find(item => item === raw.playback);
   if (!playback) throw fail("精灵计划播放方式无效");
 
@@ -81,7 +95,10 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
     const { durationMs, contact } = frame;
     if (typeof durationMs !== "number" || !Number.isInteger(durationMs) || durationMs < min || durationMs > max) throw fail(`第 ${index + 1} 帧时长无效`);
     if (!CONTACTS.some(item => item === contact)) throw fail(`第 ${index + 1} 帧接地状态无效`);
-    return { name, poseZh: frame.poseZh.trim(), poseEn: frame.poseEn.trim(), durationMs, contact: contact as SpriteContact };
+    const parsed: SpritePlanFrame = { name, poseZh: frame.poseZh.trim(), poseEn: frame.poseEn.trim(), durationMs, contact: contact as SpriteContact };
+    if (!wantsBack) return parsed;
+    if (!filled(frame.backPoseZh) || !filled(frame.backPoseEn)) throw fail(BACK_MISSING);
+    return { ...parsed, back: { poseZh: frame.backPoseZh.trim(), poseEn: frame.backPoseEn.trim() } };
   });
 
   const plan: SpritePlan = {
@@ -89,13 +106,15 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
     character: { anchorsZh, anchorsEn, palette: palette.map(color => (color as string).trim()), proportion: character.proportion.trim() },
     style,
     anchorPrompt,
+    ...(backAnchorPrompt ? { backAnchorPrompt } : {}),
     playback,
     frames: parsedFrames,
     negativePrompt: raw.negativePrompt.trim(),
     uncertainties: raw.uncertainties.map(item => item.trim()),
   };
   const texts = [plan.title, ...anchorsZh, ...anchorsEn, plan.character.proportion, style.zh, style.en, anchorPrompt.zh, anchorPrompt.en,
-    ...parsedFrames.flatMap(frame => [frame.poseZh, frame.poseEn]), plan.negativePrompt, ...plan.uncertainties];
+    ...backAnchorPrompt ? [backAnchorPrompt.zh, backAnchorPrompt.en] : [],
+    ...parsedFrames.flatMap(frame => [frame.poseZh, frame.poseEn, ...frame.back ? [frame.back.poseZh, frame.back.poseEn] : []]), plan.negativePrompt, ...plan.uncertainties];
   if (texts.some(text => SUBJECT_PLACEHOLDER.test(text))) throw fail("精灵计划含未替换的 [SUBJECT]");
   return plan;
 }
@@ -128,25 +147,54 @@ export function spriteFrameOf(generation: { spriteFrame?: unknown } | undefined)
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < LIMITS.sprite.frames.max ? value : undefined;
 }
 
-/** 互动精灵随附图片的分工：定稿帧只用照片（图 1）；分帧生成先附定稿帧（图 1）再附照片（图 2）。各生图通道共用。 */
+/** The facing a stored generation belongs to: the back only when the record says so; a missing facing, as on every record made before back facings, is the front. */
+export function spriteFacingOf(generation: { spriteFacing?: unknown } | undefined): SpriteFacing {
+  return generation?.spriteFacing === "back" ? "back" : "front";
+}
+
+/** Admit the facing a sprite generation names. On the wire the front is the absent field, so only `undefined` and "back" pass; throws (status 400) 精灵朝向无效 on anything else. */
+export function admitSpriteFacing(value: unknown): SpriteFacing {
+  if (value === undefined) return "front";
+  if (value !== "back") throw fail("精灵朝向无效");
+  return value;
+}
+
+/**
+ * 互动精灵随附图片的分工：定稿帧只用照片（图 1）；分帧生成先附定稿帧（图 1）再附照片（图 2）。各生图通道共用。
+ * 背面沿用同一形状，图 1 换成该图所依据的定稿帧：背面定稿帧依据已确认的正面定稿帧，背面各帧依据已确认的背面定稿帧。
+ */
 export const SPRITE_IMAGE_ROLES = {
   anchor: "图 1 为用户的照片，角色身份以它为准。",
   frame: "图 1 为已确认的定稿帧，角色外形、比例、画风与配色以它为准；图 2 为用户的照片，仅用于核对角色身份。",
+  backAnchor: "图 1 为已确认的正面定稿帧，要画的是同一角色的背面，角色外形、比例、画风与配色以它为准；图 2 为用户的照片，仅用于核对角色身份。",
+  backFrame: "图 1 为已确认的背面定稿帧，角色外形、比例、画风与配色以它为准；图 2 为用户的照片，仅用于核对角色身份。",
 } as const;
+
+/** Which of the four role texts goes with one sprite image: the anchor or a frame, of the front or the back. */
+export function spriteImageRole(frame: SpriteFrame, facing: SpriteFacing): string {
+  if (facing === "back") return frame === "anchor" ? SPRITE_IMAGE_ROLES.backAnchor : SPRITE_IMAGE_ROLES.backFrame;
+  return frame === "anchor" ? SPRITE_IMAGE_ROLES.anchor : SPRITE_IMAGE_ROLES.frame;
+}
 
 /**
  * The prompt one sprite image is drawn from (docs/plans/sprite.md §3.2): the plan's anchor stance for "anchor", else that
  * frame's own pose, in place; every prompt carries the identity anchors, the style and the transparent-background rule.
- * The negative prompt is the plan's. Throws (status 400) for a frame outside the plan.
+ * The back facing is written the same way from the plan's back anchor prompt and each frame's back pose; the front reads
+ * the same whether or not the plan has a back.
+ * The negative prompt is the plan's. Throws (status 400) for a frame outside the plan, or for the back of a plan without one.
  */
-export function spritePrompt(plan: SpritePlan, frame: SpriteFrame, language: "zh" | "en"): { prompt: string; negativePrompt: string } {
+export function spritePrompt(plan: SpritePlan, frame: SpriteFrame, language: "zh" | "en", facing: SpriteFacing = "front"): { prompt: string; negativePrompt: string } {
   if (frame !== "anchor" && (typeof frame !== "number" || !Number.isInteger(frame) || frame < 0 || frame >= plan.frames.length)) throw fail("精灵帧序号无效");
   const zh = language === "zh";
   const { character, style } = plan;
-  const pose = frame === "anchor"
-    ? zh ? `${plan.anchorPrompt.zh}。单个角色，中立姿态，全身完整入画。` : `${plan.anchorPrompt.en}. A single character in a neutral stance, full body in frame.`
-    : zh ? `同一角色的动画第 ${frame + 1} 帧，原地动画（角色不发生位移）：${plan.frames[frame]!.poseZh}。机位、朝向与比例与图中已确认的角色一致，全身完整入画。`
-      : `Frame ${frame + 1} of the same character's animation, in place (the character does not travel): ${plan.frames[frame]!.poseEn}. Keep the camera, facing and proportions of the confirmed character; full body in frame.`;
+  const back = facing === "back";
+  const anchorText = back ? plan.backAnchorPrompt : plan.anchorPrompt;
+  const poseText = frame === "anchor" ? undefined : back ? plan.frames[frame]!.back : plan.frames[frame]!;
+  if (!anchorText || (frame !== "anchor" && !poseText)) throw fail(NO_BACK);
+  const pose = frame === "anchor" || !poseText
+    ? zh ? `${anchorText.zh}。单个角色，中立姿态，全身完整入画。` : `${anchorText.en}. A single character in a neutral stance, full body in frame.`
+    : zh ? `同一角色的动画第 ${frame + 1} 帧，原地动画（角色不发生位移）：${poseText.poseZh}。机位、朝向与比例与图中已确认的角色一致，全身完整入画。`
+      : `Frame ${frame + 1} of the same character's animation, in place (the character does not travel): ${poseText.poseEn}. Keep the camera, facing and proportions of the confirmed character; full body in frame.`;
   const identity = zh
     ? `角色身份锚点：${character.anchorsZh.join("；")}。${character.proportion ? `比例：${character.proportion}。` : ""}配色：${character.palette.join("、")}。`
     // The plan writes its proportion once, in Chinese, so only the Chinese prompt carries it.
@@ -176,10 +224,19 @@ export type SpriteFrameProgress = {
   index: number; name: string; durationMs: number; contact: SpriteContact;
   status: SpriteFrameStatus; generationId?: string; completedId?: string; error?: string; savePending?: true;
 };
-export type SpriteProgress = { anchor: SpriteAnchorProgress; frames: SpriteFrameProgress[]; missing: number; ready: boolean };
+/** One facing's own anchor and frames; `missing` counts that facing's frames without a finished image. */
+export type SpriteFacingProgress = { anchor: SpriteAnchorProgress; frames: SpriteFrameProgress[]; missing: number };
+/**
+ * The front's anchor and frames, and `back` only when the task's frozen settings ask for a back facing.
+ * `missing` counts both facings; `ready` needs both.
+ */
+export type SpriteProgress = SpriteFacingProgress & { ready: boolean; back?: SpriteFacingProgress };
 
-type SpriteGeneration = { id: string; status?: string; error?: string; spriteFrame?: unknown; deletedAt?: string; resultSavePending?: boolean };
-type SpriteJob = { mode?: unknown; spriteAnchor?: unknown; result?: { sprite?: Pick<SpritePlan, "frames"> }; generations?: readonly SpriteGeneration[] };
+type SpriteGeneration = { id: string; status?: string; error?: string; spriteFrame?: unknown; spriteFacing?: unknown; deletedAt?: string; resultSavePending?: boolean };
+type SpriteJob = {
+  mode?: unknown; sprite?: { back?: unknown }; spriteAnchor?: unknown; spriteBackAnchor?: unknown;
+  result?: { sprite?: Pick<SpritePlan, "frames"> }; generations?: readonly SpriteGeneration[];
+};
 
 const runStatus = (status: unknown): Exclude<SpriteFrameStatus, "waiting"> =>
   status === "completed" || status === "failed" || status === "cancelled" ? status : "running";
@@ -190,32 +247,40 @@ const savePending = (run: SpriteGeneration | undefined) => run?.resultSavePendin
  * Returns undefined for any other path or before the plan exists. Records the path does not own are ignored, and so are
  * deleted ones: a deleted run counts as never made, as when the service packs the sheet.
  * The sheet is `ready` only once the 定稿帧 is confirmed and every planned frame has a finished image.
+ * A task whose frozen settings ask for a back facing also reports `back`, read only from records marked as the back, and
+ * is ready only when both facings are; on any other task those records belong to nothing and there is no `back`.
  */
 export function spriteProgress(job: SpriteJob | undefined): SpriteProgress | undefined {
   const plan = job?.mode === "sprite" ? job.result?.sprite : undefined;
   if (!plan || !Array.isArray(plan.frames)) return undefined;
-  const runs = new Map<SpriteFrame, SpriteGeneration[]>();
-  for (const generation of job?.generations || []) {
-    const frame = spriteFrameOf(generation);
-    if (frame === undefined || (frame !== "anchor" && frame >= plan.frames.length) || isDeleted(generation)) continue;
-    runs.set(frame, [...runs.get(frame) || [], generation]);
-  }
-  const latest = (frame: SpriteFrame) => runs.get(frame)?.at(-1);
-  const confirmed = typeof job?.spriteAnchor === "string" && job.spriteAnchor ? job.spriteAnchor : undefined;
-  const lastAnchor = latest("anchor");
-  const anchorStatus = lastAnchor && runStatus(lastAnchor.status);
-  const anchor: SpriteAnchorProgress = confirmed ? { status: "confirmed", generationId: confirmed }
-    : !lastAnchor || !anchorStatus ? { status: "none" }
-    : anchorStatus === "failed" ? { status: "failed", generationId: lastAnchor.id, ...(lastAnchor.error ? { error: lastAnchor.error } : {}), ...savePending(lastAnchor) }
-    : { status: anchorStatus, generationId: lastAnchor.id };
-  const frames = plan.frames.map(({ name, durationMs, contact }, index): SpriteFrameProgress => {
-    const last = latest(index), status = last ? runStatus(last.status) : "waiting";
-    const completedId = runs.get(index)?.findLast(item => item.status === "completed")?.id;
-    return { index, name, durationMs, contact, status, generationId: last?.id, completedId, error: status === "failed" ? last?.error : undefined,
-      ...status === "failed" ? savePending(last) : {} };
-  });
-  const missing = frames.filter(item => !item.completedId).length;
-  return { anchor, frames, missing, ready: anchor.status === "confirmed" && missing === 0 };
+  const progress = (facing: SpriteFacing, confirmedId: unknown): SpriteFacingProgress => {
+    const runs = new Map<SpriteFrame, SpriteGeneration[]>();
+    for (const generation of job?.generations || []) {
+      const frame = spriteFrameOf(generation);
+      if (frame === undefined || spriteFacingOf(generation) !== facing || (frame !== "anchor" && frame >= plan.frames.length) || isDeleted(generation)) continue;
+      runs.set(frame, [...runs.get(frame) || [], generation]);
+    }
+    const latest = (frame: SpriteFrame) => runs.get(frame)?.at(-1);
+    const confirmed = typeof confirmedId === "string" && confirmedId ? confirmedId : undefined;
+    const lastAnchor = latest("anchor");
+    const anchorStatus = lastAnchor && runStatus(lastAnchor.status);
+    const anchor: SpriteAnchorProgress = confirmed ? { status: "confirmed", generationId: confirmed }
+      : !lastAnchor || !anchorStatus ? { status: "none" }
+      : anchorStatus === "failed" ? { status: "failed", generationId: lastAnchor.id, ...(lastAnchor.error ? { error: lastAnchor.error } : {}), ...savePending(lastAnchor) }
+      : { status: anchorStatus, generationId: lastAnchor.id };
+    const frames = plan.frames.map(({ name, durationMs, contact }, index): SpriteFrameProgress => {
+      const last = latest(index), status = last ? runStatus(last.status) : "waiting";
+      const completedId = runs.get(index)?.findLast(item => item.status === "completed")?.id;
+      return { index, name, durationMs, contact, status, generationId: last?.id, completedId, error: status === "failed" ? last?.error : undefined,
+        ...status === "failed" ? savePending(last) : {} };
+    });
+    return { anchor, frames, missing: frames.filter(item => !item.completedId).length };
+  };
+  const front = progress("front", job?.spriteAnchor);
+  if (job?.sprite?.back !== true) return { ...front, ready: front.anchor.status === "confirmed" && front.missing === 0 };
+  const back = progress("back", job.spriteBackAnchor);
+  const missing = front.missing + back.missing;
+  return { anchor: front.anchor, frames: front.frames, missing, ready: front.anchor.status === "confirmed" && back.anchor.status === "confirmed" && missing === 0, back };
 }
 
 const UNSAFE_NAME = /[\\/:*?"<>|\p{Cc}]+/gu;
@@ -242,20 +307,36 @@ export const SPRITE_EXAMPLES: readonly Readonly<SpriteSettings>[] = Object.freez
   Object.freeze({ view: "isometric", action: "接住落下的苹果咬一口", frameCount: 7, style: "16 位像素" } as const),
 ]);
 
-/** The settings form as shown: every field present, a blank style kept as "". */
-export type SpriteDraft = { view: SpriteView; action: string; frameCount: number; style: string };
+/** The settings form as shown: every field present, a blank style kept as ""; `back` only when the back facing is on. */
+export type SpriteDraft = { view: SpriteView; action: string; frameCount: number; style: string; back?: true };
 /** What a new sprite form starts from: side view, no action yet, six frames, no style. */
 export const SPRITE_DEFAULTS: Readonly<SpriteDraft> = Object.freeze({ view: "platformer", action: "", frameCount: 6, style: "" });
 
-/** A saved draft or frozen settings over the defaults; fields of the wrong type are shown as the default. */
+/**
+ * A saved draft or frozen settings over the defaults; fields of the wrong type are shown as the default.
+ * The back facing is shown only when it is on and the shown view offers it; otherwise the form has no such key.
+ */
 export function spriteDraft(value: Partial<SpriteSettings> | undefined): SpriteDraft {
-  const { view, action, frameCount, style } = value || {};
+  const { view, action, frameCount, style, back } = value || {};
+  const shownView = SPRITE_VIEWS.some(item => item === view) ? view! : SPRITE_DEFAULTS.view;
   return {
-    view: SPRITE_VIEWS.some(item => item === view) ? view! : SPRITE_DEFAULTS.view,
+    view: shownView,
     action: typeof action === "string" ? action : SPRITE_DEFAULTS.action,
     frameCount: typeof frameCount === "number" && Number.isFinite(frameCount) ? frameCount : SPRITE_DEFAULTS.frameCount,
     style: typeof style === "string" ? style : SPRITE_DEFAULTS.style,
+    ...(back === true && spriteOffersBack(shownView) ? { back: true as const } : {}),
   };
+}
+
+/**
+ * The form after one edit. A view that offers no back facing clears it, so switching to 横版 leaves a draft that can
+ * still be saved; asking for the back facing on such a view is refused (status 400), not dropped.
+ */
+export function spriteSettingsPatch(current: SpriteDraft, patch: Partial<SpriteSettings>): SpriteDraft {
+  const { back, ...merged } = { ...current, ...patch };
+  const offered = spriteOffersBack(merged.view);
+  if (patch.back === true && !offered) throw fail("横版不提供背面朝向");
+  return back === true && offered ? { ...merged, back: true } : merged;
 }
 
 /** Why the shown settings cannot start a sprite yet, in the user's words; undefined when they can. */
@@ -274,16 +355,37 @@ export function admitSpriteFrameRequest(value: unknown): SpriteFrameRequest {
   return frame;
 }
 
+/** A request to draw sprite images of one facing. The front is the absent `spriteFacing`, as before back facings. */
+export type SpriteGenerateMessage<Frame extends SpriteFrameRequest = SpriteFrameRequest> =
+  { type: "alchemy:generate"; id: string; spriteFrame: Frame; spriteFacing?: "back"; language: "zh" | "en" };
+const generateMessage = <Frame extends SpriteFrameRequest>(id: string, spriteFrame: Frame, facing: SpriteFacing, language: "zh" | "en"): SpriteGenerateMessage<Frame> =>
+  ({ type: "alchemy:generate", id, spriteFrame, ...(facing === "back" ? { spriteFacing: "back" as const } : {}), language });
+
+/**
+ * What to generate once the 定稿帧 of `facing` is confirmed (docs/plans/sprite-facing.md §3.4), as messages to send in order.
+ * The front anchor starts every front frame and, when the task's frozen settings ask for a back facing, the back anchor;
+ * the back anchor starts every back frame. Throws (status 400) for the back of a task without one.
+ */
+export function spriteAfterConfirm(job: { id: string; sprite?: { back?: unknown } }, facing: SpriteFacing, language: "zh" | "en"): SpriteGenerateMessage[] {
+  const hasBack = job.sprite?.back === true;
+  if (facing === "back") {
+    if (!hasBack) throw fail(NO_BACK);
+    return [generateMessage(job.id, "all", "back", language)];
+  }
+  return [generateMessage(job.id, "all", "front", language), ...hasBack ? [generateMessage(job.id, "anchor", "back", language)] : []];
+}
+
 /** The message that recovers one sprite run: an image made but not saved is saved, anything else is drawn again. */
 export type SpriteRetryMessage =
   | { type: "alchemy:save-generation"; jobId: string; generationId: string }
-  | { type: "alchemy:generate"; id: string; spriteFrame: SpriteFrame; language: "zh" | "en" };
+  | SpriteGenerateMessage<SpriteFrame>;
 /**
- * How to retry `frame` given its latest run. The service refuses a new generation while an image waits to be saved, so a
- * run with `savePending` is only ever saved again, never redrawn.
+ * How to retry `frame` of `facing` given its latest run. The service refuses a new generation while an image waits to be
+ * saved, so a run with `savePending` is only ever saved again, never redrawn.
  */
-export function spriteRetry(jobId: string, frame: SpriteFrame, run: { generationId?: string; savePending?: boolean }, language: "zh" | "en"): SpriteRetryMessage {
+export function spriteRetry(jobId: string, frame: SpriteFrame, run: { generationId?: string; savePending?: boolean }, language: "zh" | "en",
+  facing: SpriteFacing = "front"): SpriteRetryMessage {
   return run.savePending && run.generationId
     ? { type: "alchemy:save-generation", jobId, generationId: run.generationId }
-    : { type: "alchemy:generate", id: jobId, spriteFrame: frame, language };
+    : generateMessage(jobId, frame, facing, language);
 }

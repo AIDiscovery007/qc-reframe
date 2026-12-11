@@ -109,3 +109,26 @@ test('user: Given a quiet sprite save that fails while they are on another page,
   assert.equal(f.state.view, 'history', 'a failed save leaves them on 全部项目');
   assert.equal(f.state.error, '项目输入保存失败');
 });
+
+test('user: Given an isometric sprite with a back facing, When they switch the view to 横版, Then the back facing leaves the form and the draft saved next', async t => {
+  const f = await openSprite(t);
+  const answer = sprite => { f.service.answerSave.resolve({ ...selection, inputRevision: f.service.revision, inputs: { sprite: { sprite } }, inputVersions: { sprite: 'new' } }); return settle(); };
+  await answer({ ...settings, action: '原地跳跃' });
+  // They pick 等距 and turn the back facing on: the form shows it and the quiet save carries it.
+  f.surface.inputs.changeSprite({ view: 'isometric' });
+  f.surface.inputs.changeSprite({ back: true });
+  assert.equal(f.facts.context.sprite.view, 'isometric');
+  assert.equal(f.facts.context.sprite.back, true, 'the form shows the back facing');
+  t.mock.timers.tick(400); await settle();
+  assert.equal(f.service.saves.length, 2);
+  assert.deepEqual([f.service.saves[1].sprite.view, f.service.saves[1].sprite.back], ['isometric', true]);
+  await answer({ ...settings, action: '原地跳跃', view: 'isometric', back: true });
+  assert.equal(f.facts.context.sprite.back, true, 'the saved back facing is still shown');
+  // Back on 横版, which offers no back facing: it is cleared at once, so the draft can still be saved.
+  f.surface.inputs.changeSprite({ view: 'platformer' });
+  assert.equal(f.facts.context.sprite.back, undefined);
+  t.mock.timers.tick(400); await settle();
+  assert.equal(f.service.saves.length, 3);
+  assert.equal(f.service.saves[2].sprite.view, 'platformer');
+  assert.equal('back' in JSON.parse(JSON.stringify(f.service.saves[2].sprite)), false, 'the saved draft carries no back facing');
+});

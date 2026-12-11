@@ -27,8 +27,8 @@ export type ReverseIntent = "session" | "multi" | "figure" | "reenact" | "paired
 export type Fields = Record<string, unknown>;
 /** 互动精灵的视角：横版、等距、俯视。 */
 export type SpriteView = "platformer" | "isometric" | "top-down";
-/** 互动精灵的设置快照：视角、动作、帧数与可缺省的画风倾向。 */
-export type SpriteSettings = { view: SpriteView; action: string; frameCount: number; style?: string };
+/** 互动精灵的设置快照：视角、动作、帧数、可缺省的画风倾向，以及是否另画背面朝向（缺省与旧记录只有正面；横版不提供）。 */
+export type SpriteSettings = { view: SpriteView; action: string; frameCount: number; style?: string; back?: true };
 
 export const CREATION_MODES: readonly Mode[] = Object.freeze(["style", "recreate", "reenact", "multi-reenact", "session", "sprite"]);
 
@@ -179,16 +179,21 @@ export function admitVariant(mode: unknown, value: unknown): void {
 
 const isSpriteView = (value: unknown): value is SpriteView => SPRITE_VIEWS.some(view => view === value);
 
+/** 该视角是否提供背面朝向：等距与俯视提供；横版单向加镜像，不提供。 */
+export const spriteOffersBack = (view: unknown): boolean => view === "isometric" || view === "top-down";
+
 /**
  * 互动精灵的设置，在逆向请求与保存的输入里同一套规则。每条规则一句拒绝（status 400），不丢弃、不改写错误的值。
  * - 逆向（缺省）：视角、动作、帧数必填；画风倾向可缺省。返回只含已知字段，文本去掉首尾空白，空的画风倾向不保留。
  * - 草稿 `draft`：保存半填的表单，每个字段都可缺省，已填的字段原样保留（不去空白，动作可为空），但填了错误的值同样拒绝。
+ * - 背面朝向 `back` 两处同一规则：只在为 true 时保留，false 等同缺省；不是布尔值拒绝；视角不提供背面时拒绝。
+ *   草稿还没选视角时可以先带着它，视角选定后再按视角判断。
  */
 export function admitSpriteSettings(value: unknown, options?: { draft?: false }): SpriteSettings;
 export function admitSpriteSettings(value: unknown, options: { draft: boolean }): Partial<SpriteSettings>;
 export function admitSpriteSettings(value: unknown, { draft = false }: { draft?: boolean } = {}): Partial<SpriteSettings> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw fail("精灵设置无效");
-  const { view, action, frameCount, style } = value as Fields;
+  const { view, action, frameCount, style, back } = value as Fields;
   const { frames, action: actionMax, style: styleMax } = LIMITS.sprite;
   if ((!draft || view !== undefined) && !isSpriteView(view)) throw fail("精灵视角无效");
   if (!draft || action !== undefined) {
@@ -201,19 +206,25 @@ export function admitSpriteSettings(value: unknown, { draft = false }: { draft?:
     if (typeof style !== "string") throw fail("画风倾向必须是文本");
     if ((draft ? style : style.trim()).length > styleMax) throw fail(`画风倾向最多 ${styleMax} 字符`);
   }
+  if (back !== undefined && typeof back !== "boolean") throw fail("背面朝向设置无效");
+  // A draft that has not picked its view yet may already carry the back facing; any picked view must offer it.
+  if (back === true && (!draft || view !== undefined) && !spriteOffersBack(view)) throw fail("横版不提供背面朝向");
   // The checks above narrowed every present field to its admitted type.
   const typed = value as Partial<SpriteSettings>;
+  // Kept only when asked for, so settings without a back facing carry no extra key.
+  const withBack = back === true ? { back: true as const } : {};
   if (draft) return {
     ...(view !== undefined ? { view: typed.view } : {}), ...(action !== undefined ? { action: typed.action } : {}),
     ...(frameCount !== undefined ? { frameCount: typed.frameCount } : {}), ...(style !== undefined ? { style: typed.style } : {}),
+    ...withBack,
   };
   const trimmedStyle = typed.style?.trim();
-  return { view: typed.view, action: (action as string).trim(), frameCount: typed.frameCount, ...(trimmedStyle ? { style: trimmedStyle } : {}) };
+  return { view: typed.view, action: (action as string).trim(), frameCount: typed.frameCount, ...(trimmedStyle ? { style: trimmedStyle } : {}), ...withBack };
 }
 
-/** 两份精灵设置（可为草稿）是否相同：逐字段比较，不看字段顺序；都缺省也算相同。 */
+/** 两份精灵设置（可为草稿）是否相同：逐字段比较，不看字段顺序；都缺省也算相同。是否含背面也是设置的一部分。 */
 export function sameSpriteSettings(a: Partial<SpriteSettings> | undefined, b: Partial<SpriteSettings> | undefined): boolean {
-  return (["view", "action", "frameCount", "style"] as const).every(key => a?.[key] === b?.[key]);
+  return (["view", "action", "frameCount", "style", "back"] as const).every(key => a?.[key] === b?.[key]);
 }
 
 /**
