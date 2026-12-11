@@ -152,3 +152,33 @@ test("user: Given a finished sprite version, When the sprite draft is edited, Th
   assert.match(wrong.body.error, /精灵视角无效/);
   assert.deepEqual((await reference()).inputs.sprite.sprite, { view: "top-down", action: " 打喷嚏" });
 });
+
+test("user: Given an isometric sprite started with a back facing, When the reverse runs, Then the task freezes the back facing; When the draft turns it off, Then the next start is a new version; a side-view draft with a back facing is refused", { timeout: 15_000 }, async t => {
+  const { dir, request, settled, calls } = await start(t);
+  const withBack = { ...settings, view: "isometric", back: true };
+  const accepted = await request("/jobs", { image, mode: "sprite", sprite: withBack });
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+  const job = await settled(accepted.body.id);
+  // The Agent, the job, its record on disk and the project's input all carry the back facing.
+  assert.deepEqual(calls[0].sprite, withBack);
+  assert.deepEqual(job.sprite, withBack);
+  assert.deepEqual((await storedJobs(dir)).get(job.id).sprite, withBack);
+  const reference = async () => (await request(`/projects/${job.projectId}/reference`)).body;
+  assert.deepEqual((await reference()).inputs.sprite.sprite, withBack);
+  const save = async sprite => request(`/projects/${job.projectId}/input`, { expectedRevision: (await reference()).inputRevision, mode: "sprite", sprite });
+  // Saving the same settings keeps the finished task as the current version.
+  assert.equal((await save(withBack)).status, 200);
+  assert.equal((await reference()).inputVersions.sprite, job.id);
+  // Failure path: 横版 has no back facing; the refused draft changes nothing.
+  const wrong = await save({ ...withBack, view: "platformer" });
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.body.error, /横版不提供背面朝向/);
+  assert.deepEqual((await reference()).inputs.sprite.sprite, withBack);
+  // Turning the back facing off is a change of settings: the draft keeps it and the next start is a new version; the finished task keeps its own.
+  const { back: _back, ...frontOnly } = withBack;
+  assert.equal((await save(frontOnly)).status, 200);
+  const restored = await reference();
+  assert.deepEqual(restored.inputs.sprite.sprite, frontOnly);
+  assert.equal(restored.inputVersions.sprite, "new");
+  assert.deepEqual((await request(`/jobs/${job.id}`)).body.sprite, withBack);
+});
