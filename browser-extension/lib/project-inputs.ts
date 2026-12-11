@@ -5,6 +5,7 @@ import type { SurfaceFacts, SurfaceState, SurfaceStore } from "./surface-store";
 import { isRecord } from "./unknown-value.ts";
 import type { Mode, MultiSubject, Project, ReenactVariant, Selection } from "./types";
 import type { SpriteSettings } from "./creation-modes.ts";
+import { spriteSettingsPatch } from "./sprite.ts";
 
 type Request = <T>(message: Record<string, unknown>) => Promise<T>;
 
@@ -141,7 +142,7 @@ export function projectInputActions(store: SurfaceStore, io: InputActionsIo) {
   };
   const changeSprite = (patch: Partial<SpriteSettings>) => {
     const context = facts().contextFor("sprite");
-    store.dispatch({ type: "sprite", key: context.key, version: context.job?.id || "new", sprite: { ...context.sprite, ...patch } });
+    store.dispatch({ type: "sprite", key: context.key, version: context.job?.id || "new", sprite: spriteSettingsPatch(context.sprite, patch) });
     if (spriteTimer) clearTimeout(spriteTimer);
     spriteTimer = setTimeout(flushSprite, SPRITE_SAVE_DELAY);
   };

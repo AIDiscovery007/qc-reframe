@@ -65,10 +65,13 @@ export function shownGroups<T extends Removable>(generations: T[] = []): { group
 /**
  * Why a group cannot be deleted now, or undefined when it can: a group that still generates, saves or waits for a save retry stays.
  * `spriteAnchor` is the job's confirmed 互动精灵 定稿帧 (`job.spriteAnchor`): every frame and the sheet are drawn from it, so it stays too.
+ * `spriteBackAnchor` is the confirmed 定稿帧 of the back facing (`job.spriteBackAnchor`), kept for the same reason.
  */
-export function removalProblem(items: { id?: string; status: Status; resultSavePending?: boolean }[], { saving = false, spriteAnchor }: { saving?: boolean; spriteAnchor?: string } = {}): string | undefined {
+export function removalProblem(items: { id?: string; status: Status; resultSavePending?: boolean }[],
+  { saving = false, spriteAnchor, spriteBackAnchor }: { saving?: boolean; spriteAnchor?: string; spriteBackAnchor?: string } = {}): string | undefined {
   if (!items.length) return "生图记录不存在";
-  if (spriteAnchor !== undefined && items.some(item => item.id === spriteAnchor)) return "定稿帧已确认，不能删除";
+  const confirmed = [spriteAnchor, spriteBackAnchor].filter(id => id !== undefined);
+  if (items.some(item => confirmed.some(id => item.id === id))) return "定稿帧已确认，不能删除";
   if (items.some(item => item.status === "running")) return "生成中的图片不能删除，请等待完成或先取消";
   // An unsaved image blocks new generations until it is saved; deleting it would hide what blocks them.
   if (items.some(item => item.resultSavePending)) return "图片尚未保存，请先重试保存";

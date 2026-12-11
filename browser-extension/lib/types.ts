@@ -88,6 +88,8 @@ export type Job = {
   result?: Result;
   /** 互动精灵已确认的定稿帧（那次生成的 id）；旧记录与未确认的任务没有。 */
   spriteAnchor?: string;
+  /** 互动精灵已确认的背面定稿帧（那次生成的 id）；没有背面朝向的精灵、旧记录与未确认的任务没有。 */
+  spriteBackAnchor?: string;
   error?: string;
   /** The settings section the service recorded for `error`; absent on older failures, which recover by their text. */
   recovery?: string;
@@ -162,6 +164,8 @@ export type MagpieModels = { version: string; models: { id: string; name: string
 export type Generation = {
   /** 互动精灵的定稿帧（"anchor"）或帧序号；其他生成与旧记录没有，读取用 lib/sprite.ts spriteFrameOf。 */
   spriteFrame?: SpriteFrame;
+  /** 互动精灵这张图的朝向：只有背面才带；缺省（含旧记录）即正面，读取用 lib/sprite.ts spriteFacingOf。 */
+  spriteFacing?: "back";
   /** One of `size` images accepted together (lib/generation-groups.ts); a single image has none. */
   group?: { id: string; size: number; index: number };
   submittedImageSize?: ImageSize | null;
