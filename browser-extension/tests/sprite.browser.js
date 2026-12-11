@@ -36,6 +36,8 @@ const settings = () => node('sprite-settings');
 const views = () => settings()?.querySelector('[role="group"][aria-label="视角"]');
 const view = label => views() && [...views().querySelectorAll('button')].find(button => button.textContent.trim() === label);
 const field = label => settings()?.querySelector(`[aria-label="${label}"]`);
+const backToggle = () => named(settings(), '背面');
+const summary = () => find('[data-board-slot="summary"]')?.textContent || '';
 const anchor = () => node('sprite-anchor');
 const anchorBar = () => anchor()?.querySelector('[role="toolbar"][aria-label="定稿帧操作"]');
 const strip = () => node('sprite-frames');
@@ -75,14 +77,20 @@ try {
   const chosen = scenario === 'wide'
     ? { view: 'isometric', label: '等距', action: pick, frameCount: 6, style: '像素风' }
     : { view: 'top-down', label: '俯视', action: pick, frameCount: Number(field('帧数').value), style: '' };
+  // 横版 offers no back facing; 等距 and 俯视 offer it, off until chosen. These sprites never choose it (sprite-back.browser.js does).
+  view('横版').click();
+  await waitFor(() => pressed(view('横版')) && !backToggle(), '横版不提供背面开关');
   view(chosen.label).click();
   await waitFor(() => pressed(view(chosen.label)), '点击视角应选中');
+  await waitFor(() => backToggle(), `${chosen.label}应提供背面开关`);
+  assert(backToggle().getAttribute('aria-pressed') === 'false' && backToggle().title && !settings().textContent.includes(backToggle().title), '背面默认不选，说明只在悬停时出现');
   setValue(field('帧数'), String(chosen.frameCount));
   setValue(field('风格'), chosen.style);
   const expected = { view: chosen.view, action: chosen.action, frameCount: chosen.frameCount, ...(chosen.style ? { style: chosen.style } : {}) };
   const same = sprite => sprite && sprite.view === expected.view && sprite.action === expected.action && sprite.frameCount === expected.frameCount && (sprite.style || '') === chosen.style;
   await waitFor(() => of('alchemy:update-project-input').some(message => message.mode === 'sprite' && same(message.sprite)), '精灵设置应保存为项目草稿');
   const frameTotal = chosen.frameCount;
+  assert(new RegExp(`${frameTotal} 帧`).test(summary()) && !/背面/.test(summary()), '没选背面时摘要只有帧数');
 
   // When the user starts, Then the start carries the sprite settings, and the 定稿帧 is the only image asked for.
   const before = (await jobs()).map(job => job.id);
@@ -100,6 +108,7 @@ try {
   assert(scenario === 'wide' ? !!start.generation : !start.generation, '只有逆向并生图才自动出定稿帧');
   await waitFor(async () => (await spriteJob())?.status === 'completed' && !before.includes((await spriteJob()).id), '精灵规划应完成');
   const job = await spriteJob();
+  assert(!('back' in job.sprite), '没选背面的任务不带背面');
   if (scenario === 'narrow') {
     await waitFor(() => named(anchor(), '生成定稿帧') && !named(anchor(), '生成定稿帧').disabled, '仅逆向后应能生成定稿帧');
     named(anchor(), '生成定稿帧').click();
@@ -130,6 +139,7 @@ try {
   await waitFor(() => anchor().querySelector('img') && named(anchorBar(), '确认并出帧') && !named(anchorBar(), '确认并出帧').disabled, '新定稿帧完成后应可确认');
   assert(!anchor().querySelector('[role="alert"]'), '成功的定稿帧不应保留失败提示');
   assert(!strip()?.querySelector('[data-sprite-frame]'), '确认定稿帧之前不出帧');
+  assert(!anchor().querySelector('[data-sprite-facing="back"]') && !strip()?.querySelector('[data-sprite-facing="back"]'), '没选背面时没有背面的定稿帧格与帧条');
 
   // When the user confirms twice in a row, Then one confirmation and one request for every frame go out.
   const anchorId = (await spriteJob()).generations.filter(item => item.spriteFrame === 'anchor' && item.status === 'completed').at(-1)?.id;
@@ -142,6 +152,7 @@ try {
   assert(of('alchemy:sprite-anchor')[0].id === job.id && of('alchemy:sprite-anchor')[0].generationId === anchorId, '应确认最新完成的定稿帧');
   const all = of('alchemy:generate').filter(message => message.spriteFrame === 'all');
   assert(all.length === 1 && all[0].id === job.id, '全部帧只请求一次');
+  assert(of('alchemy:generate').filter(message => message.spriteFrame === 'anchor').length === generatesBefore + 1, '没选背面时确认后不请求别的定稿帧');
   assert(['count', 'aspectRatio', 'imageSize', 'subjectImage', 'edit'].every(name => !(name in all[0])), '出帧不能携带普通生图的数量、比例、尺寸或主体');
   await waitFor(() => { const bar = anchorBar(); return !bar || [...bar.querySelectorAll('button')].every(button => button.disabled); }, '确认后不能再改定稿帧');
 
@@ -165,6 +176,7 @@ try {
   await waitFor(() => of('alchemy:generate').length === generatesBeforeRetry + 1, '应重试第 3 帧');
   assert(of('alchemy:generate').at(-1).spriteFrame === 2 && of('alchemy:generate').at(-1).id === job.id, '单帧重试只请求该帧');
   await waitFor(() => tile(2)?.dataset.status === 'completed', '第 3 帧重试应完成');
+  assert(new RegExp(`${frameTotal}/${frameTotal}`).test(strip().textContent) && !strip().querySelector('[data-sprite-facing="back"]'), '没选背面时徽标只数正面的帧');
 
   // Given every frame is done, When the first sheet read fails, Then it says so and only the user's 重试 reads it again.
   await waitFor(() => of('alchemy:sprite-sheet').length === 1, '帧齐后应读取一次精灵表');
@@ -214,6 +226,13 @@ try {
     key('keyup', 'ArrowRight');
     await waitFor(() => canvas().dataset.state === 'idle', '松开方向键应回到待机');
   }
+  // Without a back facing, ↑ only moves: the character never turns away.
+  assert(canvas().dataset.side === 'front', '试玩应从正面开始');
+  key('keydown', 'ArrowUp');
+  await waitFor(() => canvas().dataset.state === 'move', '向上应移动');
+  assert(canvas().dataset.side === 'front', '没有背面时向上不换朝向');
+  key('keyup', 'ArrowUp');
+  await waitFor(() => canvas().dataset.state === 'idle', '松开方向键应回到待机');
   const seen = new Set();
   key('keydown', ' ', 'Space');
   await waitFor(() => { if (canvas().dataset.state === 'action') seen.add(canvas().dataset.frame); return canvas().dataset.state === 'action'; }, '空格应触发动作');
@@ -260,10 +279,12 @@ try {
   assert((await (await fetch(sheet.href)).blob()).type === 'image/png', '精灵表应为 PNG');
   const atlas = await (await fetch(atlasFile.href)).json();
   assert(Object.keys(atlas.frames).length === frameTotal && Object.values(atlas.animations)[0]?.length === frameTotal, `atlas 应有 ${frameTotal} 帧`);
+  assert(Object.keys(atlas.animations).join() === 'action', '没选背面时 atlas 只有一个动画');
   assert(atlas.meta.image === sheet.name, 'atlas 应指向导出的精灵表文件名');
 
   // Every image request named a frame; the narrow canvas never scrolls sideways.
   assert(of('alchemy:generate').every(message => message.spriteFrame === 'anchor' || message.spriteFrame === 'all' || Number.isInteger(message.spriteFrame)), '精灵任务的每次生图都必须指定帧');
+  assert(of('alchemy:generate').every(message => !('spriteFacing' in message)), '没选背面的精灵不带朝向');
   if (scenario === 'narrow') assert(document.documentElement.scrollWidth <= innerWidth, '窄屏不能横向溢出');
   document.documentElement.dataset.spriteRegression = 'passed';
   find('#preview-notice').textContent = `互动精灵回归（${scenario}）：PASS · 设置与示例 / 定稿帧失败重生成与确认 / 单帧重试 / 精灵表重试 / 试玩 / 导出`;

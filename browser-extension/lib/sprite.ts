@@ -7,6 +7,8 @@ export type SpriteContact = "ground" | "air";
 /** 精灵的朝向：正面朝画面右下，背面朝画面右上（docs/plans/sprite-facing.md §3.1）。背面只在设置里选了它的精灵里存在。 */
 export type SpriteFacing = "front" | "back";
 export const SPRITE_FACING_LABELS: Readonly<Record<SpriteFacing, string>> = { front: "正面", back: "背面" };
+/** 设置里「背面」开关的悬停说明：它多画什么、何时显示、要多少张图。只在悬停时出现，界面上不常驻。 */
+export const SPRITE_BACK_HINT = "再画一套背面朝向，向上移动时显示；出图张数约翻倍";
 /**
  * 计划中的一帧：英文短名、中英文姿态、播放时长，以及该帧是否接地（air 的高度由试玩物理给出）。
  * `back` 是同一时刻的背面姿态，只在含背面的计划里有；帧名、时长与接地两个朝向共用。
@@ -357,6 +359,14 @@ export function spriteSettingsPatch(current: SpriteDraft, patch: Partial<SpriteS
   return back === true && offered ? { ...merged, back: true } : merged;
 }
 
+/**
+ * The settings in a few words for the toolbar: the frame count, and that a back facing is included when it is on and the
+ * view offers one (a stale flag on 横版, or anything but `true`, is not announced).
+ */
+export function spriteSummary(settings: { view?: unknown; frameCount: number; back?: unknown }): string {
+  return `${settings.frameCount} 帧${settings.back === true && spriteOffersBack(settings.view) ? " · 含背面" : ""}`;
+}
+
 /** Why the shown settings cannot start a sprite yet, in the user's words; undefined when they can. */
 export function spriteSettingsProblem(draft: SpriteDraft): string | undefined {
   try { admitSpriteSettings(draft); return undefined; }
@@ -388,6 +398,11 @@ export type SpriteGenerateMessage<Frame extends SpriteFrameRequest = SpriteFrame
   { type: "alchemy:generate"; id: string; spriteFrame: Frame; spriteFacing?: "back"; language: "zh" | "en" };
 const generateMessage = <Frame extends SpriteFrameRequest>(id: string, spriteFrame: Frame, facing: SpriteFacing, language: "zh" | "en"): SpriteGenerateMessage<Frame> =>
   ({ type: "alchemy:generate", id, spriteFrame, ...(facing === "back" ? { spriteFacing: "back" as const } : {}), language });
+
+/** The message that draws `frame` of `facing`: its 定稿帧, one frame, or every planned frame at once. */
+export function spriteGenerate<Frame extends SpriteFrameRequest>(jobId: string, frame: Frame, language: "zh" | "en", facing: SpriteFacing = "front"): SpriteGenerateMessage<Frame> {
+  return generateMessage(jobId, frame, facing, language);
+}
 
 /**
  * What to generate once the 定稿帧 of `facing` is confirmed (docs/plans/sprite-facing.md §3.4), as messages to send in order.

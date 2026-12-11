@@ -86,6 +86,11 @@ export const scenarios = [
     path: `/workspace.html?state=alignment&mode=sprite&spriteRegression=${flow}&reverseDelay=300&generationDelay=1000&spriteFailures=anchor,2&spriteSheetFailures=1&spriteImageFailures=1${flow === 'narrow' ? '&spritePlayback=move' : ''}`,
     viewport, regression: 'spriteRegression', rules: [],
   })),
+  ...[['wide', wide], ['narrow', { width: 360, height: 740 }]].map(([flow, viewport]) => ({
+    id: `sprite-back-${flow}`, surface: 'workspace',
+    path: `/workspace.html?state=alignment&mode=sprite&spriteBackRegression=${flow}&reverseDelay=300&generationDelay=600&spritePlayback=move&spriteFailures=back:anchor,back:1`,
+    viewport, regression: 'spriteBackRegression', rules: [],
+  })),
   { id: 'generation-actions', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200', viewport: wide, regression: 'generationActionsRegression', rules: [] },
   ...['submit', 'failed', 'legacy'].map(flow => ({
     id: `recreate-edit-${flow}`, surface: 'workspace', viewport: wide, regression: 'recreateEditRegression', rules: [],

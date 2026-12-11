@@ -5,6 +5,7 @@ import GenerationSizeFields from "./GenerationSizeFields";
 import GenerationModelField from "./GenerationModelField";
 import { MODE_LABELS, takesSubject } from "../../lib/creation-modes.ts";
 import SpriteBoard from "../workspace/SpriteNodes";
+import { spriteSummary } from "../../lib/sprite.ts";
 import { createCreationSurface, type CreationSurface } from "../../lib/creation-surface";
 import RecoveryAction, { RecoveryContext } from "./RecoveryAction";
 import { taskRecovery } from "../../lib/recovery";
@@ -178,7 +179,7 @@ export default function App() {
   const placement = primaryPlacement({ hasPrompt: !!result, running: !!running, continuous });
   // 互动精灵 generates by plan (定稿帧, then each frame), not from a prompt at a chosen size: its own nodes take the panel's place.
   const sprite = mode === "sprite";
-  const generationPanel = sprite ? <SpriteBoard job={job?.mode === "sprite" && job.result?.sprite ? job : undefined} lang={lang} disabled={blocked || !connected} onJob={surface.applyGeneration} />
+  const generationPanel = sprite ? <SpriteBoard job={job?.mode === "sprite" && job.result?.sprite ? job : undefined} back={job?.mode === "sprite" && job.sprite?.back === true} lang={lang} disabled={blocked || !connected} onJob={surface.applyGeneration} />
     : job?.result ? <GenerationPanel modelControl={generationModelControl} generationModel={generationModel} pixelSize={magpie} key={`${job.id}:${magpie}`} onTargetSelected={() => update({ targetGeneration: undefined })} targetGeneration={targetGeneration?.jobId === job.id ? targetGeneration.id : undefined} job={job} lang={lang} modeLabel={MODE_LABELS[job.mode]} onAspectRatioChange={size => update({ chainSize: { key: contextKey, pixelSize: false, size } })} onImageSizeChange={size => update({ chainSize: { key: contextKey, pixelSize: true, size } })}
                   requestError={generationRequest?.error} requestPending={generationRequest?.pending}
                   onRequestState={(pending, error) => store.drawer({ type: pending ? "request" : "settled", key: contextKey, error })} slots={slots} actionShown={placement.generate === "main"} disabledReason={promptDraft ? "编辑未保存，请保存或取消提示词修改。" : needsPrompt ? reverseHint || genericHint || "输入已修改，请更新提示词。" : ""} disabled={generationBlocked || subjectUnavailable || !!promptDraft || needsPrompt || (job.mode === "multi-reenact" && multiStale)}
@@ -287,7 +288,7 @@ export default function App() {
         </EditorBoard>
         {slots.notices && createPortal(<>{generationSettingsError && <p className="error" role="alert">{generationSettingsError}</p>}{magpieHint && <p className="hint" role="status">{magpieHint}</p>}</>, slots.notices)}
         {!result && !sprite && slots.generationSettings && createPortal(<GenerationSizeFields modelControl={generationModelControl} generationModel={generationModel} key={`${contextKey}:${magpie}`} pixelSize={magpie} label="目标尺寸" value={targetSize} onChange={size => update({ chainSize: { key: contextKey, pixelSize: magpie, size } })} disabled={blocked || !!running} />, slots.generationSettings)}
-        {(!result || sprite) && slots.summary && createPortal(sprite ? `${MODE_LABELS[mode]} · ${context.sprite.frameCount} 帧` : `${MODE_LABELS[mode]} · ${sizeLabel(targetSize, magpie)}`, slots.summary)}
+        {(!result || sprite) && slots.summary && createPortal(sprite ? `${MODE_LABELS[mode]} · ${spriteSummary(context.sprite)}` : `${MODE_LABELS[mode]} · ${sizeLabel(targetSize, magpie)}`, slots.summary)}
       </div>
       : <div className="workspace-body"><main><Empty className="empty"><EmptyHeader><EmptyMedia variant="icon"><Icon name="image" /></EmptyMedia><EmptyTitle className="text-base font-semibold" role="heading" aria-level={1}>选择一张参考图</EmptyTitle></EmptyHeader></Empty></main></div>}
       </div>

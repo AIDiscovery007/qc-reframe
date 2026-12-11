@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { LIMITS, SPRITE_VIEW_LABELS, SPRITE_VIEWS, type SpriteSettings, type SpriteView } from "../../lib/creation-modes.ts";
-import { SPRITE_ACTION_PRESETS, SPRITE_EXAMPLES, SPRITE_PLAYBACK_LABELS, SPRITE_PLAYBACKS, spriteExportNames, spritePixelArt, spritePlannedPlayback, spritePlayback, spritePlaybackHint, spriteProgress, spriteRetry, type SpriteDraft, type SpritePlayback, type SpriteFrame, type SpriteFrameRequest } from "../../lib/sprite.ts";
+import { LIMITS, SPRITE_VIEW_LABELS, SPRITE_VIEWS, spriteOffersBack, type SpriteSettings, type SpriteView } from "../../lib/creation-modes.ts";
+import { SPRITE_ACTION_PRESETS, SPRITE_BACK_HINT, SPRITE_EXAMPLES, SPRITE_FACING_LABELS, SPRITE_PLAYBACK_LABELS, SPRITE_PLAYBACKS, spriteAfterConfirm, spriteExportNames, spriteFacingOf, spriteGenerate, spritePixelArt, spritePlannedPlayback, spritePlayback, spritePlaybackHint, spriteProgress, spriteRetry,
+  type SpriteDraft, type SpriteFacing, type SpriteFacingProgress, type SpriteFrame, type SpriteFrameProgress, type SpriteFrameRequest, type SpritePlayback } from "../../lib/sprite.ts";
 import { isDeleted } from "../../lib/generation-groups.ts";
 import { atlasForSheet, readSpriteAtlas, type SpriteAtlasPlayback } from "../../lib/sprite-atlas.ts";
 import { createPlayground, playgroundPlacement, setFps, setPaused, setPlayback, stepFrame, stepPlayground, type PlaygroundKeys, type PlaygroundState } from "../../lib/sprite-playground.ts";
@@ -34,9 +35,14 @@ export function SpriteSettingsNode({ value, disabled, versions, message, onChang
   }, [examples]);
   const close = () => { setExamples(false); trigger.current?.focus({ preventScroll: true }); };
   return <BoardNode id="sprite-settings" className="sprite-settings" label={<>精灵设置{versions && <span className="canvas-versions" data-no-drag>{versions}</span>}</>}>
-    <div className="sprite-views" role="group" aria-label="视角">
-      {SPRITE_VIEWS.map(view => <Button key={view} variant={value.view === view ? "default" : "ghost"} size="xs" aria-pressed={value.view === view} disabled={disabled}
-        onClick={() => onChange({ view })}>{SPRITE_VIEW_LABELS[view]}</Button>)}
+    <div className="sprite-view-row">
+      <div className="sprite-views" role="group" aria-label="视角">
+        {SPRITE_VIEWS.map(view => <Button key={view} variant={value.view === view ? "default" : "ghost"} size="xs" aria-pressed={value.view === view} disabled={disabled}
+          onClick={() => onChange({ view })}>{SPRITE_VIEW_LABELS[view]}</Button>)}
+      </div>
+      {/* Only the views that offer a back facing show the switch; turning it off removes the key (spriteSettingsPatch). */}
+      {spriteOffersBack(value.view) && <Button variant={value.back ? "default" : "ghost"} size="xs" aria-pressed={value.back === true} disabled={disabled} title={SPRITE_BACK_HINT}
+        onClick={() => onChange({ back: value.back ? undefined : true })}>{SPRITE_FACING_LABELS.back}</Button>}
     </div>
     <label className="sprite-field"><span>动作</span>
       <input aria-label="动作" placeholder="角色要做的一个动作，如 收伞甩水" maxLength={LIMITS.sprite.action} disabled={disabled} value={value.action}
@@ -118,100 +124,154 @@ function SpriteImage({ jobId, generationId, alt, className = "" }: { jobId: stri
 
 type SheetRead = { sheet: string; atlas: unknown; image: HTMLImageElement; playback: SpriteAtlasPlayback };
 
+const FACINGS: readonly SpriteFacing[] = ["front", "back"];
+const ANCHOR_NAMES: Readonly<Record<SpriteFacing, string>> = { front: "定稿帧", back: "背面定稿帧" };
+type SpriteRun = { generationId?: string; savePending?: boolean };
+
+/**
+ * One facing's 定稿帧: its image or state, its failure, and its own actions. `held` is the back before the front is
+ * confirmed: it waits and offers nothing. `starting`: the front's confirmation is still asking for the back 定稿帧.
+ */
+function AnchorCell({ job, facing, own, held, starting, disabled, busy, selected, error, onGenerate, onConfirm, onRetry }: {
+  job?: Job; facing: SpriteFacing; own?: SpriteFacingProgress; held: boolean; starting: boolean; disabled: boolean; busy: readonly string[]; selected: boolean; error: string;
+  onGenerate(): void; onConfirm(generationId: string): void; onRetry(run: SpriteRun): void;
+}) {
+  const name = ANCHOR_NAMES[facing], anchor = own?.anchor;
+  const completed = job?.generations?.findLast(item => item.spriteFrame === "anchor" && spriteFacingOf(item) === facing && item.status === "completed" && !isDeleted(item))?.id;
+  // A failed, cancelled or running latest run has no image of its own: the latest finished 定稿帧 stays in view.
+  const shown = anchor?.status === "completed" || anchor?.status === "confirmed" ? anchor.generationId : completed;
+  const last: SpriteRun = anchor?.status === "failed" ? anchor : {};
+  const confirming = busy.includes(`${facing}:confirm`);
+  const running = anchor?.status === "running" || busy.includes(`${facing}:frame:anchor`) || starting;
+  return <>
+    <div className="sprite-stage" data-background="checker">
+      {!own ? <p className="sprite-empty" role="status">{facing === "back" ? "正面定稿帧确认后生成" : "逆向后先出一张定稿帧，确认后再出各帧"}</p>
+        : held ? <p className="sprite-empty" role="status">正面定稿帧确认后生成</p>
+        : shown ? <SpriteImage jobId={job!.id} generationId={shown} alt={name} />
+        : running ? <LoadingPlaceholder>正在生成{name}…</LoadingPlaceholder>
+        : anchor?.status === "none" || anchor?.status === "cancelled" ? <Button disabled={disabled || running} onClick={onGenerate}><Icon name="image" />生成定稿帧</Button>
+        : null}
+      {shown && running && <span className="sprite-stage-status" role="status">正在重新生成…</span>}
+    </div>
+    {anchor?.status === "failed" && <p className="sprite-alert" role="alert">{anchor.error || `${name}生成失败`}，{anchor.savePending ? "可重试保存" : "可重新生成"}</p>}
+    {anchor?.status === "cancelled" && <p className="sprite-empty" role="status">{name}已取消，可重新生成</p>}
+    {error && <p className="sprite-alert" role="alert">{error}</p>}
+    {own && !held && anchor?.status !== "none" && anchor?.status !== "confirmed" && <ObjectBar label={`${name}操作`} shown={selected || anchor?.status === "completed" || anchor?.status === "failed" || anchor?.status === "cancelled"}>
+      <Button variant="ghost" size="xs" disabled={disabled || anchor?.status !== "completed" || confirming}
+        onClick={() => anchor?.status === "completed" && onConfirm(anchor.generationId)}><Icon name="check" />确认并出帧</Button>
+      <Button variant="ghost" size="xs" disabled={disabled || running || confirming} onClick={() => onRetry(last)}><Icon name="retry" />{last.savePending ? "重试保存" : "重生成"}</Button>
+    </ObjectBar>}
+  </>;
+}
+
+/** One facing's frames in play order; with 洋葱皮 each frame lies over the previous frame of the same facing. */
+function FrameStrip({ job, facing, frames, onion, disabled, busy, onRetry }: {
+  job: Job; facing: SpriteFacing; frames: readonly SpriteFrameProgress[]; onion: boolean; disabled: boolean; busy: readonly string[]; onRetry(frame: number, run: SpriteRun): void;
+}) {
+  const side = facing === "back" ? SPRITE_FACING_LABELS.back : "";
+  return <ol className="sprite-strip" data-onion={onion} data-board-scroll>
+    {frames.map((frame, index) => {
+      const previous = index > 0 ? frames[index - 1]?.completedId : undefined;
+      return <li key={frame.index} className="sprite-tile" data-sprite-frame={frame.index} data-status={frame.status}>
+        <div className="sprite-tile-image" data-background="checker">
+          {onion && previous && <SpriteImage className="sprite-onion" jobId={job.id} generationId={previous} alt="" />}
+          {frame.completedId ? <SpriteImage jobId={job.id} generationId={frame.completedId} alt={`${side}第 ${index + 1} 帧 ${frame.name}`} />
+            : frame.status === "running" ? <LoadingPlaceholder>生成中</LoadingPlaceholder> : frame.status === "waiting" ? <span className="sprite-wait">待生成</span>
+            : frame.status === "cancelled" ? <span className="sprite-wait">已取消</span> : null}
+        </div>
+        <span className="sprite-tile-name" title={frame.name}>{index + 1} · {frame.name}</span>
+        {(frame.status === "failed" || frame.status === "cancelled") && <>
+          {frame.status === "failed" && <span className="sprite-tile-error" title={frame.error}>{frame.error || "生成失败"}</span>}
+          <Button variant="ghost" size="xs" aria-label={`${frame.savePending ? "重试保存" : "重试"}${side}第 ${index + 1} 帧`} disabled={disabled || busy.includes(`${facing}:frame:${frame.index}`)}
+            onClick={() => onRetry(frame.index, frame)}><Icon name="retry" />{frame.savePending ? "重试保存" : "重试"}</Button>
+        </>}
+      </li>;
+    })}
+  </ol>;
+}
+
 /**
  * The sprite path after its reverse: 定稿帧 → 帧条 → 试玩. Each image request names its frame; nothing retries by itself —
  * a failed 定稿帧, frame or sheet read waits for the user's own button.
+ * `back`: the task's frozen settings ask for a back facing (known before the plan, so the nodes keep one size). Then the
+ * 定稿帧 node has a cell and the 帧 node a strip per facing, each with its own state and actions; without it there is
+ * nothing of the back anywhere.
  */
-export default function SpriteBoard({ job, lang, disabled, onJob }: {
-  job?: Job; lang: "zh" | "en"; disabled: boolean; onJob(job: Job): void;
+export default function SpriteBoard({ job, back = false, lang, disabled, onJob }: {
+  job?: Job; back?: boolean; lang: "zh" | "en"; disabled: boolean; onJob(job: Job): void;
 }) {
   const board = useBoard();
   const progress = job ? spriteProgress(job) : undefined;
-  const [error, setError] = useState<{ jobId: string; message: string }>();
+  const [error, setError] = useState<{ jobId: string; facing: SpriteFacing; message: string }>();
   const [busy, setBusy] = useState<string[]>([]);
   const locks = useRef(new Set<string>());
   const [onion, setOnion] = useState(false);
-  const shownError = error && error.jobId === job?.id ? error.message : "";
 
-  // One request per action at a time: a second click before the reply sends nothing.
-  const run = async (name: string, task: () => Promise<void>) => {
+  // One request per action of a facing at a time: a second click before the reply sends nothing, and one facing never blocks the other.
+  const run = async (facing: SpriteFacing, action: string, task: () => Promise<void>) => {
+    const name = `${facing}:${action}`;
     if (locks.current.has(name) || !job) return;
     locks.current.add(name); setBusy([...locks.current]); setError(undefined);
     const jobId = job.id;
     try { await task(); }
-    catch (failure) { setError({ jobId, message: errorText(failure) }); }
+    catch (failure) { setError({ jobId, facing, message: errorText(failure) }); }
     finally { locks.current.delete(name); setBusy([...locks.current]); }
   };
   const record = (value: unknown) => { if (isJob(value)) onJob(value); };
-  const generate = (spriteFrame: SpriteFrameRequest) => run(`frame:${spriteFrame}`, async () => {
-    record(await request({ type: "alchemy:generate", id: job!.id, spriteFrame, language: lang }));
+  const generate = (facing: SpriteFacing, frame: SpriteFrameRequest) => run(facing, `frame:${frame}`, async () => {
+    record(await request(spriteGenerate(job!.id, frame, lang, facing)));
   });
   // A run whose image was made but not saved is saved again; any other is drawn again. Shares the frame's lock.
-  const retry = (frame: SpriteFrame, last: { generationId?: string; savePending?: boolean }) => run(`frame:${frame}`, async () => {
-    record(await request(spriteRetry(job!.id, frame, last, lang)));
+  const retry = (facing: SpriteFacing, frame: SpriteFrame, last: SpriteRun) => run(facing, `frame:${frame}`, async () => {
+    record(await request(spriteRetry(job!.id, frame, last, lang, facing)));
   });
-  // Confirming fixes the 定稿帧 the frames follow, then asks for every planned frame.
-  const confirm = (generationId: string) => run("confirm", async () => {
+  // Confirming fixes the 定稿帧 its frames follow, then sends what lib/sprite.ts says follows that confirmation.
+  const confirm = (facing: SpriteFacing, generationId: string) => run(facing, "confirm", async () => {
     record(await request({ type: "alchemy:sprite-anchor", id: job!.id, generationId }));
-    record(await request({ type: "alchemy:generate", id: job!.id, spriteFrame: "all", language: lang }));
+    for (const message of spriteAfterConfirm(job!, facing, lang)) record(await request(message));
   });
 
-  const anchor = progress?.anchor;
-  const completedAnchor = job?.generations?.findLast(item => item.spriteFrame === "anchor" && item.status === "completed" && !isDeleted(item))?.id;
-  // A failed, cancelled or running latest run has no image of its own: the latest finished 定稿帧 stays in view.
-  const shownAnchor = anchor?.status === "completed" || anchor?.status === "confirmed" ? anchor.generationId : completedAnchor;
-  const anchorRun: { generationId?: string; savePending?: boolean } = anchor?.status === "failed" ? anchor : {};
-  const confirmed = anchor?.status === "confirmed";
-  const anchorRunning = anchor?.status === "running" || busy.includes("frame:anchor");
-  const framesRunning = !!progress?.frames.some(frame => frame.status === "running");
-  const nothingRan = !!progress?.frames.every(frame => !frame.generationId);
+  const facings = back ? FACINGS : FACINGS.slice(0, 1);
+  const own = (facing: SpriteFacing) => facing === "back" ? progress?.back : progress;
+  const confirmedOf = (facing: SpriteFacing) => own(facing)?.anchor.status === "confirmed";
+  const confirmed = confirmedOf("front");
   const planned = progress?.frames.length ?? job?.sprite?.frameCount;
+  const total = planned ? planned * facings.length : 0;
+  // The service takes no new generation while an image waits to be saved, so the whole set waits for that save.
+  const canStartAll = (facing: SpriteFacing) => {
+    const frames = own(facing)?.frames;
+    return !!frames && confirmedOf(facing) && frames.every(frame => !frame.generationId) && !frames.some(frame => frame.status === "running" || frame.savePending);
+  };
 
   return <>
-    <BoardNode id="sprite-anchor" className="sprite-node sprite-anchor" label={<>定稿帧{confirmed && <span className="sprite-badge">已确认</span>}</>}>
-      <div className="sprite-stage" data-background="checker">
-        {!progress ? <p className="sprite-empty" role="status">逆向后先出一张定稿帧，确认后再出各帧</p>
-          : shownAnchor ? <SpriteImage jobId={job!.id} generationId={shownAnchor} alt="定稿帧" />
-          : anchorRunning ? <LoadingPlaceholder>正在生成定稿帧…</LoadingPlaceholder>
-          : anchor?.status === "none" || anchor?.status === "cancelled" ? <Button disabled={disabled || anchorRunning} onClick={() => void generate("anchor")}><Icon name="image" />生成定稿帧</Button>
-          : null}
-        {shownAnchor && anchorRunning && <span className="sprite-stage-status" role="status">正在重新生成…</span>}
-      </div>
-      {anchor?.status === "failed" && <p className="sprite-alert" role="alert">{anchor.error || "定稿帧生成失败"}，{anchor.savePending ? "可重试保存" : "可重新生成"}</p>}
-      {anchor?.status === "cancelled" && <p className="sprite-empty" role="status">定稿帧已取消，可重新生成</p>}
-      {shownError && <p className="sprite-alert" role="alert">{shownError}</p>}
-      {progress && anchor?.status !== "none" && !confirmed && <ObjectBar label="定稿帧操作" shown={board.selected === "sprite-anchor" || anchor?.status === "completed" || anchor?.status === "failed" || anchor?.status === "cancelled"}>
-        <Button variant="ghost" size="xs" disabled={disabled || anchor?.status !== "completed" || busy.includes("confirm")}
-          onClick={() => anchor?.status === "completed" && void confirm(anchor.generationId)}><Icon name="check" />确认并出帧</Button>
-        <Button variant="ghost" size="xs" disabled={disabled || anchorRunning || busy.includes("confirm")} onClick={() => void retry("anchor", anchorRun)}><Icon name="retry" />{anchorRun.savePending ? "重试保存" : "重生成"}</Button>
-      </ObjectBar>}
+    <BoardNode id="sprite-anchor" className="sprite-node sprite-anchor" data-back={back || undefined} label={<>定稿帧{!back && confirmed && <span className="sprite-badge">已确认</span>}</>}>
+      {facings.map(facing => {
+        const cell = <AnchorCell key={facing} job={job} facing={facing} own={own(facing)} held={facing === "back" && !confirmed}
+          starting={facing === "back" && busy.includes("front:confirm")} disabled={disabled} busy={busy} selected={board.selected === "sprite-anchor"}
+          error={error && error.jobId === job?.id && error.facing === facing ? error.message : ""}
+          onGenerate={() => void generate(facing, "anchor")} onConfirm={generationId => void confirm(facing, generationId)} onRetry={last => void retry(facing, "anchor", last)} />;
+        // Without a back facing the node is the one 定稿帧 itself, with no cell around it.
+        return back ? <div key={facing} className="sprite-cell" data-sprite-facing={facing}>
+          <span className="sprite-facing-name">{SPRITE_FACING_LABELS[facing]}{confirmedOf(facing) && <span className="sprite-badge">已确认</span>}</span>
+          {cell}
+        </div> : cell;
+      })}
     </BoardNode>
-    <BoardNode id="sprite-frames" className="sprite-node sprite-frames" label={<>帧{planned ? ` · ${planned}` : ""}{progress && confirmed && <span className="sprite-badge">{planned! - progress.missing}/{planned}</span>}</>}>
+    <BoardNode id="sprite-frames" className="sprite-node sprite-frames" data-back={back || undefined} label={<>帧{planned ? ` · ${planned}` : ""}{progress && confirmed && <span className="sprite-badge">{total - progress.missing}/{total}</span>}</>}>
       <div className="sprite-strip-tools" data-no-drag>
         <Button variant="ghost" size="xs" aria-pressed={onion} disabled={!confirmed} onClick={() => setOnion(!onion)}><Icon name="compare" />洋葱皮</Button>
-        {/* The service takes no new generation while an image waits to be saved, so the whole set waits for that save. */}
-        {confirmed && nothingRan && !framesRunning && !progress?.frames.some(frame => frame.savePending) && <Button variant="ghost" size="xs" disabled={disabled || busy.includes("frame:all")} onClick={() => void generate("all")}><Icon name="image" />生成全部帧</Button>}
+        {facings.map(facing => canStartAll(facing) && <Button key={facing} variant="ghost" size="xs" disabled={disabled || busy.includes(`${facing}:frame:all`)} onClick={() => void generate(facing, "all")}>
+          <Icon name="image" />{facing === "back" ? "生成背面全部帧" : "生成全部帧"}</Button>)}
       </div>
-      {!progress || !confirmed ? <p className="sprite-empty" role="status">确认定稿帧后，按计划逐帧生成</p>
-        : <ol className="sprite-strip" data-onion={onion} data-board-scroll>
-          {progress.frames.map((frame, index) => {
-            const previous = index > 0 ? progress.frames[index - 1]?.completedId : undefined;
-            return <li key={frame.index} className="sprite-tile" data-sprite-frame={frame.index} data-status={frame.status}>
-              <div className="sprite-tile-image" data-background="checker">
-                {onion && previous && <SpriteImage className="sprite-onion" jobId={job!.id} generationId={previous} alt="" />}
-                {frame.completedId ? <SpriteImage jobId={job!.id} generationId={frame.completedId} alt={`第 ${index + 1} 帧 ${frame.name}`} />
-                  : frame.status === "running" ? <LoadingPlaceholder>生成中</LoadingPlaceholder> : frame.status === "waiting" ? <span className="sprite-wait">待生成</span>
-                  : frame.status === "cancelled" ? <span className="sprite-wait">已取消</span> : null}
-              </div>
-              <span className="sprite-tile-name" title={frame.name}>{index + 1} · {frame.name}</span>
-              {(frame.status === "failed" || frame.status === "cancelled") && <>
-                {frame.status === "failed" && <span className="sprite-tile-error" title={frame.error}>{frame.error || "生成失败"}</span>}
-                <Button variant="ghost" size="xs" aria-label={`${frame.savePending ? "重试保存" : "重试"}第 ${index + 1} 帧`} disabled={disabled || busy.includes(`frame:${frame.index}`)}
-                  onClick={() => void retry(frame.index, frame)}><Icon name="retry" />{frame.savePending ? "重试保存" : "重试"}</Button>
-              </>}
-            </li>;
-          })}
-        </ol>}
+      {facings.map(facing => {
+        const frames = own(facing)?.frames;
+        const strip = !frames || !confirmedOf(facing) ? <p key={facing} className="sprite-empty" role="status">确认{ANCHOR_NAMES[facing]}后，按计划逐帧生成</p>
+          : <FrameStrip key={facing} job={job!} facing={facing} frames={frames} onion={onion} disabled={disabled} busy={busy} onRetry={(frame, last) => void retry(facing, frame, last)} />;
+        return back ? <div key={facing} className="sprite-facing" data-sprite-facing={facing}>
+          <span className="sprite-facing-name">{SPRITE_FACING_LABELS[facing]}</span>
+          {strip}
+        </div> : strip;
+      })}
     </BoardNode>
     <SpritePlay job={job} ready={!!progress?.ready} disabled={disabled} />
   </>;
@@ -234,12 +294,13 @@ const BACKGROUNDS = [["checker", "棋盘格"], ["light", "浅色"], ["dark", "�
 type Background = typeof BACKGROUNDS[number][0];
 const STAGE = { width: 320, height: 240 };
 
-/** 试玩: reads the packed sheet once the frames are all in (and again only on 重试), then plays it on a canvas. */
+/** 试玩: reads the packed sheet once the frames of every facing are all in (and again only on 重试), then plays it on a canvas. */
 function SpritePlay({ job, ready, disabled }: { job?: Job; ready: boolean; disabled: boolean }) {
   const board = useBoard();
   const progress = job && ready ? spriteProgress(job) : undefined;
   // A sheet belongs to the frames it was packed from: other finished frames are another sheet.
-  const key = job && progress ? `${job.id}:${progress.anchor.status === "confirmed" ? progress.anchor.generationId : ""}:${progress.frames.map(frame => frame.completedId).join(",")}` : "";
+  const sources = (side: SpriteFacingProgress) => `${side.anchor.status === "confirmed" ? side.anchor.generationId : ""}:${side.frames.map(frame => frame.completedId).join(",")}`;
+  const key = job && progress ? `${job.id}:${sources(progress)}${progress.back ? `:${sources(progress.back)}` : ""}` : "";
   const reads = useRef(new Map<string, Promise<SheetRead>>());
   const [attempt, setAttempt] = useState(0);
   const [sheet, setSheet] = useState<{ key: string; value?: SheetRead; error?: string }>();
@@ -312,7 +373,8 @@ function Playground({ read, view, pixelArt, playback: initial, planned }: { read
   // The parent keys this by sheet, so the start is made once; a sheet the playground refuses is shown, not played.
   const [start] = useState(() => {
     try {
-      const state = createPlayground({ view, frames: read.playback.frames, bounds: STAGE, playback: initial });
+      // The back plays the same frames from behind: one timing, and placement cells shared by both facings.
+      const state = createPlayground({ view, frames: read.playback.frames, bounds: STAGE, playback: initial, ...(read.playback.back ? { back: true } : {}) });
       const cells = read.playback.frames.map(({ frame, pivot }) => ({ w: frame.w, h: frame.h, pivot }));
       playgroundPlacement(state, cells, { pixelArt });
       return { state, cells };
@@ -327,7 +389,7 @@ function Playground({ read, view, pixelArt, playback: initial, planned }: { read
     state.current = start.state;
     let frame = 0, last = performance.now();
     const draw = () => {
-      const current = state.current!, cell = read.playback.frames[current.frame]!;
+      const current = state.current!, cell = (current.side === "back" && read.playback.back || read.playback.frames)[current.frame]!;
       const { w, h } = cell.frame;
       context.imageSmoothingEnabled = !pixelArt;
       context.clearRect(0, 0, STAGE.width, STAGE.height);
@@ -348,6 +410,7 @@ function Playground({ read, view, pixelArt, playback: initial, planned }: { read
       }
       element.dataset.state = current.phase;
       element.dataset.frame = String(current.frame);
+      element.dataset.side = current.side;
     };
     const tick = (now: number) => {
       const dt = Math.min(Math.max(now - last, 0), 100);
