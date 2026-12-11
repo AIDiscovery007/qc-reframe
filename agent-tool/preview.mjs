@@ -56,7 +56,7 @@ const job = {
   result,
 };
 
-const regressions = Object.fromEntries(['input-operation', 'sprite', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'result-reveal', 'result-delete', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch', 'result-restore', 'page-reload', 'generation-motion', 'board-stacking']
+const regressions = Object.fromEntries(['input-operation', 'sprite', 'sprite-back', 'image-keys', 'workspace-image-model', 'image-settings-sync', 'magpie-workflows', 'generation-readiness', 'automatic-connection', 'image-settings', 'agent-settings', 'batch-recreate', 'settings-recovery', 'service-upgrade', 'end-to-end', 'generation-actions', 'auto-style', 'image-order', 'creation-context', 'result-reveal', 'result-delete', 'plugin-instructions', 'recreate-edit', 'generation-groups', 'boards', 'runtime-switch', 'result-restore', 'page-reload', 'generation-motion', 'board-stacking']
   .map(name => [`/${name}-regression.js`, `browser-extension/tests/${name}.browser.js`]));
 async function sendScript(req, res, body) {
   res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
@@ -849,6 +849,8 @@ const server = createServer(async (req, res) => {
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/end-to-end-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('spriteRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/sprite-regression.js"></script></body>'));
+    if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('spriteBackRegression'))
+      content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/sprite-back-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationActionsRegression'))
       content = Buffer.from(content.toString().replace('</body>', '<script type="module" src="/generation-actions-regression.js"></script></body>'));
     if (path === '/workspace.html' && new URL(req.url, 'http://127.0.0.1').searchParams.has('generationGroupsRegression'))

@@ -200,6 +200,7 @@
 .sprite-settings { width: 320px; display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); font-size: 13px; }
 .sprite-settings[data-selected="true"], .sprite-node[data-selected="true"] { box-shadow: 0 0 0 2px var(--highlight); }
 .sprite-views, .sprite-chips, .sprite-backgrounds, .sprite-playbacks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sprite-view-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sprite-field { display: grid; gap: 4px; min-width: 0; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
 .workspace-app .sprite-field input { height: 30px; min-height: 0; padding: 0 8px; border: 0; border-radius: 8px; background: var(--fill); color: var(--ink); font-size: 13px; }
 .sprite-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: end; gap: 8px; }
@@ -213,6 +214,11 @@
 .sprite-example > span { color: var(--ink-soft); font-size: 12px; }
 .sprite-node { display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: var(--fill); font-size: 13px; }
 .sprite-anchor { width: 260px; }
+/* With a back facing: a cell per facing side by side, each with its own object bar above it. */
+.sprite-anchor[data-back="true"] { width: 530px; max-width: calc(100vw - 48px); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sprite-cell { position: relative; display: grid; align-content: start; gap: 8px; min-width: 0; }
+.sprite-cell > .editor-objectbar { bottom: calc(100% + 18px); }
+.sprite-facing-name { display: flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
 .sprite-stage { position: relative; height: 300px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; }
 .sprite-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; -webkit-user-drag: none; }
 .sprite-stage > .loading-placeholder { width: 100%; height: 100%; }
@@ -222,7 +228,10 @@
 .sprite-badge { padding: 0 6px; border-radius: 6px; background: var(--fill-selected); color: var(--ink); font-size: 11px; }
 /* Frames and the playground keep their full height from the first paint: the board places a node once, so growing would run into the node below. */
 .sprite-frames { width: 540px; max-width: calc(100vw - 48px); min-height: 264px; grid-template-rows: auto 1fr; }
-.sprite-frames > .sprite-empty { align-self: center; }
+.sprite-frames > .sprite-empty, .sprite-facing > .sprite-empty { align-self: center; }
+/* With a back facing: a strip per facing, one above the other, at their full height from the first paint. */
+.sprite-frames[data-back="true"] { min-height: 532px; grid-template-rows: auto 1fr 1fr; }
+.sprite-facing { display: grid; grid-template-rows: auto 1fr; gap: 4px; min-width: 0; }
 .sprite-strip-tools { display: flex; gap: 4px; }
 .sprite-strip { display: flex; gap: 8px; margin: 0; padding: 0 0 4px; overflow-x: auto; overscroll-behavior: contain; list-style: none; }
 .sprite-tile { flex: none; width: 108px; display: grid; gap: 4px; font-size: 12px; line-height: 16px; }
