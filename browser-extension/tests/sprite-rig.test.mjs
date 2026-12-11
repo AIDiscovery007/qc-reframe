@@ -48,6 +48,21 @@ test("user's pose keeps every limb its own length, bending elbows back and knees
   near(joints.rightAnkle.y, -(24 + MANNEQUIN.ankle), 0.5, "the lifted sole is 24 above the ground");
 });
 
+test("user's hand held back and down, straight along the way its elbow bends, still has an arm of its own lengths", () => {
+  // Given a hand placed exactly where the elbow would point (behind and below the shoulder), and hands swept over the reach of both arms, When each pose is solved, Then the upper arm and the forearm keep their lengths in every one.
+  const body = rigBody(MANNEQUIN.heads);
+  const arms = figure => {
+    for (const side of ["left", "right"]) {
+      near(distance(figure.joints[`${side}Shoulder`], figure.joints[`${side}Elbow`]), body.upperArm, 0.01, `${side} upper arm`);
+      near(distance(figure.joints[`${side}Elbow`], figure.joints[`${side}Wrist`]), body.forearm, 0.01, `${side} forearm`);
+    }
+  };
+  const behind = { out: 23, forward: -14, up: 72 };
+  arms(rigFigure(pose({ rightHand: behind, leftHand: behind }), MANNEQUIN.heads, "platformer"));
+  for (let out = -10; out <= 40; out += 10) for (let forward = -40; forward <= 40; forward += 10) for (let up = 20; up <= 110; up += 10)
+    arms(rigFigure(pose({ rightHand: { out, forward, up }, leftHand: { out, forward, up } }), MANNEQUIN.heads, "isometric"));
+});
+
 test("user's chibi character reads the same pose on its own proportions", () => {
   // Given a 2.5-head character, When a hand is written at the mannequin's head-centre height and the hips at standing height, Then the head is 40 tall, the hand lands at the chibi's own head centre and the legs still reach the ground.
   const body = rigBody(2.5);

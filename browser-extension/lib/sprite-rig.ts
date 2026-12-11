@@ -111,6 +111,12 @@ const mul = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const length = (a: Vec) => Math.hypot(a[0], a[1], a[2]);
 const unit = (a: Vec): Vec => { const size = length(a); return size < 1e-9 ? [0, 0, 1] : mul(a, 1 / size); };
+const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/** A unit vector at right angles to the unit vector `a`: its cross with the coordinate axis it leans on least. */
+const perpendicular = (a: Vec): Vec => {
+  const least = [0, 1, 2].reduce((best, index) => Math.abs(a[index]!) < Math.abs(a[best]!) ? index : best, 0);
+  return unit(cross(a, [least === 0 ? 1 : 0, least === 1 ? 1 : 0, least === 2 ? 1 : 0]));
+};
 const radians = (degrees: number) => degrees * Math.PI / 180;
 /** Pitch forward: up tips toward forward, forward tips toward the ground. */
 const pitch = (v: Vec, degrees: number): Vec => {
@@ -133,8 +139,8 @@ function bend(root: Vec, target: Vec, first: number, second: number, pole: Vec):
   const along = (first * first - second * second + distance * distance) / (2 * distance);
   const rise = Math.sqrt(Math.max(0, first * first - along * along));
   const side = sub(pole, mul(axis, dot(pole, axis)));
-  // A pole along the limb gives no bend direction; any perpendicular will do, and the limb is then nearly straight anyway.
-  const out = length(side) < 1e-6 ? unit([axis[2], axis[0], axis[1]]) : unit(side);
+  // A pole along the limb gives no bend direction: any perpendicular keeps the bone lengths, so take the limb's own.
+  const out = length(side) < 1e-6 ? perpendicular(axis) : unit(side);
   return { middle: add(add(root, mul(axis, along)), mul(out, rise)), end: add(root, mul(axis, distance)) };
 }
 
