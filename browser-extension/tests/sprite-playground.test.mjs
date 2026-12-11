@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPlayground, playgroundPlacement, setFps, setPaused, stepFrame, stepPlayground } from "../lib/sprite-playground.ts";
+import { createPlayground, playgroundPlacement, setFps, setPaused, setPlayback, stepFrame, stepPlayground } from "../lib/sprite-playground.ts";
 
 const bounds = { width: 800, height: 400 };
 const ground = (durationMs = 100) => ({ durationMs, contact: "ground" });
@@ -185,4 +185,89 @@ test("user: Given a sheet whose pivots sit at the feet, When the playground draw
   // Failure path: a sheet whose cells do not match the playground's frames is refused, not drawn from the wrong cell.
   const state = createPlayground({ view: "platformer", frames: [ground(), ground()], bounds: stage });
   assert.throws(() => playgroundPlacement(state, sheets[0].cells.slice(0, 1), { pixelArt: false }), /帧/);
+});
+
+test("user: Given a run cycle that plays while moving, When the user holds an arrow key, Then the frames cycle in order for their own durations and loop, the sprite stays on the ground and Space does nothing; When the key is released, Then it stands on the first frame", () => {
+  // Frames of 80, 60, 70 (both feet off the ground) and 100 ms.
+  let state = createPlayground({ view: "platformer", playback: "move", frames: [ground(80), ground(60), air(70), ground(100)], bounds });
+  assert.equal(state.playback, "move");
+  state = stepPlayground(state, { action: true }, 0);
+  assert.deepEqual([state.phase, state.frame], ["idle", 0], "space does not play a moving loop at rest");
+  state = stepPlayground(state, { right: true }, 0);
+  assert.equal(state.phase, "move");
+  const seen = [], lifts = new Set();
+  for (let t = 0; t < 390; t += 10) { seen.push(state.frame); lifts.add(state.lift); state = stepPlayground(state, { right: true, action: t === 150 }, 10); }
+  assert.deepEqual(seen, [...Array(8).fill(0), ...Array(6).fill(1), ...Array(7).fill(2), ...Array(10).fill(3), ...Array(8).fill(0)]);
+  assert.deepEqual([...lifts], [0], "a run's airborne frame is not a jump");
+  assert.equal(state.phase, "move");
+  assert.ok(state.x > 400, "the sprite runs right");
+  state = stepPlayground(state, none, 10);
+  assert.deepEqual([state.phase, state.frame, state.lift], ["idle", 0, 0]);
+  // Running the other way starts the cycle again from its first frame, facing left.
+  state = stepPlayground(state, { left: true }, 0);
+  assert.deepEqual([state.phase, state.frame, state.facing], ["move", 0, -1]);
+});
+
+test("user: Given a breathing loop, When no key is pressed, Then its frames cycle on their own and never lift; When the user walks or stops, Then the cycle carries on without restarting, and Space does nothing", () => {
+  let state = createPlayground({ view: "isometric", playback: "loop", frames: [ground(), air(), ground(), ground()], bounds });
+  const seen = [], lifts = new Set();
+  for (let t = 0; t < 410; t += 10) { seen.push(state.frame); lifts.add(state.lift); state = stepPlayground(state, { action: t === 50 }, 10); }
+  assert.deepEqual(seen, [...Array(10).fill(0), ...Array(10).fill(1), ...Array(10).fill(2), ...Array(10).fill(3), 0]);
+  assert.deepEqual([...lifts], [0]);
+  assert.equal(state.phase, "idle");
+  state = run(state, none, 200);
+  assert.equal(state.frame, 2);
+  state = stepPlayground(state, { down: true }, 10);
+  assert.deepEqual([state.phase, state.frame], ["move", 2]);
+  assert.ok(state.y > 200, "the sprite walks down");
+  state = stepPlayground(state, none, 10);
+  assert.deepEqual([state.phase, state.frame], ["idle", 2], "stopping does not reset the loop");
+});
+
+test("user: Given a sprite planned before playback modes, When it is played, Then Space plays it once as before; When the user switches it to 移动循环 and back, Then it rests on its first frame each time; an unknown playback is refused", () => {
+  let state = createPlayground({ view: "platformer", frames: [ground(), ground(), air(), ground()], bounds });
+  assert.equal(state.playback, "once");
+  state = run(stepPlayground(state, { action: true }, 0), none, 250);
+  assert.deepEqual([state.phase, state.frame], ["action", 2]);
+  assert.ok(state.lift > 0, "a one-off action still lifts its airborne frames");
+  state = setPlayback(state, "move");
+  assert.deepEqual([state.playback, state.phase, state.frame, state.lift], ["move", "idle", 0, 0]);
+  state = run(state, { right: true }, 250);
+  assert.equal(state.phase, "move");
+  assert.equal(state.lift, 0);
+  assert.ok(state.frame > 0, "holding the arrow plays the frames");
+  state = setPlayback(state, "once");
+  assert.deepEqual([state.playback, state.phase, state.frame], ["once", "idle", 0]);
+  assert.throws(() => setPlayback(state, "run"), /播放方式无效/);
+  assert.throws(() => createPlayground({ view: "platformer", playback: "run", frames: [ground()], bounds }), /播放方式无效/);
+});
+
+test("user: Given a looping sprite, When the frame rate changes mid-frame or the user pauses and steps, Then the loop keeps its place and a stepped airborne frame stays on the ground", () => {
+  let state = createPlayground({ view: "platformer", playback: "loop", frames: [ground(), air(), ground(), ground()], bounds });
+  state = run(state, none, 150);
+  state = setFps(state, 20);
+  assert.equal(state.frame, 1);
+  assert.equal(stepPlayground(state, none, 20).frame, 1, "halfway through a 50 ms frame, 20 ms later it still shows");
+  assert.equal(stepPlayground(state, none, 30).frame, 2);
+  state = setPaused(state, true);
+  assert.equal(stepPlayground(state, none, 1000).frame, 1, "a paused loop stays put");
+  state = stepFrame(stepFrame(state, 1), -1);
+  assert.deepEqual([state.frame, state.lift, state.paused], [1, 0, true]);
+  state = setPaused(state, false);
+  assert.equal(state.frame, 1, "resuming carries on from the stepped frame");
+  assert.equal(stepPlayground(state, none, 10).frame, 1);
+  // A one-off action still shows a stepped airborne frame at its height.
+  const once = stepFrame(setPaused(createPlayground({ view: "platformer", frames: [ground(), air(), ground(), ground()], bounds }), true), 1);
+  assert.ok(once.lift > 0);
+});
+
+test("user: Given a run cycle with airborne frames that plays while moving, When the playground places it, Then no room is kept for a jump, so it is drawn as large as an all-ground sheet", () => {
+  const stage = { width: 320, height: 240 };
+  const cells = Array.from({ length: 4 }, () => ({ w: 256, h: 320, pivot: { x: 0.5, y: 0.94 } }));
+  const frames = [ground(), air(), ground(), air()];
+  const scaleOf = (playback, list) => playgroundPlacement(createPlayground({ view: "platformer", playback, frames: list, bounds: stage }), cells, { pixelArt: false }).scale;
+  const grounded = scaleOf("once", frames.map(() => ground()));
+  assert.ok(scaleOf("once", frames) < grounded, "a one-off jump keeps room above for its arc");
+  assert.equal(scaleOf("move", frames), grounded);
+  assert.equal(scaleOf("loop", frames), grounded);
 });

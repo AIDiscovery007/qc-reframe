@@ -3,6 +3,7 @@
 // Cases: wide (逆向并生图 makes the 定稿帧 at 1440px), narrow (仅逆向, then 生成定稿帧, at 360px).
 // spriteFailures=anchor,2: the first 定稿帧 and the first try of frame index 2 fail. spriteSheetFailures=1: the first sheet read fails.
 // spriteImageFailures=1: the first read of a sprite image (the new 定稿帧) fails.
+// narrow adds spritePlayback=move: its plan plays while moving; wide's plan has no playback, like one made before playback modes.
 const find = selector => document.querySelector(selector);
 const assert = (value, message) => { if (!value) throw new Error(message); };
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -175,21 +176,48 @@ try {
   await waitFor(() => canvas() && !play().querySelector('[role="alert"]'), '重试后应显示试玩画布');
   assert(of('alchemy:sprite-sheet').length === 2, '重试只读取一次');
 
-  // When the user plays, Then the arrows move it, space plays the action once, and the controls work.
+  // When the user plays, Then it plays as planned: a plan without a playback (made before playback modes) plays once on space,
+  // a moving loop cycles its frames while an arrow is held; the user can switch between 单次, 移动循环 and 持续循环.
   assert(canvas().tabIndex === 0, '试玩画布应可聚焦');
   assert(canvas().getContext('2d').imageSmoothingEnabled === (scenario !== 'wide'), '像素风关闭平滑，其他风格保留平滑');
+  const playbacks = () => play().querySelector('[role="group"][aria-label="播放方式"]');
+  assert(playbacks() && ['单次', '移动循环', '持续循环'].every(name => named(playbacks(), name)), '试玩应可选单次、移动循环、持续循环');
+  const planned = scenario === 'narrow' ? '移动循环' : '单次';
+  assert(pressed(named(playbacks(), planned)) && [...playbacks().querySelectorAll('button')].filter(pressed).length === 1, `播放方式应按计划默认为${planned}`);
   canvas().focus();
   await waitFor(() => canvas().dataset.state === 'idle', '试玩应从待机开始');
-  key('keydown', 'ArrowRight');
-  await waitFor(() => canvas().dataset.state === 'move', '方向键应移动');
-  key('keyup', 'ArrowRight');
-  await waitFor(() => canvas().dataset.state === 'idle', '松开方向键应回到待机');
+  if (scenario === 'narrow') {
+    // A moving loop: space plays nothing; holding an arrow cycles every frame; releasing stands on the first frame.
+    key('keydown', ' ', 'Space');
+    key('keyup', ' ', 'Space');
+    await delay(300);
+    assert(canvas().dataset.state === 'idle' && canvas().dataset.frame === '0', '移动循环时空格不应播放动作');
+    const cycled = new Set();
+    key('keydown', 'ArrowRight');
+    await waitFor(() => { if (canvas().dataset.state === 'move') cycled.add(canvas().dataset.frame); return cycled.size === frameTotal; }, '按住方向键应循环播放每一帧');
+    key('keyup', 'ArrowRight');
+    await waitFor(() => canvas().dataset.state === 'idle' && canvas().dataset.frame === '0', '松开方向键应停在第一帧');
+    named(playbacks(), '单次').click();
+    await waitFor(() => pressed(named(playbacks(), '单次')) && !pressed(named(playbacks(), '移动循环')), '应可切换到单次');
+  } else {
+    key('keydown', 'ArrowRight');
+    await waitFor(() => canvas().dataset.state === 'move', '方向键应移动');
+    key('keyup', 'ArrowRight');
+    await waitFor(() => canvas().dataset.state === 'idle', '松开方向键应回到待机');
+  }
   const seen = new Set();
   key('keydown', ' ', 'Space');
   await waitFor(() => { if (canvas().dataset.state === 'action') seen.add(canvas().dataset.frame); return canvas().dataset.state === 'action'; }, '空格应触发动作');
   key('keyup', ' ', 'Space');
   await waitFor(() => { if (canvas().dataset.state === 'action') seen.add(canvas().dataset.frame); return canvas().dataset.state === 'idle'; }, '动作播完应回到待机');
   assert(seen.size >= 2, '动作应逐帧播放');
+  // A standing loop plays without any key, then the user goes back to 单次.
+  named(playbacks(), '持续循环').click();
+  await waitFor(() => pressed(named(playbacks(), '持续循环')), '应可切换到持续循环');
+  const looped = new Set();
+  await waitFor(() => { if (canvas().dataset.state === 'idle') looped.add(canvas().dataset.frame); return looped.size === frameTotal; }, '持续循环应不按键也播放每一帧');
+  named(playbacks(), '单次').click();
+  await waitFor(() => pressed(named(playbacks(), '单次')), '应可切回单次');
   assert(play().querySelector('[aria-label="帧率"]'), '应可调帧率');
   named(play(), '暂停').click();
   await waitFor(() => named(play(), '播放'), '暂停后应可继续播放');

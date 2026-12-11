@@ -83,7 +83,7 @@ export const scenarios = [
   { id: 'result-restore', surface: 'workspace', path: '/workspace.html?state=alignment&resultRestoreRegression=1&generationImageDelay=1500', viewport: wide, regression: 'resultRestoreRegression', rules: [] },
   ...[['wide', wide], ['narrow', { width: 360, height: 740 }]].map(([flow, viewport]) => ({
     id: `sprite-${flow}`, surface: 'workspace',
-    path: `/workspace.html?state=alignment&mode=sprite&spriteRegression=${flow}&reverseDelay=300&generationDelay=1000&spriteFailures=anchor,2&spriteSheetFailures=1&spriteImageFailures=1`,
+    path: `/workspace.html?state=alignment&mode=sprite&spriteRegression=${flow}&reverseDelay=300&generationDelay=1000&spriteFailures=anchor,2&spriteSheetFailures=1&spriteImageFailures=1${flow === 'narrow' ? '&spritePlayback=move' : ''}`,
     viewport, regression: 'spriteRegression', rules: [],
   })),
   { id: 'generation-actions', surface: 'workspace', path: '/workspace.html?state=alignment&mode=recreate&generationActionsRegression=1&generationDelay=60000&generationStartDelay=200', viewport: wide, regression: 'generationActionsRegression', rules: [] },
