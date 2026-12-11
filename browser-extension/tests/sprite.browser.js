@@ -179,13 +179,14 @@ try {
   // When the user plays, Then it plays as planned: a plan without a playback (made before playback modes) plays once on space,
   // a moving loop cycles its frames while an arrow is held; the user can switch between 单次, 移动循环 and 持续循环.
   assert(canvas().tabIndex === 0, '试玩画布应可聚焦');
-  assert(canvas().getContext('2d').imageSmoothingEnabled === (scenario !== 'wide'), '像素风关闭平滑，其他风格保留平滑');
   const playbacks = () => play().querySelector('[role="group"][aria-label="播放方式"]');
   assert(playbacks() && ['单次', '移动循环', '持续循环'].every(name => named(playbacks(), name)), '试玩应可选单次、移动循环、持续循环');
   const planned = scenario === 'narrow' ? '移动循环' : '单次';
   assert(pressed(named(playbacks(), planned)) && [...playbacks().querySelectorAll('button')].filter(pressed).length === 1, `播放方式应按计划默认为${planned}`);
   canvas().focus();
   await waitFor(() => canvas().dataset.state === 'idle', '试玩应从待机开始');
+  // Checked once the first frame is drawn: the canvas is in the page before its first draw sets the smoothing.
+  assert(canvas().getContext('2d').imageSmoothingEnabled === (scenario !== 'wide'), '像素风关闭平滑，其他风格保留平滑');
   if (scenario === 'narrow') {
     // A moving loop: space plays nothing; holding an arrow cycles every frame; releasing stands on the first frame.
     key('keydown', ' ', 'Space');
