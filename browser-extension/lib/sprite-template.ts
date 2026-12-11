@@ -3,7 +3,7 @@
 // 切帧与拼表（bridge/sprite-sheet.ts）只认这里给出的格子，不再从画面里猜。纯计算，输出 SVG 文本。
 import type { SpriteView } from "./creation-modes.ts";
 import { LIMITS } from "./creation-modes.ts";
-import { STANCE, rigFigure, type RigFacing, type RigFigure, type RigJoint, type SpritePose } from "./sprite-rig.ts";
+import { RIG_CAMERAS, STANCE, rigFigure, type RigFacing, type RigFigure, type RigJoint, type SpritePose } from "./sprite-rig.ts";
 
 /** 一张模板的画布：几列几行等大的格子，画布的像素尺寸与交给通道的画面比例。 */
 export type SpriteLayout = Readonly<{ columns: number; rows: number; width: number; height: number; aspectRatio: "1:1" | "3:2" | "3:4" }>;
@@ -35,7 +35,6 @@ export function spriteSheetLayout(frameCount: number): SpriteLayout {
 // 骨架只占格子的这一部分，其余留给骨架之外的头发、衣摆和手持物，也让相邻两格的角色不相连。
 const FILL = 0.72;
 const INK = { trunk: "#495057", skull: "#dee2e6", right: "#e03131", left: "#1c7ed6", line: "#b8b8b8", ground: "#eef1f4", groundEdge: "#c9d2da" } as const;
-const TILTED: Readonly<Record<SpriteView, number>> = { platformer: 0, isometric: 0.5, "top-down": 0.88 };
 const n = (value: number) => (Math.round(value * 10) / 10).toString();
 
 /** One stick figure about (`x`, `y`), `unit` pixels per % of the character's height. Far limbs first, so the near ones cover them. */
@@ -69,32 +68,34 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
  * Draw `poses` as a pose template, one stick figure per cell in reading order: grey head (its tick points where the face
  * looks) and trunk, the character's own right limbs red and left limbs blue, on a white canvas with a mark for the ground.
  * Every cell stands the character on the same point at the same scale, chosen so the whole set fits. The layout defaults
- * to the sheet's for that many frames. Throws (status 400) when the poses do not fit the layout's cells, a head count is
- * out of range, or the view has no such facing.
+ * to the sheet's for that many frames, and the camera's `tilt` to the view's own. Throws (status 400) when the poses do
+ * not fit the layout's cells, a head count or tilt is out of range, or the view has no such facing.
  */
-export function spriteTemplate({ poses, heads, view, facing = "front", layout = spriteSheetLayout(poses.length) }: {
-  poses: readonly SpritePose[]; heads: number; view: SpriteView; facing?: RigFacing; layout?: SpriteLayout;
+export function spriteTemplate({ poses, heads, view, facing = "front", layout = spriteSheetLayout(poses.length), tilt = RIG_CAMERAS[view].tilt }: {
+  poses: readonly SpritePose[]; heads: number; view: SpriteView; facing?: RigFacing; layout?: SpriteLayout; tilt?: number;
 }): SpriteTemplate {
   const { columns, rows, width, height } = layout;
   if (poses.length === 0 || poses.length > columns * rows) throw fail("姿态数量与模板格数不符");
-  const figures = poses.map(pose => rigFigure(pose, heads, view, facing));
+  const figures = poses.map(pose => rigFigure(pose, heads, view, facing, tilt));
   const reach = figures.reduce((all, { box }) => ({
     left: Math.min(all.left, box.left), right: Math.max(all.right, box.right), top: Math.min(all.top, box.top), bottom: Math.max(all.bottom, box.bottom),
   }), { left: 0, right: 0, top: 0, bottom: 0 });
   const cellWidth = width / columns, cellHeight = height / rows;
   const unit = Math.min(cellWidth * FILL / (reach.right - reach.left), cellHeight * FILL / (reach.bottom - reach.top));
   const pivotX = cellWidth / 2 - (reach.left + reach.right) / 2 * unit, pivotY = cellHeight / 2 - (reach.top + reach.bottom) / 2 * unit;
+  // How tall a circle lying on the ground is drawn, as a share of its width.
+  const depth = Math.sin(tilt * Math.PI / 180);
   let body = `<rect width="${width}" height="${height}" fill="white"/>`;
   for (const [index, figure] of figures.entries()) {
     const left = (index % columns) * cellWidth, top = Math.floor(index / columns) * cellHeight, x = left + pivotX, y = top + pivotY;
     body += `<rect x="${n(left)}" y="${n(top)}" width="${n(cellWidth)}" height="${n(cellHeight)}" fill="none" stroke="${INK.line}" stroke-width="2"/>`;
     // The ground: a disc as the tilted cameras see it, a line from the side.
-    body += TILTED[view] > 0
-      ? `<ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(unit * 22)}" ry="${n(unit * 22 * TILTED[view])}" fill="${INK.ground}" stroke="${INK.groundEdge}" stroke-width="1.5"/>`
+    body += depth > 0
+      ? `<ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(unit * 22)}" ry="${n(unit * 22 * depth)}" fill="${INK.ground}" stroke="${INK.groundEdge}" stroke-width="1.5"/>`
       : `<line x1="${n(x - unit * 30)}" y1="${n(y)}" x2="${n(x + unit * 30)}" y2="${n(y)}" stroke="${INK.groundEdge}" stroke-width="3"/>`;
     body += figureSvg(figure, x, y, unit);
   }
-  const upright = rigFigure(STANCE, heads, view, facing).box;
+  const upright = rigFigure(STANCE, heads, view, facing, tilt).box;
   return {
     ...layout, pivot: { x: pivotX / cellWidth, y: pivotY / cellHeight }, standing: (upright.bottom - upright.top) * unit / cellHeight,
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`,

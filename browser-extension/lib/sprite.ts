@@ -2,7 +2,7 @@
 // 计划不合规时整份拒绝（status 400），不返回部分可用的计划；旧记录缺字段时含义不变。
 import { isDeleted } from "./generation-groups.ts";
 import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, spriteOffersBack, type Fields, type SpriteSettings, type SpriteView } from "./creation-modes.ts";
-import { RIG_LIMITS, parseSpritePose, poseAirborne, type SpritePose } from "./sprite-rig.ts";
+import { RIG_CAMERAS, RIG_LIMITS, parseSpritePose, poseAirborne, type SpritePose } from "./sprite-rig.ts";
 import { spriteSheetLayout, type SpriteCells } from "./sprite-template.ts";
 
 export type SpriteContact = "ground" | "air";
@@ -35,6 +35,8 @@ export type SpritePlan = {
   backAnchorPrompt?: { zh: string; en: string };
   /** 播放方式；播放方式出现前的旧记录没有，按 once 读（spritePlayback）。 */
   playback: SpritePlayback;
+  /** 骨架的镜头俯角（度），计划生成时记下，与提示词里写的是同一个；记下它之前的计划没有，按当时的镜头读（spriteTilt）。 */
+  tilt?: number;
   frames: SpritePlanFrame[];
   negativePrompt: string;
   uncertainties: string[];
@@ -73,9 +75,10 @@ function anchors(value: unknown): string[] {
  * without it the back fields are not read at all, so the plan has no back whatever the Agent wrote.
  * A new plan must carry its skeleton: the head count (精灵计划头身比无效) and every frame's pose (第 N 帧骨架姿态无效), and a
  * frame's `contact` must agree with its pose — both feet off the ground exactly when it is in the air (第 N 帧接地状态与骨架不符).
+ * The plan freezes the tilt of the camera its view has today, the one the planner's reference wrote into its prompts.
  * Stored plans are never read again through here, so one made before skeletons keeps its meaning.
  */
-export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "frameCount" | "back">): SpritePlan {
+export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "frameCount" | "back" | "view">): SpritePlan {
   if (!isObject(raw) || !isObject(raw.character) || !Array.isArray(raw.frames) || !raw.frames.every(isObject)
     || typeof raw.negativePrompt !== "string" || !Array.isArray(raw.uncertainties) || !raw.uncertainties.every(item => typeof item === "string"))
     throw fail("精灵计划无效");
@@ -122,6 +125,7 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
     anchorPrompt,
     ...(backAnchorPrompt ? { backAnchorPrompt } : {}),
     playback,
+    tilt: RIG_CAMERAS[settings.view].tilt,
     frames: parsedFrames,
     negativePrompt: raw.negativePrompt.trim(),
     uncertainties: raw.uncertainties.map(item => item.trim()),
@@ -141,6 +145,14 @@ export function spritePosed(plan: { character?: { heads?: unknown }; frames?: re
   const frames = plan?.frames ?? [];
   return typeof plan?.character?.heads === "number" && frames.length > 0 && frames.every(frame => isObject(frame.pose));
 }
+
+/** 记下俯角之前，带骨架的计划用的镜头：俯视当时是 62°，提示词写约 70°。 */
+const FIRST_TILTS: Readonly<Record<SpriteView, number>> = { platformer: 0, isometric: 30, "top-down": 62 };
+/**
+ * The camera tilt a stored plan's skeleton is drawn under, in degrees: the one frozen on it, or for a plan made before
+ * plans kept theirs, the camera of that time — so its 定稿帧 and sheets stay on the skeleton its prompts were written for.
+ */
+export const spriteTilt = (plan: Pick<SpritePlan, "tilt">, view: SpriteView): number => plan.tilt ?? FIRST_TILTS[view];
 
 /** How a stored plan plays; plans made before playback modes, and a missing plan, play once on space as they always did. */
 export function spritePlayback(plan: { playback?: unknown } | undefined): SpritePlayback {

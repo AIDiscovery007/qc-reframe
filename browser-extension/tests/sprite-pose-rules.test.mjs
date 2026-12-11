@@ -1,8 +1,8 @@
 // 互动精灵的骨架姿态与整表生成规则（docs/plans/sprite-pose-sheet.md §5–§8）：计划怎样带姿态、整表的提示词与随附图片、进度与重画。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SPRITE_IMAGE_ROLES, admitSpriteFrameRequest, parseSpritePlan, spriteAttachment, spriteFrameOf, spritePosed, spriteProgress, spritePrompt, spriteRetry } from "../lib/sprite.ts";
-import { STANCE } from "../lib/sprite-rig.ts";
+import { SPRITE_IMAGE_ROLES, admitSpriteFrameRequest, parseSpritePlan, spriteAttachment, spriteFrameOf, spritePosed, spriteProgress, spritePrompt, spriteRetry, spriteTilt } from "../lib/sprite.ts";
+import { STANCE, RIG_CAMERAS } from "../lib/sprite-rig.ts";
 
 const pose = (overrides = {}) => ({ ...structuredClone(STANCE), ...overrides });
 const lifted = { leftFoot: { out: 8, forward: 6, up: 14 }, rightFoot: { out: 8, forward: -10, up: 20 } };
@@ -210,4 +210,21 @@ test("user: Given a sheet to draw again, When the canvas builds the request, The
   refused(() => admitSpriteFrameRequest("sheets"), /精灵帧序号无效/);
   assert.deepEqual(spriteRetry("job-1", "sheet", { generationId: "s2" }, "zh"), { type: "alchemy:generate", id: "job-1", spriteFrame: "sheet", language: "zh" });
   assert.deepEqual(spriteRetry("job-1", "sheet", { generationId: "s3", savePending: true }, "zh", "back"), { type: "alchemy:save-generation", jobId: "job-1", generationId: "s3" });
+});
+
+test("user: Given a 俯视 plan made today and one stored before plans kept their camera, When each skeleton is drawn, Then today's uses the camera its prompt names and the stored one keeps the camera it was planned under", () => {
+  const today = parseSpritePlan(raw(), { ...settings(), view: "top-down" });
+  assert.equal(today.tilt, RIG_CAMERAS["top-down"].tilt, "the plan freezes the camera it was made for");
+  assert.equal(spriteTilt(today, "top-down"), 55);
+  // A plan stored before this field existed was written, and its 定稿帧 drawn, under the 俯视 camera of that time.
+  const stored = structuredClone(today);
+  delete stored.tilt;
+  assert.equal(spriteTilt(stored, "top-down"), 62);
+  // The other views' cameras have not moved, so a stored plan there reads the same as one made today.
+  for (const view of ["platformer", "isometric"]) {
+    assert.equal(parseSpritePlan(raw(), { ...settings(), view }).tilt, RIG_CAMERAS[view].tilt);
+    assert.equal(spriteTilt(stored, view), RIG_CAMERAS[view].tilt);
+  }
+  // Whatever the camera becomes later, a plan keeps the tilt frozen on it.
+  assert.equal(spriteTilt({ tilt: 48 }, "top-down"), 48);
 });

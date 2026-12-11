@@ -825,3 +825,24 @@ test("user: Given a sprite planned before skeletons, When its frames are generat
   assert.equal(packed.status, 200, JSON.stringify(packed.body));
   assert.equal(new Set(packed.body.sources.frames).size, 6, "one image per frame");
 });
+
+test("user: Given a 俯视 task planned before plans kept their camera and one planned today, When each 定稿帧 is generated, Then each skeleton is drawn from its own plan's camera", { timeout: 60_000 }, async t => {
+  const drawn = async tilt => {
+    const context = await fixture(t, async () => structuredClone({ ...planned, sprite: { ...posedPlan, ...(tilt === undefined ? {} : { tilt }) } }));
+    const job = await spriteJob(context, { sprite: { ...settings, view: "top-down" } });
+    context.image.answer = () => anchorImage;
+    const accepted = await generate(context, job.id, { spriteFrame: "anchor" });
+    if (accepted.status !== 202) return accepted;
+    await context.settled(job.id);
+    return readFile(context.image.calls[0].args.templatePath);
+  };
+  const stance = tilt => rendered(spriteTemplate({ poses: [STANCE], heads: 3, view: "top-down", layout: SPRITE_ANCHOR_LAYOUT, tilt }).svg);
+  // The stored task's 定稿帧 prompt was written for the camera of its time; its skeleton stays on that camera after the upgrade.
+  assert.deepEqual(await drawn(undefined), await stance(62));
+  assert.deepEqual(await drawn(55), await stance(55));
+  assert.notDeepEqual(await stance(62), await stance(55));
+  // Failure path: a record whose tilt is not a camera angle is refused, not drawn under today's camera.
+  const refused = await drawn(120);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(refused.body.error, /镜头俯角无效/);
+});

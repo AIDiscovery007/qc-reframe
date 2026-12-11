@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MANNEQUIN, STANCE, parseSpritePose, poseAirborne, rigBody, rigFigure } from "../lib/sprite-rig.ts";
+import { readFile } from "node:fs/promises";
+import { MANNEQUIN, RIG_CAMERAS, STANCE, parseSpritePose, poseAirborne, rigBody, rigFigure } from "../lib/sprite-rig.ts";
 
 const near = (actual, expected, tolerance, label) => assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} is not within ${tolerance} of ${expected}`);
 // The picture plane and depth are an orthonormal frame, so distances between joints are the body's own.
@@ -94,4 +95,25 @@ test("user's frame counts as airborne only with both feet off the ground", () =>
 test("user's 横版 sheet has no back facing and a head count outside the range is refused", () => {
   assert.throws(() => rigFigure(STANCE, 6, "platformer", "back"), badRequest(/横版不提供背面朝向/));
   for (const heads of [1.9, 9.1, Number.NaN, "6"]) assert.throws(() => rigFigure(STANCE, heads, "isometric"), badRequest(/头身比无效/));
+});
+
+test("user: Given the camera sentence the planner copies into a 定稿帧 prompt, When the skeleton is drawn for that view, Then it is drawn from the same angle", async () => {
+  const text = await readFile(new URL("../.agents/skills/sprite/references/views.md", import.meta.url), "utf8");
+  const section = title => text.split(/^## /m).find(part => part.startsWith(title)) ?? "";
+  const angles = part => [...part.matchAll(/约 (\d+)° 俯|about (\d+)° looking down/g)].map(match => Number(match[1] ?? match[2]));
+  for (const [view, title] of [["isometric", "等距"], ["top-down", "俯视"]]) {
+    const named = angles(section(title));
+    // 机位句、正面写法与背面写法的中英文各写一次角度。
+    assert.equal(named.length, 5, `${title}: found ${named.length} camera angles`);
+    for (const angle of named) assert.equal(angle, RIG_CAMERAS[view].tilt, `${title}: the reference says ${angle}°`);
+  }
+  assert.equal(RIG_CAMERAS.platformer.tilt, 0);
+  assert.deepEqual(angles(section("横版")), [], "a side view names no downward angle");
+});
+
+test("user: Given the tilt frozen on a plan, When its skeleton is drawn, Then it is seen from that tilt whatever the view's camera is today, and a tilt no camera has is refused", () => {
+  const today = rigFigure(STANCE, 6, "top-down"), then = rigFigure(STANCE, 6, "top-down", "front", 62);
+  assert.deepEqual(rigFigure(STANCE, 6, "top-down", "front", RIG_CAMERAS["top-down"].tilt), today);
+  assert.ok(then.box.top > today.box.top, "the steeper camera of the earlier plans sees a shorter figure");
+  for (const tilt of [-1, 91, Number.NaN, "55"]) assert.throws(() => rigFigure(STANCE, 6, "top-down", "front", tilt), badRequest(/镜头俯角无效/));
 });
