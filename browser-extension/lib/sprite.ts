@@ -3,7 +3,7 @@
 import { isDeleted } from "./generation-groups.ts";
 import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, spriteOffersBack, type Fields, type SpriteSettings, type SpriteView } from "./creation-modes.ts";
 import { RIG_LIMITS, parseSpritePose, poseAirborne, type SpritePose } from "./sprite-rig.ts";
-import { spriteSheetLayout } from "./sprite-template.ts";
+import { spriteSheetLayout, type SpriteCells } from "./sprite-template.ts";
 
 export type SpriteContact = "ground" | "air";
 /** 精灵的朝向：正面朝画面右下，背面朝画面右上（docs/plans/sprite-facing.md §3.1）。背面只在设置里选了它的精灵里存在。 */
@@ -439,6 +439,22 @@ export function spriteProgress(job: SpriteJob | undefined): SpriteProgress | und
 
 const UNSAFE_NAME = /[\\/:*?"<>|\p{Cc}]+/gu;
 const NAME_LENGTH = 60;
+
+/** The fractions of a drawn sheet cut away on each side so that one frame's cell is all that shows. */
+export type SpriteSheetCrop = { top: number; right: number; bottom: number; left: number };
+
+/**
+ * Where frame `index` lies in a sheet drawn over a pose template (docs/plans/sprite-pose-sheet.md §7): the cells are in
+ * reading order and the cell index is the frame index. Undefined when the sheet has no such cell or `cells` is no grid,
+ * so a frame is never shown as another frame's cell.
+ */
+export function spriteSheetCrop(cells: Partial<Pick<SpriteCells, "columns" | "rows">> | undefined, index: number): SpriteSheetCrop | undefined {
+  const { columns, rows } = cells ?? {};
+  const whole = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
+  if (!whole(columns) || !whole(rows) || columns < 1 || rows < 1 || !whole(index) || index < 0 || index >= columns * rows) return undefined;
+  const column = index % columns, row = Math.floor(index / columns);
+  return { top: row / rows, right: (columns - column - 1) / columns, bottom: (rows - row - 1) / rows, left: column / columns };
+}
 
 /** The exported sheet and atlas file names, after the task title; an unusable title falls back to "sprite". */
 export function spriteExportNames(title: unknown): { sheet: string; atlas: string } {
