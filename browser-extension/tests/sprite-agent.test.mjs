@@ -6,6 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentInput, runAgent, spriteOutputSchema } from "../bridge/agent.ts";
 import { taskResources } from "../bridge/skill-resources.ts";
+import { SPRITE_ACTION_PRESETS, SPRITE_PLAYBACKS } from "../lib/sprite.ts";
+import { SPRITE_PLAYBACK_EVAL } from "./support/sprite-playback-eval.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const skillPath = join(root, ".agents/skills/sprite/SKILL.md");
@@ -24,6 +26,16 @@ const plan = (overrides = {}) => ({
   ...overrides,
 });
 const texts = input => input.filter(item => item.type === "text").map(item => item.text).join("\n");
+const actionsPath = join(dirname(skillPath), "references", "actions.md");
+/** actions.md 的「播放方式」一节（到下一个二级标题为止）。 */
+const playbackSection = text => {
+  const start = text.indexOf("\n## 播放方式\n");
+  assert.ok(start >= 0, "actions.md has a 播放方式 section");
+  const rest = text.slice(start + 1), end = rest.indexOf("\n## ", 1);
+  return end < 0 ? rest : rest.slice(0, end);
+};
+/** 该节例子表的每一行：| 动作 | `playback` | … → [动作, playback]。 */
+const playbackRows = section => [...section.matchAll(/^\|\s*([^|`\n]+?)\s*\|\s*`(once|move|loop)`\s*\|/gm)].map(match => [match[1], match[2]]);
 
 test("user's sprite skill ships with its four references and names itself sprite", async () => {
   // Given the release copy of the sprite skill, When an Agent loads it, Then it declares its name and links every reference it relies on.
@@ -137,4 +149,51 @@ test("sprite output schema is strict enough for every Agent adapter", () => {
   assert.deepEqual(Object.keys(frameSchema.properties).sort(), ["contact", "durationMs", "name", "poseEn", "poseZh"]);
   assert.deepEqual(frameSchema.properties.contact.enum, ["ground", "air"]);
   assert.equal(frameSchema.properties.durationMs.type, "integer");
+});
+
+test("user: Given the preset actions 待机呼吸、跑步、跳跃、挥手, When an Agent reads the skill's 播放方式, Then each preset has exactly one answer; an example that contradicts the question set is refused", async () => {
+  const rows = playbackRows(playbackSection(await readFile(actionsPath, "utf8")));
+  // The presets the user can pick with one click are the ones the skill must never get wrong.
+  assert.deepEqual([...SPRITE_ACTION_PRESETS], ["待机呼吸", "跑步", "跳跃", "挥手"]);
+  const expected = { 待机呼吸: "loop", 跑步: "move", 跳跃: "once", 挥手: "once" };
+  for (const preset of SPRITE_ACTION_PRESETS) assert.deepEqual(rows.filter(([action]) => action === preset), [[preset, expected[preset]]], `${preset} has one answer in the example table`);
+  // Failure path: no action is listed twice, and no example disagrees with the question set.
+  assert.equal(new Set(rows.map(([action]) => action)).size, rows.length, "an action is listed once");
+  const answers = new Map(Object.entries(SPRITE_PLAYBACK_EVAL).flatMap(([playback, actions]) => actions.map(action => [action, playback])));
+  for (const [action, playback] of rows) assert.equal(answers.get(action), playback, `${action} → ${playback} agrees with the question set`);
+  // Representative, not the whole set: every playback shows boundary cases beyond the presets, and the table stays short.
+  for (const value of SPRITE_PLAYBACKS) assert.ok(rows.filter(([action, playback]) => playback === value && !SPRITE_ACTION_PRESETS.includes(action)).length >= 2, `${value} has boundary examples`);
+  assert.ok(rows.length <= 16, "the skill keeps a few representative examples, not the question set");
+});
+
+test("user: Given any action, When the Agent follows the skill, Then it decides the playback before splitting frames, by two ordered questions that never ask whether the frames are drawn in place", async () => {
+  const skill = await readFile(skillPath, "utf8");
+  const actions = await readFile(actionsPath, "utf8");
+  // SKILL.md: 定播放方式 is a step before 拆动作, and the steps stay numbered in order.
+  const steps = [...skill.matchAll(/^(\d+)\. \*\*(.+?)。\*\*/gm)].map(match => [Number(match[1]), match[2]]);
+  const names = steps.map(([, name]) => name);
+  assert.deepEqual(steps.map(([number]) => number), steps.map((_, index) => index + 1));
+  assert.ok(names.includes("定播放方式") && names.includes("拆动作"), "both steps exist");
+  assert.ok(names.indexOf("定播放方式") < names.indexOf("拆动作"), "the playback is decided before the frames are split");
+  // actions.md: the playback section comes first too, because how the frames join depends on it.
+  assert.ok(actions.indexOf("\n## 播放方式\n") < actions.indexOf("\n## 拆法\n"), "播放方式 precedes 拆法");
+  const section = playbackSection(actions);
+  // Two questions, in order: does the action end by itself → once; otherwise, is it how the character travels → move, else loop.
+  const questions = [...section.matchAll(/^\d\. (.+)$/gm)].map(match => match[1]);
+  assert.equal(questions.length, 2, "two ordered questions");
+  assert.ok(/结束/.test(questions[0]) && /`once`/.test(questions[0]) && !/`move`|`loop`/.test(questions[0]), "question 1 settles once");
+  assert.match(questions[0], /后/, "an action written as stages (…后…) has an end");
+  assert.ok(/位移/.test(questions[1]) && /`move`/.test(questions[1]) && /`loop`/.test(questions[1]) && !/`once`/.test(questions[1]), "question 2 settles move or loop");
+  // Failure path: 「原地」 is how every frame is drawn, so it must not decide the playback anywhere.
+  assert.match(section, /画在原地[^。\n]*画法[^。\n]*与播放方式无关/);
+  assert.doesNotMatch(questions[1], /原地/);
+  const step = skill.split("\n").find(line => /^\d+\. \*\*定播放方式。\*\*/.test(line));
+  assert.doesNotMatch(step, /原地/);
+});
+
+test("user: Given sprite settings, When the planning input is built, Then the Agent is asked for every field of the plan, playback included, and told to decide the playback before splitting frames", () => {
+  const text = texts(agentInput({ name: "sprite", skillPath, mode: "sprite", imagePath: "/photos/postman.png", sprite: { view: "isometric", action: "跑步", frameCount: 6 } }));
+  // The return-field list and the output schema name the same fields: one left out is one the Agent may forget.
+  for (const key of Object.keys(spriteOutputSchema.properties)) assert.ok(text.includes(key), `the input asks for ${key}`);
+  assert.match(text, /先定 playback[^。]*再拆 frames/);
 });
