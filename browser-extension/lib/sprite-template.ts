@@ -50,6 +50,8 @@ const INK = { trunk: "#495057", skull: "#dee2e6", right: "#e03131", left: "#1c7e
  * darker the way a far limb is shaded, so a channel tells the far leg from the near one where both make the same shape.
  */
 const DEEP = { right: "#8c1515", left: "#0b3d91" } as const;
+/** The body's band: its pale grey, and its breadth in head radii (a torso seen from the side is about a head across). */
+const BODY = { colour: "#ced4da", breadth: 1.7 } as const;
 /** How much further from the camera, in summed hip and shoulder depth (% of height), a side is when the figure is side-on. */
 const SIDE_ON = 40;
 const mix = (from: string, to: string, share: number) => `#${[1, 3, 5].map(at => {
@@ -62,10 +64,14 @@ const n = (value: number) => (Math.round(value * 10) / 10).toString();
  * One stick figure about (`x`, `y`), `unit` pixels per % of the character's height. Far limbs first, so the near ones cover them.
  * A `sized` figure draws each hand as a stub from the wrist to the fingertips and each foot as a wedge from the ankle down to
  * heel and toe, so their length and the way they point read, and draws the far side's limbs in a deeper shade of their colour
- * the further behind the near side they are (DEEP when side-on, full colour square to the camera); otherwise a hand is a dot
- * at the wrist, a foot a line to the toe and both sides one shade, as figures were drawn before sizes.
+ * the further behind the near side they are (DEEP when side-on, full colour square to the camera). It also draws the body as
+ * a broad pale band (BODY) over the bones behind it and under those in front, which are rimmed in white where they cross it
+ * or the other side's limbs behind it:
+ * a walk's second half makes the same shapes as its first with the sides swapped, and channels drew it as a copy of the
+ * first half until the far legs went behind the body. Otherwise a hand is a dot at the wrist, a foot a line to the toe and
+ * both sides one shade, as figures were drawn before sizes.
  */
-function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit: number, sized: boolean): string {
+function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit: number, sized: boolean, tilt: number, id: number): string {
   const at = (joint: RigJoint) => [x + joints[joint].x * unit, y + joints[joint].y * unit] as const;
   const stroke = Math.max(3, unit * 1.7);
   const line = (from: readonly [number, number], to: readonly [number, number], colour: string, width: number) =>
@@ -73,20 +79,25 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
   const bone = (from: RigJoint, to: RigJoint, colour: string, width = stroke) => line(at(from), at(to), colour, width);
   const depth = (name: "left" | "right") => joints[`${name}Hip`].depth + joints[`${name}Shoulder`].depth;
   const behind = (name: "left" | "right") => sized ? Math.min(1, Math.max(0, (depth(name === "left" ? "right" : "left") - depth(name)) / SIDE_ON)) : 0;
-  const side = (name: "left" | "right") => {
-    const colour = behind(name) > 0 ? mix(INK[name], DEEP[name], behind(name)) : INK[name], [hand, wrist] = [at(`${name}Wrist`), stroke * 0.9];
-    const [ankle, heel, toe] = [at(`${name}Ankle`), at(`${name}Heel`), at(`${name}Toe`)];
-    const foot = sized
-      ? `<path d="M${n(ankle[0])} ${n(ankle[1])}L${n(heel[0])} ${n(heel[1])}L${n(toe[0])} ${n(toe[1])}Z" fill="${colour}" stroke="${colour}" stroke-width="${n(stroke * 0.8)}" stroke-linejoin="round"/>`
-        + bone(`${name}Heel`, `${name}Toe`, colour, stroke * 1.1)
+  // One side's limbs bone by bone, each drawn in a colour with every stroke `pad` wider: padded and white, a bone is the rim
+  // a limb in front of the body cuts out of what it crosses.
+  const limbs = (name: "left" | "right"): { ends: RigJoint[]; draw: (colour: string, pad: number) => string }[] => {
+    const [hand, wrist] = [at(`${name}Wrist`), stroke * 0.9], [ankle, heel, toe] = [at(`${name}Ankle`), at(`${name}Heel`), at(`${name}Toe`)];
+    const foot = (colour: string, pad: number) => sized
+      ? `<path d="M${n(ankle[0])} ${n(ankle[1])}L${n(heel[0])} ${n(heel[1])}L${n(toe[0])} ${n(toe[1])}Z" fill="${colour}" stroke="${colour}" stroke-width="${n(stroke * 0.8 + pad)}" stroke-linejoin="round"/>`
+        + bone(`${name}Heel`, `${name}Toe`, colour, stroke * 1.1 + pad)
       : bone(`${name}Ankle`, `${name}Toe`, colour, stroke * 1.1);
-    const palm = sized ? bone(`${name}Wrist`, `${name}Fingertip`, colour, stroke * 1.4) : `<circle cx="${n(hand[0])}" cy="${n(hand[1])}" r="${n(wrist)}" fill="${colour}"/>`;
-    return {
-      depth: depth(name),
-      svg: bone(`${name}Hip`, `${name}Knee`, colour, stroke * 1.25) + bone(`${name}Knee`, `${name}Ankle`, colour, stroke * 1.1) + foot
-        + bone(`${name}Shoulder`, `${name}Elbow`, colour) + bone(`${name}Elbow`, `${name}Wrist`, colour) + palm,
-    };
+    const palm = (colour: string, pad: number) => sized
+      ? bone(`${name}Wrist`, `${name}Fingertip`, colour, stroke * 1.4 + pad) : `<circle cx="${n(hand[0])}" cy="${n(hand[1])}" r="${n(wrist)}" fill="${colour}"/>`;
+    const span = (from: RigJoint, to: RigJoint, width: number) => ({ ends: [from, to], draw: (colour: string, pad: number) => bone(from, to, colour, width + pad) });
+    return [
+      span(`${name}Hip`, `${name}Knee`, stroke * 1.25), span(`${name}Knee`, `${name}Ankle`, stroke * 1.1),
+      { ends: [`${name}Ankle`, `${name}Heel`, `${name}Toe`], draw: foot },
+      span(`${name}Shoulder`, `${name}Elbow`, stroke), span(`${name}Elbow`, `${name}Wrist`, stroke),
+      { ends: [`${name}Wrist`, `${name}Fingertip`], draw: palm },
+    ];
   };
+  const side = (name: "left" | "right") => ({ name, depth: depth(name), colour: behind(name) > 0 ? mix(INK[name], DEEP[name], behind(name)) : INK[name] });
   const [leftHip, rightHip, neck, skull, nose] = [at("leftHip"), at("rightHip"), at("neck"), at("head"), at("nose")];
   const pelvis = [(leftHip[0] + rightHip[0]) / 2, (leftHip[1] + rightHip[1]) / 2] as const;
   const trunk = line(pelvis, neck, INK.trunk, stroke * 1.6) + bone("leftShoulder", "rightShoulder", INK.trunk, stroke * 1.2)
@@ -96,7 +107,31 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
   const head = `<circle cx="${n(skull[0])}" cy="${n(skull[1])}" r="${n(headRadius * unit)}" fill="${INK.skull}" stroke="${INK.trunk}" stroke-width="${n(stroke * 0.7)}"/>`
     + line(skull, face, INK.trunk, stroke * 0.8);
   const right = side("right"), left = side("left"), [far, near] = right.depth < left.depth ? [right, left] : [left, right];
-  return far.svg + (joints.head.depth < joints.neck.depth ? head + trunk : trunk + head) + near.svg;
+  const middle = joints.head.depth < joints.neck.depth ? head + trunk : trunk + head;
+  if (!sized) return limbs(far.name).map(piece => piece.draw(far.colour, 0)).join("") + middle + limbs(near.name).map(piece => piece.draw(near.colour, 0)).join("");
+  // A bone is behind the body when, back on the ground, it is further from the camera than the trunk where it crosses it: so a
+  // far leg goes behind the body side-on, while a far hand reaching across in front of the belly stays in front of it.
+  const [cos, sin] = [Math.cos(tilt * Math.PI / 180), Math.sin(tilt * Math.PI / 180)];
+  const ground = (...ends: RigJoint[]) => ends.map(end => joints[end]).reduce((sum, { x, y, depth }) =>
+    ({ across: sum.across + x / ends.length, up: sum.up + (depth * sin - y * cos) / ends.length, away: sum.away - (y * sin + depth * cos) / ends.length }), { across: 0, up: 0, away: 0 });
+  const [hips, shoulders] = [ground("leftHip", "rightHip"), ground("neck")], [spanAcross, spanUp] = [shoulders.across - hips.across, shoulders.up - hips.up];
+  const hidden = (ends: RigJoint[]) => {
+    const point = ground(...ends), span = spanAcross ** 2 + spanUp ** 2;
+    const share = span === 0 ? 0 : Math.min(1, Math.max(0, ((point.across - hips.across) * spanAcross + (point.up - hips.up) * spanUp) / span));
+    return point.away > hips.away + (shoulders.away - hips.away) * share;
+  };
+  const pieces = [far, near].flatMap(({ name, colour }) => limbs(name).map(({ ends, draw }) => ({ name, ends, svg: draw(colour, 0), rim: draw("#ffffff", stroke * 0.9), shape: draw("#ffffff", 0) })));
+  const [back, front] = [pieces.filter(piece => hidden(piece.ends)), pieces.filter(piece => !hidden(piece.ends))];
+  const band = (colour: string) => line(pelvis, neck, colour, headRadius * unit * BODY.breadth);
+  // A rim shows only over the body and the other side's limbs behind it: anywhere else it would only cut a white ring through a
+  // limb where it passes from behind the body to in front of it.
+  const rims = [far.name, near.name].map(name => {
+    const own = front.filter(piece => piece.name === name);
+    if (own.length === 0) return "";
+    const under = band("#ffffff") + middle.replace(/#[0-9a-f]{6}/g, "#ffffff") + back.filter(piece => piece.name !== name).map(piece => piece.shape).join("");
+    return `<mask id="rim-${id}-${name}">${under}</mask><g mask="url(#rim-${id}-${name})">${own.map(piece => piece.rim).join("")}</g>`;
+  });
+  return back.map(piece => piece.svg).join("") + band(BODY.colour) + middle + rims.join("") + front.map(piece => piece.svg).join("");
 }
 
 /** The joints of an end that can be the lowest point of a figure standing on it. */
@@ -167,7 +202,7 @@ export function spriteTemplate({ poses, heads, view, facing = "front", back = fa
     body += depth > 0
       ? `<ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(unit * 22)}" ry="${n(unit * 22 * depth)}" fill="${INK.ground}" stroke="${INK.groundEdge}" stroke-width="1.5"/>`
       : `<line x1="${n(x - unit * 30)}" y1="${n(y)}" x2="${n(x + unit * 30)}" y2="${n(y)}" stroke="${INK.groundEdge}" stroke-width="3"/>`;
-    body += figureSvg(figure, x, y, unit, detail !== undefined);
+    body += figureSvg(figure, x, y, unit, detail !== undefined, tilt, index);
   }
   const standing = rigFigure(stance, heads, view, "front", tilt, detail).box;
   return {

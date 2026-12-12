@@ -164,6 +164,78 @@ test("user: Given a character seen side-on, When its template is drawn, Then the
   assert.deepEqual([[...old.red], [...old.blue]], [["#e03131"], ["#1c7ed6"]], "stored before sizes");
 });
 
+test("user: Given a character seen side-on, When its template is drawn, Then its body is a broad pale band over the far-side limbs and under the near ones, which are rimmed in white where they cross it, so the far legs read as behind the body even where the near and far legs make the same shapes; a far hand reaching across in front of the belly stays over the band; a plan stored before sizes draws no band", async () => {
+  const detail = { hand: 0.75, foot: 1 };
+  // A channel drew a dog's walk with frames 5–8 a copy of 1–4: the second half makes the first half's shapes with the
+  // sides swapped, and the deeper shade alone did not make it draw the swap. With the far legs behind a body it did.
+  const walk = pose({ leftFoot: { out: 8, forward: 16, up: 0, turn: 0, pitch: 0 }, rightFoot: { out: 8, forward: -16, up: 0, turn: 0, pitch: 0 },
+    leftHand: { out: 14, forward: -14, up: 47, turn: 0, pitch: -90 }, rightHand: { out: 14, forward: 14, up: 47, turn: 0, pitch: -90 } });
+  const sized = spriteTemplate({ poses: [walk], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail });
+  const svg = sized.svg, at = colour => svg.indexOf(`stroke="${colour}"`);
+  const [far] = [...new Set(strokes(svg))].filter(colour => { const [r, g, b] = rgb(colour); return b - g > 40 && b - r > 40; });
+  // Side-on, facing right: the left (blue) side is far. Far limbs, then the band, then the white rim, then the near (red) limbs.
+  assert.ok(far, "the far side is drawn");
+  assert.ok(at(far) < at("#ced4da") && at("#ced4da") < at("#ffffff") && at("#ffffff") < at("#e03131"), "far limbs < body < rim < near limbs");
+  const band = Number(svg.match(/stroke="#ced4da" stroke-width="([\d.]+)"/)[1]), [head] = skull(svg);
+  assert.ok(band >= head * 1.5, `the body is about a head across: band ${band}, head radius ${head}`);
+  // On the picture: just below the hips, inside the band, the far thigh is hidden and the near thigh shows over the body.
+  const { joints } = rigFigure(walk, 6.5, "platformer", "front", undefined, detail);
+  const upright = rigFigure(STANCE, 6.5, "platformer", "front", undefined, detail).box, unit = sized.standing * sized.height / (upright.bottom - upright.top);
+  const pixel = (to, from, share) => [Math.round(sized.pivot.x * sized.width + (from.x + (to.x - from.x) * share) * unit), Math.round(sized.pivot.y * sized.height + (from.y + (to.y - from.y) * share) * unit)];
+  const image = await raster(svg), hue = ([x, y]) => { const i = (y * image.width + x) * 4; return [image.data[i], image.data[i + 1], image.data[i + 2]]; };
+  const [r, g, b] = hue(pixel(joints.rightKnee, joints.rightHip, 0.15));
+  assert.ok(r - g > 70 && r - b > 70, `the near thigh shows over the body: ${[r, g, b]}`);
+  const hidden = hue(pixel(joints.leftKnee, joints.leftHip, 0.15));
+  assert.ok(Math.max(...hidden) - Math.min(...hidden) < 30, `the far thigh is hidden behind the body: ${hidden}`);
+  // Beside the near thigh where it crosses the body, a white rim parts it from the band.
+  const stroke = Math.max(3, unit * 1.7), [tx, ty] = [joints.rightKnee.x - joints.rightHip.x, joints.rightKnee.y - joints.rightHip.y], length = Math.hypot(tx, ty);
+  const [cx, cy] = pixel(joints.rightKnee, joints.rightHip, 0.15), off = stroke * 1.25 / 2 + stroke * 0.25;
+  for (const sign of [1, -1]) {
+    const rim = hue([Math.round(cx - sign * ty / length * off), Math.round(cy + sign * tx / length * off)]);
+    assert.ok(Math.min(...rim) > 235, `a white rim beside the near thigh over the body: ${rim}`);
+  }
+  // Which side a limb is on does not put it behind the body: a far hand held across the belly, nearer the camera than the trunk, is in front.
+  const across = pose({ leftHand: { out: -6, forward: 3, up: 65, turn: 0, pitch: -90 }, rightHand: { out: 14, forward: -14, up: 47, turn: 0, pitch: -90 } });
+  const reaching = spriteTemplate({ poses: [across], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail });
+  const hand = rigFigure(across, 6.5, "platformer", "front", undefined, detail).joints, held = await raster(reaching.svg);
+  const [hx, hy] = [0, 1].map(axis => Math.round([reaching.pivot.x * reaching.width, reaching.pivot.y * reaching.height][axis]
+    + ([hand.leftWrist.x + hand.leftFingertip.x, hand.leftWrist.y + hand.leftFingertip.y][axis] / 2) * unit));
+  const shown = [0, 1, 2].map(channel => held.data[(hy * held.width + hx) * 4 + channel]);
+  assert.ok(shown[2] - shown[0] > 40 && shown[2] - shown[1] > 30, `the far hand across the belly shows over the body: ${shown}`);
+  // Failure path: a plan stored before sizes draws neither band nor rim, as it always did.
+  const old = spriteTemplate({ poses: [walk], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT }).svg;
+  assert.equal([old.includes("#ced4da"), old.includes("#ffffff")].join(), "false,false", "stored before sizes");
+});
+
+test("user: Given a character seen from a tilted camera, When its template is drawn, Then a limb is behind its body by how far it is from the camera once its height is taken out, so the near leg and arm stand in front of the band and the far ones behind it, arms swept back along a bowing back stay behind it, and a leg passing from behind the body to in front of it shows no white break at the knee", async () => {
+  const detail = { hand: 0.75, foot: 1 }, draw = posed => spriteTemplate({ poses: [posed], heads: 6.5, view: "isometric", layout: SPRITE_ANCHOR_LAYOUT, detail });
+  // Where each colour is drawn against the band: the isometric camera sees the figure three-quarter on, its right side near.
+  const order = svg => {
+    const band = svg.indexOf('stroke="#ced4da"'), drawn = [...svg.matchAll(/stroke="(#[0-9a-f]{6})"/g)];
+    const side = test => drawn.filter(match => test(rgb(match[1]))).map(match => match.index < band ? "behind" : "front");
+    return { near: [...new Set(side(([r, g, b]) => r - g > 70 && r - b > 70))], far: [...new Set(side(([r, g, b]) => b - r > 40 && b - g > 30))] };
+  };
+  // Standing, the near legs are level with the hips and in front of the body seen from above; dropping the camera's tilt put them behind.
+  assert.deepEqual(order(draw(STANCE).svg), { near: ["front"], far: ["behind"] }, "standing");
+  // Bowing with the arms swept back along the back: the far arm lies behind the bent trunk, not just behind the hips.
+  const bow = pose({ torso: { lean: 60, turn: 0 }, leftHand: { out: 10, forward: -20, up: 45, turn: 0, pitch: -90 }, rightHand: { out: 10, forward: -20, up: 45, turn: 0, pitch: -90 } });
+  assert.deepEqual(order(draw(bow).svg).far, ["behind"], "bowing, arms swept back");
+  // A step: the forward leg's thigh is behind the body and its shin in front, and the other way about for the back leg. The
+  // rim of the bone in front must not cut a white ring through the one behind where they meet at the knee.
+  const walk = pose({ leftFoot: { out: 8, forward: 16, up: 0, turn: 0, pitch: 0 }, rightFoot: { out: 8, forward: -16, up: 0, turn: 0, pitch: 0 } });
+  const stepped = draw(walk), image = await raster(stepped.svg), { joints } = rigFigure(walk, 6.5, "isometric", "front", undefined, detail);
+  const upright = rigFigure(STANCE, 6.5, "isometric", "front", undefined, detail).box, unit = stepped.standing * stepped.height / (upright.bottom - upright.top);
+  const stroke = Math.max(3, unit * 1.7), place = joint => [stepped.pivot.x * stepped.width + joint.x * unit, stepped.pivot.y * stepped.height + joint.y * unit];
+  for (const side of ["left", "right"]) for (const end of ["Hip", "Ankle"]) {
+    const [kx, ky] = place(joints[`${side}Knee`]), [ex, ey] = place(joints[`${side}${end}`]), length = Math.hypot(ex - kx, ey - ky);
+    for (let along = stroke * 0.5; along <= stroke * 1.5; along += 1) {
+      const [x, y] = [Math.round(kx + (ex - kx) / length * along), Math.round(ky + (ey - ky) / length * along)], i = (y * image.width + x) * 4;
+      const shown = [image.data[i], image.data[i + 1], image.data[i + 2]];
+      assert.ok(Math.min(...shown) < 235, `the ${side} leg is whole ${Math.round(along)} px from the knee toward the ${end.toLowerCase()}: ${shown}`);
+    }
+  }
+});
+
 const skull = svg => [...svg.matchAll(/<circle cx="[\d.]+" cy="[\d.]+" r="([\d.]+)" fill="#dee2e6"/g)].map(match => Number(match[1]));
 
 test("user: Given a tilted view and a task with a back facing, When the front and back templates are drawn for the same poses, Then both draw the character at one scale about one point, and both say the front stance is how tall it stands", () => {
@@ -222,7 +294,7 @@ test("user: Given a character's hand and foot sizes, When the template is drawn,
   const undirected = { ...structuredClone(STANCE), rightHand: { out: 14, forward: 30, up: 70 } };
   assert.equal(plain.svg, spriteTemplate({ poses: [undirected], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT }).svg);
   // A sized figure draws a wedge for each foot and a stub for each hand; without sizes a hand is a dot and a foot a line.
-  const hands = svg => (svg.match(/<circle [^>]*fill="#[0-9a-f]{6}"\/>/g) ?? []).length, wedges = svg => (svg.match(/<path /g) ?? []).length;
+  const hands = svg => (svg.match(/<circle [^>]*fill="#[0-9a-f]{6}"\/>/g) ?? []).length, wedges = svg => (svg.match(/<path [^>]*fill="#(?!ffffff)[0-9a-f]{6}"/g) ?? []).length;
   assert.deepEqual([hands(sized.svg), wedges(sized.svg)], [0, 2], "sized: two foot wedges, no hand dots");
   assert.deepEqual([hands(plain.svg), wedges(plain.svg)], [2, 0], "without sizes: two hand dots, no wedges");
   // Sizes a character cannot have are refused, like a head count out of range.
