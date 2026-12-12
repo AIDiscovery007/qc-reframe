@@ -321,7 +321,9 @@ function drawnSize({ raw, frames }: Drawing, cells: SpriteCells): number | undef
 /**
  * Places every frame of a cut sheet where the template stood it: the pivot at (0, 0) is the point of each cell the
  * template stood the character on, and the height the template draws it standing at becomes `standingHeight`.
- * No frame is measured on its own, so a foot drawn lower stays lower and an air frame stays up.
+ * No frame is measured on its own, so a foot drawn lower stays lower and an air frame stays up. The one exception is a
+ * sheet whose plan keeps both feet planted (`cells.planted`): there every frame's lowest ink is moved onto the median
+ * of where the frames drew it, so a standing frame drawn a little larger than the crouching ones does not hop.
  */
 async function placeDrawn({ raw, labels, frames }: Drawing, cells: SpriteCells, standingHeight: number): Promise<Placed[]> {
   const cellWidth = raw.width / cells.columns, cellHeight = raw.height / cells.rows, scale = standingHeight / (cells.standing * cellHeight);
@@ -337,7 +339,15 @@ async function placeDrawn({ raw, labels, frames }: Drawing, cells: SpriteCells, 
     const pivotX = (index % cells.columns + cells.pivot.x) * cellWidth, pivotY = (Math.floor(index / cells.columns) + cells.pivot.y) * cellHeight;
     placed.push({ raw: frame, left: Math.round((bounds.x - pivotX) * scale), top: Math.round((bounds.y - pivotY) * scale) });
   }
-  return placed;
+  return cells.planted ? onOneLine(placed) : placed;
+}
+
+/** Moves each frame up or down so its lowest solid row lands on the median of all frames' lowest rows. */
+function onOneLine(placed: Placed[]): Placed[] {
+  const soles = placed.map(({ raw, top }) => top + (measure(raw)?.lowest ?? raw.height - 1) + 1);
+  const sorted = [...soles].sort((a, b) => a - b), middle = (sorted.length - 1) / 2;
+  const line = Math.round((sorted[Math.floor(middle)]! + sorted[Math.ceil(middle)]!) / 2);
+  return placed.map((item, index) => ({ ...item, top: item.top + line - soles[index]! }));
 }
 
 /** One facing admitted for packing: how to place its frames at a standing height, and its `drawnSize` when it has one. */

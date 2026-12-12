@@ -12,7 +12,7 @@ const frame = (name, contact = "ground", extra = {}) =>
 const NAMES = ["contact", "down", "push", "flight", "contact-b", "down-b", "push-b", "flight-b"];
 const raw = (count = 4, overrides = {}) => ({
   title: "高髻少女·跑步",
-  character: { anchorsZh: ["黑色高发髻", "白色短上衣"], anchorsEn: ["black top knot", "white cropped top"], palette: ["#111111", "#f4f4f4"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, stance: structuredClone(STANCE) },
+  character: { anchorsZh: ["黑色高发髻", "白色短上衣"], anchorsEn: ["black top knot", "white cropped top"], palette: ["#111111", "#f4f4f4"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, leg: 0.94, trunk: 0.95, arm: 0.81, stance: structuredClone(STANCE) },
   style: { zh: "像素 Q 版", en: "pixel chibi" },
   anchorPrompt: { zh: "等距视角中立站姿全身", en: "isometric neutral standing full body" },
   playback: "move",
@@ -32,6 +32,7 @@ const unsized = () => {
   const plan = structuredClone(posed());
   delete plan.character.foot;
   delete plan.character.hand;
+  for (const part of ["leg", "trunk", "arm"]) delete plan.character[part];
   // Stored before sizes, so before the character's own stance too.
   delete plan.character.stance;
   for (const item of plan.frames) for (const end of ["leftHand", "rightHand", "leftFoot", "rightFoot"]) { delete item.pose[end].turn; delete item.pose[end].pitch; }
@@ -120,6 +121,13 @@ test("user: Given a sprite image drawn with a template, When a channel asks what
   assert.match(anchor.role, /图 2.*站姿模板/);
   // 模板只管站姿、朝向、大小与落点，画风不跟它走，成品里也不画它。
   assert.match(anchor.role, /画风/);
+  // 大小与落点说到可以量的地方：头在灰色圆上，脚底在骨架脚的位置，头顶到脚底与骨架一样高，俯角缩短的身体照模板画（定稿帧画得比模板大，整表站着的格子就比蹲着的格子脚低）。
+  for (const [label, role] of [["anchor", anchor.role], ["back anchor", spriteAttachment("sprite", { spriteFrame: "anchor", spriteFacing: "back", anchor: true, template: true }).role]]) {
+    assert.match(role, /头[^。；]*画在灰色圆上/, label);
+    assert.match(role, /脚底落在骨架脚的位置/, label);
+    assert.match(role, /头顶到脚底不比骨架高也不比它矮/, label);
+    assert.match(role, /俯角[^。；]*缩短[^。；]*照它画/, label);
+  }
 
   const sheet = spriteAttachment("sprite", { spriteFrame: "sheet", anchor: true, template: true });
   assert.deepEqual(sheet.images, ["anchor", "template"]);
@@ -276,6 +284,66 @@ test("user: Given a plan with hand and foot sizes, When the anchor and sheet pro
   for (const expected of [/hand is the short thick stroke[^.]*fingertips/i, /foot is the wedge[^.]*heel[^.]*toe/i, /0\.4 head/, /0\.55 head/]) assert.match(en, expected);
   // Before sizes, hands were dots and feet lines: those prompts say nothing of them.
   for (const [frame, language] of [["sheet", "zh"], ["sheet", "en"], ["anchor", "en"]]) assert.doesNotMatch(spritePrompt(unsized(), frame, language).prompt, /指尖|fingertips|个头长|head lengths?/, `${frame} ${language}`);
+});
+
+// 身体各段的长度（docs/plans/sprite-pose-sheet.md §3）：规划器按角色整体给出腿、躯干与手臂的长度，模板按它画，定稿帧的提示词也说。
+test("user: Given the Agent's plan with the character's leg, trunk and arm lengths, When it is read, Then the plan keeps them; lengths missing, half-written, impossible or not adding up to the head count refuse the whole plan", () => {
+  const { character } = posed();
+  assert.deepEqual([character.leg, character.trunk, character.arm], [0.94, 0.95, 0.81]);
+  const { leg, trunk, arm, ...rest } = raw().character;
+  assert.ok(leg && trunk && arm);
+  for (const lengths of [{}, { leg }, { leg, trunk }, { leg: 0.1, trunk, arm }, { leg, trunk: 9, arm }, { leg, trunk, arm: "0.81" }, { leg: 2.5, trunk, arm }])
+    refused(() => parseSpritePlan(raw(4, { character: { ...rest, ...lengths } }), settings()), /^精灵计划身体比例无效$/);
+});
+
+test("user: Given a plan with body lengths, When the 定稿帧 prompt is written, Then its one sizes line also says how long the legs, trunk and arms are; a plan stored with sizes but before lengths says only the sizes", () => {
+  for (const [language, expected] of [["zh", [/腿[^。]*髋[^。]*脚底约 0\.94 个头长/, /躯干[^。]*约 0\.95 个头长/, /手臂[^。]*肩[^。]*手腕约 0\.81 个头长/]], ["en", [/legs?[^.]*hip[^.]*sole[^.]*0\.94 head/i, /trunk[^.]*0\.95 head/i, /arms?[^.]*shoulder[^.]*wrist[^.]*0\.81 head/i]]]) {
+    const anchor = spritePrompt(posed(), "anchor", language).prompt;
+    for (const pattern of expected) assert.match(anchor, pattern, language);
+    assert.equal(anchor.split("\n").filter(line => /个头长|head lengths/.test(line)).length, 1, `${language}: one line`);
+  }
+  const before = structuredClone(posed());
+  for (const part of ["leg", "trunk", "arm"]) delete before.character[part];
+  const anchor = spritePrompt(before, "anchor", "zh").prompt;
+  assert.match(anchor, /手从手腕到指尖约 0\.4 个头长/);
+  assert.doesNotMatch(anchor, /腿|躯干|手臂/);
+});
+
+// 模板的红蓝只分左右（v9 等距跑步的背面第 1、4、7 帧袜子染成了模板的蓝色）：整表与定稿帧都说明颜色照图 1。
+test("user: Given a skeleton drawn in red and blue, When the 定稿帧 and the sheets are prompted, Then each says the red and blue only tell the sides apart and the character's clothes, shoes and skin keep their own colours", () => {
+  for (const back of [false, true]) {
+    const plan = back ? withBack() : posed(), frame = "sheet";
+    const zh = spritePrompt(plan, frame, "zh", back ? "back" : undefined).prompt, en = spritePrompt(plan, frame, "en", back ? "back" : undefined).prompt;
+    assert.match(zh, /红[^。\n]*蓝[^。\n]*只[^。\n]*左右[^。\n]*不是角色[^。\n]*颜色/, `${back ? "back" : "front"} sheet zh`);
+    assert.match(en, /red and blue[^.\n]*only[^.\n]*(left|sides?)[^.\n]*not the character's colou?rs/i, `${back ? "back" : "front"} sheet en`);
+  }
+  for (const facing of [undefined, "back"]) {
+    const { role } = spriteAttachment("sprite", { spriteFrame: "anchor", spriteFacing: facing, anchor: facing === "back", template: true });
+    assert.match(role, /红[^。]*蓝[^。]*只[^。]*左右[^。]*不是角色[^。]*颜色/, `${facing ?? "front"} 定稿帧`);
+  }
+});
+
+// 系鞋带的第二次实测：计划里两脚 6 帧不动、躯干不转，模型却在深蹲的两格把角色侧过身、换了哪只脚在前。整表提示词把计划里一直不动的脚说出来。
+test("user: Given an in-place action whose plan keeps a foot planted on one spot in every frame, When its sheet is prompted, Then the prompt says that foot stays there, toes the same way, lined up with cell 1, and the hips keep facing the same way; a walk whose feet lift says nothing of the kind", () => {
+  const crouch = { hips: { forward: -14, up: 27 }, torso: { lean: 75, turn: 0 }, head: { nod: 17, turn: 0 }, rightFoot: { out: 8, forward: 0, up: 0, turn: 0, pitch: -32 } };
+  const tie = (frames, extra = {}) => parseSpritePlan(raw(frames.length, { playback: "once", frames: frames.map((poseOf, index) => frame(`tie-${index}`, "ground", { pose: pose(poseOf) })), ...extra }), settings(frames.length, Boolean(extra.backAnchorPrompt)));
+  const both = tie([{}, crouch, crouch, {}]);
+  for (const facing of [undefined, "back"]) {
+    const plan = facing ? tie([{}, crouch, crouch, {}], { backAnchorPrompt: { zh: "背面", en: "back" }, frames: [{}, crouch, crouch, {}].map((poseOf, index) => frame(`tie-${index}`, "ground", { pose: pose(poseOf), backPoseZh: "背面姿态", backPoseEn: "back pose" })) }) : both;
+    const zh = spritePrompt(plan, "sheet", "zh", facing).prompt, en = spritePrompt(plan, "sheet", "en", facing).prompt;
+    assert.match(zh, /^两只脚一直踩在地上：每一格都踩在同一处、脚尖朝同一方向，与第 1 格对齐，不挪步；骨盆的朝向也每格不变，上身与头怎样转都照骨架。$/m, `${facing ?? "front"} zh`);
+    assert.match(en, /^Both feet stay planted throughout: in every cell on the same spot with the toes the same way, lined up with cell 1, never stepping; the hips face the same way in every cell too, and the upper body and head turn only as the skeleton does\.$/m, `${facing ?? "front"} en`);
+  }
+  // Only the right foot stays: the left one steps out and back.
+  const step = { leftFoot: { out: 14, forward: 6, up: 0, turn: 20, pitch: 0 } };
+  assert.match(spritePrompt(tie([{}, step, step, {}]), "sheet", "zh").prompt, /^右脚一直踩在地上：/m);
+  assert.match(spritePrompt(tie([{}, step, step, {}]), "sheet", "en").prompt, /^The right foot stays planted throughout: /m);
+  // A pivot turns the planted foot: it is not still, so nothing is said.
+  const pivot = { leftFoot: { out: 8, forward: 0, up: 0, turn: 30, pitch: 0 }, rightFoot: { out: 8, forward: 0, up: 0, turn: 30, pitch: 0 } };
+  assert.doesNotMatch(spritePrompt(tie([{}, {}, pivot, pivot]), "sheet", "zh").prompt, /一直踩在地上/);
+  // A run lifts both feet in its flight frame: no foot stays.
+  assert.doesNotMatch(spritePrompt(posed(), "sheet", "zh").prompt, /一直踩在地上/);
+  assert.doesNotMatch(spritePrompt(posed(), "sheet", "en").prompt, /stays? planted throughout/);
 });
 
 // 角色自己的站姿（docs/plans/sprite-pose-sheet.md §3.5）：规划器按角色的体型写它站着的样子，四足、佝偻、无腿的角色不按直立的人画定稿帧。

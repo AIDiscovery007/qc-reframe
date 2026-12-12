@@ -18,7 +18,7 @@ const frame = (name, contact = "ground") =>
 const backFrame = (name, contact) => ({ ...frame(name, contact), backPoseZh: ` ${name} 背面姿态 `, backPoseEn: `${name} back pose` });
 const raw = (overrides = {}) => ({
   title: "背包旅人",
-  character: { anchorsZh: ["红色背包", "草帽"], anchorsEn: ["red backpack", "straw hat"], palette: ["#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, stance: structuredClone(STANCE) },
+  character: { anchorsZh: ["红色背包", "草帽"], anchorsEn: ["red backpack", "straw hat"], palette: ["#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, leg: 0.94, trunk: 0.95, arm: 0.81, stance: structuredClone(STANCE) },
   style: { zh: "像素风", en: "pixel art" },
   anchorPrompt: { zh: "中立站姿，朝画面右下", en: "neutral stance facing lower right" },
   backAnchorPrompt: { zh: " 同一角色转身，朝画面右上，看得到背包 ", en: "the same character turned to face upper right, backpack visible" },

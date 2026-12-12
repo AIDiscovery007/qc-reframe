@@ -13,7 +13,7 @@ const frame = (name, contact = "ground") =>
   ({ name, poseZh: `${name} 姿态`, poseEn: `${name} pose`, durationMs: 100, contact, pose: { ...structuredClone(STANCE), ...(contact === "air" ? LIFTED : {}) } });
 const plan = (overrides = {}) => ({
   title: "撑伞的邮差",
-  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, stance: structuredClone(STANCE) },
+  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, leg: 0.94, trunk: 0.95, arm: 0.81, stance: structuredClone(STANCE) },
   style: { zh: "厚涂 Q 版", en: "chunky painted chibi" },
   anchorPrompt: { zh: "中立站姿全身", en: "neutral standing full body" },
   playback: "once",

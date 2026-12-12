@@ -22,6 +22,19 @@ for (const line of text.split("\n")) {
   } });
 }
 
+/** A table of the reference by its first header cell: its rows as cells, header and rule left out. */
+const table = head => {
+  const start = text.indexOf(`| ${head} |`);
+  assert.ok(start >= 0, `the reference has its ${head} table`);
+  return text.slice(start, text.indexOf("\n\n", start)).split("\n").slice(2).map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
+};
+/** The quadruped bodies the reference offers: their head count and the sizes and lengths a plan carries. */
+const QUADRUPEDS = table("四足体型").map(([name, heads, leg, trunk, arm, foot, hand]) => ({ name, heads: Number(heads), detail: { foot: Number(foot), hand: Number(hand), leg: Number(leg), trunk: Number(trunk), arm: Number(arm) } }));
+/** The realistic dog, wolf or fox the reference sizes its quadruped rows for. */
+const DOG = QUADRUPEDS.find(body => body.name.startsWith("写实")) ?? assert.fail("the reference has a realistic quadruped");
+/** A quadruped's rows are drawn on a quadruped's body, every other row on the adult mannequin's. */
+const fourLegged = row => row.section.startsWith("四足") || row.label.startsWith("四足");
+
 test("user: Given the planner's pose examples, When each row is read as a pose, Then every one is admitted and its contact agrees with its feet", () => {
   assert.ok(rows.length >= 20, `found ${rows.length} example rows`);
   for (const { section, label, contact, pose } of rows) {
@@ -67,6 +80,8 @@ test("user: Given the planner's examples of actions done in place, When they are
   const rules = text.slice(text.indexOf("## 写法规则"), text.indexOf("## 范例"));
   assert.match(rules, /朝向不抖[^\n]*`torso\.turn`[^\n]*`head\.turn`/);
   assert.match(rules, /踮[^\n]*`pitch`[^\n]*不改[^\n]*位置/);
+  // The frame text says it too: the second 系鞋带 replicate's text turned to the right shoe and the model drew those cells side-on.
+  assert.match(rules, /朝向不抖[^\n]*`poseZh`[^\n]*身体仍[^\n]*两脚[^\n]*不写「侧过身」/);
 });
 
 // 重心在支撑面上（规则 8）：原地完成的动作里，着地的每一帧重心都落在着地的脚（和撑地的手）围成的范围里，站得住，不靠在空气上。
@@ -154,11 +169,12 @@ test("user: Given a character that is not a human — a brute, a goblin, a quadr
   assert.match(bodies, /`character\.stance`/);
   assert.ok(stances.length >= 5, `found ${stances.length} stances`);
   assert.deepEqual(stances.find(row => row.label === "人")?.pose, STANCE, "the human stance is the mannequin's");
-  for (const { label, contact, pose } of stances) {
+  for (const row of stances) {
+    const { label, contact, pose } = row;
     assert.equal(contact, "ground", `${label}: a stance stands on the ground`);
     assert.equal(poseAirborne(pose), false, `${label}: at least one foot is on the ground`);
     assert.equal(pose.torso.turn, 0, `${label}: a stance faces straight ahead`);
-    const { centre, forward, across } = balance(pose);
+    const { centre, forward, across } = fourLegged(row) ? balance(pose, DOG.heads, DOG.detail) : balance(pose);
     assert.ok(centre.x >= forward[0] - 1 && centre.x <= forward[1] + 1, `${label}: the weight at ${centre.x.toFixed(1)} is over the feet from ${forward[0].toFixed(1)} to ${forward[1].toFixed(1)}`);
     assert.ok(centre.depth >= across[0] - 4 && centre.depth <= across[1] + 4, `${label}: the weight is over the feet sideways`);
   }
@@ -208,9 +224,61 @@ test("user: Given a quadruped walking, When its example is played, Then its paws
   }
   for (const { label, pose } of walk) {
     assert.equal(pose.torso.turn, 0, `四足行走 · ${label}: a level trunk does not roll`);
-    const { centre, forward } = balance(pose);
+    const { centre, forward } = balance(pose, DOG.heads, DOG.detail);
     assert.ok(centre.x >= forward[0] - 1 && centre.x <= forward[1] + 1, `四足行走 · ${label}: the weight is over the paws`);
   }
+});
+
+// 身体比例（v8 系鞋带的脚长、狗画成一团）：规划器照参考写 leg、trunk、arm；人形的表就是只有头身比时程序推算的长短，四足的表画出来像那种动物。
+test("user: Given a human-shaped character, When the planner takes its leg, trunk and arm from the reference's table for its head count, Then they are the lengths the rig already gives that head count, so writing them changes nothing about a person", () => {
+  assert.match(text, /`heads` = 1 \+ 颈 \+ `trunk` \+ `leg`/, "the reference says how the lengths add up to the head count");
+  const [head, ...lines] = [text.slice(text.indexOf("| 人形头身比 |"), text.indexOf("\n", text.indexOf("| 人形头身比 |"))).split("|").slice(1, -1).map(cell => cell.trim()), ...table("人形头身比")];
+  const heads = head.slice(1).map(Number), row = name => (lines.find(cells => cells[0] === name) ?? assert.fail(`the table has ${name}`)).slice(1).map(Number);
+  assert.ok(heads.length >= 10 && heads.includes(2) && heads.includes(7.5) && heads.includes(9), `the table covers chibi to heroic: ${heads}`);
+  for (const [index, count] of heads.entries()) {
+    const body = rigBody(count), unit = 100 / count, leg = body.hip / unit, trunk = (body.shoulder - body.hip) / unit;
+    const expected = { "`leg`": leg, "`trunk`": trunk, "`arm`": (body.upperArm + body.forearm) / unit, 颈: count - 1 - leg - trunk };
+    for (const [name, value] of Object.entries(expected)) assert.ok(Math.abs(row(name)[index] - value) <= 0.01, `${count} heads: ${name} ${row(name)[index]} is the rig's ${value.toFixed(3)}`);
+    // Written back as lengths, the table draws the same person.
+    const drawn = rigBody(count, { leg: row("`leg`")[index], trunk: row("`trunk`")[index], arm: row("`arm`")[index] });
+    for (const joint of ["hip", "knee", "shoulder", "upperArm", "foot"]) assert.ok(Math.abs(drawn[joint] - body[joint]) <= 0.5, `${count} heads: the ${joint} is where it was`);
+  }
+});
+
+test("user: Given a dog or a cartoon puppy sized from the reference, When its stance and walk are drawn on its own body, Then it stands as that animal stands — its trunk level and as long as written, every planted leg nearly straight with its paw on the ground and each forepaw under its shoulder — and the crouched blob the heads-only rig drew is told apart", () => {
+  assert.ok(QUADRUPEDS.length >= 2, "the reference sizes a realistic and a cartoon quadruped");
+  assert.match(text, /FCI[^\n]*No\. 166/, "the realistic proportions name their source");
+  const drawn = rows.filter(fourLegged);
+  assert.ok(drawn.length >= 9, `found ${drawn.length} quadruped rows`);
+  /** How straight each planted leg stands (hip to ankle, shoulder to wrist, over the leg's length) and where its paw is. */
+  const stand = (pose, { heads, detail }) => {
+    const body = rigBody(heads, detail), { joints } = rigFigure(pose, heads, "platformer", "front", 0, detail), arm = body.upperArm + body.forearm;
+    const span = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.depth - b.depth), centre = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const hip = centre(joints.leftHip, joints.rightHip), shoulder = centre(joints.leftShoulder, joints.rightShoulder);
+    return {
+      trunk: Math.hypot(shoulder.x - hip.x, shoulder.y - hip.y) * heads / 100, tilt: Math.atan2(hip.y - shoulder.y, shoulder.x - hip.x) * 180 / Math.PI,
+      legs: ["left", "right"].flatMap(side => [
+        ...pose[`${side}Foot`].up === 0 ? [{ name: `${side} hind`, straight: span(joints[`${side}Hip`], joints[`${side}Ankle`]) / (body.hip - body.ankle), ground: -joints[`${side}Toe`].y }] : [],
+        ...pose[`${side}Hand`].up === 0 ? [{ name: `${side} fore`, straight: span(joints[`${side}Shoulder`], joints[`${side}Wrist`]) / arm, ground: -joints[`${side}Wrist`].y, under: (joints[`${side}Wrist`].x - joints[`${side}Shoulder`].x) / arm }] : [],
+      ]),
+    };
+  };
+  for (const animal of QUADRUPEDS) for (const { section, label, pose } of drawn) {
+    const at = `${animal.name} · ${section} · ${label}`, { trunk, tilt, legs } = stand(pose, animal);
+    assert.ok(Math.abs(trunk - animal.detail.trunk) <= 0.02, `${at}: the trunk is ${trunk.toFixed(2)} heads, written ${animal.detail.trunk}`);
+    assert.ok(Math.abs(tilt) <= 5, `${at}: the trunk tilts ${tilt.toFixed(0)}°`);
+    assert.ok(legs.length >= 3, `${at}: it stands on at least three legs`);
+    for (const leg of legs) {
+      assert.ok(leg.straight >= (leg.under === undefined ? 0.8 : 0.9), `${at}: the ${leg.name} leg stands ${leg.straight.toFixed(2)} straight`);
+      assert.ok(Math.abs(leg.ground) <= 0.5, `${at}: the ${leg.name} paw is ${leg.ground.toFixed(1)} off the ground`);
+      if (leg.under !== undefined) assert.ok(Math.abs(leg.under) <= 0.3, `${at}: the ${leg.name} paw is ${leg.under.toFixed(2)} of a leg from under its shoulder`);
+    }
+  }
+  // Failure path: the stance written for the heads-only rig folds a dog's legs to half their length, and the check says so.
+  const blob = { ...STANCE, hips: { forward: -14, up: 36 }, torso: { lean: 95, turn: 0 }, head: { nod: -78, turn: 0 },
+    leftHand: { out: 10, forward: 16, up: 0, turn: 0, pitch: 0 }, rightHand: { out: 10, forward: 16, up: 0, turn: 0, pitch: 0 },
+    leftFoot: { out: 8, forward: -18, up: 0, turn: 0, pitch: -30 }, rightFoot: { out: 8, forward: -18, up: 0, turn: 0, pitch: -30 } };
+  for (const leg of stand(blob, DOG).legs) assert.ok(leg.straight < 0.7, `the crouched ${leg.name} leg folds to ${leg.straight.toFixed(2)}`);
 });
 
 test("user: Given the planner writes a frame, When it starts from a pose, Then it starts from the character's own stance, and the skill tells it to write that stance first", async () => {
@@ -388,18 +456,24 @@ test("user: Given a walk and a run with their frame times, When they are played,
 });
 
 test("user: Given every example and stance in the reference, When the rig draws it, Then each hand and foot ends where the planner wrote it, so no limb is stretched past its length and the drawn pose is the written one", () => {
-  const length = SIZES.foot * 100 / 7.5;
-  for (const { section, label, pose } of rows) {
-    const { joints } = rigFigure(pose, 7.5, "platformer", "front", 0, SIZES), at = `${section} · ${label}`;
+  for (const row of rows) {
+    const { section, label, pose } = row, at = `${section} · ${label}`;
+    // A quadruped's rows are drawn on its own body: its legs and feet are in its own leg's scale, and its forepaws are written
+    // from the mannequin's shoulder and drawn from its own, in its own foreleg's lengths, at the height written.
+    const { heads, detail } = fourLegged(row) ? DOG : { heads: 7.5, detail: SIZES }, body = rigBody(heads, detail);
+    const { joints } = rigFigure(pose, heads, "platformer", "front", 0, detail), mannequin = rigFigure(pose, 7.5, "platformer", "front", 0, SIZES).joints;
+    const legs = body.hip / MANNEQUIN.hip, arms = (body.upperArm + body.forearm) / (MANNEQUIN.upperArm + MANNEQUIN.forearm), length = detail.foot * 100 / heads;
     for (const side of ["left", "right"]) {
-      const hand = pose[`${side}Hand`], wrist = joints[`${side}Wrist`], sign = side === "right" ? 1 : -1;
-      const off = Math.hypot(wrist.x - hand.forward, -wrist.y - hand.up, wrist.depth - sign * hand.out);
+      const hand = pose[`${side}Hand`], wrist = joints[`${side}Wrist`], sign = side === "right" ? 1 : -1, shoulder = joints[`${side}Shoulder`], from = mannequin[`${side}Shoulder`];
+      const aim = fourLegged(row) ? { x: shoulder.x + (hand.forward - from.x) * arms, depth: shoulder.depth + (sign * hand.out - from.depth) * arms } : { x: hand.forward, depth: sign * hand.out };
+      const off = Math.hypot(wrist.x - aim.x, -wrist.y - hand.up * legs, wrist.depth - aim.depth);
       assert.ok(off <= 0.5, `${at}: the ${side} hand falls ${off.toFixed(1)} short of where it is written`);
-      const foot = pose[`${side}Foot`], heel = joints[`${side}Heel`], toe = joints[`${side}Toe`], ankle = joints[`${side}Ankle`];
+      const written = pose[`${side}Foot`], foot = { ...written, out: written.out * legs, forward: written.forward * legs, up: written.up * legs };
+      const heel = joints[`${side}Heel`], toe = joints[`${side}Toe`], ankle = joints[`${side}Ankle`];
       const along = length * Math.cos(foot.turn * Math.PI / 180), across = length * Math.sin(foot.turn * Math.PI / 180);
       // A lifted foot's ankle is over the point written, at its height unless the foot is raised to keep its toe out of the
       // ground; a planted foot stays down at its toe (on its toes, flat) or its heel (toes up). Each is checked out to the side too.
-      const raised = -ankle.y - (foot.up + 4);
+      const raised = -ankle.y - (foot.up + MANNEQUIN.ankle * legs);
       const slip = foot.up > 0
         ? Math.max(Math.abs(ankle.x - foot.forward), Math.abs(ankle.depth - sign * foot.out), raised > 0.5 && Math.abs(toe.y) <= 0.5 ? 0 : Math.abs(raised))
         : foot.pitch > 0 ? Math.hypot(heel.x - (foot.forward - along * 0.25), heel.y, heel.depth - sign * (foot.out - across * 0.25))

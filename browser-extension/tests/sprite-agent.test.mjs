@@ -20,7 +20,7 @@ const frame = (name, contact = "ground") =>
 const plan = (overrides = {}) => ({
   title: "撑伞的邮差",
   observations: ["红色雨伞，伞骨八根", "邮差帽压低到眉上"],
-  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, stance: structuredClone(STANCE) },
+  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, leg: 0.94, trunk: 0.95, arm: 0.81, stance: structuredClone(STANCE) },
   style: { zh: "厚涂 Q 版", en: "chunky painted chibi" },
   anchorPrompt: { zh: "邮差中立站姿全身，正侧面朝右", en: "the mail carrier in a neutral full-body stance, facing right in profile" },
   playback: "once",
@@ -161,10 +161,10 @@ test("sprite output schema is strict enough for every Agent adapter", () => {
   assert.equal(frameSchema.properties.durationMs.type, "integer");
 });
 
-test("user: Given the planner's output schema, When an Agent is held to it, Then it must write the head count and, for every frame, the whole skeleton the rig reads", () => {
-  assert.deepEqual(Object.keys(spriteOutputSchema.properties.character.properties).sort(), ["anchorsEn", "anchorsZh", "foot", "hand", "heads", "palette", "proportion", "stance"]);
+test("user: Given the planner's output schema, When an Agent is held to it, Then it must write the head count, the character's own leg, trunk and arm lengths and, for every frame, the whole skeleton the rig reads", () => {
+  assert.deepEqual(Object.keys(spriteOutputSchema.properties.character.properties).sort(), ["anchorsEn", "anchorsZh", "arm", "foot", "hand", "heads", "leg", "palette", "proportion", "stance", "trunk"]);
   assert.deepEqual([...spriteOutputSchema.properties.character.required].sort(), Object.keys(spriteOutputSchema.properties.character.properties).sort(), "every character field is written");
-  for (const key of ["heads", "foot", "hand"]) assert.deepEqual(spriteOutputSchema.properties.character.properties[key], { type: "number" }, key);
+  for (const key of ["heads", "foot", "hand", "leg", "trunk", "arm"]) assert.deepEqual(spriteOutputSchema.properties.character.properties[key], { type: "number" }, key);
   // The pose names exactly the parts of a SpritePose, each a closed object of numbers, so a plan the schema lets through has nothing parseSpritePose misses:
   // every hand and foot is written with where it is and which way it points.
   const pose = spriteOutputSchema.properties.frames.items.properties.pose;

@@ -12,10 +12,11 @@ export type SpriteLayout = Readonly<{ columns: number; rows: number; width: numb
  * `standing` 是角色以自己的站姿（计划写的 `character.stance`；没写站姿的旧计划是直立的人台站姿）正面站着时在这个机位下画出来的高度占格高的比例（一组全是蹲姿的帧里它可以大于 1）；
  * 背面的模板也取正面的站姿高度，因为两个朝向画的是同一个身体、同一个比例尺。
  * `heights` 是每格骨架自己的高度（头顶到最低处）占格高的比例，按帧序；拼表拿它与画出来的高度相比，让两个朝向一样大。
- * 随生成记录冻结，之后模板的画法再变也不影响已生成的整表；此前冻结的格子没有 `heights`，
+ * `planted` 表示计划里两只脚每帧都踩在第 1 帧的位置（原地动作），拼表时各帧的脚底落在同一条线上；没有它的格子各帧照模板的落点放。
+ * 随生成记录冻结，之后模板的画法再变也不影响已生成的整表；此前冻结的格子没有 `heights`，也没有 `planted`，
  * 更早冻结的背面格子的 `standing` 是背面站姿自己的高度。
  */
-export type SpriteCells = Readonly<{ columns: number; rows: number; pivot: Readonly<{ x: number; y: number }>; standing: number; heights?: readonly number[] }>;
+export type SpriteCells = Readonly<{ columns: number; rows: number; pivot: Readonly<{ x: number; y: number }>; standing: number; heights?: readonly number[]; planted?: true }>;
 export type SpriteTemplate = SpriteLayout & SpriteCells & { heights: readonly number[]; svg: string };
 
 const fail = (message: string) => Object.assign(new Error(message), { status: 400 });

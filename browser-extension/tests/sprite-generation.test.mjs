@@ -883,11 +883,13 @@ test("user: Given a plan with the character's hand and foot sizes, When the 定�
   assert.deepEqual(await readFile(context.image.calls[0].args.templatePath), await rendered(stance.svg), "the stance template draws the sized hands and feet");
   assert.notDeepEqual(await rendered(stance.svg), await rendered(stanceOf("platformer").svg));
   const template = spriteTemplate({ poses: sized.frames.map(item => item.pose), heads: 3, view: "platformer", detail });
-  context.image.answer = () => drawnSheet(template, 6);
+  const drawnImage = await drawnSheet(template, 6);
+  context.image.answer = () => drawnImage;
   const before = context.image.calls.length;
   assert.equal((await generate(context, job.id, { spriteFrame: "sheet" })).status, 202);
   const done = await context.settled(job.id);
   assert.deepEqual(await readFile(context.image.calls[before].args.templatePath), await rendered(template.svg), "the pose template draws them too");
+  assert.equal(done.generations.at(-1).status, "completed", done.generations.at(-1).error);
   assert.deepEqual(done.generations.at(-1).spriteCells, cellsOf(template));
 });
 
@@ -909,14 +911,36 @@ test("user: Given a plan for a character that stands on all fours, When the 定�
   assert.deepEqual(await readFile(context.image.calls[0].args.templatePath), await rendered(own.svg), "the 定稿帧 stands on all fours");
   assert.notDeepEqual(await rendered(own.svg), await rendered(spriteTemplate({ poses: [STANCE], heads: 3, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail }).svg));
   const template = spriteTemplate({ poses: beast.frames.map(item => item.pose), heads: 3, view: "platformer", detail, stance });
-  context.image.answer = () => drawnSheet(template, 6);
+  const drawnImage = await drawnSheet(template, 6);
+  context.image.answer = () => drawnImage;
   const before = context.image.calls.length;
   assert.equal((await generate(context, job.id, { spriteFrame: "sheet" })).status, 202);
   const done = await context.settled(job.id);
   assert.deepEqual(await readFile(context.image.calls[before].args.templatePath), await rendered(template.svg));
+  assert.equal(done.generations.at(-1).status, "completed", done.generations.at(-1).error);
   const cells = done.generations.at(-1).spriteCells;
   assert.deepEqual(cells, cellsOf(template));
   assert.ok(cells.standing < spriteTemplate({ poses: beast.frames.map(item => item.pose), heads: 3, view: "platformer", detail }).standing, "the sheet is sized by the low stance, not the upright mannequin");
+});
+
+test("user: Given a plan whose feet stay planted where the first frame put them, When its sheet is generated, Then the cells frozen with it say so and the sheet packs; a plan whose feet move freezes cells without it (the tests above)", { timeout: 60_000 }, async t => {
+  // An in-place action: every frame on the ground, both feet where frame 1 has them, only the body above them moving.
+  const bent = { ...structuredClone(STANCE), torso: { lean: 40, turn: 0 }, hips: { forward: -6, up: 22 } };
+  const still = { ...posedPlan, frames: posedPlan.frames.map((item, index) => ({ ...item, contact: "ground", pose: index % 2 ? bent : structuredClone(STANCE) })) };
+  const context = await fixture(t, async () => structuredClone({ ...planned, sprite: still }));
+  const job = await spriteJob(context);
+  context.image.answer = () => anchorImage;
+  await confirmedAnchor(context, job.id);
+  const template = spriteTemplate({ poses: still.frames.map(item => item.pose), heads: 3, view: "platformer" });
+  const drawnImage = await drawnSheet(template, 6);
+  context.image.answer = () => drawnImage;
+  assert.equal((await generate(context, job.id, { spriteFrame: "sheet" })).status, 202);
+  const done = await context.settled(job.id);
+  assert.equal(done.generations.at(-1).status, "completed", done.generations.at(-1).error);
+  assert.deepEqual(done.generations.at(-1).spriteCells, { ...cellsOf(template), planted: true });
+  const sheet = await context.request(`/jobs/${job.id}/sprite/sheet`);
+  assert.equal(sheet.status, 200, JSON.stringify(sheet.body));
+  assert.equal(Object.keys(sheet.body.atlas.frames).length, still.frames.length);
 });
 
 test("user: Given a sized plan with a back facing, When the back 定稿帧 and the back sheet are generated, Then both draw the hands and feet at the character's sizes and both prompts say how long they are", { timeout: 60_000 }, async t => {

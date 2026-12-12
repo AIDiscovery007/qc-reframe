@@ -293,6 +293,77 @@ test("user: Given hand and foot sizes outside what a character can have, When a 
   assert.deepEqual(RIG_LIMITS.hand, { min: 0.2, max: 1.2 });
 });
 
+// 身体各段的长度（docs/plans/sprite-pose-sheet.md §3）：规划器按角色整体给出腿、躯干与手臂的长度（头长的倍数）。只有头身比时
+// 躯干与四肢按人推：真实生成的小狗（2.65 头身）躯干只有约 0.8 个头、后腿折着，模板成了一团，生图模型照抄了折着的腿。
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, depth: (a.depth + b.depth) / 2 });
+const DOG = { foot: 0.45, hand: 0.35, leg: 1.45, trunk: 2.4, arm: 1.45 }, DOG_HEADS = 1 + 0.75 + DOG.trunk + DOG.leg;
+const ON_ALL_FOURS = pose({
+  hips: { forward: -14, up: 52 }, torso: { lean: 90, turn: 0 }, head: { nod: -72, turn: 0 },
+  leftHand: aimed({ out: 12, forward: 15, up: 0 }, 0, 0), rightHand: aimed({ out: 12, forward: 15, up: 0 }, 0, 0),
+  leftFoot: aimed({ out: 8, forward: -18, up: 0 }, 0, -30), rightFoot: aimed({ out: 8, forward: -18, up: 0 }, 0, -30),
+});
+
+test("user: Given a dog planned with its own leg, trunk and foreleg lengths, When it stands on all fours, Then its trunk is level and as long as written, its legs stand nearly straight and its forepaws stand on the ground under its shoulders", () => {
+  const head = 100 / DOG_HEADS, { joints } = rigFigure(ON_ALL_FOURS, DOG_HEADS, "platformer", "front", 0, DOG);
+  const hips = mid(joints.leftHip, joints.rightHip);
+  near(distance(hips, joints.neck), DOG.trunk * head, 0.01, "hip to shoulder");
+  near(joints.neck.y, hips.y, 0.5, "a level trunk");
+  for (const side of ["left", "right"]) {
+    const thigh = distance(joints[`${side}Hip`], joints[`${side}Knee`]), shank = distance(joints[`${side}Knee`], joints[`${side}Ankle`]);
+    assert.ok(distance(joints[`${side}Hip`], joints[`${side}Ankle`]) >= 0.85 * (thigh + shank), `the ${side} hind leg stands, not folded`);
+    near(Math.max(joints[`${side}Heel`].y, joints[`${side}Toe`].y), 0, 0.6, `the ${side} hind paw is on the ground`);
+    const upper = distance(joints[`${side}Shoulder`], joints[`${side}Elbow`]), fore = distance(joints[`${side}Elbow`], joints[`${side}Wrist`]);
+    near(upper + fore, DOG.arm * head, 0.01, `the ${side} foreleg is as long as written`);
+    assert.ok(distance(joints[`${side}Shoulder`], joints[`${side}Wrist`]) >= 0.85 * (upper + fore), `the ${side} foreleg stands, not folded`);
+    near(joints[`${side}Wrist`].y, 0, 0.3, `the ${side} forepaw is on the ground`);
+    near(joints[`${side}Wrist`].x, joints[`${side}Shoulder`].x, 0.15 * DOG.arm * head, `the ${side} forepaw is under its shoulder`);
+  }
+  // On its head count alone the dog gets a person's trunk.
+  const alone = rigFigure(ON_ALL_FOURS, DOG_HEADS, "platformer", "front", 0, { foot: DOG.foot, hand: DOG.hand }).joints, person = rigBody(DOG_HEADS);
+  near(distance(mid(alone.leftHip, alone.rightHip), alone.neck), person.shoulder - person.hip, 0.01, "without lengths the trunk is a person's");
+});
+
+test("user: Given a long-armed ogre and a short-armed imp, When a hand reaches out from a leaning body, Then it is as far ahead of and beside the character's own shoulder, in its own arm's lengths, as it is on the mannequin", () => {
+  const OGRE = { foot: 1.1, hand: 0.95, leg: 2.4, trunk: 2.3, arm: 3.1 }, OGRE_HEADS = 1 + 0.2 + OGRE.trunk + OGRE.leg;
+  const IMP = { foot: 0.9, hand: 0.6, leg: 3, trunk: 2, arm: 1.6 }, IMP_HEADS = 1 + 0.3 + IMP.trunk + IMP.leg;
+  const reach = pose({ hips: { forward: -6, up: 48 }, torso: { lean: 35, turn: 0 }, rightHand: aimed({ out: 22, forward: 24, up: 60 }, 0, -30) });
+  // Seen from the side (横版) x runs ahead of the character and depth toward its own right.
+  const offset = (figure, arm) => ({ ahead: (figure.joints.rightWrist.x - figure.joints.rightShoulder.x) / arm, beside: (figure.joints.rightWrist.depth - figure.joints.rightShoulder.depth) / arm });
+  const mannequin = offset(rigFigure(reach, MANNEQUIN.heads, "platformer", "front", 0, { foot: 1, hand: 0.75 }), MANNEQUIN.upperArm + MANNEQUIN.forearm);
+  assert.ok(mannequin.ahead > 0.3 && mannequin.beside > 0.2, "the reach is ahead and out to the side");
+  for (const [name, heads, sizes] of [["ogre", OGRE_HEADS, OGRE], ["imp", IMP_HEADS, IMP]]) {
+    const own = offset(rigFigure(reach, heads, "platformer", "front", 0, sizes), sizes.arm * 100 / heads);
+    near(own.ahead, mannequin.ahead, 0.02, `${name}: the hand ahead of its shoulder, in arm lengths`);
+    near(own.beside, mannequin.beside, 0.02, `${name}: the hand beside its shoulder, in arm lengths`);
+  }
+});
+
+test("user: Given a person planned with the leg, trunk and arm lengths its head count implies, When it is drawn standing, Then it is the figure its head count alone draws; on the mannequin every pose is", () => {
+  const lengthsOf = heads => { const body = rigBody(heads), head = 100 / heads; return { leg: body.hip / head, trunk: (body.shoulder - body.hip) / head, arm: (body.upperArm + body.forearm) / head }; };
+  const sizes = { foot: 1, hand: 0.75 };
+  for (const heads of [3, 5, 6.5]) {
+    const alone = rigFigure(STANCE, heads, "isometric", "front", undefined, sizes).joints, written = rigFigure(STANCE, heads, "isometric", "front", undefined, { ...sizes, ...lengthsOf(heads) }).joints;
+    for (const [name, point] of Object.entries(alone)) for (const key of ["x", "y", "depth"]) near(written[name][key], point[key], 1e-6, `${heads} heads · ${name}.${key}`);
+  }
+  const crouch = pose({ hips: { forward: -14, up: 26 }, torso: { lean: 78, turn: 0 }, head: { nod: -40, turn: 0 }, rightHand: aimed({ out: 10, forward: 8, up: 12 }, 0, -60) });
+  const alone = rigFigure(crouch, 7.5, "platformer", "front", 0, sizes).joints, written = rigFigure(crouch, 7.5, "platformer", "front", 0, { ...sizes, ...lengthsOf(7.5) }).joints;
+  for (const [name, point] of Object.entries(alone)) for (const key of ["x", "y", "depth"]) near(written[name][key], point[key], 1e-6, `the mannequin crouching · ${name}.${key}`);
+});
+
+test("user: Given body lengths no character can have, When a figure is drawn with them, Then it fails with status 400 instead of drawing a broken body", () => {
+  const sizes = { foot: 1, hand: 0.7 };
+  for (const lengths of [{ leg: 2.8 }, { leg: 2.8, trunk: 1.9 }, { leg: 0.2, trunk: 1.9, arm: 2 }, { leg: 6.5, trunk: 1.9, arm: 2 }, { leg: 2.8, trunk: 5.5, arm: 2 }, { leg: 2.8, trunk: 1.9, arm: 6.5 }, { leg: "2.8", trunk: 1.9, arm: 2 }, { leg: 2.8, trunk: Number.NaN, arm: 2 }])
+    assert.throws(() => rigFigure(STANCE, 6, "isometric", "front", undefined, { ...sizes, ...lengths }), badRequest(/^身体比例无效$/), JSON.stringify(lengths));
+  // Head, neck, trunk and leg add up to the head count: a neck that comes out shorter than a quarter head below none, or longer than three heads, is no body.
+  assert.throws(() => rigFigure(STANCE, 3, "isometric", "front", undefined, { ...sizes, leg: 1.5, trunk: 1, arm: 1 }), badRequest(/^身体比例无效$/), "neck −0.5");
+  assert.throws(() => rigFigure(STANCE, 9, "isometric", "front", undefined, { ...sizes, leg: 2, trunk: 1, arm: 1 }), badRequest(/^身体比例无效$/), "neck 5");
+  assert.doesNotThrow(() => rigFigure(STANCE, 3, "isometric", "front", undefined, { ...sizes, leg: 1.2, trunk: 1, arm: 1 }), "a neck sunk a fifth of a head between the shoulders");
+  assert.deepEqual(RIG_LIMITS.leg, { min: 0.3, max: 6 });
+  assert.deepEqual(RIG_LIMITS.trunk, { min: 0.3, max: 5 });
+  assert.deepEqual(RIG_LIMITS.arm, { min: 0.3, max: 6 });
+  assert.deepEqual(RIG_LIMITS.neck, { min: -0.25, max: 3 });
+});
+
 test("user: Given a pose whose hands and feet carry directions, When it is read, Then turn and pitch come back with them; a half-written, out-of-range or non-number direction names the frame", () => {
   const written = pose({ leftHand: aimed(STANCE.leftHand, 0, -90), rightHand: aimed(STANCE.rightHand, 10, -80), leftFoot: aimed(STANCE.leftFoot, 8, 0), rightFoot: aimed(STANCE.rightFoot, 8, -35) });
   assert.deepEqual(parseSpritePose({ ...written, rightFoot: { ...written.rightFoot, roll: 3 } }, "第 4 帧"), written);

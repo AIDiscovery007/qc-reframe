@@ -300,6 +300,32 @@ test("user's drawn sheet keeps each frame's own ink: stray specks and a neighbou
   assert.equal(second.width, 115 + 28, "the second frame keeps its prop");
 });
 
+test("user: Given a sheet whose plan keeps both feet planted, and the standing frame was drawn with its feet lower than the crouching ones, When it is packed, Then every frame's feet stand on one line and nothing else moves; a sheet frozen without that mark keeps each frame where the template stood it", async () => {
+  // One standing frame drawn 8 px too low, three crouching frames with their soles on the pivot, all on the ground.
+  const planted = { ...CELLS, planted: true }, still = DRAWN.map(frame => ({ ...frame, contact: "ground" }));
+  const figures = [[-30, -112, 60, 120], [-22, -70, 50, 70], [-40, -66, 70, 66], [-28, -72, 56, 72]];
+  const packed = async cells => {
+    const { sheet, atlas } = await packSpriteSheet({ drawn: await drawing(figures), cells, frames: still, anchorHeight: 50 });
+    const image = await pixels(sheet);
+    return still.map(({ name }) => {
+      const frame = atlas.frames[name], seen = content(image, frame.frame), pivotX = frame.pivot.x * frame.frame.w, pivotY = frame.pivot.y * frame.frame.h;
+      return { left: seen.left - pivotX, bottom: seen.top + seen.height - pivotY, height: seen.height, width: seen.width };
+    });
+  };
+  const aligned = await packed(planted);
+  for (const [index, frame] of aligned.entries()) {
+    const [left, , w, h] = figures[index];
+    near(frame.bottom, 0, 1, `${still[index].name}: the feet stand where most frames drew them`);
+    near(frame.left, left / 2, 1, `${still[index].name}: sideways the frame stays where the template stood it`);
+    near(frame.height, h / 2, 1, `${still[index].name}: the frame keeps its size`);
+    near(frame.width, w / 2, 1, `${still[index].name}: the frame keeps its width`);
+  }
+  // Failure path: a sheet without the mark (every sheet frozen before it, and any plan whose feet move) keeps the drawn drop.
+  const asDrawn = await packed(CELLS);
+  near(asDrawn[0].bottom, 4, 1, "the standing frame's feet stay 8 px (4 at half size) below the pivot");
+  near(asDrawn[1].bottom, 0, 1, "a crouching frame's feet stay on the pivot");
+});
+
 test("user's drawn sheet with a back facing packs both at the size their own templates give", async () => {
   // Given a front sheet and a back sheet whose template drew the character 1.5 times as large, When both are packed, Then the back frames come out as tall as the front ones, under back/ names and the -back animation.
   const scale = 1.5, backCells = { ...CELLS, standing: CELLS.standing * scale };

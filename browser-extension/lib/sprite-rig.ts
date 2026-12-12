@@ -10,8 +10,13 @@ import type { SpriteView } from "./creation-modes.ts";
  * `pitch` 朝上为正（−90 垂直朝下）。两者同写同缺；只有角色带手脚尺寸（RigDetail）时才画出来。
  */
 export type RigReach = { out: number; forward: number; up: number; turn?: number; pitch?: number };
-/** 角色自己的手长与脚长，单位是它的头高：手从腕到指尖，脚从脚跟到脚尖。由规划器按角色整体给出。 */
-export type RigDetail = { foot: number; hand: number };
+/**
+ * 角色自己的手长与脚长，单位是它的头高：手从腕到指尖，脚从脚跟到脚尖。由规划器按角色整体给出。
+ * `leg`（髋到脚底）、`trunk`（髋到肩）与 `arm`（肩到手腕）是身体各段的长度，同样以头高计，三者同写同缺；
+ * 头、颈、躯干与腿加起来是头身比。没有它们的计划，身体各段按头身比照人推算。
+ */
+export type RigDetail = { foot: number; hand: number } & RigLengths;
+export type RigLengths = { leg?: number; trunk?: number; arm?: number };
 /** 一帧的姿态：骨盆中心、躯干与头的转动（度）、两只手的手腕与两只脚的脚底。肘和膝由 IK 给出，不写。 */
 export type SpritePose = {
   hips: { forward: number; up: number };
@@ -46,6 +51,11 @@ export const RIG_LIMITS = Object.freeze({
   pitch: Object.freeze({ min: -90, max: 90 }),
   foot: Object.freeze({ min: 0.3, max: 1.5 }),
   hand: Object.freeze({ min: 0.2, max: 1.2 }),
+  leg: Object.freeze({ min: 0.3, max: 6 }),
+  trunk: Object.freeze({ min: 0.3, max: 5 }),
+  arm: Object.freeze({ min: 0.3, max: 6 }),
+  // 颈：头身比减去头、躯干与腿。可以略负（Q 版的头陷在两肩之间），长颈的角色最多 3 个头长。
+  neck: Object.freeze({ min: -0.25, max: 3 }),
 });
 
 const fail = (message: string) => Object.assign(new Error(message), { status: 400 });
@@ -101,12 +111,28 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 /**
  * The body of a character `heads` head-heights tall. At 7.5 it is the mannequin; with fewer heads the head grows and the
- * legs shorten faster than the trunk, the way chibi characters are drawn. Throws (status 400) 头身比无效 outside RIG_LIMITS.
+ * legs shorten faster than the trunk, the way chibi characters are drawn. With `lengths` (leg, trunk and arm in head heights,
+ * checked by readDetail) the planner's own lengths stand instead: a dog's long trunk, an ogre's long arms. The joints keep the
+ * mannequin's ratios within each segment. Throws (status 400) 头身比无效 outside RIG_LIMITS, 身体比例无效 when the neck the
+ * lengths leave is outside it.
  */
-export function rigBody(heads: number): RigBody {
+export function rigBody(heads: number, lengths: RigLengths = {}): RigBody {
   const { min, max } = RIG_LIMITS.heads;
   if (typeof heads !== "number" || !Number.isFinite(heads) || heads < min || heads > max) throw fail("头身比无效");
   const head = 100 / heads, below = 100 - head, scale = below / (100 - 100 / MANNEQUIN.heads);
+  const { leg: legLength, trunk, arm } = lengths;
+  if (legLength !== undefined && trunk !== undefined && arm !== undefined) {
+    const neck = heads - 1 - legLength - trunk;
+    if (!(neck >= RIG_LIMITS.neck.min && neck <= RIG_LIMITS.neck.max)) throw fail("身体比例无效");
+    const hip = legLength * head, leg = hip / MANNEQUIN.hip, reach = arm * head / (MANNEQUIN.upperArm + MANNEQUIN.forearm);
+    const knee = MANNEQUIN.knee * leg, ankle = MANNEQUIN.ankle * leg;
+    return {
+      headRadius: head / 2, headCentre: 100 - head / 2, shoulder: hip + trunk * head, hip, knee, ankle,
+      shoulderHalf: MANNEQUIN.shoulderHalf * scale, hipHalf: MANNEQUIN.hipHalf * scale,
+      upperArm: MANNEQUIN.upperArm * reach, forearm: MANNEQUIN.forearm * reach,
+      thigh: hip - knee, shank: knee - ankle, foot: MANNEQUIN.foot * leg,
+    };
+  }
   // The hip joint sits at 61% of the body below the chin on an adult and falls to 44% on a two-head chibi.
   const hip = below * lerp(0.44, MANNEQUIN.hip / (100 - 100 / MANNEQUIN.heads), clamp((heads - 2) / (MANNEQUIN.heads - 2), 0, 1));
   const leg = hip / MANNEQUIN.hip;
@@ -184,11 +210,18 @@ const aim = (side: 1 | -1, { turn = 0, pitch = 0 }: RigReach): Vec => {
   return [side * Math.sin(t) * Math.cos(p), Math.cos(t) * Math.cos(p), Math.sin(p)];
 };
 
-/** Check a character's hand and foot sizes against RIG_LIMITS; throws (status 400) 手脚尺寸无效. */
+/**
+ * Check a character's hand and foot sizes, and its leg, trunk and arm lengths when it has them, against RIG_LIMITS; throws
+ * (status 400) 手脚尺寸无效 or 身体比例无效 (lengths half-written or out of range).
+ */
 function readDetail(detail: unknown): RigDetail {
   const within = (value: unknown, { min, max }: { min: number; max: number }) => typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
   if (!isObject(detail) || !within(detail.foot, RIG_LIMITS.foot) || !within(detail.hand, RIG_LIMITS.hand)) throw fail("手脚尺寸无效");
-  return { foot: detail.foot as number, hand: detail.hand as number };
+  const sizes = { foot: detail.foot as number, hand: detail.hand as number };
+  const { leg, trunk, arm } = detail;
+  if (leg === undefined && trunk === undefined && arm === undefined) return sizes;
+  if (!within(leg, RIG_LIMITS.leg) || !within(trunk, RIG_LIMITS.trunk) || !within(arm, RIG_LIMITS.arm)) throw fail("身体比例无效");
+  return { ...sizes, leg: leg as number, trunk: trunk as number, arm: arm as number };
 }
 
 /**
@@ -214,9 +247,17 @@ function solve(pose: SpritePose, body: RigBody, detail?: RigDetail): Skeleton {
   const r = body.headRadius;
   // Hand and foot sizes are written in the character's own head heights.
   const headHeight = body.headRadius * 2;
+  // With its own lengths, a character's trunk and arms need not be a person's: a hand written beside or ahead of the
+  // mannequin's shoulder is as far from the character's own, in its own arm's lengths, so a dog's forepaw written under the
+  // mannequin's shoulder stands under its own, however long its trunk. Its height still maps landmark to landmark. On a body
+  // with a person's lengths this is where the hand always was; without lengths it is placed from the midline, as before.
+  const lengths = detail?.trunk !== undefined;
   const limb = (side: 1 | -1, hand: RigReach, foot: RigReach) => {
     const shoulder = add(neck, torso([side * body.shoulderHalf, 0, 0])), hip = add(hips, [side * body.hipHalf, 0, 0]);
-    const wrist: Vec = [side * hand.out * arms, hand.forward * arms, height(hand.up)];
+    const mannequinShoulder = add([0, pose.hips.forward, 0], torso([side * MANNEQUIN.shoulderHalf, 0, MANNEQUIN.shoulder - MANNEQUIN.hip]));
+    const wrist: Vec = lengths
+      ? [shoulder[0] + (side * hand.out - mannequinShoulder[0]) * arms, shoulder[1] + (hand.forward - mannequinShoulder[1]) * arms, height(hand.up)]
+      : [side * hand.out * arms, hand.forward * arms, height(hand.up)];
     const sole: Vec = [side * foot.out * legs, foot.forward * legs, height(foot.up)];
     // Elbows fall back, out and down; knees point forward and a little out.
     const reachArm = (target: Vec) => bend(shoulder, target, body.upperArm, body.forearm, [side * 0.5, -0.7, -0.5]);
@@ -279,15 +320,16 @@ export type RigFigure = {
 /**
  * Draw one pose of a character `heads` tall as the view's camera sees it, orthographically. The origin is the ground
  * point the character stands on, so every frame of a sheet shares it. `degrees` is the camera's tilt, the view's own
- * unless a plan froze another. `detail` gives the character's hand and foot sizes; with it every end must carry its
- * direction, without it directions are ignored. Throws (status 400) for a back facing on 横版, 镜头俯角无效 for a tilt
- * outside 0–90, 手脚尺寸无效 for sizes outside RIG_LIMITS, and 骨架缺少手脚方向 for a sized figure with an end unaimed.
+ * unless a plan froze another. `detail` gives the character's hand and foot sizes, and its body lengths when it has them; with
+ * it every end must carry its direction, without it directions are ignored. Throws (status 400) for a back facing on 横版,
+ * 镜头俯角无效 for a tilt outside 0–90, 手脚尺寸无效 for sizes outside RIG_LIMITS, 身体比例无效 for lengths half-written, out
+ * of range or leaving no neck, and 骨架缺少手脚方向 for a sized figure with an end unaimed.
  */
 export function rigFigure(pose: SpritePose, heads: number, view: SpriteView, facing: RigFacing = "front", degrees: number = RIG_CAMERAS[view].tilt, detail?: RigDetail): RigFigure {
   if (facing === "back" && view === "platformer") throw fail("横版不提供背面朝向");
   if (typeof degrees !== "number" || !(degrees >= 0 && degrees <= 90)) throw fail("镜头俯角无效");
   const sizes = detail === undefined ? undefined : readDetail(detail);
-  const body = rigBody(heads);
+  const body = rigBody(heads, sizes);
   const tilt = radians(degrees), turn = radians(RIG_CAMERAS[view].turn[facing]);
   const project = ([right, forward, up]: Vec): RigPoint => {
     // The ground plane as the camera has it: `across` to screen right, `away` into the picture.
