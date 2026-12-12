@@ -281,7 +281,7 @@ export function spriteImageRole(frame: "anchor" | number, facing: SpriteFacing):
 }
 
 // 站姿模板只定站姿、朝向、大小与落点；怎么读它、成品里不画它，随图片分工一起说（docs/plans/sprite-pose-sheet.md §6.1）。
-const STANCE_TEMPLATE = "站姿模板（火柴人骨架：灰色圆是头，圆上的短线指向脸的朝向；红色是角色自己右侧的肢体（从肩伸出的右臂或右前腿、从髋伸出的右腿或右后腿），蓝色是左侧的；红蓝只区分左右，不是角色身上的颜色；浅色的椭圆或横线是地面，它的中心是站立点）："
+const STANCE_TEMPLATE = "站姿模板（火柴人骨架：灰色圆是头，圆上的短线指向脸的朝向；红色是角色自己右侧的肢体（从肩伸出的右臂或右前腿、从髋伸出的右腿或右后腿），蓝色是左侧的；同一种颜色越深，那一侧离镜头越远（在身体后面）；红蓝只区分左右，不是角色身上的颜色；浅色的椭圆或横线是地面，它的中心是站立点）："
   + "角色的站姿、朝向、大小与落点按它：头（不算发髻、帽子、角）画在灰色圆上，脚底落在骨架脚的位置，头顶到脚底不比骨架高也不比它矮（镜头有俯角时，骨架的躯干与腿已按俯角缩短，照它画）；画风、细节与身体结构不受它影响（角色没有的肢体不画，骨架没标出的尾巴、翅膀等照画），成品里不画模板上的任何东西";
 /**
  * 带姿态的计划随附图片的分工（docs/plans/sprite-pose-sheet.md §6）：定稿帧多附一张站姿模板，整表附定稿帧与姿态模板。
@@ -377,7 +377,8 @@ function sheetPrompt(plan: SpritePlan, zh: boolean, back: boolean): { prompt: st
     `图 1 是已确认的${back ? "背面" : ""}定稿帧：角色的外形、比例、画风与配色以它为准。图 2 是姿态模板：白底上分格的火柴人骨架，每格一个姿态。`,
     `按图 2 的布局画一张精灵表：${columns} 列 × ${rows} 行，共 ${count} 格，格子与图 2 一一对应，从左到右、从上到下依次是第 1 至第 ${count} 帧；各格角色的头一样大、身体比例一样，不越出自己的格子。`,
     "每一格画同一个角色，严格按图 2 同一格的骨架摆姿态，头顶、脚底和四肢末端都落在骨架对应的位置，角色的大小与落点也与该格的骨架一致。",
-    "骨架的读法：灰色圆是头，圆上的短线指向脸的朝向，灰色粗线是躯干；红色是角色自己右侧的肢体（从肩伸出的右臂或右前腿、从髋伸出的右腿或右后腿），蓝色是角色自己左侧的；浅色的椭圆或横线是地面，它的中心是站立点。",
+    "骨架的读法：灰色圆是头，圆上的短线指向脸的朝向，灰色粗线是躯干；红色是角色自己右侧的肢体（从肩伸出的右臂或右前腿、从髋伸出的右腿或右后腿），蓝色是角色自己左侧的；同一种颜色越深，那一侧离镜头越远（在身体后面）；浅色的椭圆或横线是地面，它的中心是站立点。",
+    "左右两侧各是各的样子：角色右侧的肢体（连同手脚、鞋袜与颜色深浅）每一格都照定稿帧里右侧的画，左侧同理；哪一侧在前、在后，只看图 2 这一格的红蓝与深浅。骨架左右前后互换的格子（如走路的后半个循环），画出来的两侧也跟着互换，不照抄别的格子。",
     "角色保持自己的身体结构：骨架只标出头、躯干与四肢的位置，角色没有的肢体不画、不添五官；骨架没标出的部分（尾巴、翅膀、触手、披风等）照定稿帧画，跟着动作自然摆动、稍滞后于身体。",
     ...detail ? [`手是从手腕伸出的粗短线，末端是指尖；脚是踝下的楔形，底边从脚跟到脚尖，脚尖那一角指向脚指的方向。每格的手脚照骨架的长短与指向画（手从手腕到指尖约 ${detail.hand} 个头长，脚从脚跟到脚尖约 ${detail.foot} 个头长）：脚平踩、踮起脚尖还是脚跟着地，脚尖朝哪边，手往哪边伸，都照骨架。`] : [],
     "动作是原地动画（角色不发生位移），左右都指角色自己的左右。各帧姿态：",
@@ -391,7 +392,8 @@ function sheetPrompt(plan: SpritePlan, zh: boolean, back: boolean): { prompt: st
     `Image 1 is the confirmed ${back ? "back " : ""}anchor frame: the character's look, proportions, style and palette follow it. Image 2 is the pose template: stick-figure skeletons in a grid on white, one pose per cell.`,
     `Draw one sprite sheet in the layout of image 2: ${columns} columns × ${rows} rows, ${count} cells matching image 2 cell for cell, frames 1 to ${count} in reading order (left to right, top to bottom); every cell's character has the same head size and body proportions and stays inside its own cell.`,
     "In every cell draw the same character, posed exactly as the skeleton in the same cell of image 2: the top of the head, the soles and the ends of the limbs land where the skeleton has them, at that skeleton's size and standing on its landing point.",
-    "How to read a skeleton: the grey circle is the head and its short tick points where the face looks; the grey bar is the trunk; red is the character's own right side (from the shoulder, its right arm or right foreleg, and from the hip, its right leg or right hind leg), blue is the character's own left side; the light ellipse or line is the ground and its centre is where the character stands.",
+    "How to read a skeleton: the grey circle is the head and its short tick points where the face looks; the grey bar is the trunk; red is the character's own right side (from the shoulder, its right arm or right foreleg, and from the hip, its right leg or right hind leg), blue is the character's own left side; the deeper a red or blue, the further that side is from the camera (behind the body); the light ellipse or line is the ground and its centre is where the character stands.",
+    "Each side keeps its own look: the character's right limbs (with their hands or feet, footwear and shade) are drawn in every cell as the right ones on the anchor frame, and the left likewise; which side is in front or behind follows only the red and blue of that cell in image 2, and their shade. Where the skeleton swaps its sides front to back (a walk's second half, say), the drawn sides swap too: never copy another cell.",
     "The character keeps its own body: the skeleton only marks where the head, trunk and limbs are; do not add limbs it does not have or a face it lacks, and draw what the skeleton does not mark (a tail, wings, tentacles, a cape) as on the anchor frame, swinging with the motion and trailing slightly behind the body.",
     ...detail ? [`Each hand is the short thick stroke from the wrist, ending at the fingertips; each foot is the wedge below the ankle whose bottom edge runs from the heel to the toe, the toe corner pointing where the toes point. Draw every cell's hands and feet at the skeleton's lengths and aims (wrist to fingertips about ${detail.hand} head lengths, heel to toe about ${detail.foot} head lengths): whether a foot is flat, up on its toes or down on its heel, which way its toes point and which way a hand reaches all follow the skeleton.`] : [],
     "The action is animated in place (the character does not travel); left and right always mean the character's own. The pose of each frame:",

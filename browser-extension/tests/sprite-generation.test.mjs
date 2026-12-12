@@ -937,7 +937,7 @@ test("user: Given a plan whose feet stay planted where the first frame put them,
   assert.equal((await generate(context, job.id, { spriteFrame: "sheet" })).status, 202);
   const done = await context.settled(job.id);
   assert.equal(done.generations.at(-1).status, "completed", done.generations.at(-1).error);
-  assert.deepEqual(done.generations.at(-1).spriteCells, { ...cellsOf(template), planted: true });
+  assert.deepEqual(done.generations.at(-1).spriteCells, { ...cellsOf(template), planted: true, soles: template.soles });
   const sheet = await context.request(`/jobs/${job.id}/sprite/sheet`);
   assert.equal(sheet.status, 200, JSON.stringify(sheet.body));
   assert.equal(Object.keys(sheet.body.atlas.frames).length, still.frames.length);
@@ -956,7 +956,7 @@ test("user: Given a sized crouch with a back facing whose rear foot rolls onto i
   const backAnchorPrompt = spritePrompt(squat, "anchor", "zh", "back").prompt;
   context.image.answer = call => call.args.prompt === backAnchorPrompt ? backAnchorImage : anchorImage;
   await bothAnchors(context, job.id);
-  for (const [facing, planted] of [["front", { planted: true }], ["back", {}]]) {
+  for (const [facing, planted] of [["front", true], ["back", false]]) {
     const template = spriteTemplate({ poses, heads: 3, view: "isometric", facing, back: true, detail });
     const image = await drawnSheet(template, 6);
     context.image.answer = () => image;
@@ -964,7 +964,8 @@ test("user: Given a sized crouch with a back facing whose rear foot rolls onto i
     assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
     const done = await context.settled(job.id);
     assert.equal(done.generations.at(-1).status, "completed", done.generations.at(-1).error);
-    assert.deepEqual(done.generations.at(-1).spriteCells, { ...cellsOf(template), ...planted }, facing);
+    assert.deepEqual(done.generations.at(-1).spriteCells, { ...cellsOf(template), ...planted ? { planted: true, soles: template.soles } : {} }, facing);
+    assert.equal(Array.isArray(template.soles), planted, `${facing}: the template says where the feet stand only when they are planted`);
   }
 });
 

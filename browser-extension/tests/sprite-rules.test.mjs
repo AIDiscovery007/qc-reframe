@@ -187,6 +187,28 @@ test("user: Given a posed plan, When its sheet prompt is written, Then whatever 
   assert.match(spritePrompt(posed, "sheet", "en").prompt, /Whatever the anchor frame holds stays in the same hand in every cell, missing from none/);
 });
 
+test("user: Given a posed plan, When its sheet prompt is written, Then each side's limbs keep that side's own look and shade in every cell while the skeleton's red and blue say which is in front, so a cycle's second half is not a copy of its first", () => {
+  // A channel drew a dog's walk with frames 5–8 the same as 1–4: the lighter near legs led in both halves, although the
+  // template swaps which side is in front, so the two-tone legs never swapped.
+  const posed = parseSpritePlan(plan(), settings);
+  const zh = spritePrompt(posed, "sheet", "zh").prompt, en = spritePrompt(posed, "sheet", "en").prompt;
+  assert.match(zh, /左右两侧各是各的样子：角色右侧的肢体（连同手脚、鞋袜与颜色深浅）每一格都照定稿帧里右侧的画，左侧同理；哪一侧在前、在后，只看图 2 这一格的红蓝与深浅/);
+  // The template draws the far side's limbs a deeper red or blue; the prompt says what that shade means.
+  assert.match(zh, /同一种颜色越深，那一侧离镜头越远（在身体后面）/);
+  assert.match(en, /the deeper a red or blue, the further that side is from the camera \(behind the body\)/);
+  assert.match(zh, /骨架左右前后互换的格子（如走路的后半个循环），画出来的两侧也跟着互换，不照抄别的格子/);
+  assert.match(en, /Each side keeps its own look: the character's right limbs \(with their hands or feet, footwear and shade\) are drawn in every cell as the right ones on the anchor frame, and the left likewise; which side is in front or behind follows only the red and blue of that cell in image 2, and their shade/);
+  assert.match(en, /Where the skeleton swaps its sides front to back \(a walk's second half, say\), the drawn sides swap too: never copy another cell/);
+  // It follows how to read a skeleton, where red and blue are named.
+  assert.ok(zh.indexOf("左右两侧各是各的样子") > zh.indexOf("骨架的读法"));
+  // Failure path: the 定稿帧 is one still frame and is not told about cells; its template's role still says what a shade means.
+  assert.doesNotMatch(spritePrompt(posed, "anchor", "zh").prompt, /左右两侧各是各的样子/);
+  for (const facing of [undefined, "back"]) {
+    const { role } = spriteAttachment("sprite", { spriteFrame: "anchor", spriteFacing: facing, anchor: facing === "back", template: true });
+    assert.match(role, /同一种颜色越深，那一侧离镜头越远（在身体后面）/, `${facing ?? "front"} 定稿帧`);
+  }
+});
+
 test("user: Given a posed plan, When its sheet prompt is written, Then every cell is held to one head size and body proportion inside its own cell, and the body's ends to the skeleton's", () => {
   const posed = parseSpritePlan(plan(), settings);
   const zh = spritePrompt(posed, "sheet", "zh").prompt, en = spritePrompt(posed, "sheet", "en").prompt;

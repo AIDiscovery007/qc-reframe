@@ -129,6 +129,41 @@ test("user's template is drawn under the tilt it is given, ground mark included"
 });
 
 // 两个朝向一样大（docs/plans/sprite-pose-sheet.md §4.3）：正面与背面的模板共用一个比例尺与站立点，`standing` 都取正面中立站姿的高度。
+// The colours a template draws limbs in: each `<line>`'s stroke, by count.
+const strokes = svg => [...svg.matchAll(/<line [^>]*stroke="(#[0-9a-f]{6})"/g)].map(match => match[1]);
+const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+const lightness = hex => rgb(hex).reduce((sum, value) => sum + value, 0);
+
+test("user: Given a character seen side-on, When its template is drawn, Then the limbs on the far side of its body are a deeper shade of their own red or blue, the deeper the further the body is turned from the camera, so a channel can tell which leg is behind even where the near and far legs make the same shape; a plan stored before hand and foot sizes keeps both sides one shade", () => {
+  const detail = { hand: 0.75, foot: 1 };
+  // A channel drew a dog's walk with the light near legs doing in frames 5–8 what they did in 1–4: red and blue alone did
+  // not say which of two same-shaped legs was the far one.
+  const redOrBlue = hex => { const [r, g, b] = rgb(hex); return r - g > 70 && r - b > 70 ? "red" : b - g > 70 && b - r > 70 ? "blue" : undefined; };
+  const sides = svg => {
+    const byHue = { red: new Set(), blue: new Set() };
+    for (const colour of strokes(svg)) { const hue = redOrBlue(colour); if (hue) byHue[hue].add(colour); }
+    return byHue;
+  };
+  // Side-on, facing right: the right side (red) is near, the left (blue) behind the body.
+  const side = sides(spriteTemplate({ poses: [STANCE], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail }).svg);
+  assert.deepEqual([...side.red], ["#e03131"], "the near side keeps its full red");
+  assert.equal(side.blue.size, 1, "one shade for the far side's limbs");
+  const [far] = side.blue;
+  assert.ok(lightness(far) < lightness("#1c7ed6") * 0.75, `the far side is a deeper blue: ${far}`);
+  // Turned three-quarters, the far side is deeper than full colour but not as deep as side-on.
+  const turned = sides(spriteTemplate({ poses: [STANCE], heads: 6.5, view: "isometric", layout: SPRITE_ANCHOR_LAYOUT, detail }).svg);
+  const [halfway] = turned.blue;
+  assert.deepEqual([...turned.red], ["#e03131"]);
+  assert.ok(lightness(far) < lightness(halfway) && lightness(halfway) < lightness("#1c7ed6"), `three-quarters: ${halfway}`);
+  // Seen from above, the body is turned less from the camera than three-quarters: lighter still, though not full colour.
+  const above = sides(spriteTemplate({ poses: [STANCE], heads: 6.5, view: "top-down", layout: SPRITE_ANCHOR_LAYOUT, detail }).svg);
+  const [higher] = above.blue;
+  assert.ok(lightness(halfway) < lightness(higher) && lightness(higher) < lightness("#1c7ed6"), `top-down: ${higher}`);
+  // Failure path: a plan stored before sizes draws side-on as it always did, both sides at full colour.
+  const old = sides(spriteTemplate({ poses: [STANCE], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT }).svg);
+  assert.deepEqual([[...old.red], [...old.blue]], [["#e03131"], ["#1c7ed6"]], "stored before sizes");
+});
+
 const skull = svg => [...svg.matchAll(/<circle cx="[\d.]+" cy="[\d.]+" r="([\d.]+)" fill="#dee2e6"/g)].map(match => Number(match[1]));
 
 test("user: Given a tilted view and a task with a back facing, When the front and back templates are drawn for the same poses, Then both draw the character at one scale about one point, and both say the front stance is how tall it stands", () => {
@@ -187,7 +222,7 @@ test("user: Given a character's hand and foot sizes, When the template is drawn,
   const undirected = { ...structuredClone(STANCE), rightHand: { out: 14, forward: 30, up: 70 } };
   assert.equal(plain.svg, spriteTemplate({ poses: [undirected], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT }).svg);
   // A sized figure draws a wedge for each foot and a stub for each hand; without sizes a hand is a dot and a foot a line.
-  const hands = svg => (svg.match(/<circle [^>]*fill="#(?:e03131|1c7ed6)"\/>/g) ?? []).length, wedges = svg => (svg.match(/<path /g) ?? []).length;
+  const hands = svg => (svg.match(/<circle [^>]*fill="#[0-9a-f]{6}"\/>/g) ?? []).length, wedges = svg => (svg.match(/<path /g) ?? []).length;
   assert.deepEqual([hands(sized.svg), wedges(sized.svg)], [0, 2], "sized: two foot wedges, no hand dots");
   assert.deepEqual([hands(plain.svg), wedges(plain.svg)], [2, 0], "without sizes: two hand dots, no wedges");
   // Sizes a character cannot have are refused, like a head count out of range.
@@ -238,4 +273,30 @@ test("user: Given poses whose feet both stay where the first put them, When the 
   const lifted = { ...STANCE, leftFoot: { ...STANCE.leftFoot, up: 6 } }, low = { ...STANCE, hips: { forward: 0, up: 40 } };
   assert.equal(spriteTemplate({ poses: [STANCE, lifted, STANCE, lifted], heads: 7, view: "isometric" }).planted, undefined, "a foot lifts");
   assert.equal(spriteTemplate({ poses: [STANCE, low, STANCE, low], heads: 7, view: "isometric" }).planted, true, "an unsized character crouching on flat feet");
+});
+
+test("user: Given poses whose feet both stay where the first put them, When the sheet template is drawn, Then its planted cells say which columns each planted foot stands in — its own heel to toe and a little either side, whatever the character's stance, not the rest of the cell, where a tail or a held thing may hang lower — and cells that are not planted say none", () => {
+  const detail = { hand: 0.75, foot: 1 };
+  const draw = (poses, facing) => spriteTemplate({ poses, heads: 7, view: "top-down", facing, back: true, detail });
+  const handsHigh = SQUAT.map(pose => ({ ...pose, leftHand: { ...pose.leftHand, up: Math.max(30, pose.leftHand.up) }, rightHand: { ...pose.rightHand, up: Math.max(30, pose.rightHand.up) } }));
+  const flat = handsHigh.map(pose => ({ ...pose, rightFoot: { ...pose.rightFoot, pitch: 0 } }));
+  for (const facing of ["front", "back"]) {
+    const template = draw(flat, facing), cellWidth = template.width / template.columns, cellHeight = template.height / template.rows;
+    const upright = rigFigure(STANCE, 7, "top-down", "front", undefined, detail).box, unit = template.standing * cellHeight / (upright.bottom - upright.top);
+    const joints = rigFigure(flat[0], 7, "top-down", facing, undefined, detail).joints, at = joint => template.pivot.x + joints[joint].x * unit / cellWidth;
+    assert.equal(template.soles.length, 2, facing);
+    for (const side of ["left", "right"]) {
+      const xs = [`${side}Heel`, `${side}Toe`, `${side}Ankle`].map(at), [from, to] = template.soles[side === "left" ? 0 : 1];
+      assert.ok(from < Math.min(...xs) && Math.max(...xs) < to, `${facing}: the ${side} range holds the ${side} foot from heel to toe`);
+      // A little either side: no more than 5 rig units (5% of the upright height, before the camera foreshortens it) beyond the foot.
+      const slack = 5 * unit / cellWidth;
+      assert.ok(Math.min(...xs) - from < slack && to - Math.max(...xs) < slack, `${facing}: the ${side} range ends close to the foot`);
+    }
+    // The character's own stance changes how tall it stands, not where its feet are.
+    const hunched = spriteTemplate({ poses: flat, heads: 7, view: "top-down", facing, back: true, detail, stance: { ...STANCE, hips: { forward: 0, up: 40 } } });
+    assert.deepEqual(hunched.soles, template.soles, `${facing}: a hunched stance`);
+  }
+  // Unplanted cells have no soles: the back's lowest heel rises, a hand reaches below the feet.
+  assert.equal(draw(handsHigh, "back").soles, undefined);
+  assert.equal(draw(SQUAT, "front").soles, undefined);
 });

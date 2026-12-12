@@ -13,11 +13,16 @@ export type SpriteLayout = Readonly<{ columns: number; rows: number; width: numb
  * 背面的模板也取正面的站姿高度，因为两个朝向画的是同一个身体、同一个比例尺。
  * `heights` 是每格骨架自己的高度（头顶到最低处）占格高的比例，按帧序；拼表拿它与画出来的高度相比，让两个朝向一样大。
  * `planted` 表示这个朝向上每帧最低的一点都是同一处踩定的脚尖或脚跟（两只脚每帧都踩在第 1 帧的位置，最低处既不抬起、也不是手），
- * 拼表时各帧最低的墨迹落在同一条线上；没有它的格子各帧照模板的落点放。
+ * 拼表时各帧最低的墨迹落在同一条线上；没有它的格子各帧照模板的落点放。`soles` 随 `planted` 一起给出：每只踩定的脚（或撑地的手）
+ * 从脚跟到脚尖、两边各放宽骨架单位 4（直立人台站高的 4%）的横向范围（占格宽的比例，与 `pivot.x` 同一量法），拼表只在这些列里找最低的墨迹，
+ * 两脚之间或脚外垂得更低的尾巴、披风下摆与手持物不当作脚底；只有 `planted`、没有 `soles` 的旧格子仍在整帧里找。
  * 随生成记录冻结，之后模板的画法再变也不影响已生成的整表；此前冻结的格子没有 `heights`，也没有 `planted`，
  * 更早冻结的背面格子的 `standing` 是背面站姿自己的高度。
  */
-export type SpriteCells = Readonly<{ columns: number; rows: number; pivot: Readonly<{ x: number; y: number }>; standing: number; heights?: readonly number[]; planted?: true }>;
+export type SpriteCells = Readonly<{
+  columns: number; rows: number; pivot: Readonly<{ x: number; y: number }>; standing: number; heights?: readonly number[]; planted?: true;
+  soles?: readonly (readonly [number, number])[];
+}>;
 export type SpriteTemplate = SpriteLayout & SpriteCells & { heights: readonly number[]; svg: string };
 
 const fail = (message: string) => Object.assign(new Error(message), { status: 400 });
@@ -40,12 +45,25 @@ export function spriteSheetLayout(frameCount: number): SpriteLayout {
 // 骨架只占格子的这一部分，其余留给骨架之外的头发、衣摆和手持物，也让相邻两格的角色不相连。
 const FILL = 0.72;
 const INK = { trunk: "#495057", skull: "#dee2e6", right: "#e03131", left: "#1c7ed6", line: "#b8b8b8", ground: "#eef1f4", groundEdge: "#c9d2da" } as const;
+/**
+ * The deep shade a side's limbs take when they are all the way behind the body (side-on): still clearly its red or blue,
+ * darker the way a far limb is shaded, so a channel tells the far leg from the near one where both make the same shape.
+ */
+const DEEP = { right: "#8c1515", left: "#0b3d91" } as const;
+/** How much further from the camera, in summed hip and shoulder depth (% of height), a side is when the figure is side-on. */
+const SIDE_ON = 40;
+const mix = (from: string, to: string, share: number) => `#${[1, 3, 5].map(at => {
+  const [a, b] = [from, to].map(hex => parseInt(hex.slice(at, at + 2), 16));
+  return Math.round(a! + (b! - a!) * share).toString(16).padStart(2, "0");
+}).join("")}`;
 const n = (value: number) => (Math.round(value * 10) / 10).toString();
 
 /**
  * One stick figure about (`x`, `y`), `unit` pixels per % of the character's height. Far limbs first, so the near ones cover them.
  * A `sized` figure draws each hand as a stub from the wrist to the fingertips and each foot as a wedge from the ankle down to
- * heel and toe, so their length and the way they point read; otherwise a hand is a dot at the wrist and a foot a line to the toe.
+ * heel and toe, so their length and the way they point read, and draws the far side's limbs in a deeper shade of their colour
+ * the further behind the near side they are (DEEP when side-on, full colour square to the camera); otherwise a hand is a dot
+ * at the wrist, a foot a line to the toe and both sides one shade, as figures were drawn before sizes.
  */
 function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit: number, sized: boolean): string {
   const at = (joint: RigJoint) => [x + joints[joint].x * unit, y + joints[joint].y * unit] as const;
@@ -53,8 +71,10 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
   const line = (from: readonly [number, number], to: readonly [number, number], colour: string, width: number) =>
     `<line x1="${n(from[0])}" y1="${n(from[1])}" x2="${n(to[0])}" y2="${n(to[1])}" stroke="${colour}" stroke-width="${n(width)}" stroke-linecap="round"/>`;
   const bone = (from: RigJoint, to: RigJoint, colour: string, width = stroke) => line(at(from), at(to), colour, width);
+  const depth = (name: "left" | "right") => joints[`${name}Hip`].depth + joints[`${name}Shoulder`].depth;
+  const behind = (name: "left" | "right") => sized ? Math.min(1, Math.max(0, (depth(name === "left" ? "right" : "left") - depth(name)) / SIDE_ON)) : 0;
   const side = (name: "left" | "right") => {
-    const colour = INK[name], [hand, wrist] = [at(`${name}Wrist`), stroke * 0.9];
+    const colour = behind(name) > 0 ? mix(INK[name], DEEP[name], behind(name)) : INK[name], [hand, wrist] = [at(`${name}Wrist`), stroke * 0.9];
     const [ankle, heel, toe] = [at(`${name}Ankle`), at(`${name}Heel`), at(`${name}Toe`)];
     const foot = sized
       ? `<path d="M${n(ankle[0])} ${n(ankle[1])}L${n(heel[0])} ${n(heel[1])}L${n(toe[0])} ${n(toe[1])}Z" fill="${colour}" stroke="${colour}" stroke-width="${n(stroke * 0.8)}" stroke-linejoin="round"/>`
@@ -62,7 +82,7 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
       : bone(`${name}Ankle`, `${name}Toe`, colour, stroke * 1.1);
     const palm = sized ? bone(`${name}Wrist`, `${name}Fingertip`, colour, stroke * 1.4) : `<circle cx="${n(hand[0])}" cy="${n(hand[1])}" r="${n(wrist)}" fill="${colour}"/>`;
     return {
-      depth: joints[`${name}Hip`].depth + joints[`${name}Shoulder`].depth,
+      depth: depth(name),
       svg: bone(`${name}Hip`, `${name}Knee`, colour, stroke * 1.25) + bone(`${name}Knee`, `${name}Ankle`, colour, stroke * 1.1) + foot
         + bone(`${name}Shoulder`, `${name}Elbow`, colour) + bone(`${name}Elbow`, `${name}Wrist`, colour) + palm,
     };
@@ -86,6 +106,12 @@ const CONTACTS = {
 } as const satisfies Record<string, readonly RigJoint[]>;
 /** How far apart, in % of the standing height, two template points may be and still count as one: well under a pixel. */
 const SAME = 0.05;
+/**
+ * How far either side of a planted end's heel-to-toe span its sole may be drawn, in rig units (% of the upright
+ * mannequin's height, whatever the character's own stance): the drawn foot's own width and the channels' placement error
+ * (limbs land within 1–2.5% of the standing height on real sheets).
+ */
+const SOLE_MARGIN = 4;
 
 /**
  * Whether a sheet of in-place poses has one still contact as its lowest point: both feet planted (plantedEnds), and in every
@@ -112,7 +138,7 @@ function standsStill(poses: readonly SpritePose[], figures: readonly RigFigure[]
  * fours, hunched, hovering), or the upright mannequin's when none is given; it changes only `standing`, never the drawing. Without it the front poses alone size it. The layout defaults to the sheet's for that
  * many frames, and the camera's `tilt` to the view's own. `detail` gives the character's hand and foot sizes; with it hands
  * and feet are drawn at their size and direction. The cells are `planted` when this facing's lowest point is one still
- * contact in every cell (standsStill). Throws (status 400) when the poses do not fit the layout's cells, a head
+ * contact in every cell (standsStill), with the `soles`: the columns each planted end stands in. Throws (status 400) when the poses do not fit the layout's cells, a head
  * count, tilt or size is out of range, a sized pose leaves an end unaimed, the view has no such facing, or the back is drawn
  * for a task said to have none.
  */
@@ -147,7 +173,15 @@ export function spriteTemplate({ poses, heads, view, facing = "front", back = fa
   return {
     ...layout, pivot: { x: pivotX / cellWidth, y: pivotY / cellHeight }, standing: (standing.bottom - standing.top) * unit / cellHeight,
     heights: figures.map(({ box }) => (box.bottom - box.top) * unit / cellHeight),
-    ...(standsStill(poses, figures) ? { planted: true as const } : {}),
+    ...(standsStill(poses, figures) ? {
+      planted: true as const,
+      // Every planted end lies where it lay in the first figure, so one set of columns holds for every cell.
+      soles: plantedEnds(poses).map(end => {
+        const xs = CONTACTS[end].map(joint => (pivotX + figures[0]!.joints[joint].x * unit) / cellWidth);
+        const margin = SOLE_MARGIN * unit / cellWidth;
+        return [Math.max(0, Math.min(...xs) - margin), Math.min(1, Math.max(...xs) + margin)] as const;
+      }),
+    } : {}),
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`,
   };
 }

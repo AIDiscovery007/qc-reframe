@@ -83,12 +83,12 @@ function templateOf(job: Job, plan: SpritePlan, frame: "anchor" | "sheet", facin
   const view = job.sprite?.view, heads = plan.character.heads;
   if (!view || heads === undefined) throw bad("缺少精灵计划，请重新逆向", 409);
   const tilt = spriteTilt(plan, view), detail = spriteDetail(plan), back = hasBack(job), stance = spriteStance(plan);
-  const { svg, width, height, aspectRatio, columns, rows, pivot, standing, heights, planted } = frame === "anchor"
+  const { svg, width, height, aspectRatio, columns, rows, pivot, standing, heights, planted, soles } = frame === "anchor"
     ? spriteTemplate({ poses: [stance], heads, view, facing, back, tilt, detail, stance, layout: SPRITE_ANCHOR_LAYOUT })
     : spriteTemplate({ poses: plan.frames.map(item => item.pose!), heads, view, facing, back, tilt, detail, stance });
   const [ratioWidth = 1, ratioHeight = 1] = aspectRatio.split(":").map(Number);
   return { svg, width, height, aspectRatio: { width: ratioWidth, height: ratioHeight },
-    ...(frame === "sheet" ? { sheet: { cells: { columns, rows, pivot, standing, heights, ...(planted ? { planted } : {}) }, frames: plan.frames.length } } : {}) };
+    ...(frame === "sheet" ? { sheet: { cells: { columns, rows, pivot, standing, heights, ...(planted ? { planted, soles } : {}) }, frames: plan.frames.length } } : {}) };
 }
 
 /** A template as the PNG a channel is sent, at the template's own pixel size. */

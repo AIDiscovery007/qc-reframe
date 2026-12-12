@@ -326,6 +326,68 @@ test("user: Given a sheet whose plan keeps both feet planted, and the standing f
   near(asDrawn[1].bottom, 0, 1, "a crouching frame's feet stay on the pivot");
 });
 
+test("user: Given a planted sheet whose cells say which columns the feet stand in, and one frame's tail hangs between the feet below the soles, When it is packed, Then that frame's feet stand on the line with the others and its tail hangs below it; cells frozen before they said where the feet stand put the tail's tip on the line, and a frame with no ink where the feet stand keeps the template's placement", async () => {
+  // The feet stand 10–40 px either side of the pivot (the cell is 200 wide, the pivot at 100): a tail, a cape's hem or a
+  // held thing between them, lower than the soles, is not a sole.
+  const still = DRAWN.map(frame => ({ ...frame, contact: "ground" })), soles = [[0.3, 0.45], [0.55, 0.7]];
+  // Three frames with their soles on the pivot; the fourth drawn only between the feet, 8 px low.
+  const figures = [[-30, -120, 60, 120], [-22, -70, 50, 70], [-40, -66, 70, 66], [-6, -64, 12, 72]];
+  const [x0, y0] = origin(0), tail = [x0 - 4, y0 - 2, 8, 14];
+  const packed = async cells => {
+    const { sheet, atlas } = await packSpriteSheet({ drawn: await drawing(figures, [tail]), cells, frames: still, anchorHeight: 50 });
+    const image = await pixels(sheet);
+    return still.map(({ name }) => {
+      const frame = atlas.frames[name], pivotX = frame.pivot.x * frame.frame.w, pivotY = frame.pivot.y * frame.frame.h;
+      const whole = content(image, frame.frame), body = content(image, { ...frame.frame, w: Math.floor(pivotX - 3) });
+      return { bottom: whole.top + whole.height - pivotY, body: body.top + body.height - pivotY };
+    });
+  };
+  const [tailed, crouched, low, between] = await packed({ ...CELLS, planted: true, soles });
+  near(tailed.body, 0, 1, "the tailed frame's feet stand on the line");
+  near(tailed.bottom, 6, 1, "its tail hangs 12 px (6 at half size) below the feet");
+  near(crouched.bottom, 0, 1, "a crouching frame's feet stand on the line");
+  near(low.bottom, 0, 1, "another crouching frame's feet stand on the line");
+  near(between.bottom, 4, 1, "a frame with no ink where the feet stand stays 8 px (4 at half size) low, where the template stood it");
+  // Failure path: cells frozen with only the planted mark take the tail's tip for the sole, as they always did.
+  const [oldTailed, oldCrouched] = await packed({ ...CELLS, planted: true });
+  near(oldTailed.bottom, oldCrouched.bottom, 1, "the tail's tip lands where the other frame's feet stand");
+  near(oldTailed.body, oldCrouched.bottom - 6, 1, "so the tailed frame's feet float 6 px above them");
+  // Columns that do not describe the cells are refused as a bad template, not as a drawing to redraw.
+  for (const bad of [[[0.45, 0.3]], [[0.3, 1.2]], [[-0.1, 0.2]], [[0.3]], [["0.3", 0.45]], "feet", [[Number.NaN, 0.4]]])
+    await assert.rejects(packSpriteSheet({ drawn: await drawing(figures), cells: { ...CELLS, planted: true, soles: bad }, frames: still }), error => error.problem === undefined && /整表模板无效/.test(error.message));
+});
+
+test("user: Given a planted sheet whose cells say which columns the feet stand in, and one frame drew its feet a few pixels to the side of where the others drew theirs, When it is packed, Then that frame moves sideways as a whole until its feet lie on the others' and the rest stay where the template stood them; a frame whose feet lie further off than a slip is left alone, and cells frozen before they said where the feet stand move no frame sideways", async () => {
+  // Each frame: a body down to 12 px above the pivot and two shoes 24 px wide either side of it on the pivot line.
+  const still = DRAWN.map(frame => ({ ...frame, contact: "ground" })), soles = [[0.28, 0.49], [0.51, 0.74]];
+  const shift = [0, 0, 6, 0], frames = shift.map((dx, index) => {
+    const [x, y] = origin(index), [bodyTop, bodyHeight] = index % 2 ? [-70, 58] : [-100, 88];
+    return [[x - 20 + dx, y + bodyTop, 40, bodyHeight], [x - 34 + dx, y - 15, 24, 15], [x + 12 + dx, y - 15, 24, 15]];
+  });
+  const packed = async (cells, drawnFrames = frames) => {
+    const { sheet, atlas } = await packSpriteSheet({ drawn: await drawing([], drawnFrames.flat()), cells, frames: still, anchorHeight: 50 });
+    const image = await pixels(sheet);
+    return still.map(({ name }) => {
+      const frame = atlas.frames[name], pivotX = frame.pivot.x * frame.frame.w, pivotY = Math.round(frame.pivot.y * frame.frame.h);
+      const shoes = content(image, { ...frame.frame, y: frame.frame.y + pivotY - 3, h: 3 }), whole = content(image, frame.frame);
+      return { shoes: shoes.left - pivotX, body: whole.left - pivotX, bottom: whole.top + whole.height - pivotY };
+    });
+  };
+  const aligned = await packed({ ...CELLS, planted: true, soles });
+  for (const [index, frame] of aligned.entries()) {
+    near(frame.shoes, -17, 1, `${still[index].name}: the left shoe starts 34 px (17 at half size) left of the pivot`);
+    near(frame.body, -17, 1, `${still[index].name}: the whole frame moved with its feet`);
+    near(frame.bottom, 0, 1, `${still[index].name}: the feet stand on the line`);
+  }
+  // A frame drawn 24 px (12 at half size) off is not a slip: its left shoe would lie nearer the others' right one.
+  const far = shift.map((dx, index) => index === 2 ? frames[index].map(([x, ...rest]) => [x + 18, ...rest]) : frames[index]);
+  near((await packed({ ...CELLS, planted: true, soles }, far))[2].shoes, -5, 1, "a frame 24 px off stays where it was drawn");
+  // Failure path: cells frozen without the feet's columns keep every frame where the template stood it sideways.
+  const old = await packed({ ...CELLS, planted: true });
+  near(old[2].shoes, -14, 1, "the slipped frame stays 6 px (3 at half size) to the side");
+  near(old[0].shoes, -17, 1, "the others stay too");
+});
+
 test("user's drawn sheet with a back facing packs both at the size their own templates give", async () => {
   // Given a front sheet and a back sheet whose template drew the character 1.5 times as large, When both are packed, Then the back frames come out as tall as the front ones, under back/ names and the -back animation.
   const scale = 1.5, backCells = { ...CELLS, standing: CELLS.standing * scale };
