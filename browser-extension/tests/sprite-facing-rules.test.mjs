@@ -12,13 +12,13 @@ import { STANCE } from "../lib/sprite-rig.ts";
 const settings = { view: "isometric", action: "跑步", frameCount: 4 };
 const withBack = { ...settings, back: true };
 // 每帧带骨架姿态：着地帧用中立站姿，腾空帧双脚离地（docs/plans/sprite-pose-sheet.md §5）。
-const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14 }, rightFoot: { out: 8, forward: -10, up: 20 } };
+const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14, turn: 0, pitch: -20 }, rightFoot: { out: 8, forward: -10, up: 20, turn: 0, pitch: -50 } };
 const frame = (name, contact = "ground") =>
   ({ name, poseZh: `${name} 正面姿态`, poseEn: `${name} front pose`, durationMs: 100, contact, pose: { ...structuredClone(STANCE), ...(contact === "air" ? LIFTED : {}) } });
 const backFrame = (name, contact) => ({ ...frame(name, contact), backPoseZh: ` ${name} 背面姿态 `, backPoseEn: `${name} back pose` });
 const raw = (overrides = {}) => ({
   title: "背包旅人",
-  character: { anchorsZh: ["红色背包", "草帽"], anchorsEn: ["red backpack", "straw hat"], palette: ["#c0392b"], proportion: "约 3 头身", heads: 3 },
+  character: { anchorsZh: ["红色背包", "草帽"], anchorsEn: ["red backpack", "straw hat"], palette: ["#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, leg: 0.94, trunk: 0.95, arm: 0.81, stance: structuredClone(STANCE) },
   style: { zh: "像素风", en: "pixel art" },
   anchorPrompt: { zh: "中立站姿，朝画面右下", en: "neutral stance facing lower right" },
   backAnchorPrompt: { zh: " 同一角色转身，朝画面右上，看得到背包 ", en: "the same character turned to face upper right, backpack visible" },

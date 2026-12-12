@@ -143,11 +143,13 @@ type Drawing = { raw: Raw; labels: Int32Array; frames: { bounds: SpriteBounds; l
  * outgrew its cell.
  */
 async function cut(image: Buffer, cells: SpriteCells, count: number): Promise<Drawing> {
-  const { columns, rows, pivot, standing, heights } = cells;
+  const { columns, rows, pivot, standing, heights, soles } = cells;
   const share = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0;
   const valid = Number.isInteger(columns) && Number.isInteger(rows) && columns > 0 && rows > 0 && Number.isInteger(count) && count > 0 && count <= columns * rows
     && [pivot?.x, pivot?.y].every(value => typeof value === "number" && value > 0 && value < 1) && share(standing)
-    && (heights === undefined || Array.isArray(heights) && heights.length === count && heights.every(share));
+    && (heights === undefined || Array.isArray(heights) && heights.length === count && heights.every(share))
+    && (soles === undefined || Array.isArray(soles) && soles.length > 0 && soles.every(range => Array.isArray(range) && range.length === 2
+      && range.every(value => typeof value === "number" && value >= 0 && value <= 1) && range[0]! < range[1]!));
   if (!valid) throw requestError("整表模板无效");
   let decoded;
   try { decoded = await decode(image); }
@@ -321,7 +323,12 @@ function drawnSize({ raw, frames }: Drawing, cells: SpriteCells): number | undef
 /**
  * Places every frame of a cut sheet where the template stood it: the pivot at (0, 0) is the point of each cell the
  * template stood the character on, and the height the template draws it standing at becomes `standingHeight`.
- * No frame is measured on its own, so a foot drawn lower stays lower and an air frame stays up.
+ * No frame is measured on its own, so a foot drawn lower stays lower and an air frame stays up. The one exception is a
+ * sheet whose template stands every cell on one still toe or heel (`cells.planted`): there every frame's lowest ink is
+ * moved onto the median of where the frames drew it, so a standing frame drawn a little larger than the crouching ones
+ * does not hop. The lowest ink is looked for only in the columns the template stands the feet in (`cells.soles`), so a
+ * tail, cape or held thing hanging lower between or beside the feet is not taken for a sole; cells frozen before they
+ * said so look across the whole frame.
  */
 async function placeDrawn({ raw, labels, frames }: Drawing, cells: SpriteCells, standingHeight: number): Promise<Placed[]> {
   const cellWidth = raw.width / cells.columns, cellHeight = raw.height / cells.rows, scale = standingHeight / (cells.standing * cellHeight);
@@ -337,7 +344,67 @@ async function placeDrawn({ raw, labels, frames }: Drawing, cells: SpriteCells, 
     const pivotX = (index % cells.columns + cells.pivot.x) * cellWidth, pivotY = (Math.floor(index / cells.columns) + cells.pivot.y) * cellHeight;
     placed.push({ raw: frame, left: Math.round((bounds.x - pivotX) * scale), top: Math.round((bounds.y - pivotY) * scale) });
   }
-  return placed;
+  if (!cells.planted) return placed;
+  // A packed column's centre, from the pivot, back in the cell's own share of its width.
+  const inSoles = (column: number) => !cells.soles || cells.soles.some(([from, to]) => {
+    const x = cells.pivot.x + (column + 0.5) / (cellWidth * scale);
+    return from <= x && x <= to;
+  });
+  return onOneLine(placed, inSoles, cells.soles ? standingHeight : undefined);
+}
+
+/** How far a planted frame may be moved sideways onto the others' feet, and how high a sole is looked at, as shares of the standing height. */
+const SLIP = 0.08, SOLE_ROWS = 0.03;
+/** How much of a slipped frame's soles must then lie on the others' (intersection over union) for the move to be made. */
+const ON_FEET = 0.5;
+
+/**
+ * Moves each frame up or down so its lowest solid row in the sole columns (`inSoles`, by packed column from the pivot)
+ * lands on the median of all frames' lowest rows there. A frame with no ink in those columns stays where it was.
+ *
+ * With a `standingHeight` (cells that say where the feet stand) a frame is also moved sideways, as a whole, by the
+ * fewest pixels (at most `SLIP` of the standing height) that lay its soles (the lowest `SOLE_ROWS` of ink in those
+ * columns) on the soles most frames drew, when they then lie there (`ON_FEET`): a planted foot the channel drew a pixel
+ * or two aside does not slide. A frame whose soles lie further off, or nowhere near the others', stays where it was.
+ */
+function onOneLine(placed: Placed[], inSoles: (column: number) => boolean, standingHeight?: number): Placed[] {
+  const soles = placed.map(({ raw: { data, width, height }, left, top }) => {
+    for (let y = height - 1; y >= 0; y--) for (let x = 0; x < width; x++)
+      if (data[(y * width + x) * 4 + 3]! >= solid && inSoles(left + x)) return top + y + 1;
+    return undefined;
+  });
+  const sorted = soles.filter(sole => sole !== undefined).sort((a, b) => a - b), middle = (sorted.length - 1) / 2;
+  if (sorted.length === 0) return placed;
+  const line = Math.round((sorted[Math.floor(middle)]! + sorted[Math.ceil(middle)]!) / 2);
+  const level = placed.map((item, index) => soles[index] === undefined ? item : { ...item, top: item.top + line - soles[index] });
+  if (standingHeight === undefined) return level;
+  // Each frame's soles as "column,row up from its lowest sole row" keys, columns from the pivot.
+  const rows = Math.max(2, Math.round(SOLE_ROWS * standingHeight)), reach = Math.round(SLIP * standingHeight);
+  const bands = placed.map(({ raw: { data, width }, left, top }, index) => {
+    if (soles[index] === undefined) return undefined;
+    const band: [number, number][] = [], lowest = soles[index] - top - 1;
+    for (let up = 0; up < rows && lowest - up >= 0; up++) for (let x = 0; x < width; x++)
+      if (data[((lowest - up) * width + x) * 4 + 3]! >= solid && inSoles(left + x)) band.push([left + x, up]);
+    return band;
+  });
+  const drawn = bands.filter(band => band !== undefined), votes = new Map<string, number>();
+  for (const band of drawn) for (const [x, up] of band) votes.set(`${x},${up}`, (votes.get(`${x},${up}`) ?? 0) + 1);
+  const feet = new Set([...votes].filter(([, count]) => count * 2 >= drawn.length).map(([key]) => key));
+  if (feet.size === 0) return level;
+  const onFeet = (band: [number, number][], shift: number) => {
+    const both = band.filter(([x, up]) => feet.has(`${x + shift},${up}`)).length;
+    return both / (band.length + feet.size - both);
+  };
+  return level.map((item, index) => {
+    const band = bands[index];
+    if (!band?.length) return item;
+    let best = 0, score = onFeet(band, 0);
+    for (let step = 1; step <= reach; step++) for (const shift of [step, -step]) {
+      const next = onFeet(band, shift);
+      if (next > score) [best, score] = [shift, next];
+    }
+    return best !== 0 && score >= ON_FEET ? { ...item, left: item.left + best } : item;
+  });
 }
 
 /** One facing admitted for packing: how to place its frames at a standing height, and its `drawnSize` when it has one. */
@@ -357,7 +424,9 @@ async function admitFacing(input: SpriteFacingInput, label: string, keyOf: (name
  * centroid where the standing anchor's is. A facing drawn as one sheet over a pose template takes both from the
  * template: its standing height becomes `anchorHeight` and each frame sits where the template stood it.
  *
- * With a back facing, each facing is scaled on its own, so both stand as tall. A channel does not hold a sheet to its
+ * With a back facing, each facing is scaled by its own cells; the template draws both facings at one scale and gives the
+ * back the front stance's standing height, so the back stands as tall against the front as its skeletons do (back cells
+ * frozen before that carry the back's own stance height and pack as they did). A channel does not hold a sheet to its
  * template's size exactly, so two drawn sheets are also compared: the back is scaled, as a whole, to the size the front
  * is drawn at against its skeletons (`drawnSize`); sheets frozen before templates said their heights are left as their
  * own template sizes them. The cell and pivot are the union of both facings and shared by the whole sheet. The front takes the first rows and the back the rows after them, as

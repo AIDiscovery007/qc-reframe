@@ -14,13 +14,13 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const skillPath = join(root, ".agents/skills/sprite/SKILL.md");
 const settings = { view: "platformer", action: "收伞甩水", frameCount: 4, style: "厚涂 Q 版" };
 // 每帧带骨架姿态：着地帧用中立站姿，腾空帧双脚离地（docs/plans/sprite-pose-sheet.md §5）。
-const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14 }, rightFoot: { out: 8, forward: -10, up: 20 } };
+const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14, turn: 0, pitch: -20 }, rightFoot: { out: 8, forward: -10, up: 20, turn: 0, pitch: -50 } };
 const frame = (name, contact = "ground") =>
   ({ name, poseZh: `${name} 姿态`, poseEn: `${name} pose`, pose: { ...structuredClone(STANCE), ...(contact === "air" ? LIFTED : {}) }, durationMs: 100, contact });
 const plan = (overrides = {}) => ({
   title: "撑伞的邮差",
   observations: ["红色雨伞，伞骨八根", "邮差帽压低到眉上"],
-  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3 },
+  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, leg: 0.94, trunk: 0.95, arm: 0.81, stance: structuredClone(STANCE) },
   style: { zh: "厚涂 Q 版", en: "chunky painted chibi" },
   anchorPrompt: { zh: "邮差中立站姿全身，正侧面朝右", en: "the mail carrier in a neutral full-body stance, facing right in profile" },
   playback: "once",
@@ -123,6 +123,17 @@ test("user: Given the sprite skill, When an Agent plans a run, a breathing loop 
   assert.match(actions, /待机呼吸[^\n]*`loop`|`loop`[^\n]*待机呼吸/);
 });
 
+test("user: Given a 互动精灵 seen from the side whose two forelegs both bear weight, When the Agent writes each frame's text pose, Then the skill tells it to name which leg is in front and which is the near one, never just 一前一后", async () => {
+  const actions = await readFile(join(dirname(skillPath), "references", "actions.md"), "utf8");
+  const rule = actions.split("\n").find(line => line.startsWith("- `poseZh` / `poseEn`"));
+  assert.ok(rule, "actions.md has the poseZh rule");
+  // Two limbs of one shape cannot be told apart by the template alone: the text must say which is in front and which is near.
+  assert.match(rule, /哪一条在前/);
+  assert.match(rule, /近侧[^。]*远侧/);
+  // Failure path: the vague wording a real plan used (and the model then drew the near foreleg in front) is named as the thing not to write.
+  assert.match(rule, /不写“一前一后”/);
+});
+
 test("user gets an explicit failure when the Agent's sprite plan does not fit the settings", async () => {
   // Given plans that break a rule, When the reverse finishes, Then it fails with the broken rule named, never a partial plan.
   const runWith = value => runAgent({ run: async () => ({ text: typeof value === "string" ? value : JSON.stringify(value) }), mode: "sprite", sprite: settings,
@@ -161,10 +172,12 @@ test("sprite output schema is strict enough for every Agent adapter", () => {
   assert.equal(frameSchema.properties.durationMs.type, "integer");
 });
 
-test("user: Given the planner's output schema, When an Agent is held to it, Then it must write the head count and, for every frame, the whole skeleton the rig reads", () => {
-  assert.deepEqual(Object.keys(spriteOutputSchema.properties.character.properties).sort(), ["anchorsEn", "anchorsZh", "heads", "palette", "proportion"]);
-  assert.deepEqual(spriteOutputSchema.properties.character.properties.heads, { type: "number" });
-  // The pose names exactly the parts of a SpritePose, each a closed object of numbers, so a plan the schema lets through has nothing parseSpritePose misses.
+test("user: Given the planner's output schema, When an Agent is held to it, Then it must write the head count, the character's own leg, trunk and arm lengths and, for every frame, the whole skeleton the rig reads", () => {
+  assert.deepEqual(Object.keys(spriteOutputSchema.properties.character.properties).sort(), ["anchorsEn", "anchorsZh", "arm", "foot", "hand", "heads", "leg", "palette", "proportion", "stance", "trunk"]);
+  assert.deepEqual([...spriteOutputSchema.properties.character.required].sort(), Object.keys(spriteOutputSchema.properties.character.properties).sort(), "every character field is written");
+  for (const key of ["heads", "foot", "hand", "leg", "trunk", "arm"]) assert.deepEqual(spriteOutputSchema.properties.character.properties[key], { type: "number" }, key);
+  // The pose names exactly the parts of a SpritePose, each a closed object of numbers, so a plan the schema lets through has nothing parseSpritePose misses:
+  // every hand and foot is written with where it is and which way it points.
   const pose = spriteOutputSchema.properties.frames.items.properties.pose;
   assert.deepEqual(Object.keys(pose.properties), Object.keys(STANCE));
   for (const [part, value] of Object.entries(STANCE)) {
@@ -174,6 +187,8 @@ test("user: Given the planner's output schema, When an Agent is held to it, Then
   // The pose is written before the contact it must agree with.
   const order = Object.keys(spriteOutputSchema.properties.frames.items.properties);
   assert.ok(order.indexOf("pose") < order.indexOf("contact"));
+  // The character's own stance is written as a whole skeleton too: the 定稿帧 stands in it.
+  assert.deepEqual(spriteOutputSchema.properties.character.properties.stance, pose);
   // The back schema keeps the same skeleton: both facings share one pose per frame.
   assert.deepEqual(spriteBackOutputSchema.properties.frames.items.properties.pose, pose);
   assert.deepEqual(spriteBackOutputSchema.properties.character, spriteOutputSchema.properties.character);
@@ -226,8 +241,18 @@ test("user: Given sprite settings, When the planning input is built, Then the Ag
   assert.match(text, /先定 playback[^。]*再拆 frames/);
   // The skeleton is asked for by name: the head count, each frame's pose, and that contact must agree with the feet.
   assert.match(text, /character[^。]*heads/);
+  assert.match(text, /character[^。]*foot[^。]*hand/);
+  // The character's own stance and how it moves: a person stands and moves like a person, a monster like its own body.
+  assert.match(text, /character[^。]*stance[^。]*站姿/);
+  assert.match(text, /anchorPrompt（[^）]*stance/);
+  assert.match(text, /人像人[^。]*怪物像怪物/);
+  assert.match(text, /pose[^。]*turn[^。]*pitch/);
   assert.match(text, /frames[^。]*pose/);
   assert.match(text, /contact[^。]*pose[^。]*一致/);
+  // A planted hand holds a frame on the ground as a foot does (a dog's forelegs, a cartwheel), so the rule names hands and feet.
+  assert.match(text, /air 帧[^。]*手[^。]*脚[^。]*up 都大于 0/);
+  assert.match(text, /ground 帧[^。]*撑地的手/);
+  assert.doesNotMatch(text, /pose 的双脚一致/);
 });
 
 // A sprite with a back facing (docs/plans/sprite-facing.md §3.3): the same plan also writes the back anchor and each frame's back pose.
@@ -367,11 +392,18 @@ test("user: Given the sprite skill, When an Agent plans the frames, Then the ski
   const poseStep = steps.find(step => /骨架/.test(step.name)) ?? assert.fail("no step for the skeleton");
   assert.ok(poseStep.number > steps.find(step => /拆动作/.test(step.name)).number, "the skeleton is written after the frames are split");
   assert.ok(poseStep.rest.includes("](references/pose.md)"), "the step links the pose reference");
-  for (const field of ["heads", "pose"]) assert.ok(poseStep.rest.includes(`\`${field}\``), `the skeleton step names ${field}`);
+  for (const field of ["heads", "foot", "hand", "pose", "turn", "pitch"]) assert.ok(poseStep.rest.includes(`\`${field}\``), `the skeleton step names ${field}`);
   assert.match(poseStep.rest, /`contact`[^。]*一致/);
-  // The output section lists both fields.
+  // The hand and foot sizes come from the character as a whole; an action done in place keeps its facing.
+  assert.match(poseStep.rest, /`foot`[^。]*整体|整体[^。]*`foot`/);
+  assert.match(poseStep.rest, /原地[^。]*`torso\.turn`[^。]*`head\.turn`[^。]*不变/);
+  // The head count is the character's and the style's, never the camera's: one photo, one style, one number in every view.
+  assert.match(poseStep.rest, /`heads`[^。]*视角无关/);
+  assert.match(await read("pose"), /同一张照片、同一画风[^。\n]*同一个 `heads`[^。\n]*不为[^。\n]*辨识度/);
+  // The output section lists every field.
   const output = section(skill, "输出");
-  assert.match(output, /`character`[^\n]*`heads`/);
+  assert.match(output, /`character`[^\n]*`heads`[^\n]*`foot`[^\n]*`hand`/);
+  assert.match(output, /`frames`[^\n]*`pose`[^\n]*`turn`[^\n]*`pitch`/);
   assert.match(output, /`frames`[^\n]*`pose`/);
   // The frames are one sheet drawn from the anchor and a pose template, no longer one image each.
   assert.match(skill, /姿态模板[^。\n]*一张|一张[^。\n]*姿态模板/);
