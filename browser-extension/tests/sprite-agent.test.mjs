@@ -123,6 +123,17 @@ test("user: Given the sprite skill, When an Agent plans a run, a breathing loop 
   assert.match(actions, /待机呼吸[^\n]*`loop`|`loop`[^\n]*待机呼吸/);
 });
 
+test("user: Given a 互动精灵 seen from the side whose two forelegs both bear weight, When the Agent writes each frame's text pose, Then the skill tells it to name which leg is in front and which is the near one, never just 一前一后", async () => {
+  const actions = await readFile(join(dirname(skillPath), "references", "actions.md"), "utf8");
+  const rule = actions.split("\n").find(line => line.startsWith("- `poseZh` / `poseEn`"));
+  assert.ok(rule, "actions.md has the poseZh rule");
+  // Two limbs of one shape cannot be told apart by the template alone: the text must say which is in front and which is near.
+  assert.match(rule, /哪一条在前/);
+  assert.match(rule, /近侧[^。]*远侧/);
+  // Failure path: the vague wording a real plan used (and the model then drew the near foreleg in front) is named as the thing not to write.
+  assert.match(rule, /不写“一前一后”/);
+});
+
 test("user gets an explicit failure when the Agent's sprite plan does not fit the settings", async () => {
   // Given plans that break a rule, When the reverse finishes, Then it fails with the broken rule named, never a partial plan.
   const runWith = value => runAgent({ run: async () => ({ text: typeof value === "string" ? value : JSON.stringify(value) }), mode: "sprite", sprite: settings,
