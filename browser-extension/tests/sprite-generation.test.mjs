@@ -601,7 +601,7 @@ const posedBackAgent = async () => structuredClone({ ...planned, sprite: posedBa
 const rendered = svg => sharp(Buffer.from(svg)).png().toBuffer();
 const cellsOf = ({ columns, rows, pivot, standing, heights }) => ({ columns, rows, pivot, standing, heights });
 const stanceOf = (view, facing = "front") => spriteTemplate({ poses: [STANCE], heads: 3, view, facing, layout: SPRITE_ANCHOR_LAYOUT });
-const posesOf = (sprite, view, facing = "front") => spriteTemplate({ poses: sprite.frames.map(item => item.pose), heads: 3, view, facing });
+const posesOf = (sprite, view, facing = "front", back = facing === "back") => spriteTemplate({ poses: sprite.frames.map(item => item.pose), heads: 3, view, facing, back });
 /**
  * A sheet as a channel draws it over a pose template: in each cell one figure as tall as the template stands the
  * character, its feet on the cell's pivot. `lift` raises a frame by that many pixels; `skip` leaves cells empty.
@@ -773,7 +773,7 @@ test("user: Given a plan with a skeleton and a back facing, When each 定稿帧 
   assert.deepEqual(first.aspectRatio, { width: 3, height: 4 });
 
   // Both sheets draw at once: one facing never blocks the other, and each is drawn from its own 定稿帧 and template.
-  const templates = { front: posesOf(posedBackPlan, "isometric"), back: posesOf(posedBackPlan, "isometric", "back") };
+  const templates = { front: posesOf(posedBackPlan, "isometric", "front", true), back: posesOf(posedBackPlan, "isometric", "back") };
   const sheetImages = { front: await drawnSheet(templates.front, 6), back: await drawnSheet(templates.back, 6) };
   context.image.answer = call => sheetImages[call.args.spriteFacing ?? "front"];
   context.image.held = true;
@@ -845,4 +845,104 @@ test("user: Given a 俯视 task planned before plans kept their camera and one p
   const refused = await drawn(120);
   assert.equal(refused.status, 400, JSON.stringify(refused.body));
   assert.match(refused.body.error, /镜头俯角无效/);
+});
+
+/** One frame reaches out to the character's right only, so the set reaches further across the screen from one facing than the other. */
+const reaching = sprite => ({ ...sprite, frames: sprite.frames.map((item, index) => index === 1 ? { ...item, pose: { ...item.pose, rightHand: { ...item.pose.rightHand, out: 34, up: 60 } } } : item) });
+
+test("user: Given a tilted task with and one without a back facing, When the front sheet is drawn, Then only the one with a back shares its scale and point with the back, and the other keeps what its own front poses give, as before back facings", { timeout: 60_000 }, async t => {
+  for (const [label, sprite, settingsOf, view, back] of [
+    ["without a back", reaching(posedPlan), { ...settings, view: "top-down" }, "top-down", false],
+    ["with a back", reaching(posedBackPlan), backSettings, "isometric", true],
+  ]) {
+    const context = await fixture(t, async () => structuredClone({ ...planned, sprite: { ...sprite, tilt: view === "top-down" ? 55 : 30 } }));
+    const job = await spriteJob(context, { sprite: settingsOf });
+    context.image.answer = () => anchorImage;
+    if (back) await bothAnchors(context, job.id); else await confirmedAnchor(context, job.id);
+    const own = posesOf(sprite, view, "front", back), other = posesOf(sprite, view, "front", !back);
+    assert.notDeepEqual(cellsOf(own), cellsOf(other), `${label}: the reach differs from behind`);
+    const image = await drawnSheet(own, 6);
+    context.image.answer = () => image;
+    assert.equal((await generate(context, job.id, { spriteFrame: "all" })).status, 202);
+    const done = await context.settled(job.id);
+    assert.deepEqual(await readFile(context.image.calls.at(-1).args.templatePath), await rendered(own.svg), `${label}: the template`);
+    assert.deepEqual(done.generations.at(-1).spriteCells, cellsOf(own), `${label}: the frozen cells`);
+  }
+});
+
+// 手脚的尺寸与方向（docs/plans/sprite-pose-sheet.md §3.4）：计划带手脚尺寸时，站姿模板与姿态模板都把手脚按尺寸与指向画出来。
+test("user: Given a plan with the character's hand and foot sizes, When the 定稿帧 and the sheet are generated, Then both templates draw hands and feet at those sizes; a plan stored before sizes keeps the templates it had (the tests above)", { timeout: 60_000 }, async t => {
+  const detail = { foot: 0.55, hand: 0.4 };
+  const aimed = { leftHand: STANCE.leftHand, rightHand: STANCE.rightHand, leftFoot: { ...LIFTED.leftFoot, turn: 0, pitch: -20 }, rightFoot: { ...LIFTED.rightFoot, turn: 0, pitch: -50 } };
+  const sized = { ...posedPlan, character: { ...posedPlan.character, ...detail }, frames: posedPlan.frames.map(item => item.contact === "air" ? { ...item, pose: { ...item.pose, ...aimed } } : item) };
+  const context = await fixture(t, async () => structuredClone({ ...planned, sprite: sized }));
+  const job = await spriteJob(context);
+  context.image.answer = () => anchorImage;
+  await confirmedAnchor(context, job.id);
+  const stance = spriteTemplate({ poses: [STANCE], heads: 3, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail });
+  assert.deepEqual(await readFile(context.image.calls[0].args.templatePath), await rendered(stance.svg), "the stance template draws the sized hands and feet");
+  assert.notDeepEqual(await rendered(stance.svg), await rendered(stanceOf("platformer").svg));
+  const template = spriteTemplate({ poses: sized.frames.map(item => item.pose), heads: 3, view: "platformer", detail });
+  context.image.answer = () => drawnSheet(template, 6);
+  const before = context.image.calls.length;
+  assert.equal((await generate(context, job.id, { spriteFrame: "sheet" })).status, 202);
+  const done = await context.settled(job.id);
+  assert.deepEqual(await readFile(context.image.calls[before].args.templatePath), await rendered(template.svg), "the pose template draws them too");
+  assert.deepEqual(done.generations.at(-1).spriteCells, cellsOf(template));
+});
+
+// 角色自己的站姿（docs/plans/sprite-pose-sheet.md §3.5）：四足的角色以四足站姿画定稿帧，整表按它站着的高度拼；没写站姿的旧计划照旧站直。
+test("user: Given a plan for a character that stands on all fours, When the 定稿帧 and the sheet are generated, Then the stance template draws it on all fours and the sheet is sized by that stance; a plan stored before stances stands upright (the tests above)", { timeout: 60_000 }, async t => {
+  const detail = { foot: 0.8, hand: 0.6 }, aim = { turn: 0, pitch: 0 };
+  const stance = {
+    hips: { forward: -14, up: 33 }, torso: { lean: 90, turn: 0 }, head: { nod: -75, turn: 0 },
+    leftHand: { out: 9, forward: 15, up: 0, ...aim }, rightHand: { out: 9, forward: 15, up: 0, ...aim },
+    leftFoot: { out: 8, forward: -22, up: 0, turn: 0, pitch: -55 }, rightFoot: { out: 8, forward: -22, up: 0, turn: 0, pitch: -55 },
+  };
+  const leap = { ...stance, leftFoot: { ...stance.leftFoot, up: 10 }, rightFoot: { ...stance.rightFoot, up: 12 } };
+  const beast = { ...posedPlan, character: { ...posedPlan.character, ...detail, stance }, frames: posedPlan.frames.map(item => ({ ...item, pose: item.contact === "air" ? leap : stance })) };
+  const context = await fixture(t, async () => structuredClone({ ...planned, sprite: beast }));
+  const job = await spriteJob(context);
+  context.image.answer = () => anchorImage;
+  await confirmedAnchor(context, job.id);
+  const own = spriteTemplate({ poses: [stance], heads: 3, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail, stance });
+  assert.deepEqual(await readFile(context.image.calls[0].args.templatePath), await rendered(own.svg), "the 定稿帧 stands on all fours");
+  assert.notDeepEqual(await rendered(own.svg), await rendered(spriteTemplate({ poses: [STANCE], heads: 3, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail }).svg));
+  const template = spriteTemplate({ poses: beast.frames.map(item => item.pose), heads: 3, view: "platformer", detail, stance });
+  context.image.answer = () => drawnSheet(template, 6);
+  const before = context.image.calls.length;
+  assert.equal((await generate(context, job.id, { spriteFrame: "sheet" })).status, 202);
+  const done = await context.settled(job.id);
+  assert.deepEqual(await readFile(context.image.calls[before].args.templatePath), await rendered(template.svg));
+  const cells = done.generations.at(-1).spriteCells;
+  assert.deepEqual(cells, cellsOf(template));
+  assert.ok(cells.standing < spriteTemplate({ poses: beast.frames.map(item => item.pose), heads: 3, view: "platformer", detail }).standing, "the sheet is sized by the low stance, not the upright mannequin");
+});
+
+test("user: Given a sized plan with a back facing, When the back 定稿帧 and the back sheet are generated, Then both draw the hands and feet at the character's sizes and both prompts say how long they are", { timeout: 60_000 }, async t => {
+  const detail = { foot: 0.55, hand: 0.4 };
+  const aimed = { leftFoot: { ...LIFTED.leftFoot, turn: 0, pitch: -20 }, rightFoot: { ...LIFTED.rightFoot, turn: 0, pitch: -50 } };
+  const sized = { ...posedBackPlan, character: { ...posedBackPlan.character, ...detail }, frames: posedBackPlan.frames.map(item => item.contact === "air" ? { ...item, pose: { ...item.pose, ...aimed } } : item) };
+  const context = await fixture(t, async () => structuredClone({ ...planned, sprite: sized }));
+  const job = await spriteJob(context, { sprite: backSettings });
+  const backAnchorPrompt = spritePrompt(sized, "anchor", "zh", "back").prompt;
+  context.image.answer = call => call.args.prompt === backAnchorPrompt ? backAnchorImage : anchorImage;
+  await bothAnchors(context, job.id);
+  const length = /手从手腕到指尖约 0\.4 个头长[^\n]*脚从脚跟到脚尖约 0\.55 个头长/;
+  const [front, back] = ["front", "back"].map(facing => context.image.calls.find(call => (call.args.spriteFacing ?? "front") === facing).args);
+  for (const [facing, call] of [["front", front], ["back", back]]) {
+    assert.match(call.prompt, length, `${facing} 定稿帧: the prompt says how long the hands and feet are`);
+    assert.deepEqual(await readFile(call.templatePath), await rendered(spriteTemplate({ poses: [STANCE], heads: 3, view: "isometric", facing, back: true, layout: SPRITE_ANCHOR_LAYOUT, detail }).svg), `${facing} 定稿帧: the stance is drawn at those sizes`);
+  }
+  const template = spriteTemplate({ poses: sized.frames.map(item => item.pose), heads: 3, view: "isometric", facing: "back", detail });
+  const image = await drawnSheet(template, 6);
+  context.image.answer = () => image;
+  const before = context.image.calls.length;
+  assert.equal((await generate(context, job.id, { spriteFrame: "sheet", spriteFacing: "back" })).status, 202);
+  const done = await context.settled(job.id);
+  const sheet = context.image.calls[before].args;
+  assert.deepEqual(await readFile(sheet.templatePath), await rendered(template.svg), "the back sheet's template draws them too");
+  assert.notDeepEqual(await readFile(sheet.templatePath), await rendered(posesOf(posedBackPlan, "isometric", "back").svg));
+  assert.match(sheet.prompt, /手是从手腕伸出的粗短线[^\n]*手从手腕到指尖约 0\.4 个头长/, "the back sheet's prompt says how to read them");
+  assert.deepEqual(done.generations.at(-1).spriteCells, cellsOf(template));
 });

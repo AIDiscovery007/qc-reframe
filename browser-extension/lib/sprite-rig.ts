@@ -6,9 +6,13 @@ import type { SpriteView } from "./creation-modes.ts";
 /**
  * 末端在人台空间里的位置，单位是人台站立身高的百分比：`out` 离开身体中线、朝该肢体自己那一侧为正（越过中线为负），
  * `forward` 朝角色面对的方向为正，`up` 从地面量起。原点是角色站立处的地面，整套帧共用。
+ * `turn` 与 `pitch` 是这只手（指尖）或脚（脚尖）指向的方向，单位是度：`turn` 从正前方朝该肢体自己那一侧转为正，
+ * `pitch` 朝上为正（−90 垂直朝下）。两者同写同缺；只有角色带手脚尺寸（RigDetail）时才画出来。
  */
-export type RigReach = { out: number; forward: number; up: number };
-/** 一帧的姿态：骨盆中心、躯干与头的转动（度）、两只手的掌心与两只脚的脚底。肘和膝由 IK 给出，不写。 */
+export type RigReach = { out: number; forward: number; up: number; turn?: number; pitch?: number };
+/** 角色自己的手长与脚长，单位是它的头高：手从腕到指尖，脚从脚跟到脚尖。由规划器按角色整体给出。 */
+export type RigDetail = { foot: number; hand: number };
+/** 一帧的姿态：骨盆中心、躯干与头的转动（度）、两只手的手腕与两只脚的脚底。肘和膝由 IK 给出，不写。 */
 export type SpritePose = {
   hips: { forward: number; up: number };
   /** `lean` 前倾为正；`turn` 朝角色自己的左侧转为正。 */
@@ -26,19 +30,22 @@ export const MANNEQUIN = Object.freeze({
   heads: 7.5, top: 100, headCentre: 93.3, shoulder: 82, hip: 53, knee: 28, ankle: 4,
   shoulderHalf: 13, hipHalf: 8, upperArm: 18, forearm: 17, foot: 11,
 });
-/** 人台的中立站姿：规划器从它出发改写每一帧，定稿帧的站姿模板也画它。 */
+/** 人台的中立站姿：规划器从它出发改写每一帧，定稿帧的站姿模板也画它。双手垂在身侧，双脚平踩、脚尖朝前。 */
 export const STANCE: Readonly<SpritePose> = Object.freeze({
   hips: Object.freeze({ forward: 0, up: MANNEQUIN.hip }),
   torso: Object.freeze({ lean: 0, turn: 0 }),
   head: Object.freeze({ nod: 0, turn: 0 }),
-  leftHand: Object.freeze({ out: 16, forward: 0, up: 47 }), rightHand: Object.freeze({ out: 16, forward: 0, up: 47 }),
-  leftFoot: Object.freeze({ out: 8, forward: 0, up: 0 }), rightFoot: Object.freeze({ out: 8, forward: 0, up: 0 }),
+  leftHand: Object.freeze({ out: 16, forward: 0, up: 47, turn: 0, pitch: -90 }), rightHand: Object.freeze({ out: 16, forward: 0, up: 47, turn: 0, pitch: -90 }),
+  leftFoot: Object.freeze({ out: 8, forward: 0, up: 0, turn: 0, pitch: 0 }), rightFoot: Object.freeze({ out: 8, forward: 0, up: 0, turn: 0, pitch: 0 }),
 });
 /** 姿态数值的受理范围：头身比，以及位置（%）与角度（度）各自的上下限。 */
 export const RIG_LIMITS = Object.freeze({
   heads: Object.freeze({ min: 2, max: 9 }),
   reach: Object.freeze({ min: -150, max: 200 }),
   angle: Object.freeze({ min: -180, max: 180 }),
+  pitch: Object.freeze({ min: -90, max: 90 }),
+  foot: Object.freeze({ min: 0.3, max: 1.5 }),
+  hand: Object.freeze({ min: 0.2, max: 1.2 }),
 });
 
 const fail = (message: string) => Object.assign(new Error(message), { status: 400 });
@@ -46,7 +53,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => value !==
 
 /**
  * Read one frame's pose as the planner wrote it. Returns a new pose with only the known fields; throws (status 400)
- * `${label}骨架姿态无效` when a part is missing, not a finite number or outside RIG_LIMITS, or a foot is below the ground.
+ * `${label}骨架姿态无效` when a part is missing, not a finite number or outside RIG_LIMITS, a foot is below the ground,
+ * or an end has only one of `turn` and `pitch`. An end with neither is read as before directions existed.
  */
 export function parseSpritePose(raw: unknown, label: string): SpritePose {
   const invalid = fail(`${label}骨架姿态无效`);
@@ -59,7 +67,11 @@ export function parseSpritePose(raw: unknown, label: string): SpritePose {
     return Object.fromEntries(keys.map(key => [key, number(value[key], limits)])) as Record<Key, number>;
   };
   if (!isObject(raw)) throw invalid;
-  const reach = (value: unknown) => part(value, ["out", "forward", "up"], RIG_LIMITS.reach);
+  const reach = (value: unknown): RigReach => {
+    const at = part(value, ["out", "forward", "up"], RIG_LIMITS.reach), { turn, pitch } = value as Record<string, unknown>;
+    if (turn === undefined && pitch === undefined) return at;
+    return { ...at, turn: number(turn, RIG_LIMITS.angle), pitch: number(pitch, RIG_LIMITS.pitch) };
+  };
   const pose: SpritePose = {
     hips: part(raw.hips, ["forward", "up"], RIG_LIMITS.reach),
     torso: part(raw.torso, ["lean", "turn"], RIG_LIMITS.angle),
@@ -71,8 +83,12 @@ export function parseSpritePose(raw: unknown, label: string): SpritePose {
   return pose;
 }
 
-/** Whether a pose has both feet off the ground: the only thing a frame marked `air` must agree with. */
-export const poseAirborne = (pose: SpritePose): boolean => pose.leftFoot.up > 0 && pose.rightFoot.up > 0;
+/**
+ * Whether nothing of a pose touches the ground — both feet off it and no hand planted on it (a quadruped's forelegs, a hand
+ * on the floor): the only thing a frame marked `air` must agree with.
+ */
+export const poseAirborne = (pose: SpritePose): boolean =>
+  pose.leftFoot.up > 0 && pose.rightFoot.up > 0 && pose.leftHand.up > 0 && pose.rightHand.up > 0;
 
 /** 角色自己的身体尺寸，单位是它站立身高的百分比（头顶 = 100）。 */
 export type RigBody = {
@@ -154,38 +170,86 @@ function heightOn(body: RigBody, up: number): number {
   return lerp(to[index - 1]!, to[index]!, (up - from[index - 1]!) / (from[index]! - from[index - 1]!));
 }
 
-/** The joints a figure is drawn from. `head` is the centre of the skull and `nose` the point on it the face looks out of. */
+/**
+ * The joints a figure is drawn from. `head` is the centre of the skull and `nose` the point on it the face looks out of.
+ * `Heel` and `Fingertip` are only apart from `Ankle` and `Wrist` on a character with hand and foot sizes.
+ */
 export type RigJoint = "head" | "nose" | "neck"
-  | `${"left" | "right"}${"Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle" | "Toe"}`;
+  | `${"left" | "right"}${"Shoulder" | "Elbow" | "Wrist" | "Fingertip" | "Hip" | "Knee" | "Ankle" | "Heel" | "Toe"}`;
 type Skeleton = Record<RigJoint, Vec>;
 
-/** The character's joints in body space for one pose written on the mannequin. */
-function solve(pose: SpritePose, body: RigBody): Skeleton {
+/** The way an end written with `turn` and `pitch` points, in body space, on the `side` (1 right, −1 left) it belongs to. */
+const aim = (side: 1 | -1, { turn = 0, pitch = 0 }: RigReach): Vec => {
+  const t = radians(turn), p = radians(pitch);
+  return [side * Math.sin(t) * Math.cos(p), Math.cos(t) * Math.cos(p), Math.sin(p)];
+};
+
+/** Check a character's hand and foot sizes against RIG_LIMITS; throws (status 400) 手脚尺寸无效. */
+function readDetail(detail: unknown): RigDetail {
+  const within = (value: unknown, { min, max }: { min: number; max: number }) => typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+  if (!isObject(detail) || !within(detail.foot, RIG_LIMITS.foot) || !within(detail.hand, RIG_LIMITS.hand)) throw fail("手脚尺寸无效");
+  return { foot: detail.foot as number, hand: detail.hand as number };
+}
+
+/**
+ * The character's joints in body space for one pose written on the mannequin. A hand is written as its wrist, as it always
+ * was. With `detail` (sizes in head heights), each hand runs on from the wrist to its fingertips and each foot from heel to
+ * toe, the way the end is aimed: a foot on the ground rolls about whichever end stays down, a lifted one about its ankle. Without it,
+ * the figure is the one drawn before sizes existed: the hand ends at the wrist and the foot lies along the ground or hangs
+ * along the shin.
+ */
+function solve(pose: SpritePose, body: RigBody, detail?: RigDetail): Skeleton {
   const legs = body.hip / MANNEQUIN.hip, arms = (body.upperArm + body.forearm) / (MANNEQUIN.upperArm + MANNEQUIN.forearm);
-  const hips: Vec = [0, pose.hips.forward * legs, heightOn(body, pose.hips.up)];
+  // Hips raised above standing are raised by the legs (on its toes, in a leap), so the extra height is in the legs' scale, the
+  // same scale the planner converts the foot's lift with. A plan made before sizes keeps the torso's scale it was drawn in.
+  const hipsUp = detail && pose.hips.up > MANNEQUIN.hip ? body.hip + (pose.hips.up - MANNEQUIN.hip) * legs : heightOn(body, pose.hips.up);
+  const hips: Vec = [0, pose.hips.forward * legs, hipsUp];
   const torso = (v: Vec) => pitch(yaw(v, pose.torso.turn), pose.torso.lean);
   const head = (v: Vec) => torso(yaw(pitch(v, pose.head.nod), pose.head.turn));
   const neck = add(hips, torso([0, 0, body.shoulder - body.hip]));
   const centre = add(neck, head([0, 0, body.headCentre - body.shoulder]));
   const r = body.headRadius;
+  // Hand and foot sizes are written in the character's own head heights.
+  const headHeight = body.headRadius * 2;
   const limb = (side: 1 | -1, hand: RigReach, foot: RigReach) => {
     const shoulder = add(neck, torso([side * body.shoulderHalf, 0, 0])), hip = add(hips, [side * body.hipHalf, 0, 0]);
-    // Elbows fall back, out and down; knees point forward and a little out.
-    const arm = bend(shoulder, [side * hand.out * arms, hand.forward * arms, heightOn(body, hand.up)], body.upperArm, body.forearm, [side * 0.5, -0.7, -0.5]);
+    const wrist: Vec = [side * hand.out * arms, hand.forward * arms, heightOn(body, hand.up)];
     const sole: Vec = [side * foot.out * legs, foot.forward * legs, heightOn(body, foot.up)];
-    const leg = bend(hip, add(sole, [0, 0, body.ankle]), body.thigh, body.shank, [side * 0.15, 1, 0.2]);
-    // A planted foot lies flat; a lifted one lets its toes hang along the shin.
-    const droop = clamp(sole[2] / (body.ankle * 4), 0, 1);
-    const toe = add(leg.end, mul(unit(add([0, 1, -0.25], mul(unit(sub(leg.end, leg.middle)), droop))), body.foot));
-    return { shoulder, elbow: arm.middle, wrist: arm.end, hip, knee: leg.middle, ankle: leg.end, toe };
+    // Elbows fall back, out and down; knees point forward and a little out.
+    const reachArm = (target: Vec) => bend(shoulder, target, body.upperArm, body.forearm, [side * 0.5, -0.7, -0.5]);
+    const reachLeg = (target: Vec) => bend(hip, target, body.thigh, body.shank, [side * 0.15, 1, 0.2]);
+    if (!detail) {
+      const arm = reachArm(wrist), leg = reachLeg(add(sole, [0, 0, body.ankle]));
+      // A planted foot lies flat; a lifted one lets its toes hang along the shin.
+      const droop = clamp(sole[2] / (body.ankle * 4), 0, 1);
+      const toe = add(leg.end, mul(unit(add([0, 1, -0.25], mul(unit(sub(leg.end, leg.middle)), droop))), body.foot));
+      return { shoulder, elbow: arm.middle, wrist: arm.end, fingertip: arm.end, hip, knee: leg.middle, ankle: leg.end, heel: leg.end, toe };
+    }
+    if (hand.turn === undefined || hand.pitch === undefined || foot.turn === undefined || foot.pitch === undefined) throw fail("骨架缺少手脚方向");
+    const hold = mul(aim(side, hand), detail.hand * headHeight), arm = reachArm(wrist);
+    // The flat foot has its ankle over the back quarter. On the ground it rolls about the end that stays down: aimed down it
+    // stands on its toes, aimed up it rocks on its heel. Lifted, it turns about its ankle, which stays over the point written,
+    // and one written too low for the way it points rests on the ground instead of going through it.
+    const length = detail.foot * headHeight, toward = aim(side, foot), flat = aim(side, { ...foot, pitch: 0 });
+    const t = radians(foot.turn), p = radians(foot.pitch), up: Vec = [-side * Math.sin(t) * Math.sin(p), -Math.cos(t) * Math.sin(p), Math.cos(p)];
+    const hung = sub(sub(add(sole, [0, 0, body.ankle]), mul(up, body.ankle)), mul(toward, length * 0.25));
+    const heel = foot.up > 0 ? add(hung, [0, 0, Math.max(0, -Math.min(hung[2], hung[2] + toward[2] * length))])
+      : foot.pitch <= 0 ? sub(add(sole, mul(flat, length * 0.75)), mul(toward, length)) : sub(sole, mul(flat, length * 0.25));
+    const ankle = add(add(heel, mul(toward, length * 0.25)), mul(up, body.ankle)), leg = reachLeg(ankle);
+    // A target out of the leg's reach moves the whole foot with the ankle, so the foot stays on the leg.
+    const slip = sub(leg.end, ankle);
+    return {
+      shoulder, elbow: arm.middle, wrist: arm.end, fingertip: add(arm.end, hold),
+      hip, knee: leg.middle, ankle: leg.end, heel: add(heel, slip), toe: add(add(heel, mul(toward, length)), slip),
+    };
   };
   const right = limb(1, pose.rightHand, pose.rightFoot), left = limb(-1, pose.leftHand, pose.leftFoot);
   return {
     head: centre, nose: add(centre, head([0, r, 0])), neck,
-    rightShoulder: right.shoulder, rightElbow: right.elbow, rightWrist: right.wrist,
-    leftShoulder: left.shoulder, leftElbow: left.elbow, leftWrist: left.wrist,
-    rightHip: right.hip, rightKnee: right.knee, rightAnkle: right.ankle, rightToe: right.toe,
-    leftHip: left.hip, leftKnee: left.knee, leftAnkle: left.ankle, leftToe: left.toe,
+    rightShoulder: right.shoulder, rightElbow: right.elbow, rightWrist: right.wrist, rightFingertip: right.fingertip,
+    leftShoulder: left.shoulder, leftElbow: left.elbow, leftWrist: left.wrist, leftFingertip: left.fingertip,
+    rightHip: right.hip, rightKnee: right.knee, rightAnkle: right.ankle, rightHeel: right.heel, rightToe: right.toe,
+    leftHip: left.hip, leftKnee: left.knee, leftAnkle: left.ankle, leftHeel: left.heel, leftToe: left.toe,
   };
 }
 
@@ -212,11 +276,14 @@ export type RigFigure = {
 /**
  * Draw one pose of a character `heads` tall as the view's camera sees it, orthographically. The origin is the ground
  * point the character stands on, so every frame of a sheet shares it. `degrees` is the camera's tilt, the view's own
- * unless a plan froze another. Throws (status 400) for a back facing on 横版, and 镜头俯角无效 for a tilt outside 0–90.
+ * unless a plan froze another. `detail` gives the character's hand and foot sizes; with it every end must carry its
+ * direction, without it directions are ignored. Throws (status 400) for a back facing on 横版, 镜头俯角无效 for a tilt
+ * outside 0–90, 手脚尺寸无效 for sizes outside RIG_LIMITS, and 骨架缺少手脚方向 for a sized figure with an end unaimed.
  */
-export function rigFigure(pose: SpritePose, heads: number, view: SpriteView, facing: RigFacing = "front", degrees: number = RIG_CAMERAS[view].tilt): RigFigure {
+export function rigFigure(pose: SpritePose, heads: number, view: SpriteView, facing: RigFacing = "front", degrees: number = RIG_CAMERAS[view].tilt, detail?: RigDetail): RigFigure {
   if (facing === "back" && view === "platformer") throw fail("横版不提供背面朝向");
   if (typeof degrees !== "number" || !(degrees >= 0 && degrees <= 90)) throw fail("镜头俯角无效");
+  const sizes = detail === undefined ? undefined : readDetail(detail);
   const body = rigBody(heads);
   const tilt = radians(degrees), turn = radians(RIG_CAMERAS[view].turn[facing]);
   const project = ([right, forward, up]: Vec): RigPoint => {
@@ -224,7 +291,7 @@ export function rigFigure(pose: SpritePose, heads: number, view: SpriteView, fac
     const across = forward * Math.cos(turn) + right * Math.sin(turn), away = forward * Math.sin(turn) - right * Math.cos(turn);
     return { x: across, y: -(up * Math.cos(tilt) + away * Math.sin(tilt)), depth: up * Math.sin(tilt) - away * Math.cos(tilt) };
   };
-  const skeleton = solve(pose, body);
+  const skeleton = solve(pose, body, sizes);
   const joints = Object.fromEntries(Object.entries(skeleton).map(([name, point]) => [name, project(point)])) as RigFigure["joints"];
   const points = Object.values(joints), { head } = joints;
   return {

@@ -7,9 +7,8 @@
 // 执行（server.ts launchGeneration）与路由（routes/jobs.ts）只调用这里。
 import { MODE_LABELS } from "../lib/creation-modes.ts";
 import sharp from "sharp";
-import { SPRITE_FACING_LABELS, admitSpriteFacing, admitSpriteFrameRequest, spriteFacingOf, spriteFrameOf, spritePlannedFrames, spritePosed, spriteProgress, spritePrompt, spriteTilt,
+import { SPRITE_FACING_LABELS, admitSpriteFacing, admitSpriteFrameRequest, spriteFacingOf, spriteFrameOf, spritePlannedFrames, spriteDetail, spritePosed, spriteProgress, spritePrompt, spriteStance, spriteTilt,
   type SpriteFacing, type SpriteFacingProgress, type SpriteFrame, type SpriteFrameRequest, type SpritePlan } from "../lib/sprite.ts";
-import { STANCE } from "../lib/sprite-rig.ts";
 import { SPRITE_ANCHOR_LAYOUT, spriteTemplate, type SpriteCells } from "../lib/sprite-template.ts";
 import { createGenerationQueue } from "./generation-queue.ts";
 import { admitSpriteDrawing, admitSpriteFrame, packSpriteSheet, type SpriteFacingInput } from "./sprite-sheet.ts";
@@ -76,16 +75,17 @@ function planOf(result: ReverseResult | undefined): SpritePlan {
 
 /**
  * The template one image of a posed plan is drawn over, under the task's frozen view and the plan's own camera tilt: the
- * neutral stance in one cell for a 定稿帧, the plan's poses in the sheet's cells for a sheet. 409 when the task kept no
- * view to draw it under.
+ * character's own stance (spriteStance) in one cell for a 定稿帧, the plan's poses in the sheet's cells for a sheet, both
+ * sized by that stance. A plan with hand and foot sizes has them drawn at those sizes and aims; one stored before them keeps
+ * its hand dots and foot lines, and one stored before stances stands upright. 409 when the task kept no view to draw it under.
  */
 function templateOf(job: Job, plan: SpritePlan, frame: "anchor" | "sheet", facing: SpriteFacing): SpriteTemplatePlan {
   const view = job.sprite?.view, heads = plan.character.heads;
   if (!view || heads === undefined) throw bad("缺少精灵计划，请重新逆向", 409);
-  const tilt = spriteTilt(plan, view);
+  const tilt = spriteTilt(plan, view), detail = spriteDetail(plan), back = hasBack(job), stance = spriteStance(plan);
   const { svg, width, height, aspectRatio, columns, rows, pivot, standing, heights } = frame === "anchor"
-    ? spriteTemplate({ poses: [STANCE], heads, view, facing, tilt, layout: SPRITE_ANCHOR_LAYOUT })
-    : spriteTemplate({ poses: plan.frames.map(item => item.pose!), heads, view, facing, tilt });
+    ? spriteTemplate({ poses: [stance], heads, view, facing, back, tilt, detail, stance, layout: SPRITE_ANCHOR_LAYOUT })
+    : spriteTemplate({ poses: plan.frames.map(item => item.pose!), heads, view, facing, back, tilt, detail, stance });
   const [ratioWidth = 1, ratioHeight = 1] = aspectRatio.split(":").map(Number);
   return { svg, width, height, aspectRatio: { width: ratioWidth, height: ratioHeight },
     ...(frame === "sheet" ? { sheet: { cells: { columns, rows, pivot, standing, heights }, frames: plan.frames.length } } : {}) };

@@ -1,17 +1,18 @@
 // 互动精灵的骨架姿态与整表生成规则（docs/plans/sprite-pose-sheet.md §5–§8）：计划怎样带姿态、整表的提示词与随附图片、进度与重画。
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { SPRITE_IMAGE_ROLES, admitSpriteFrameRequest, parseSpritePlan, spriteAttachment, spriteFrameOf, spritePosed, spriteProgress, spritePrompt, spriteRetry, spriteTilt } from "../lib/sprite.ts";
 import { STANCE, RIG_CAMERAS } from "../lib/sprite-rig.ts";
 
 const pose = (overrides = {}) => ({ ...structuredClone(STANCE), ...overrides });
-const lifted = { leftFoot: { out: 8, forward: 6, up: 14 }, rightFoot: { out: 8, forward: -10, up: 20 } };
+const lifted = { leftFoot: { out: 8, forward: 6, up: 14, turn: 0, pitch: -20 }, rightFoot: { out: 8, forward: -10, up: 20, turn: 0, pitch: -50 } };
 const frame = (name, contact = "ground", extra = {}) =>
   ({ name, poseZh: `${name} 姿态`, poseEn: `${name} pose`, durationMs: 90, contact, pose: pose(contact === "air" ? lifted : {}), ...extra });
 const NAMES = ["contact", "down", "push", "flight", "contact-b", "down-b", "push-b", "flight-b"];
 const raw = (count = 4, overrides = {}) => ({
   title: "高髻少女·跑步",
-  character: { anchorsZh: ["黑色高发髻", "白色短上衣"], anchorsEn: ["black top knot", "white cropped top"], palette: ["#111111", "#f4f4f4"], proportion: "约 3 头身", heads: 3 },
+  character: { anchorsZh: ["黑色高发髻", "白色短上衣"], anchorsEn: ["black top knot", "white cropped top"], palette: ["#111111", "#f4f4f4"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, stance: structuredClone(STANCE) },
   style: { zh: "像素 Q 版", en: "pixel chibi" },
   anchorPrompt: { zh: "等距视角中立站姿全身", en: "isometric neutral standing full body" },
   playback: "move",
@@ -26,9 +27,19 @@ const withBack = (count = 4) => parseSpritePlan(raw(count, {
   backAnchorPrompt: { zh: "等距视角背面中立站姿全身", en: "isometric neutral standing full body from behind" },
   frames: raw(count).frames.map(item => ({ ...item, backPoseZh: `${item.name} 背面姿态`, backPoseEn: `${item.name} back pose` })),
 }), settings(count, true));
+/** A plan stored before hand and foot sizes: a head count and poses, no sizes, no directions. */
+const unsized = () => {
+  const plan = structuredClone(posed());
+  delete plan.character.foot;
+  delete plan.character.hand;
+  // Stored before sizes, so before the character's own stance too.
+  delete plan.character.stance;
+  for (const item of plan.frames) for (const end of ["leftHand", "rightHand", "leftFoot", "rightFoot"]) { delete item.pose[end].turn; delete item.pose[end].pitch; }
+  return plan;
+};
 /** A plan stored before skeletons: no head count, no poses. */
 const legacy = () => {
-  const plan = structuredClone(posed());
+  const plan = unsized();
   delete plan.character.heads;
   for (const item of plan.frames) delete item.pose;
   return plan;
@@ -99,7 +110,7 @@ test("user: Given a posed plan with a back facing, When the back sheet prompt is
 
 test("user: Given a posed plan, When one frame's own prompt is asked for, Then it is refused: a sheet has no single frame; the anchor prompt reads as before", () => {
   refused(() => spritePrompt(posed(), 0, "zh"), /整表/);
-  assert.deepEqual(spritePrompt(posed(), "anchor", "zh"), spritePrompt(legacy(), "anchor", "zh"));
+  assert.deepEqual(spritePrompt(unsized(), "anchor", "zh"), spritePrompt(legacy(), "anchor", "zh"));
 });
 
 test("user: Given a sprite image drawn with a template, When a channel asks what its images are, Then their order and the role text say which is which", () => {
@@ -227,4 +238,91 @@ test("user: Given a 俯视 plan made today and one stored before plans kept thei
   }
   // Whatever the camera becomes later, a plan keeps the tilt frozen on it.
   assert.equal(spriteTilt({ tilt: 48 }, "top-down"), 48);
+});
+
+// 手脚的尺寸与方向（docs/plans/sprite-pose-sheet.md §3.4）：规划器按角色整体给出手长与脚长，每帧给出每只手、每只脚的指向。
+test("user: Given the Agent's plan with the character's hand and foot sizes and every hand and foot aimed, When it is read, Then the plan keeps them", () => {
+  const plan = posed();
+  assert.equal(plan.character.foot, 0.55);
+  assert.equal(plan.character.hand, 0.4);
+  assert.deepEqual(plan.frames[3].pose.rightFoot, lifted.rightFoot);
+  assert.deepEqual(plan.frames[0].pose.leftHand, STANCE.leftHand);
+});
+
+test("user: Given a plan whose hand and foot sizes are missing, half-written or impossible, or a frame with a hand or foot unaimed, When it is read, Then the whole plan is refused and the message names what is wrong", () => {
+  const { foot, hand, ...character } = raw().character;
+  assert.ok(foot && hand);
+  for (const sizes of [{}, { foot: 0.55 }, { hand: 0.4 }, { foot: 0.1, hand: 0.4 }, { foot: 0.55, hand: 2 }, { foot: "0.55", hand: 0.4 }])
+    refused(() => parseSpritePlan(raw(4, { character: { ...character, ...sizes } }), settings()), /^精灵计划手脚尺寸无效$/);
+  const unaimed = raw();
+  delete unaimed.frames[1].pose.rightHand.turn;
+  delete unaimed.frames[1].pose.rightHand.pitch;
+  refused(() => parseSpritePlan(unaimed, settings()), /^第 2 帧缺少手脚方向$/);
+  const half = raw();
+  delete half.frames[2].pose.leftFoot.pitch;
+  refused(() => parseSpritePlan(half, settings()), /^第 3 帧骨架姿态无效$/);
+});
+
+test("user: Given a plan with hand and foot sizes, When the anchor and sheet prompts are written, Then they say how long the hands and feet are and how the template draws them; a plan stored before sizes reads as before", () => {
+  const anchor = spritePrompt(posed(), "anchor", "zh").prompt, before = spritePrompt(unsized(), "anchor", "zh").prompt;
+  assert.match(anchor, /手[^。]*手腕到指尖约 0\.4 个头长/);
+  assert.match(anchor, /脚[^。]*脚跟到脚尖约 0\.55 个头长/);
+  // The sized anchor prompt is the old one plus exactly that line.
+  assert.deepEqual(anchor.split("\n").filter(line => !/个头长/.test(line)), before.split("\n"));
+  assert.match(spritePrompt(posed(), "anchor", "en").prompt, /wrist to fingertips[^.]*0\.4 head/);
+  const sheet = spritePrompt(posed(), "sheet", "zh").prompt;
+  for (const expected of [/手是从手腕伸出的粗短线[^。]*指尖/, /脚是[^。]*脚跟[^。]*脚尖/, /约 0\.4 个头长/, /约 0\.55 个头长/, /踮/]) assert.match(sheet, expected);
+  const en = spritePrompt(posed(), "sheet", "en").prompt;
+  for (const expected of [/hand is the short thick stroke[^.]*fingertips/i, /foot is the wedge[^.]*heel[^.]*toe/i, /0\.4 head/, /0\.55 head/]) assert.match(en, expected);
+  // Before sizes, hands were dots and feet lines: those prompts say nothing of them.
+  for (const [frame, language] of [["sheet", "zh"], ["sheet", "en"], ["anchor", "en"]]) assert.doesNotMatch(spritePrompt(unsized(), frame, language).prompt, /指尖|fingertips|个头长|head lengths?/, `${frame} ${language}`);
+});
+
+// 角色自己的站姿（docs/plans/sprite-pose-sheet.md §3.5）：规划器按角色的体型写它站着的样子，四足、佝偻、无腿的角色不按直立的人画定稿帧。
+const ON_ALL_FOURS = {
+  hips: { forward: -14, up: 33 }, torso: { lean: 90, turn: 0 }, head: { nod: -75, turn: 0 },
+  leftHand: { out: 9, forward: 15, up: 0, turn: 0, pitch: 0 }, rightHand: { out: 9, forward: 15, up: 0, turn: 0, pitch: 0 },
+  leftFoot: { out: 8, forward: -22, up: 0, turn: 0, pitch: -55 }, rightFoot: { out: 8, forward: -22, up: 0, turn: 0, pitch: -55 },
+};
+
+test("user: Given the Agent's plan with the character's own stance, When it is read, Then the plan keeps it; a stance missing, unaimed, off the ground or impossible refuses the whole plan", () => {
+  assert.deepEqual(parseSpritePlan(raw(4, { character: { ...raw().character, stance: ON_ALL_FOURS } }), settings()).character.stance, ON_ALL_FOURS);
+  assert.deepEqual(posed().character.stance, STANCE, "a person stands as the mannequin does");
+  const { stance, ...character } = raw().character;
+  assert.ok(stance);
+  const unaimed = structuredClone(ON_ALL_FOURS);
+  delete unaimed.leftHand.turn;
+  delete unaimed.leftHand.pitch;
+  const floating = Object.fromEntries(Object.entries(ON_ALL_FOURS).map(([part, value]) => [part, "up" in value && part !== "hips" ? { ...value, up: 5 } : value]));
+  for (const bad of [undefined, unaimed, floating, { ...ON_ALL_FOURS, hips: { forward: -14, up: 400 } }, "四足站立"])
+    refused(() => parseSpritePlan(raw(4, { character: { ...character, ...bad === undefined ? {} : { stance: bad } } }), settings()), /^精灵计划站姿无效$/);
+});
+
+// 撑地的手和脚一样托住身体（四足的前腿、侧手翻撑地的手）：只要有一只手或脚着地，这一帧就不在空中。
+test("user: Given a dog kicking up its hind legs on its planted forelegs, When the frame says it is on the ground, Then the plan is admitted, and saying it is in the air refuses it; with every paw off the ground it is in the air", async () => {
+  const kick = { ...ON_ALL_FOURS, leftFoot: { ...ON_ALL_FOURS.leftFoot, up: 8 }, rightFoot: { ...ON_ALL_FOURS.rightFoot, up: 8 } };
+  const leap = { ...kick, leftHand: { ...kick.leftHand, up: 10 }, rightHand: { ...kick.rightHand, up: 10 } };
+  const dog = (pose, contact) => raw(4, { character: { ...raw().character, stance: ON_ALL_FOURS }, frames: raw().frames.map((item, index) => index === 1 ? { ...item, contact, pose } : { ...item, contact: "ground", pose: ON_ALL_FOURS }) });
+  assert.equal(parseSpritePlan(dog(kick, "ground"), settings()).frames[1].contact, "ground");
+  refused(() => parseSpritePlan(dog(kick, "air"), settings()), /^第 2 帧接地状态与骨架不符$/);
+  assert.equal(parseSpritePlan(dog(leap, "air"), settings()).frames[1].contact, "air");
+  refused(() => parseSpritePlan(dog(leap, "ground"), settings()), /^第 2 帧接地状态与骨架不符$/);
+  // The stance is what the character stands in at rest: one standing on its forelegs alone with its hind legs up is refused.
+  refused(() => parseSpritePlan(raw(4, { character: { ...raw().character, stance: kick } }), settings()), /^精灵计划站姿无效$/);
+  const skill = await readFile(new URL("../.agents/skills/sprite/SKILL.md", import.meta.url), "utf8");
+  assert.match(skill, /`air`[^\n]*撑地的手/, "the skill says a planted hand keeps a frame on the ground");
+  assert.doesNotMatch(skill, /`air`（双脚离地）/);
+});
+
+test("user: Given a plan for a character not built like a person, When the stance and sheet prompts are written, Then the skeleton is read by side and the character keeps its own body, no limb added or taken away", () => {
+  const zh = spritePrompt(posed(), "sheet", "zh").prompt, en = spritePrompt(posed(), "sheet", "en").prompt;
+  assert.match(zh, /红色是角色自己右侧的肢体[^；]*从肩伸出[^；]*前腿[^；]*从髋伸出/);
+  assert.match(zh, /保持自己的身体结构[^\n]*没有的肢体不画[^\n]*尾巴/);
+  assert.match(en, /red is the character's own right side[^;]*shoulder[^;]*foreleg[^;]*hip/i);
+  assert.match(en, /keeps its own body[^\n]*limbs? it does not have[^\n]*tail/i);
+  for (const facing of [undefined, "back"]) {
+    const { role } = spriteAttachment("sprite", { spriteFrame: "anchor", spriteFacing: facing, anchor: facing === "back", template: true });
+    assert.match(role, /红色是角色自己右侧的肢体[^；]*从肩伸出[^；]*前腿/, `${facing ?? "front"} 定稿帧`);
+    assert.match(role, /身体结构[^。]*不受它影响/, `${facing ?? "front"} 定稿帧`);
+  }
 });

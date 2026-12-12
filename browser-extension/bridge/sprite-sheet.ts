@@ -357,7 +357,9 @@ async function admitFacing(input: SpriteFacingInput, label: string, keyOf: (name
  * centroid where the standing anchor's is. A facing drawn as one sheet over a pose template takes both from the
  * template: its standing height becomes `anchorHeight` and each frame sits where the template stood it.
  *
- * With a back facing, each facing is scaled on its own, so both stand as tall. A channel does not hold a sheet to its
+ * With a back facing, each facing is scaled by its own cells; the template draws both facings at one scale and gives the
+ * back the front stance's standing height, so the back stands as tall against the front as its skeletons do (back cells
+ * frozen before that carry the back's own stance height and pack as they did). A channel does not hold a sheet to its
  * template's size exactly, so two drawn sheets are also compared: the back is scaled, as a whole, to the size the front
  * is drawn at against its skeletons (`drawnSize`); sheets frozen before templates said their heights are left as their
  * own template sizes them. The cell and pivot are the union of both facings and shared by the whole sheet. The front takes the first rows and the back the rows after them, as

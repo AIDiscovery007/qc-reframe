@@ -2,7 +2,7 @@
 // 计划不合规时整份拒绝（status 400），不返回部分可用的计划；旧记录缺字段时含义不变。
 import { isDeleted } from "./generation-groups.ts";
 import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, spriteOffersBack, type Fields, type SpriteSettings, type SpriteView } from "./creation-modes.ts";
-import { RIG_CAMERAS, RIG_LIMITS, parseSpritePose, poseAirborne, type SpritePose } from "./sprite-rig.ts";
+import { RIG_CAMERAS, RIG_LIMITS, STANCE, parseSpritePose, poseAirborne, type RigDetail, type SpritePose } from "./sprite-rig.ts";
 import { spriteSheetLayout, type SpriteCells } from "./sprite-template.ts";
 
 export type SpriteContact = "ground" | "air";
@@ -27,8 +27,14 @@ const PLAYBACK_HINTS: Readonly<Record<SpritePlayback, string>> = { once: "方向
 /** Agent 用 sprite 技能读图后给出的分帧计划（docs/plans/sprite.md §3.1），存于任务结果 `result.sprite`。 */
 export type SpritePlan = {
   title: string;
-  /** `heads` 是角色的头身比（不计发髻与帽子），骨架按它定身体各段的长短；骨架出现前的旧计划没有。 */
-  character: { anchorsZh: string[]; anchorsEn: string[]; palette: string[]; proportion: string; heads?: number };
+  /**
+   * `heads` 是角色的头身比（不计发髻与帽子），骨架按它定身体各段的长短；骨架出现前的旧计划没有。
+   * `foot`（脚跟到脚尖）与 `hand`（手腕到指尖）以头长计，规划器按角色整体定；有它们的计划，每只手、每只脚都写了指向，
+   * 模板把手脚按这长短与指向画出来。手脚尺寸出现前的旧计划没有它们，模板照旧只画手点与脚线。
+   * `stance` 是角色自己的站姿（人是直立的人台站姿，四足、佝偻、悬浮的角色各按它的体型），定稿帧的站姿模板画它，
+   * 拼表按它站着的高度定大小；站姿出现前的旧计划没有，按直立的人台站姿读（spriteStance）。
+   */
+  character: { anchorsZh: string[]; anchorsEn: string[]; palette: string[]; proportion: string; heads?: number; foot?: number; hand?: number; stance?: SpritePose };
   style: { zh: string; en: string };
   anchorPrompt: { zh: string; en: string };
   /** 背面定稿帧的提示词；只在设置里选了背面的计划里有，没有它的计划（含旧记录）只有正面。 */
@@ -51,6 +57,7 @@ const FRAME_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const SUBJECT_PLACEHOLDER = /\[subject\]/i;
 const CONTACTS: readonly SpriteContact[] = ["ground", "air"];
+const SPRITE_ENDS = ["leftHand", "rightHand", "leftFoot", "rightFoot"] as const;
 const BACK_MISSING = "精灵计划缺少背面";
 const NO_BACK = "这个精灵没有背面朝向";
 const NO_SINGLE_FRAME = "整表生成的精灵没有单帧，请重画整表";
@@ -73,8 +80,11 @@ function anchors(value: unknown): string[] {
  * Returns a new plan with only the known fields and trimmed text; throws (status 400) on the first broken rule.
  * With `settings.back`, the plan must also carry the back anchor prompt and every frame's back pose (精灵计划缺少背面);
  * without it the back fields are not read at all, so the plan has no back whatever the Agent wrote.
- * A new plan must carry its skeleton: the head count (精灵计划头身比无效) and every frame's pose (第 N 帧骨架姿态无效), and a
- * frame's `contact` must agree with its pose — both feet off the ground exactly when it is in the air (第 N 帧接地状态与骨架不符).
+ * A new plan must carry its skeleton: the head count (精灵计划头身比无效), the hand and foot sizes (精灵计划手脚尺寸无效), the
+ * character's own stance with every hand and foot aimed and on the ground (精灵计划站姿无效), and every
+ * frame's pose (第 N 帧骨架姿态无效) with every hand and foot aimed (第 N 帧缺少手脚方向), and a frame's `contact` must agree with
+ * its pose — every hand and foot off the ground exactly when it is in the air, a planted hand holding it down as a foot does
+ * (第 N 帧接地状态与骨架不符).
  * The plan freezes the tilt of the camera its view has today, the one the planner's reference wrote into its prompts.
  * Stored plans are never read again through here, so one made before skeletons keeps its meaning.
  */
@@ -89,6 +99,10 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
   if (typeof character.proportion !== "string") throw fail("精灵计划无效");
   const { palette, heads } = character;
   if (typeof heads !== "number" || !(heads >= RIG_LIMITS.heads.min && heads <= RIG_LIMITS.heads.max)) throw fail("精灵计划头身比无效");
+  const { foot, hand } = character;
+  const sized = (value: unknown, { min, max }: { min: number; max: number }): value is number => typeof value === "number" && value >= min && value <= max;
+  if (!sized(foot, RIG_LIMITS.foot) || !sized(hand, RIG_LIMITS.hand)) throw fail("精灵计划手脚尺寸无效");
+  const stance = parseStance(character.stance);
   if (!Array.isArray(palette) || palette.length < 1 || palette.length > 8 || !palette.every(color => typeof color === "string" && COLOR.test(color.trim())))
     throw fail("精灵计划配色无效");
   const style = pair(raw.style, "精灵计划缺少画风");
@@ -111,6 +125,7 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
     if (typeof durationMs !== "number" || !Number.isInteger(durationMs) || durationMs < min || durationMs > max) throw fail(`第 ${index + 1} 帧时长无效`);
     if (!CONTACTS.some(item => item === contact)) throw fail(`第 ${index + 1} 帧接地状态无效`);
     const pose = parseSpritePose(frame.pose, `第 ${index + 1} 帧`);
+    if (SPRITE_ENDS.some(end => pose[end].turn === undefined)) throw fail(`第 ${index + 1} 帧缺少手脚方向`);
     if (poseAirborne(pose) !== (contact === "air")) throw fail(`第 ${index + 1} 帧接地状态与骨架不符`);
     const parsed: SpritePlanFrame = { name, poseZh: frame.poseZh.trim(), poseEn: frame.poseEn.trim(), durationMs, contact: contact as SpriteContact, pose };
     if (!wantsBack) return parsed;
@@ -120,7 +135,7 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
 
   const plan: SpritePlan = {
     title: raw.title.trim(),
-    character: { anchorsZh, anchorsEn, palette: palette.map(color => (color as string).trim()), proportion: character.proportion.trim(), heads },
+    character: { anchorsZh, anchorsEn, palette: palette.map(color => (color as string).trim()), proportion: character.proportion.trim(), heads, foot, hand, stance },
     style,
     anchorPrompt,
     ...(backAnchorPrompt ? { backAnchorPrompt } : {}),
@@ -144,6 +159,45 @@ export function parseSpritePlan(raw: unknown, settings: Pick<SpriteSettings, "fr
 export function spritePosed(plan: { character?: { heads?: unknown }; frames?: readonly { pose?: unknown }[] } | undefined): boolean {
   const frames = plan?.frames ?? [];
   return typeof plan?.character?.heads === "number" && frames.length > 0 && frames.every(frame => isObject(frame.pose));
+}
+
+/**
+ * The hand and foot sizes a posed plan's templates draw, or undefined for a plan stored before them: its templates keep
+ * the hand dots and foot lines they were drawn with.
+ */
+export function spriteDetail(plan: Pick<SpritePlan, "character">): RigDetail | undefined {
+  const { foot, hand } = plan.character;
+  return foot === undefined || hand === undefined ? undefined : { foot, hand };
+}
+
+/** The character's own stance as its plan wrote it: every end aimed and at least one foot on the ground. */
+function parseStance(raw: unknown): SpritePose {
+  const invalid = fail("精灵计划站姿无效");
+  let stance: SpritePose;
+  try {
+    stance = parseSpritePose(raw, "精灵计划站姿");
+  } catch {
+    throw invalid;
+  }
+  if (SPRITE_ENDS.some(end => stance[end].turn === undefined) || (stance.leftFoot.up > 0 && stance.rightFoot.up > 0)) throw invalid;
+  return stance;
+}
+
+/**
+ * The stance a posed plan's 定稿帧 is drawn in and its sheets are sized by: the character's own, or for a plan stored
+ * before stances, the upright mannequin's it was drawn and packed with.
+ */
+export function spriteStance(plan: Pick<SpritePlan, "character">): SpritePose {
+  return plan.character.stance ?? STANCE;
+}
+
+/** The one line a sized plan's 定稿帧 prompt adds: how long its hands and feet are, as the stance template draws them. */
+function sizesLine(plan: SpritePlan, zh: boolean): string[] {
+  const detail = spriteDetail(plan);
+  if (!detail) return [];
+  return [zh
+    ? `手和脚按角色自己的比例画：手从手腕到指尖约 ${detail.hand} 个头长，脚从脚跟到脚尖约 ${detail.foot} 个头长，与站姿模板上手脚的长短一致。`
+    : `Draw the hands and feet to the character's own proportions: wrist to fingertips about ${detail.hand} head lengths, heel to toe about ${detail.foot} head lengths, as long as the hands and feet on the stance template.`];
 }
 
 /** 记下俯角之前，带骨架的计划用的镜头：俯视当时是 62°，提示词写约 70°。 */
@@ -212,8 +266,8 @@ export function spriteImageRole(frame: "anchor" | number, facing: SpriteFacing):
 }
 
 // 站姿模板只定站姿、朝向、大小与落点；怎么读它、成品里不画它，随图片分工一起说（docs/plans/sprite-pose-sheet.md §6.1）。
-const STANCE_TEMPLATE = "站姿模板（火柴人骨架：灰色圆是头，圆上的短线指向脸的朝向；红色是角色自己的右臂与右腿，蓝色是左臂与左腿；浅色的椭圆或横线是地面，它的中心是站立点）："
-  + "角色的站姿、朝向、大小与落点按它，画风与细节不受它影响，成品里不画模板上的任何东西";
+const STANCE_TEMPLATE = "站姿模板（火柴人骨架：灰色圆是头，圆上的短线指向脸的朝向；红色是角色自己右侧的肢体（从肩伸出的右臂或右前腿、从髋伸出的右腿或右后腿），蓝色是左侧的；浅色的椭圆或横线是地面，它的中心是站立点）："
+  + "角色的站姿、朝向、大小与落点按它，画风、细节与身体结构不受它影响（角色没有的肢体不画，骨架没标出的尾巴、翅膀等照画），成品里不画模板上的任何东西";
 /**
  * 带姿态的计划随附图片的分工（docs/plans/sprite-pose-sheet.md §6）：定稿帧多附一张站姿模板，整表附定稿帧与姿态模板。
  * 整表的提示词自己说明怎么读姿态模板（spritePrompt），这里只说哪张图是什么。
@@ -293,12 +347,14 @@ function spriteIdentity({ character, style }: SpritePlan, zh: boolean): string[]
 function sheetPrompt(plan: SpritePlan, zh: boolean, back: boolean): { prompt: string; negativePrompt: string } {
   const poses = plan.frames.map(frame => back ? frame.back : frame);
   if (back && !plan.backAnchorPrompt || poses.some(pose => !pose)) throw fail(NO_BACK);
-  const { columns, rows } = spriteSheetLayout(plan.frames.length), count = plan.frames.length;
+  const { columns, rows } = spriteSheetLayout(plan.frames.length), count = plan.frames.length, detail = spriteDetail(plan);
   const lines = zh ? [
     `图 1 是已确认的${back ? "背面" : ""}定稿帧：角色的外形、比例、画风与配色以它为准。图 2 是姿态模板：白底上分格的火柴人骨架，每格一个姿态。`,
     `按图 2 的布局画一张精灵表：${columns} 列 × ${rows} 行，共 ${count} 格，格子与图 2 一一对应，从左到右、从上到下依次是第 1 至第 ${count} 帧；各格角色的头一样大、身体比例一样，不越出自己的格子。`,
     "每一格画同一个角色，严格按图 2 同一格的骨架摆姿态，头顶、脚底和四肢末端都落在骨架对应的位置，角色的大小与落点也与该格的骨架一致。",
-    "骨架的读法：灰色圆是头，圆上的短线指向脸的朝向，灰色粗线是躯干；红色是角色自己的右臂与右腿，蓝色是角色自己的左臂与左腿；浅色的椭圆或横线是地面，它的中心是站立点。",
+    "骨架的读法：灰色圆是头，圆上的短线指向脸的朝向，灰色粗线是躯干；红色是角色自己右侧的肢体（从肩伸出的右臂或右前腿、从髋伸出的右腿或右后腿），蓝色是角色自己左侧的；浅色的椭圆或横线是地面，它的中心是站立点。",
+    "角色保持自己的身体结构：骨架只标出头、躯干与四肢的位置，角色没有的肢体不画、不添五官；骨架没标出的部分（尾巴、翅膀、触手、披风等）照定稿帧画，跟着动作自然摆动、稍滞后于身体。",
+    ...detail ? [`手是从手腕伸出的粗短线，末端是指尖；脚是踝下的楔形，底边从脚跟到脚尖，脚尖那一角指向脚指的方向。每格的手脚照骨架的长短与指向画（手从手腕到指尖约 ${detail.hand} 个头长，脚从脚跟到脚尖约 ${detail.foot} 个头长）：脚平踩、踮起脚尖还是脚跟着地，脚尖朝哪边，手往哪边伸，都照骨架。`] : [],
     "动作是原地动画（角色不发生位移），左右都指角色自己的左右。各帧姿态：",
     ...poses.map((pose, index) => `第 ${index + 1} 帧：${pose!.poseZh}`),
     "头发、衣摆与手持物随动作逐帧重画，不照搬定稿帧里的形状；定稿帧里手上拿着的东西，每一格都仍在同一只手里，一格也不漏画。",
@@ -309,7 +365,9 @@ function sheetPrompt(plan: SpritePlan, zh: boolean, back: boolean): { prompt: st
     `Image 1 is the confirmed ${back ? "back " : ""}anchor frame: the character's look, proportions, style and palette follow it. Image 2 is the pose template: stick-figure skeletons in a grid on white, one pose per cell.`,
     `Draw one sprite sheet in the layout of image 2: ${columns} columns × ${rows} rows, ${count} cells matching image 2 cell for cell, frames 1 to ${count} in reading order (left to right, top to bottom); every cell's character has the same head size and body proportions and stays inside its own cell.`,
     "In every cell draw the same character, posed exactly as the skeleton in the same cell of image 2: the top of the head, the soles and the ends of the limbs land where the skeleton has them, at that skeleton's size and standing on its landing point.",
-    "How to read a skeleton: the grey circle is the head and its short tick points where the face looks; the grey bar is the trunk; red is the character's own right arm and leg, blue is the character's own left arm and leg; the light ellipse or line is the ground and its centre is where the character stands.",
+    "How to read a skeleton: the grey circle is the head and its short tick points where the face looks; the grey bar is the trunk; red is the character's own right side (from the shoulder, its right arm or right foreleg, and from the hip, its right leg or right hind leg), blue is the character's own left side; the light ellipse or line is the ground and its centre is where the character stands.",
+    "The character keeps its own body: the skeleton only marks where the head, trunk and limbs are; do not add limbs it does not have or a face it lacks, and draw what the skeleton does not mark (a tail, wings, tentacles, a cape) as on the anchor frame, swinging with the motion and trailing slightly behind the body.",
+    ...detail ? [`Each hand is the short thick stroke from the wrist, ending at the fingertips; each foot is the wedge below the ankle whose bottom edge runs from the heel to the toe, the toe corner pointing where the toes point. Draw every cell's hands and feet at the skeleton's lengths and aims (wrist to fingertips about ${detail.hand} head lengths, heel to toe about ${detail.foot} head lengths): whether a foot is flat, up on its toes or down on its heel, which way its toes point and which way a hand reaches all follow the skeleton.`] : [],
     "The action is animated in place (the character does not travel); left and right always mean the character's own. The pose of each frame:",
     ...poses.map((pose, index) => `Frame ${index + 1}: ${pose!.poseEn}`),
     "Redraw hair, loose clothing and held items for each frame's motion instead of copying their shape from the anchor frame. Whatever the anchor frame holds stays in the same hand in every cell, missing from none.",
@@ -349,7 +407,7 @@ export function spritePrompt(plan: SpritePlan, frame: SpriteFrame, language: "zh
   const transparent = zh
     ? "透明背景：只画这一个角色，不被画布边缘裁切；无地面、无投影、无场景、无其他物体。"
     : "Transparent background: only this one character, not cropped by the canvas edge; no ground, no shadow, no scenery, no other objects.";
-  return { prompt: [pose, ...spriteIdentity(plan, zh), transparent].join("\n"), negativePrompt: plan.negativePrompt };
+  return { prompt: [pose, ...frame === "anchor" ? sizesLine(plan, zh) : [], ...spriteIdentity(plan, zh), transparent].join("\n"), negativePrompt: plan.negativePrompt };
 }
 
 /**

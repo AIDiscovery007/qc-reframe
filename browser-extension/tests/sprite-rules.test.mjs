@@ -8,12 +8,12 @@ import { STANCE } from "../lib/sprite-rig.ts";
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const settings = { view: "platformer", action: "收伞甩水", frameCount: 4 };
 // 每帧带骨架姿态：着地帧用中立站姿，腾空帧双脚离地（docs/plans/sprite-pose-sheet.md §5）。
-const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14 }, rightFoot: { out: 8, forward: -10, up: 20 } };
+const LIFTED = { leftFoot: { out: 8, forward: 6, up: 14, turn: 0, pitch: -20 }, rightFoot: { out: 8, forward: -10, up: 20, turn: 0, pitch: -50 } };
 const frame = (name, contact = "ground") =>
   ({ name, poseZh: `${name} 姿态`, poseEn: `${name} pose`, durationMs: 100, contact, pose: { ...structuredClone(STANCE), ...(contact === "air" ? LIFTED : {}) } });
 const plan = (overrides = {}) => ({
   title: "撑伞的邮差",
-  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3 },
+  character: { anchorsZh: ["红色雨伞", "邮差帽"], anchorsEn: ["red umbrella", "mail cap"], palette: ["#1f3a5f", "#c0392b"], proportion: "约 3 头身", heads: 3, foot: 0.55, hand: 0.4, stance: structuredClone(STANCE) },
   style: { zh: "厚涂 Q 版", en: "chunky painted chibi" },
   anchorPrompt: { zh: "中立站姿全身", en: "neutral standing full body" },
   playback: "once",

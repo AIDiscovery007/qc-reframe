@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { STANCE, rigFigure } from "../lib/sprite-rig.ts";
 import { SPRITE_ANCHOR_LAYOUT, spriteSheetLayout, spriteTemplate } from "../lib/sprite-template.ts";
@@ -33,13 +34,35 @@ test("user: Given poses of different height, When the template is drawn, Then it
   // The packer compares these with what was drawn to bring two facings to one size, so they are the stick figure's own height: head top to its lowest point.
   for (const [view, facing] of [["platformer", "front"], ["isometric", "front"], ["isometric", "back"], ["top-down", "back"]]) {
     const poses = [STANCE, ...POSES], template = spriteTemplate({ poses, heads: 5, view, facing });
-    const cellHeight = template.height / template.rows, upright = rigFigure(STANCE, 5, view, facing).box, unit = template.standing * cellHeight / (upright.bottom - upright.top);
+    // `standing` is the front's neutral stance in both facings: one yardstick, so the packer sizes both alike.
+    const cellHeight = template.height / template.rows, upright = rigFigure(STANCE, 5, view).box, unit = template.standing * cellHeight / (upright.bottom - upright.top);
     assert.equal(template.heights.length, poses.length);
-    assert.ok(Math.abs(template.heights[0] - template.standing) < 1e-9, "the neutral stance is as tall as `standing`");
+    if (facing === "front") assert.ok(Math.abs(template.heights[0] - template.standing) < 1e-9, "the neutral stance is as tall as `standing`");
     for (const [index, pose] of poses.entries()) {
       const { box } = rigFigure(pose, 5, view, facing);
       assert.ok(Math.abs(template.heights[index] - (box.bottom - box.top) * unit / cellHeight) < 1e-9, `${view} ${facing} cell ${index + 1}`);
     }
+  }
+});
+
+// 角色自己的站姿（docs/plans/sprite-pose-sheet.md §3.5）：四足、佝偻的角色站着时不是直立人台的高度，打包按它站着的高度定大小。
+const ON_ALL_FOURS = {
+  hips: { forward: -14, up: 33 }, torso: { lean: 90, turn: 0 }, head: { nod: -75, turn: 0 },
+  leftHand: { out: 9, forward: 15, up: 0, turn: 0, pitch: 0 }, rightHand: { out: 9, forward: 15, up: 0, turn: 0, pitch: 0 },
+  leftFoot: { out: 8, forward: -22, up: 0, turn: 0, pitch: -55 }, rightFoot: { out: 8, forward: -22, up: 0, turn: 0, pitch: -55 },
+};
+
+test("user: Given a character whose own stance is not the upright mannequin, When its template is drawn, Then `standing` is that stance's height in both facings; without a stance it is the upright one's as before", () => {
+  const detail = { foot: 0.8, hand: 0.6 }, poses = [ON_ALL_FOURS, ...[30, 31, 32].map(up => ({ ...ON_ALL_FOURS, hips: { forward: -14, up } }))];
+  for (const [view, facing] of [["platformer", "front"], ["isometric", "front"], ["isometric", "back"]]) {
+    const own = spriteTemplate({ poses, heads: 4, view, facing, detail, stance: ON_ALL_FOURS }), before = spriteTemplate({ poses, heads: 4, view, facing, detail });
+    const cellHeight = own.height / own.rows, unit = own.standing * cellHeight / (rigFigure(ON_ALL_FOURS, 4, view, "front", undefined, detail).box.bottom - rigFigure(ON_ALL_FOURS, 4, view, "front", undefined, detail).box.top);
+    if (facing === "front") assert.ok(Math.abs(own.heights[0] - own.standing) < 1e-9, `${view}: the stance cell is as tall as \`standing\``);
+    assert.ok(unit > 0 && own.standing < before.standing, `${view} ${facing}: on all fours it stands lower than the upright mannequin`);
+    // The stance changes only the yardstick: the cells, the scale and the drawing are the same.
+    assert.deepEqual({ ...own, standing: 0 }, { ...before, standing: 0 }, `${view} ${facing}`);
+    const upright = rigFigure(STANCE, 4, view, "front", undefined, detail).box;
+    assert.ok(Math.abs(before.standing - (upright.bottom - upright.top) * unit / cellHeight) < 1e-9, `${view} ${facing}: without a stance the yardstick is the upright mannequin`);
   }
 });
 
@@ -103,4 +126,80 @@ test("user's template is drawn under the tilt it is given, ground mark included"
   assert.ok(Math.abs(depth(then.svg) - Math.sin(62 * Math.PI / 180)) < 0.01, "the ground circle is as deep as that camera sees it");
   assert.ok(Math.abs(depth(today.svg) - Math.sin(55 * Math.PI / 180)) < 0.01);
   assert.throws(() => spriteTemplate({ poses: [STANCE], heads: 3, view: "top-down", layout: SPRITE_ANCHOR_LAYOUT, tilt: 120 }), badRequest(/镜头俯角无效/));
+});
+
+// 两个朝向一样大（docs/plans/sprite-pose-sheet.md §4.3）：正面与背面的模板共用一个比例尺与站立点，`standing` 都取正面中立站姿的高度。
+const skull = svg => [...svg.matchAll(/<circle cx="[\d.]+" cy="[\d.]+" r="([\d.]+)" fill="#dee2e6"/g)].map(match => Number(match[1]));
+
+test("user: Given a tilted view and a task with a back facing, When the front and back templates are drawn for the same poses, Then both draw the character at one scale about one point, and both say the front stance is how tall it stands", () => {
+  for (const view of ["isometric", "top-down"]) for (const [label, poses, layout] of [["anchor", [STANCE], SPRITE_ANCHOR_LAYOUT], ["sheet", POSES, undefined]]) {
+    const front = spriteTemplate({ poses, heads: 6.5, view, layout, back: true }), back = spriteTemplate({ poses, heads: 6.5, view, facing: "back", layout });
+    const name = `${view} ${label}`;
+    assert.deepEqual(back.pivot, front.pivot, `${name}: one standing point`);
+    assert.equal(back.standing, front.standing, `${name}: one standing height`);
+    assert.deepEqual(skull(back.svg), skull(front.svg), `${name}: the head is drawn the same size`);
+    // The scale is the front stance's: its drawn height over its rig height.
+    const cellHeight = front.height / front.rows, upright = rigFigure(STANCE, 6.5, view).box, unit = front.standing * cellHeight / (upright.bottom - upright.top);
+    for (const [index, pose] of poses.entries()) {
+      const { box } = rigFigure(pose, 6.5, view, "back");
+      assert.ok(Math.abs(back.heights[index] - (box.bottom - box.top) * unit / cellHeight) < 1e-9, `${name}: back cell ${index + 1} at the shared scale`);
+    }
+  }
+  // Failure path: a back drawn as though the task had no back facing is refused, not drawn at a scale of its own.
+  assert.throws(() => spriteTemplate({ poses: POSES, heads: 6.5, view: "isometric", facing: "back", back: false }), badRequest(/背面/));
+  // A side view has no back: its template is sized by its own poses, as before.
+  const side = spriteTemplate({ poses: [STANCE], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT });
+  const own = rigFigure(STANCE, 6.5, "platformer").box;
+  assert.ok(Math.abs(side.standing - 0.72 * (own.bottom - own.top) / (Math.max(0, own.bottom) - Math.min(0, own.top))) < 1e-9, "the side stance fills its cell's height, ground point included, as before");
+});
+
+test("user: Given a tilted view and a task without a back facing, When its templates are drawn, Then they are sized by the front poses alone, as they were before back facings shared a scale", () => {
+  for (const view of ["isometric", "top-down"]) for (const [label, poses, layout] of [["anchor", [STANCE], SPRITE_ANCHOR_LAYOUT], ["sheet", POSES, undefined]]) {
+    const name = `${view} ${label}`, alone = spriteTemplate({ poses, heads: 6.5, view, layout }), shared = spriteTemplate({ poses, heads: 6.5, view, layout, back: true });
+    // The widest or tallest reach of the front poses alone, ground point included, fills its cell to the usual margin.
+    const figures = poses.map(pose => rigFigure(pose, 6.5, view).box), cellWidth = alone.width / alone.columns, cellHeight = alone.height / alone.rows;
+    const reach = figures.reduce((all, box) => ({ left: Math.min(all.left, box.left), right: Math.max(all.right, box.right), top: Math.min(all.top, box.top), bottom: Math.max(all.bottom, box.bottom) }), { left: 0, right: 0, top: 0, bottom: 0 });
+    const upright = rigFigure(STANCE, 6.5, view).box, unit = alone.standing * cellHeight / (upright.bottom - upright.top);
+    assert.ok(Math.abs(Math.max((reach.right - reach.left) * unit / cellWidth, (reach.bottom - reach.top) * unit / cellHeight) - 0.72) < 1e-9, `${name}: the front's own reach fills the cell`);
+    assert.ok(Math.abs(alone.pivot.x * cellWidth - (cellWidth / 2 - (reach.left + reach.right) / 2 * unit)) < 1e-6, `${name}: centred on the front's own reach`);
+    assert.ok(alone.standing >= shared.standing, `${name}: never smaller than when it shares its scale with a back`);
+  }
+});
+
+test("user: Given a character's hand and foot sizes, When the template is drawn, Then each hand reaches its fingertips and each foot its heel and toe; without sizes it is drawn as before", async () => {
+  const sizes = { foot: 1, hand: 0.75 };
+  const reaching = { ...structuredClone(STANCE), rightHand: { out: 14, forward: 30, up: 70, turn: 0, pitch: 0 }, leftHand: { out: 16, forward: 0, up: 47, turn: 0, pitch: -90 },
+    leftFoot: { out: 8, forward: 0, up: 0, turn: 0, pitch: 0 }, rightFoot: { out: 8, forward: 0, up: 0, turn: 0, pitch: 0 } };
+  const sized = spriteTemplate({ poses: [reaching], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail: sizes });
+  const plain = spriteTemplate({ poses: [reaching], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT });
+  const { joints } = rigFigure(reaching, 6.5, "platformer", "front", undefined, sizes);
+  const upright = rigFigure(STANCE, 6.5, "platformer", "front", undefined, sizes).box, unit = sized.standing * sized.height / (upright.bottom - upright.top);
+  const pixel = (template, point, share = 1, from = point) => [
+    Math.round(template.pivot.x * template.width + (from.x + (point.x - from.x) * share) * unit),
+    Math.round(template.pivot.y * template.height + (from.y + (point.y - from.y) * share) * unit)];
+  const image = await raster(sized.svg);
+  // Most of the way from the wrist to the fingertips is red ink: the hand is drawn, not just a dot at the wrist.
+  assert.ok(limb(image, ...pixel(sized, joints.rightFingertip, 0.8, joints.rightWrist)), "the right hand reaches toward its fingertips");
+  assert.ok(limb(image, ...pixel(sized, joints.rightToe, 0.9, joints.rightHeel)), "the right foot runs to its toe");
+  assert.ok(limb(image, ...pixel(sized, joints.rightHeel, 0.1, joints.rightToe)), "the right foot starts at its heel");
+  // Sizes change the figure; a pose's directions alone do not.
+  assert.notEqual(sized.svg, plain.svg);
+  const undirected = { ...structuredClone(STANCE), rightHand: { out: 14, forward: 30, up: 70 } };
+  assert.equal(plain.svg, spriteTemplate({ poses: [undirected], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT }).svg);
+  // A sized figure draws a wedge for each foot and a stub for each hand; without sizes a hand is a dot and a foot a line.
+  const hands = svg => (svg.match(/<circle [^>]*fill="#(?:e03131|1c7ed6)"\/>/g) ?? []).length, wedges = svg => (svg.match(/<path /g) ?? []).length;
+  assert.deepEqual([hands(sized.svg), wedges(sized.svg)], [0, 2], "sized: two foot wedges, no hand dots");
+  assert.deepEqual([hands(plain.svg), wedges(plain.svg)], [2, 0], "without sizes: two hand dots, no wedges");
+  // Sizes a character cannot have are refused, like a head count out of range.
+  assert.throws(() => spriteTemplate({ poses: [STANCE], heads: 6.5, view: "platformer", layout: SPRITE_ANCHOR_LAYOUT, detail: { foot: 3, hand: 0.7 } }), badRequest(/手脚尺寸无效/));
+});
+
+test("user: Given a task planned before hand and foot sizes and without a back facing, When its templates are drawn today, Then they are the very images drawn before sizes existed", () => {
+  // Hashes of the templates the rig drew before hands and feet had sizes (b130225).
+  const hop = pose({ hips: { forward: 2, up: 60 }, rightHand: { out: 14, forward: 20, up: 98 }, leftFoot: { out: 9, forward: 6, up: 20 }, rightFoot: { out: 9, forward: -4, up: 12 } });
+  const sha = svg => createHash("sha256").update(svg).digest("hex").slice(0, 16);
+  for (const [view, anchor, sheet] of [["platformer", "088fa39a763b2e20", "b07859c7025bbaee"], ["isometric", "3bd045f995c88140", "a0a99955be4d04f3"], ["top-down", "d49eb2245afb3125", "9c5ce6cbfecd2c33"]]) {
+    assert.equal(sha(spriteTemplate({ poses: [STANCE], heads: 3, view, layout: SPRITE_ANCHOR_LAYOUT }).svg), anchor, `${view}: the 定稿帧 template`);
+    assert.equal(sha(spriteTemplate({ poses: [STANCE, hop, STANCE, hop], heads: 7.5, view }).svg), sheet, `${view}: the sheet template`);
+  }
 });

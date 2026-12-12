@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { admitSpriteDrawing, admitSpriteFrame, packSpriteSheet } from "../bridge/sprite-sheet.ts";
 import { atlasForSheet, readSpriteAtlas } from "../lib/sprite-atlas.ts";
+import { STANCE, rigFigure } from "../lib/sprite-rig.ts";
+import { spriteTemplate } from "../lib/sprite-template.ts";
 
 // Synthetic frames only: rectangles of a body alpha on a transparent canvas, as the measured channels return them.
 async function canvas(width, height, shapes, { alpha = 252, channels = 4, background = 0 } = {}) {
@@ -334,6 +336,35 @@ test("user: Given a back sheet drawn larger against its skeleton than the front 
   // Heights that do not describe the sheet's cells are refused as a bad template, not as a drawing to redraw.
   for (const heights of [HEIGHTS.slice(0, 3), [...HEIGHTS.slice(0, 3), 0], [...HEIGHTS.slice(0, 3), "0.4"], HEIGHTS.map(() => Number.NaN), "tall"])
     await assert.rejects(packSpriteSheet({ drawn: await drawing(), cells: { ...CELLS, heights }, frames: DRAWN }), error => error.problem === undefined && /整表模板无效/.test(error.message));
+});
+
+test("user: Given a tilted view's front and back sheets drawn exactly as their templates stand the character, When both are packed, Then the back is the same body as the front, not a larger one", async () => {
+  // A channel that follows the template draws, in each cell, a figure filling that cell's skeleton box about the pivot.
+  // The back's skeleton is shorter than the front's in the same pose (the front's feet point toward the camera), so the
+  // same body packs to each frame's own skeleton height: back over front as their skeletons are, for every frame.
+  const stance = structuredClone(STANCE);
+  const poses = [stance, { ...stance, hips: { forward: -10, up: 30 }, torso: { lean: 35, turn: 0 } }, { ...stance, leftFoot: { out: 8, forward: 24, up: 0 }, rightFoot: { out: 8, forward: -26, up: 14 } }, { ...stance, leftHand: { out: 10, forward: 0, up: 120 }, rightHand: { out: 10, forward: 0, up: 120 } }];
+  const frames = poses.map((_, index) => ({ name: `f${index}`, durationMs: 90, contact: "ground" }));
+  for (const view of ["isometric", "top-down"]) {
+    const facing = async side => {
+      const template = spriteTemplate({ poses, heads: 6.5, view, facing: side }), cellWidth = template.width / template.columns, cellHeight = template.height / template.rows;
+      const shapes = poses.map((pose, index) => {
+        const { box } = rigFigure(pose, 6.5, view, side), unit = template.heights[index] * cellHeight / (box.bottom - box.top);
+        const x = (index % template.columns + template.pivot.x) * cellWidth, y = (Math.floor(index / template.columns) + template.pivot.y) * cellHeight;
+        return [Math.round(x + box.left * unit), Math.round(y + box.top * unit), Math.round((box.right - box.left) * unit), Math.round((box.bottom - box.top) * unit)];
+      });
+      const { columns, rows, pivot, standing, heights } = template;
+      return { drawn: await canvas(template.width, template.height, shapes), cells: { columns, rows, pivot, standing, heights }, frames };
+    };
+    const front = await facing("front"), back = await facing("back");
+    const { sheet, atlas } = await packSpriteSheet({ ...front, anchorHeight: 192, back });
+    const image = await pixels(sheet);
+    for (const [index, pose] of poses.entries()) {
+      const ahead = content(image, atlas.frames[`f${index}`].frame).height, behind = content(image, atlas.frames[`back/f${index}`].frame).height;
+      const skeleton = side => { const { box } = rigFigure(pose, 6.5, view, side); return box.bottom - box.top; };
+      near(behind, ahead * skeleton("back") / skeleton("front"), 2, `${view} frame ${index + 1}: back height against the front`);
+    }
+  }
 });
 
 test("user's drawn sheet that cannot be cut fails by naming what is wrong, and is checked the same way when it is generated", async () => {

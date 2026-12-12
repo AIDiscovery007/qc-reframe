@@ -3,15 +3,17 @@
 // 切帧与拼表（bridge/sprite-sheet.ts）只认这里给出的格子，不再从画面里猜。纯计算，输出 SVG 文本。
 import type { SpriteView } from "./creation-modes.ts";
 import { LIMITS } from "./creation-modes.ts";
-import { RIG_CAMERAS, STANCE, rigFigure, type RigFacing, type RigFigure, type RigJoint, type SpritePose } from "./sprite-rig.ts";
+import { RIG_CAMERAS, STANCE, rigFigure, type RigDetail, type RigFacing, type RigFigure, type RigJoint, type SpritePose } from "./sprite-rig.ts";
 
 /** 一张模板的画布：几列几行等大的格子，画布的像素尺寸与交给通道的画面比例。 */
 export type SpriteLayout = Readonly<{ columns: number; rows: number; width: number; height: number; aspectRatio: "1:1" | "3:2" | "3:4" }>;
 /**
  * 模板上的格子：切帧与拼表靠它对位。`pivot` 是角色站立处在每格里的位置（占格宽、格高的比例），
- * `standing` 是角色以中立站姿站直时在这个机位下画出来的高度占格高的比例（一组全是蹲姿的帧里它可以大于 1）。
+ * `standing` 是角色以自己的站姿（计划写的 `character.stance`；没写站姿的旧计划是直立的人台站姿）正面站着时在这个机位下画出来的高度占格高的比例（一组全是蹲姿的帧里它可以大于 1）；
+ * 背面的模板也取正面的站姿高度，因为两个朝向画的是同一个身体、同一个比例尺。
  * `heights` 是每格骨架自己的高度（头顶到最低处）占格高的比例，按帧序；拼表拿它与画出来的高度相比，让两个朝向一样大。
- * 随生成记录冻结，之后模板的画法再变也不影响已生成的整表；此前冻结的格子没有 `heights`。
+ * 随生成记录冻结，之后模板的画法再变也不影响已生成的整表；此前冻结的格子没有 `heights`，
+ * 更早冻结的背面格子的 `standing` 是背面站姿自己的高度。
  */
 export type SpriteCells = Readonly<{ columns: number; rows: number; pivot: Readonly<{ x: number; y: number }>; standing: number; heights?: readonly number[] }>;
 export type SpriteTemplate = SpriteLayout & SpriteCells & { heights: readonly number[]; svg: string };
@@ -38,8 +40,12 @@ const FILL = 0.72;
 const INK = { trunk: "#495057", skull: "#dee2e6", right: "#e03131", left: "#1c7ed6", line: "#b8b8b8", ground: "#eef1f4", groundEdge: "#c9d2da" } as const;
 const n = (value: number) => (Math.round(value * 10) / 10).toString();
 
-/** One stick figure about (`x`, `y`), `unit` pixels per % of the character's height. Far limbs first, so the near ones cover them. */
-function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit: number): string {
+/**
+ * One stick figure about (`x`, `y`), `unit` pixels per % of the character's height. Far limbs first, so the near ones cover them.
+ * A `sized` figure draws each hand as a stub from the wrist to the fingertips and each foot as a wedge from the ankle down to
+ * heel and toe, so their length and the way they point read; otherwise a hand is a dot at the wrist and a foot a line to the toe.
+ */
+function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit: number, sized: boolean): string {
   const at = (joint: RigJoint) => [x + joints[joint].x * unit, y + joints[joint].y * unit] as const;
   const stroke = Math.max(3, unit * 1.7);
   const line = (from: readonly [number, number], to: readonly [number, number], colour: string, width: number) =>
@@ -47,10 +53,16 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
   const bone = (from: RigJoint, to: RigJoint, colour: string, width = stroke) => line(at(from), at(to), colour, width);
   const side = (name: "left" | "right") => {
     const colour = INK[name], [hand, wrist] = [at(`${name}Wrist`), stroke * 0.9];
+    const [ankle, heel, toe] = [at(`${name}Ankle`), at(`${name}Heel`), at(`${name}Toe`)];
+    const foot = sized
+      ? `<path d="M${n(ankle[0])} ${n(ankle[1])}L${n(heel[0])} ${n(heel[1])}L${n(toe[0])} ${n(toe[1])}Z" fill="${colour}" stroke="${colour}" stroke-width="${n(stroke * 0.8)}" stroke-linejoin="round"/>`
+        + bone(`${name}Heel`, `${name}Toe`, colour, stroke * 1.1)
+      : bone(`${name}Ankle`, `${name}Toe`, colour, stroke * 1.1);
+    const palm = sized ? bone(`${name}Wrist`, `${name}Fingertip`, colour, stroke * 1.4) : `<circle cx="${n(hand[0])}" cy="${n(hand[1])}" r="${n(wrist)}" fill="${colour}"/>`;
     return {
       depth: joints[`${name}Hip`].depth + joints[`${name}Shoulder`].depth,
-      svg: bone(`${name}Hip`, `${name}Knee`, colour, stroke * 1.25) + bone(`${name}Knee`, `${name}Ankle`, colour, stroke * 1.1) + bone(`${name}Ankle`, `${name}Toe`, colour, stroke * 1.1)
-        + bone(`${name}Shoulder`, `${name}Elbow`, colour) + bone(`${name}Elbow`, `${name}Wrist`, colour) + `<circle cx="${n(hand[0])}" cy="${n(hand[1])}" r="${n(wrist)}" fill="${colour}"/>`,
+      svg: bone(`${name}Hip`, `${name}Knee`, colour, stroke * 1.25) + bone(`${name}Knee`, `${name}Ankle`, colour, stroke * 1.1) + foot
+        + bone(`${name}Shoulder`, `${name}Elbow`, colour) + bone(`${name}Elbow`, `${name}Wrist`, colour) + palm,
     };
   };
   const [leftHip, rightHip, neck, skull, nose] = [at("leftHip"), at("rightHip"), at("neck"), at("head"), at("nose")];
@@ -68,17 +80,26 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
 /**
  * Draw `poses` as a pose template, one stick figure per cell in reading order: grey head (its tick points where the face
  * looks) and trunk, the character's own right limbs red and left limbs blue, on a white canvas with a mark for the ground.
- * Every cell stands the character on the same point at the same scale, chosen so the whole set fits. The layout defaults
- * to the sheet's for that many frames, and the camera's `tilt` to the view's own. Throws (status 400) when the poses do
- * not fit the layout's cells, a head count or tilt is out of range, or the view has no such facing.
+ * Every cell stands the character on the same point at the same scale, chosen so the whole set fits. With `back` (the task
+ * also draws its back facing; implied when drawing the back) it must fit from both facings: the front and back templates
+ * of one set of poses share that scale and point, and both give the front stance's height as `standing`, so the two
+ * facings are drawn, and packed, as one body. The stance is the character's own (`stance`, as its plan writes it: on all
+ * fours, hunched, hovering), or the upright mannequin's when none is given; it changes only `standing`, never the drawing. Without it the front poses alone size it. The layout defaults to the sheet's for that
+ * many frames, and the camera's `tilt` to the view's own. `detail` gives the character's hand and foot sizes; with it hands
+ * and feet are drawn at their size and direction. Throws (status 400) when the poses do not fit the layout's cells, a head
+ * count, tilt or size is out of range, a sized pose leaves an end unaimed, the view has no such facing, or the back is drawn
+ * for a task said to have none.
  */
-export function spriteTemplate({ poses, heads, view, facing = "front", layout = spriteSheetLayout(poses.length), tilt = RIG_CAMERAS[view].tilt }: {
-  poses: readonly SpritePose[]; heads: number; view: SpriteView; facing?: RigFacing; layout?: SpriteLayout; tilt?: number;
+export function spriteTemplate({ poses, heads, view, facing = "front", back = facing === "back", layout = spriteSheetLayout(poses.length), tilt = RIG_CAMERAS[view].tilt, detail, stance = STANCE }: {
+  poses: readonly SpritePose[]; heads: number; view: SpriteView; facing?: RigFacing; back?: boolean; layout?: SpriteLayout; tilt?: number; detail?: RigDetail; stance?: SpritePose;
 }): SpriteTemplate {
   const { columns, rows, width, height } = layout;
   if (poses.length === 0 || poses.length > columns * rows) throw fail("姿态数量与模板格数不符");
-  const figures = poses.map(pose => rigFigure(pose, heads, view, facing, tilt));
-  const reach = figures.reduce((all, { box }) => ({
+  if (facing === "back" && !back) throw fail("没有背面朝向的任务不画背面模板");
+  const figures = poses.map(pose => rigFigure(pose, heads, view, facing, tilt, detail));
+  const facings: readonly RigFacing[] = view === "platformer" || !back ? ["front"] : ["front", "back"];
+  const seen = facings.flatMap(side => side === facing ? figures : poses.map(pose => rigFigure(pose, heads, view, side, tilt, detail)));
+  const reach = seen.reduce((all, { box }) => ({
     left: Math.min(all.left, box.left), right: Math.max(all.right, box.right), top: Math.min(all.top, box.top), bottom: Math.max(all.bottom, box.bottom),
   }), { left: 0, right: 0, top: 0, bottom: 0 });
   const cellWidth = width / columns, cellHeight = height / rows;
@@ -94,11 +115,11 @@ export function spriteTemplate({ poses, heads, view, facing = "front", layout = 
     body += depth > 0
       ? `<ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(unit * 22)}" ry="${n(unit * 22 * depth)}" fill="${INK.ground}" stroke="${INK.groundEdge}" stroke-width="1.5"/>`
       : `<line x1="${n(x - unit * 30)}" y1="${n(y)}" x2="${n(x + unit * 30)}" y2="${n(y)}" stroke="${INK.groundEdge}" stroke-width="3"/>`;
-    body += figureSvg(figure, x, y, unit);
+    body += figureSvg(figure, x, y, unit, detail !== undefined);
   }
-  const upright = rigFigure(STANCE, heads, view, facing, tilt).box;
+  const standing = rigFigure(stance, heads, view, "front", tilt, detail).box;
   return {
-    ...layout, pivot: { x: pivotX / cellWidth, y: pivotY / cellHeight }, standing: (upright.bottom - upright.top) * unit / cellHeight,
+    ...layout, pivot: { x: pivotX / cellWidth, y: pivotY / cellHeight }, standing: (standing.bottom - standing.top) * unit / cellHeight,
     heights: figures.map(({ box }) => (box.bottom - box.top) * unit / cellHeight),
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`,
   };

@@ -28,7 +28,7 @@
 - **取景：** 全身居中；头发、帽子、肩宽与手持物在俯视下决定剪影，要写清它们从上方看起来的形状。两个朝向的角色一样大。
 - **正面写法：** “高位俯视全身，镜头从右前上方约 55° 俯视，身体朝向画面右下的 3/4 朝向，正交投影，头顶与肩部清晰” / “full-body high top-down view, camera high above front-right at about 55° looking down, body facing screen bottom-right in a 3/4 turn, orthographic, top of head and shoulders clearly visible”。
 - **背面写法：** “高位俯视全身背影，镜头不变、从右后上方约 55° 俯视，身体朝向画面右上，看到头顶、后脑、双肩与后背，正交投影” / “full-body high top-down view from behind, same camera, high above back-right at about 55° looking down, body facing screen top-right, top and back of the head, shoulders and upper back visible, face turned away, orthographic”。
-- **动作要点：** 俯视下前后动作缩短，优先用手臂外展、道具挥动、身体压低与头部转动表现动作。
+- **动作要点：** 俯视下前后动作缩短，优先用手臂外展、道具挥动与身体压低表现动作；原地动作不靠转头转身表现，除非动作本身就是转身或回头。脚贴着地面朝前伸，在这个俯角下显得比站着的身体长，这由程序按俯角画出来，`foot` 照尺寸表取，与其他视角相同。
 
 ## 正面与背面
 
