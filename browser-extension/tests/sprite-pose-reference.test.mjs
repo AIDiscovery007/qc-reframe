@@ -409,9 +409,9 @@ test("user: Given every example and stance in the reference, When the rig draws 
   }
 });
 
-test("user: Given the idle breathing example, When it loops, Then it breathes slowly with straight knees and the weight on one leg — a cycle of 2.4–5 s, the breath in the chest, shoulders and hands — not a squat bounce", () => {
+test("user: Given the idle breathing example, When it loops, Then it breathes slowly with straight knees and the weight on one leg — a cycle of 2.5–5 s, the breath in the chest, shoulders and hands — not a squat bounce", () => {
   const { poses, ms } = cycle("待机呼吸");
-  assert.ok(poses.length * ms >= 2400 && poses.length * ms <= 5000, `one breath takes ${poses.length * ms} ms`);
+  assert.ok(poses.length * ms >= 2500 && poses.length * ms <= 5000, `one breath takes ${poses.length * ms} ms`);
   for (const [index, pose] of poses.entries()) {
     const joints = rigFigure(pose, 7.5, "platformer", "front", 0, SIZES).joints;
     for (const side of ["left", "right"]) {

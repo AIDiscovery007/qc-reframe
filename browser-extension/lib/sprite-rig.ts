@@ -200,10 +200,13 @@ function readDetail(detail: unknown): RigDetail {
  */
 function solve(pose: SpritePose, body: RigBody, detail?: RigDetail): Skeleton {
   const legs = body.hip / MANNEQUIN.hip, arms = (body.upperArm + body.forearm) / (MANNEQUIN.upperArm + MANNEQUIN.forearm);
-  // Hips raised above standing are raised by the legs (on its toes, in a leap), so the extra height is in the legs' scale, the
-  // same scale the planner converts the foot's lift with. A plan made before sizes keeps the torso's scale it was drawn in.
-  const hipsUp = detail && pose.hips.up > MANNEQUIN.hip ? body.hip + (pose.hips.up - MANNEQUIN.hip) * legs : heightOn(body, pose.hips.up);
-  const hips: Vec = [0, pose.hips.forward * legs, hipsUp];
+  // Hips raised above standing are raised by the legs (on its toes, in a leap): the lift is in the legs' scale, the same scale the
+  // planner converts the foot's lift with, and it carries the whole body above the hips, so a hand written as much higher stays
+  // where it was on the body. A plan made before sizes keeps the landmark scale it was drawn in.
+  const lift = detail ? Math.max(0, pose.hips.up - MANNEQUIN.hip) : 0;
+  const height = (up: number) => up <= MANNEQUIN.hip ? heightOn(body, up)
+    : up <= MANNEQUIN.hip + lift ? body.hip + (up - MANNEQUIN.hip) * legs : heightOn(body, up - lift) + lift * legs;
+  const hips: Vec = [0, pose.hips.forward * legs, height(pose.hips.up)];
   const torso = (v: Vec) => pitch(yaw(v, pose.torso.turn), pose.torso.lean);
   const head = (v: Vec) => torso(yaw(pitch(v, pose.head.nod), pose.head.turn));
   const neck = add(hips, torso([0, 0, body.shoulder - body.hip]));
@@ -213,8 +216,8 @@ function solve(pose: SpritePose, body: RigBody, detail?: RigDetail): Skeleton {
   const headHeight = body.headRadius * 2;
   const limb = (side: 1 | -1, hand: RigReach, foot: RigReach) => {
     const shoulder = add(neck, torso([side * body.shoulderHalf, 0, 0])), hip = add(hips, [side * body.hipHalf, 0, 0]);
-    const wrist: Vec = [side * hand.out * arms, hand.forward * arms, heightOn(body, hand.up)];
-    const sole: Vec = [side * foot.out * legs, foot.forward * legs, heightOn(body, foot.up)];
+    const wrist: Vec = [side * hand.out * arms, hand.forward * arms, height(hand.up)];
+    const sole: Vec = [side * foot.out * legs, foot.forward * legs, height(foot.up)];
     // Elbows fall back, out and down; knees point forward and a little out.
     const reachArm = (target: Vec) => bend(shoulder, target, body.upperArm, body.forearm, [side * 0.5, -0.7, -0.5]);
     const reachLeg = (target: Vec) => bend(hip, target, body.thigh, body.shank, [side * 0.15, 1, 0.2]);

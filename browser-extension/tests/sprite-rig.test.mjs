@@ -227,6 +227,24 @@ test("user: Given a chibi or a youth up on its toes, its hips raised as far as i
   }
 });
 
+// 骨盆被腿抬起时，上身连同手一起被抬起：手写得和骨盆抬高同样多，就还在身上原来的地方（叉腰、手到肩），不会在 Q 版、少年身上与身体错开。
+test("user: Given a chibi or a youth up on its toes with its hips and hands raised the same, When it is drawn, Then each hand stays where it was on its body when it stood flat", () => {
+  for (const [heads, sizes] of [[3, { foot: 0.5, hand: 0.35 }], [5, { foot: 0.8, hand: 0.65 }]]) {
+    const body = rigBody(heads), length = sizes.foot * (100 / heads) * MANNEQUIN.hip / body.hip, lift = 0.43 * length;
+    const toes = { out: 8, forward: 0, up: 0, turn: 0, pitch: -40 };
+    for (const [at, up] of [["on its hips", MANNEQUIN.hip + 3], ["at its chest", 70], ["at its shoulders", MANNEQUIN.shoulder]]) {
+      const hand = { out: 14, forward: 4, up, turn: 0, pitch: -90 };
+      const flat = rigFigure(pose({ leftHand: hand, rightHand: hand }), heads, "platformer", "front", 0, sizes).joints;
+      const raised = { ...hand, up: up + lift };
+      const tiptoe = rigFigure(pose({ hips: { forward: 0, up: MANNEQUIN.hip + lift }, leftHand: raised, rightHand: raised, leftFoot: toes, rightFoot: toes }), heads, "platformer", "front", 0, sizes).joints;
+      for (const side of ["left", "right"]) {
+        const before = flat[`${side}Wrist`].y - flat[`${side}Hip`].y, after = tiptoe[`${side}Wrist`].y - tiptoe[`${side}Hip`].y;
+        near(after, before, 0.3, `${heads} heads, the ${side} hand ${at}: height above its hip`);
+      }
+    }
+  }
+});
+
 test("user: Given a plan made before hand and foot sizes, When its poses are drawn, Then the figure is the one it always was and any direction on the pose is ignored", () => {
   const plain = pose({ rightHand: { out: 14, forward: 20, up: 70 }, leftFoot: { out: 8, forward: 10, up: 6 } });
   const withDirections = pose({ rightHand: aimed(plain.rightHand, 40, 30), leftFoot: aimed(plain.leftFoot, 20, -40) });
