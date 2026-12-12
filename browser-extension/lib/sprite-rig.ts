@@ -261,15 +261,21 @@ function solve(pose: SpritePose, body: RigBody, detail?: RigDetail): Skeleton {
   // Hand and foot sizes are written in the character's own head heights.
   const headHeight = body.headRadius * 2;
   // With its own lengths, a character's trunk and arms need not be a person's: a hand written beside or ahead of the
-  // mannequin's shoulder is as far from the character's own, in its own arm's lengths, so a dog's forepaw written under the
-  // mannequin's shoulder stands under its own, however long its trunk. Its height still maps landmark to landmark. On a body
-  // with a person's lengths this is where the hand always was; without lengths it is placed from the midline, as before.
+  // mannequin's shoulder is as far from the character's own, so a dog's forepaw or a crawling chibi's palm written under the
+  // mannequin's shoulder stands under its own, however long its trunk. From the mannequin's knee up that distance is in the
+  // character's arm's lengths, so a hand at the nose or the chest lands on the same part of a long-armed and a short-armed body;
+  // on the ground it is in the legs' scale, the way a foot is placed, so a paw or a palm down stays on its spot however the
+  // hips move and walks the same ground as the feet; a chest bowing or turning over it moves it only as far as the
+  // character's own trunk carries its shoulder beyond the mannequin's. In between it goes from the one to the other with its
+  // height, so a hand lifting off does not jump. Its height maps landmark to landmark. On the mannequin this is where the hand
+  // always was; without lengths it is placed from the midline, as before.
   const lengths = detail?.trunk !== undefined;
   const limb = (side: 1 | -1, hand: RigReach, foot: RigReach) => {
     const shoulder = add(neck, torso([side * body.shoulderHalf, 0, 0])), hip = add(hips, [side * body.hipHalf, 0, 0]);
     const mannequinShoulder = add([0, pose.hips.forward, 0], torso([side * MANNEQUIN.shoulderHalf, 0, MANNEQUIN.shoulder - MANNEQUIN.hip]));
+    const scale = lerp(legs, arms, clamp(hand.up / MANNEQUIN.knee, 0, 1));
     const wrist: Vec = lengths
-      ? [shoulder[0] + (side * hand.out - mannequinShoulder[0]) * arms, shoulder[1] + (hand.forward - mannequinShoulder[1]) * arms, height(hand.up)]
+      ? [shoulder[0] + (side * hand.out - mannequinShoulder[0]) * scale, shoulder[1] + (hand.forward - mannequinShoulder[1]) * scale, height(hand.up)]
       : [side * hand.out * arms, hand.forward * arms, height(hand.up)];
     const sole: Vec = [side * foot.out * legs, foot.forward * legs, height(foot.up)];
     // Elbows fall back, out and down; knees point forward and a little out.

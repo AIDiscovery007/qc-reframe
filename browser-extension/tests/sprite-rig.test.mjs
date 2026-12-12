@@ -296,12 +296,12 @@ test("user: Given hand and foot sizes outside what a character can have, When a 
 // 身体各段的长度（docs/plans/sprite-pose-sheet.md §3）：规划器按角色整体给出腿、躯干与手臂的长度（头长的倍数）。只有头身比时
 // 躯干与四肢按人推：真实生成的小狗（2.65 头身）躯干只有约 0.8 个头、后腿折着，模板成了一团，生图模型照抄了折着的腿。
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, depth: (a.depth + b.depth) / 2 });
-const DOG = { foot: 0.45, hand: 0.35, leg: 1.45, trunk: 2.4, arm: 1.45 }, DOG_HEADS = 1 + 0.75 + DOG.trunk + DOG.leg;
 const ON_ALL_FOURS = pose({
   hips: { forward: -14, up: 52 }, torso: { lean: 90, turn: 0 }, head: { nod: -72, turn: 0 },
   leftHand: aimed({ out: 12, forward: 15, up: 0 }, 0, 0), rightHand: aimed({ out: 12, forward: 15, up: 0 }, 0, 0),
   leftFoot: aimed({ out: 8, forward: -18, up: 0 }, 0, -30), rightFoot: aimed({ out: 8, forward: -18, up: 0 }, 0, -30),
 });
+const DOG = { foot: 0.45, hand: 0.35, leg: 1.45, trunk: 2.4, arm: 1.45 }, DOG_HEADS = 1 + 0.75 + DOG.trunk + DOG.leg;
 
 test("user: Given a dog planned with its own leg, trunk and foreleg lengths, When it stands on all fours, Then its trunk is level and as long as written, its legs stand nearly straight and its forepaws stand on the ground under its shoulders", () => {
   const head = 100 / DOG_HEADS, { joints } = rigFigure(ON_ALL_FOURS, DOG_HEADS, "platformer", "front", 0, DOG);
@@ -321,6 +321,68 @@ test("user: Given a dog planned with its own leg, trunk and foreleg lengths, Whe
   // On its head count alone the dog gets a person's trunk.
   const alone = rigFigure(ON_ALL_FOURS, DOG_HEADS, "platformer", "front", 0, { foot: DOG.foot, hand: DOG.hand }).joints, person = rigBody(DOG_HEADS);
   near(distance(mid(alone.leftHip, alone.rightHip), alone.neck), person.shoulder - person.hip, 0.01, "without lengths the trunk is a person's");
+});
+
+test("user: Given a dog with its own lengths standing on all four paws, When it shifts its weight forward or back without stepping, or walks in place, Then a paw on the ground stays where it is and its fore and hind paws travel the ground alike, while a paw lifted to the shoulder still reaches in its foreleg's lengths", () => {
+  const paws = changes => {
+    const { joints } = rigFigure({ ...ON_ALL_FOURS, ...changes }, DOG_HEADS, "platformer", "front", 0, DOG);
+    return { leftHand: joints.leftWrist, rightHand: joints.rightWrist, leftFoot: joints.leftToe, rightFoot: joints.rightToe, shoulder: joints.leftShoulder };
+  };
+  const still = paws({});
+  for (const forward of [-10, -18]) {
+    const shifted = paws({ hips: { forward, up: 52 } });
+    assert.ok(Math.abs(shifted.shoulder.x - still.shoulder.x) > 1, `hips at ${forward}: the body moves`);
+    for (const end of ["leftHand", "rightHand", "leftFoot", "rightFoot"]) near(shifted[end].x, still[end].x, 0.01, `hips at ${forward}: the ${end} stays on its spot`);
+  }
+  // Walking in place, every paw on the ground goes back under the body at the speed the body goes forward.
+  const stepped = paws({
+    leftHand: { ...ON_ALL_FOURS.leftHand, forward: ON_ALL_FOURS.leftHand.forward - 8 },
+    leftFoot: { ...ON_ALL_FOURS.leftFoot, forward: ON_ALL_FOURS.leftFoot.forward - 8 },
+  });
+  near(still.leftHand.x - stepped.leftHand.x, still.leftFoot.x - stepped.leftFoot.x, 0.01, "a forepaw and a hind paw written 8 back go as far back on the ground");
+  // Lifted to the shoulder, a paw is still placed from the shoulder in the foreleg's own lengths, the way a hand reaches.
+  const head = 100 / DOG_HEADS, armLength = DOG.arm * head, high = { ...ON_ALL_FOURS.rightHand, forward: 30, up: 52 };
+  const reach = changes => { const { joints } = rigFigure({ ...ON_ALL_FOURS, rightHand: high, ...changes }, DOG_HEADS, "platformer", "front", 0, DOG); return (joints.rightWrist.x - joints.rightShoulder.x) / armLength; };
+  const mannequin = changes => { const { joints } = rigFigure({ ...ON_ALL_FOURS, rightHand: high, ...changes }, MANNEQUIN.heads, "platformer", "front", 0, { foot: 1, hand: 0.75 }); return (joints.rightWrist.x - joints.rightShoulder.x) / (MANNEQUIN.upperArm + MANNEQUIN.forearm); };
+  near(reach({}), mannequin({}), 0.02, "the lifted paw ahead of its shoulder, in foreleg lengths");
+});
+
+test("user: Given a dog standing on all four paws, When it bows or turns its chest without moving a paw, Then its hind paws stay on their spots and its forepaws all but stay; When it sits up, Then its forepaws stand on the ground under its own shoulders, and sat up further than its forelegs reach they hang rather than stretch", () => {
+  // Crouched a little, so the forelegs reach the ground however the chest tips.
+  const crouched = { ...ON_ALL_FOURS, hips: { forward: -14, up: 36 } };
+  const paws = torso => {
+    const { joints } = rigFigure({ ...crouched, torso }, DOG_HEADS, "isometric", "front", undefined, DOG);
+    return { leftHand: joints.leftWrist, rightHand: joints.rightWrist, leftFoot: joints.leftToe, rightFoot: joints.rightToe, chest: joints.leftShoulder };
+  };
+  const still = paws(crouched.torso);
+  // A forepaw on the ground keeps to its own shoulder, so it moves only as far as the dog's long trunk carries that shoulder
+  // beyond where a person's would go: under half a hundredth of the dog's length when the chest bows 10° or turns 15°.
+  for (const torso of [{ lean: 80, turn: 0 }, { lean: 100, turn: 0 }, { lean: 90, turn: 15 }, { lean: 84, turn: -12 }]) {
+    const moved = paws(torso), at = `lean ${torso.lean}, turn ${torso.turn}`;
+    assert.ok(distance(moved.chest, still.chest) > 1, `${at}: the chest moves`);
+    for (const end of ["leftFoot", "rightFoot"]) near(distance(moved[end], still[end]), 0, 0.01, `${at}: the ${end} stays on its spot`);
+    for (const end of ["leftHand", "rightHand"]) near(distance(moved[end], still[end]), 0, 0.5, `${at}: the ${end} all but stays on its spot`);
+  }
+  // Sitting, its haunches down and its chest raised, the forepaws are written under the mannequin's shoulder for that lean.
+  const sit = lean => {
+    const under = { out: MANNEQUIN.shoulderHalf, forward: -12 + (MANNEQUIN.shoulder - MANNEQUIN.hip) * Math.sin(lean * Math.PI / 180), up: 0 };
+    return pose({
+      hips: { forward: -12, up: 8 }, torso: { lean, turn: 0 }, head: { nod: -40, turn: 0 }, leftHand: aimed(under, 0, 0), rightHand: aimed(under, 0, 0),
+      leftFoot: aimed({ out: 8, forward: -4, up: 0 }, 0, 0), rightFoot: aimed({ out: 8, forward: -4, up: 0 }, 0, 0),
+    });
+  };
+  for (const lean of [60, 66]) {
+    const { joints } = rigFigure(sit(lean), DOG_HEADS, "platformer", "front", 0, DOG);
+    for (const side of ["left", "right"]) {
+      near(joints[`${side}Wrist`].y, 0, 0.5, `sitting at lean ${lean}: the ${side} forepaw is on the ground`);
+      near(joints[`${side}Wrist`].x, joints[`${side}Shoulder`].x, 0.5, `sitting at lean ${lean}: the ${side} forepaw is under its shoulder`);
+    }
+  }
+  // Failure path: sat bolt upright, its shoulders are higher than its forelegs are long; the forepaws hang off the ground on
+  // straight forelegs instead of being stretched down to it.
+  const { joints: upright } = rigFigure(sit(30), DOG_HEADS, "platformer", "front", 0, DOG), body = rigBody(DOG_HEADS, DOG);
+  assert.ok(-upright.rightWrist.y > 1, `sat bolt upright, the forepaw hangs ${(-upright.rightWrist.y).toFixed(1)} off the ground`);
+  near(distance(upright.rightShoulder, upright.rightWrist), body.upperArm + body.forearm, 0.05, "…at the end of its straight foreleg");
 });
 
 test("user: Given a long-armed ogre and a short-armed imp, When a hand reaches out from a leaning body, Then it is as far ahead of and beside the character's own shoulder, in its own arm's lengths, as it is on the mannequin", () => {
