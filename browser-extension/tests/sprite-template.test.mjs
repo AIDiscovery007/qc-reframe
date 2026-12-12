@@ -203,3 +203,39 @@ test("user: Given a task planned before hand and foot sizes and without a back f
     assert.equal(sha(spriteTemplate({ poses: [STANCE, hop, STANCE, hop], heads: 7.5, view }).svg), sheet, `${view}: the sheet template`);
   }
 });
+
+// 原地踩定的拼表（docs/plans/sprite-pose-sheet.md §7）：只有模板上每帧最低处都是同一只踩定的脚尖或脚跟、位置不动时，
+// 各帧最低的墨迹才是那只脚，拼表才能把它们放到一条线上。后脚踮起时从背后看抬起的脚跟原本最低，手伸到脚前比脚还低，
+// 这两种都不标，照模板的落点放。
+const reach = (out, forward, up, turn, pitch) => ({ out, forward, up, turn, pitch });
+const crouch = (hips, lean, nod, leftHand, rightHand, rightFoot) => ({
+  hips: { forward: hips[0], up: hips[1] }, torso: { lean, turn: 0 }, head: { nod, turn: 0 },
+  leftHand: reach(...leftHand), rightHand: reach(...rightHand), leftFoot: reach(9, 3, 0, 0, 0), rightFoot: reach(...rightFoot),
+});
+// The skill's 下蹲够地: the rear foot rolls onto its toes (pitch −15, −35) and both hands reach in front of the feet.
+const SQUAT = [
+  crouch([0, 51], 8, 20, [17, 2, 47, 0, -90], [17, 2, 47, 0, -90], [9, -3, 0, 0, 0]),
+  crouch([-8, 38], 34, 18, [13, 20, 30, 0, -60], [10, 20, 30, 0, -60], [9, -3, 0, 0, -15]),
+  crouch([-11, 24], 42, 16, [10, 14, 12, 0, -80], [4, 14, 12, 0, -80], [9, -3, 0, 0, -35]),
+  crouch([-6, 40], 26, 10, [14, 14, 36, 0, -60], [12, 14, 36, 0, -60], [9, -3, 0, 0, -15]),
+];
+test("user: Given poses whose feet both stay where the first put them, When the sheet template is drawn, Then its cells are marked planted only for a facing where one planted toe or heel is the lowest point of every frame and never moves: a raised heel that was lowest (下蹲够地 from behind), a hand reaching lower than the feet, or a foot that steps leaves them unmarked", () => {
+  const draw = (poses, facing) => spriteTemplate({ poses, heads: 7, view: "top-down", facing, back: true, detail: { hand: 0.75, foot: 1 } });
+  const handsHigh = SQUAT.map(pose => ({ ...pose, leftHand: { ...pose.leftHand, up: Math.max(30, pose.leftHand.up) }, rightHand: { ...pose.rightHand, up: Math.max(30, pose.rightHand.up) } }));
+  const flat = handsHigh.map(pose => ({ ...pose, rightFoot: { ...pose.rightFoot, pitch: 0 } }));
+  // Feet flat, hands above the feet: the front's lowest point is the planted toe, the back's the planted heel, in every frame.
+  assert.equal(draw(flat, "front").planted, true, "front, feet flat");
+  assert.equal(draw(flat, "back").planted, true, "back, feet flat");
+  // The rear foot rolls onto its toes: from the front its toe stays lowest and still; from behind the heel that was lowest rises.
+  assert.equal(draw(handsHigh, "front").planted, true, "front, the toe stays down");
+  assert.equal(draw(handsHigh, "back").planted, undefined, "back, the lowest heel rises");
+  // As written in the skill, the deep squat's fingertips reach lower than the toes.
+  assert.equal(draw(SQUAT, "front").planted, undefined, "front, a hand below the feet");
+  assert.equal(draw(SQUAT, "back").planted, undefined, "back");
+  // A foot that steps is not planted, whichever point is lowest.
+  const stepping = flat.map((pose, index) => index === 2 ? { ...pose, leftFoot: { ...pose.leftFoot, forward: 9 } } : pose);
+  assert.equal(draw(stepping, "front").planted, undefined, "a foot steps");
+  const lifted = { ...STANCE, leftFoot: { ...STANCE.leftFoot, up: 6 } }, low = { ...STANCE, hips: { forward: 0, up: 40 } };
+  assert.equal(spriteTemplate({ poses: [STANCE, lifted, STANCE, lifted], heads: 7, view: "isometric" }).planted, undefined, "a foot lifts");
+  assert.equal(spriteTemplate({ poses: [STANCE, low, STANCE, low], heads: 7, view: "isometric" }).planted, true, "an unsized character crouching on flat feet");
+});

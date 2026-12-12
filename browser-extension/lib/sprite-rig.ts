@@ -94,6 +94,19 @@ export function parseSpritePose(raw: unknown, label: string): SpritePose {
 }
 
 /**
+ * The hands and feet that stay down on one spot through every pose: on the ground, at the same place and turned the same
+ * way as in the first (a heel may lift or drop, the foot rolling on its ball; a planted hand's wrist may roll).
+ */
+export function plantedEnds(poses: readonly SpritePose[]): ("leftHand" | "rightHand" | "leftFoot" | "rightFoot")[] {
+  const [opening] = poses;
+  if (!opening) return [];
+  return (["leftHand", "rightHand", "leftFoot", "rightFoot"] as const).filter(end => poses.every(pose => {
+    const reach = pose[end], first = opening[end];
+    return reach.up === 0 && reach.out === first.out && reach.forward === first.forward && (reach.turn ?? 0) === (first.turn ?? 0);
+  }));
+}
+
+/**
  * Whether nothing of a pose touches the ground — both feet off it and no hand planted on it (a quadruped's forelegs, a hand
  * on the floor): the only thing a frame marked `air` must agree with.
  */

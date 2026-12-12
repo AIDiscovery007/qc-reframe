@@ -7,7 +7,7 @@
 // 执行（server.ts launchGeneration）与路由（routes/jobs.ts）只调用这里。
 import { MODE_LABELS } from "../lib/creation-modes.ts";
 import sharp from "sharp";
-import { SPRITE_FACING_LABELS, admitSpriteFacing, admitSpriteFrameRequest, spriteFacingOf, spriteFrameOf, spritePlannedFrames, plantedFeet, spriteDetail, spritePosed, spriteProgress, spritePrompt, spriteStance, spriteTilt,
+import { SPRITE_FACING_LABELS, admitSpriteFacing, admitSpriteFrameRequest, spriteFacingOf, spriteFrameOf, spritePlannedFrames, spriteDetail, spritePosed, spriteProgress, spritePrompt, spriteStance, spriteTilt,
   type SpriteFacing, type SpriteFacingProgress, type SpriteFrame, type SpriteFrameRequest, type SpritePlan } from "../lib/sprite.ts";
 import { SPRITE_ANCHOR_LAYOUT, spriteTemplate, type SpriteCells } from "../lib/sprite-template.ts";
 import { createGenerationQueue } from "./generation-queue.ts";
@@ -83,12 +83,12 @@ function templateOf(job: Job, plan: SpritePlan, frame: "anchor" | "sheet", facin
   const view = job.sprite?.view, heads = plan.character.heads;
   if (!view || heads === undefined) throw bad("缺少精灵计划，请重新逆向", 409);
   const tilt = spriteTilt(plan, view), detail = spriteDetail(plan), back = hasBack(job), stance = spriteStance(plan);
-  const { svg, width, height, aspectRatio, columns, rows, pivot, standing, heights } = frame === "anchor"
+  const { svg, width, height, aspectRatio, columns, rows, pivot, standing, heights, planted } = frame === "anchor"
     ? spriteTemplate({ poses: [stance], heads, view, facing, back, tilt, detail, stance, layout: SPRITE_ANCHOR_LAYOUT })
     : spriteTemplate({ poses: plan.frames.map(item => item.pose!), heads, view, facing, back, tilt, detail, stance });
   const [ratioWidth = 1, ratioHeight = 1] = aspectRatio.split(":").map(Number);
   return { svg, width, height, aspectRatio: { width: ratioWidth, height: ratioHeight },
-    ...(frame === "sheet" ? { sheet: { cells: { columns, rows, pivot, standing, heights, ...(plantedFeet(plan).length === 2 ? { planted: true as const } : {}) }, frames: plan.frames.length } } : {}) };
+    ...(frame === "sheet" ? { sheet: { cells: { columns, rows, pivot, standing, heights, ...(planted ? { planted } : {}) }, frames: plan.frames.length } } : {}) };
 }
 
 /** A template as the PNG a channel is sent, at the template's own pixel size. */

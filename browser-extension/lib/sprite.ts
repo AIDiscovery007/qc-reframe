@@ -2,7 +2,7 @@
 // 计划不合规时整份拒绝（status 400），不返回部分可用的计划；旧记录缺字段时含义不变。
 import { isDeleted } from "./generation-groups.ts";
 import { admitSpriteSettings, LIMITS, SPRITE_VIEWS, spriteOffersBack, type Fields, type SpriteSettings, type SpriteView } from "./creation-modes.ts";
-import { RIG_CAMERAS, RIG_LIMITS, STANCE, parseSpritePose, poseAirborne, type RigDetail, type SpritePose } from "./sprite-rig.ts";
+import { RIG_CAMERAS, RIG_LIMITS, STANCE, parseSpritePose, plantedEnds, poseAirborne, type RigDetail, type SpritePose } from "./sprite-rig.ts";
 import { spriteSheetLayout, type SpriteCells } from "./sprite-template.ts";
 
 export type SpriteContact = "ground" | "air";
@@ -354,18 +354,11 @@ function spriteIdentity({ character, style }: SpritePlan, zh: boolean): string[]
 }
 
 /**
- * The feet a posed plan keeps planted on one spot through every frame: on the ground, at the same place and turned the same
- * way in each (a heel may lift or drop, the foot rolling on its ball). The sheet names them, so a crouch is not drawn turned
- * to show the hands, and a sheet with both planted packs every frame's soles on one line (docs/plans/sprite-pose-sheet.md §10).
+ * The feet a posed plan keeps planted on one spot through every frame (plantedEnds: a heel may lift or drop, the foot
+ * rolling on its ball). The sheet names them, so a crouch is not drawn turned to show the hands.
  */
-export function plantedFeet(plan: SpritePlan): ("leftFoot" | "rightFoot")[] {
-  const poses = plan.frames.map(frame => frame.pose!), [opening] = poses;
-  if (!opening) return [];
-  return (["leftFoot", "rightFoot"] as const).filter(end => poses.every(pose => {
-    const foot = pose[end], first = opening[end];
-    return foot.up === 0 && foot.out === first.out && foot.forward === first.forward && (foot.turn ?? 0) === (first.turn ?? 0);
-  }));
-}
+export const plantedFeet = (plan: SpritePlan): ("leftFoot" | "rightFoot")[] =>
+  plantedEnds(plan.frames.map(frame => frame.pose!)).filter(end => end === "leftFoot" || end === "rightFoot");
 
 /**
  * The prompt a posed plan's whole sheet is drawn from (docs/plans/sprite-pose-sheet.md §6.2): what the two images are, the

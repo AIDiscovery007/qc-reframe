@@ -3,7 +3,7 @@
 // 切帧与拼表（bridge/sprite-sheet.ts）只认这里给出的格子，不再从画面里猜。纯计算，输出 SVG 文本。
 import type { SpriteView } from "./creation-modes.ts";
 import { LIMITS } from "./creation-modes.ts";
-import { RIG_CAMERAS, STANCE, rigFigure, type RigDetail, type RigFacing, type RigFigure, type RigJoint, type SpritePose } from "./sprite-rig.ts";
+import { RIG_CAMERAS, STANCE, plantedEnds, rigFigure, type RigDetail, type RigFacing, type RigFigure, type RigJoint, type SpritePose } from "./sprite-rig.ts";
 
 /** 一张模板的画布：几列几行等大的格子，画布的像素尺寸与交给通道的画面比例。 */
 export type SpriteLayout = Readonly<{ columns: number; rows: number; width: number; height: number; aspectRatio: "1:1" | "3:2" | "3:4" }>;
@@ -12,7 +12,8 @@ export type SpriteLayout = Readonly<{ columns: number; rows: number; width: numb
  * `standing` 是角色以自己的站姿（计划写的 `character.stance`；没写站姿的旧计划是直立的人台站姿）正面站着时在这个机位下画出来的高度占格高的比例（一组全是蹲姿的帧里它可以大于 1）；
  * 背面的模板也取正面的站姿高度，因为两个朝向画的是同一个身体、同一个比例尺。
  * `heights` 是每格骨架自己的高度（头顶到最低处）占格高的比例，按帧序；拼表拿它与画出来的高度相比，让两个朝向一样大。
- * `planted` 表示计划里两只脚每帧都踩在第 1 帧的位置（原地动作），拼表时各帧的脚底落在同一条线上；没有它的格子各帧照模板的落点放。
+ * `planted` 表示这个朝向上每帧最低的一点都是同一处踩定的脚尖或脚跟（两只脚每帧都踩在第 1 帧的位置，最低处既不抬起、也不是手），
+ * 拼表时各帧最低的墨迹落在同一条线上；没有它的格子各帧照模板的落点放。
  * 随生成记录冻结，之后模板的画法再变也不影响已生成的整表；此前冻结的格子没有 `heights`，也没有 `planted`，
  * 更早冻结的背面格子的 `standing` 是背面站姿自己的高度。
  */
@@ -78,6 +79,29 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
   return far.svg + (joints.head.depth < joints.neck.depth ? head + trunk : trunk + head) + near.svg;
 }
 
+/** The joints of an end that can be the lowest point of a figure standing on it. */
+const CONTACTS = {
+  leftFoot: ["leftAnkle", "leftHeel", "leftToe"], rightFoot: ["rightAnkle", "rightHeel", "rightToe"],
+  leftHand: ["leftWrist", "leftFingertip"], rightHand: ["rightWrist", "rightFingertip"],
+} as const satisfies Record<string, readonly RigJoint[]>;
+/** How far apart, in % of the standing height, two template points may be and still count as one: well under a pixel. */
+const SAME = 0.05;
+
+/**
+ * Whether a sheet of in-place poses has one still contact as its lowest point: both feet planted (plantedEnds), and in every
+ * figure the lowest point is a planted toe, heel or ankle (or a planted hand) lying where it lay in the first. A heel that
+ * rises while it was lowest, or a hand reaching below the feet, fails it: there the lowest ink is not one still sole.
+ */
+function standsStill(poses: readonly SpritePose[], figures: readonly RigFigure[]): boolean {
+  const ends = plantedEnds(poses), [first] = figures;
+  if (!first || !ends.includes("leftFoot") || !ends.includes("rightFoot")) return false;
+  const lowest = (figure: RigFigure, joint: RigJoint) =>
+    Math.max(figure.box.bottom, figure.joints.head.y + figure.headRadius) - figure.joints[joint].y <= SAME;
+  const held = ends.flatMap(end => CONTACTS[end]).filter(joint => lowest(first, joint));
+  return figures.every(figure => held.some(joint => lowest(figure, joint)
+    && Math.hypot(figure.joints[joint].x - first.joints[joint].x, figure.joints[joint].y - first.joints[joint].y) <= SAME));
+}
+
 /**
  * Draw `poses` as a pose template, one stick figure per cell in reading order: grey head (its tick points where the face
  * looks) and trunk, the character's own right limbs red and left limbs blue, on a white canvas with a mark for the ground.
@@ -87,7 +111,8 @@ function figureSvg({ joints, headRadius }: RigFigure, x: number, y: number, unit
  * facings are drawn, and packed, as one body. The stance is the character's own (`stance`, as its plan writes it: on all
  * fours, hunched, hovering), or the upright mannequin's when none is given; it changes only `standing`, never the drawing. Without it the front poses alone size it. The layout defaults to the sheet's for that
  * many frames, and the camera's `tilt` to the view's own. `detail` gives the character's hand and foot sizes; with it hands
- * and feet are drawn at their size and direction. Throws (status 400) when the poses do not fit the layout's cells, a head
+ * and feet are drawn at their size and direction. The cells are `planted` when this facing's lowest point is one still
+ * contact in every cell (standsStill). Throws (status 400) when the poses do not fit the layout's cells, a head
  * count, tilt or size is out of range, a sized pose leaves an end unaimed, the view has no such facing, or the back is drawn
  * for a task said to have none.
  */
@@ -122,6 +147,7 @@ export function spriteTemplate({ poses, heads, view, facing = "front", back = fa
   return {
     ...layout, pivot: { x: pivotX / cellWidth, y: pivotY / cellHeight }, standing: (standing.bottom - standing.top) * unit / cellHeight,
     heights: figures.map(({ box }) => (box.bottom - box.top) * unit / cellHeight),
+    ...(standsStill(poses, figures) ? { planted: true as const } : {}),
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`,
   };
 }

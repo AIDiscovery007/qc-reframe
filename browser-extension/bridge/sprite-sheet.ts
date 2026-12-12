@@ -322,8 +322,9 @@ function drawnSize({ raw, frames }: Drawing, cells: SpriteCells): number | undef
  * Places every frame of a cut sheet where the template stood it: the pivot at (0, 0) is the point of each cell the
  * template stood the character on, and the height the template draws it standing at becomes `standingHeight`.
  * No frame is measured on its own, so a foot drawn lower stays lower and an air frame stays up. The one exception is a
- * sheet whose plan keeps both feet planted (`cells.planted`): there every frame's lowest ink is moved onto the median
- * of where the frames drew it, so a standing frame drawn a little larger than the crouching ones does not hop.
+ * sheet whose template stands every cell on one still toe or heel (`cells.planted`): there every frame's lowest ink is
+ * moved onto the median of where the frames drew it, so a standing frame drawn a little larger than the crouching ones
+ * does not hop. A tail, cape or held thing drawn below the soles is lowest ink too: the template cannot tell it apart.
  */
 async function placeDrawn({ raw, labels, frames }: Drawing, cells: SpriteCells, standingHeight: number): Promise<Placed[]> {
   const cellWidth = raw.width / cells.columns, cellHeight = raw.height / cells.rows, scale = standingHeight / (cells.standing * cellHeight);

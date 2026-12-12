@@ -943,6 +943,31 @@ test("user: Given a plan whose feet stay planted where the first frame put them,
   assert.equal(Object.keys(sheet.body.atlas.frames).length, still.frames.length);
 });
 
+test("user: Given a sized crouch with a back facing whose rear foot rolls onto its toes, When both sheets are generated, Then the front cells, whose lowest point is the still toe, are frozen planted and the back cells, whose lowest heel rises, keep the template's placement", { timeout: 60_000 }, async t => {
+  const reach = (out, forward, up, turn, pitch) => ({ out, forward, up, turn, pitch });
+  const crouch = (hips, lean, hand, rightPitch) => ({ hips: { forward: hips[0], up: hips[1] }, torso: { lean, turn: 0 }, head: { nod: 16, turn: 0 },
+    leftHand: reach(...hand), rightHand: reach(...hand), leftFoot: reach(9, 3, 0, 0, 0), rightFoot: reach(9, -3, 0, 0, rightPitch) });
+  const poses = [crouch([0, 51], 8, [17, 2, 47, 0, -90], 0), crouch([-8, 38], 34, [13, 20, 30, 0, -60], -15), crouch([-11, 24], 42, [10, 14, 30, 0, -80], -35),
+    crouch([-11, 24], 42, [10, 14, 30, 0, -80], -35), crouch([-6, 40], 26, [14, 14, 36, 0, -60], -15), crouch([0, 51], 8, [17, 2, 47, 0, -90], 0)];
+  const detail = { foot: 0.55, hand: 0.4 };
+  const squat = { ...posedBackPlan, character: { ...posedBackPlan.character, ...detail }, frames: posedBackPlan.frames.map((item, index) => ({ ...item, contact: "ground", pose: poses[index] })) };
+  const context = await fixture(t, async () => structuredClone({ ...planned, sprite: squat }));
+  const job = await spriteJob(context, { sprite: backSettings });
+  const backAnchorPrompt = spritePrompt(squat, "anchor", "zh", "back").prompt;
+  context.image.answer = call => call.args.prompt === backAnchorPrompt ? backAnchorImage : anchorImage;
+  await bothAnchors(context, job.id);
+  for (const [facing, planted] of [["front", { planted: true }], ["back", {}]]) {
+    const template = spriteTemplate({ poses, heads: 3, view: "isometric", facing, back: true, detail });
+    const image = await drawnSheet(template, 6);
+    context.image.answer = () => image;
+    const accepted = await generate(context, job.id, { spriteFrame: "sheet", ...(facing === "back" ? { spriteFacing: "back" } : {}) });
+    assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+    const done = await context.settled(job.id);
+    assert.equal(done.generations.at(-1).status, "completed", done.generations.at(-1).error);
+    assert.deepEqual(done.generations.at(-1).spriteCells, { ...cellsOf(template), ...planted }, facing);
+  }
+});
+
 test("user: Given a sized plan with a back facing, When the back 定稿帧 and the back sheet are generated, Then both draw the hands and feet at the character's sizes and both prompts say how long they are", { timeout: 60_000 }, async t => {
   const detail = { foot: 0.55, hand: 0.4 };
   const aimed = { leftFoot: { ...LIFTED.leftFoot, turn: 0, pitch: -20 }, rightFoot: { ...LIFTED.rightFoot, turn: 0, pitch: -50 } };
